@@ -20,7 +20,8 @@ DocumentSceneBakeCoordinator::LightmapJob::~LightmapJob() {
     if (outputsCommitted || outputDirectory.empty())
         return;
     std::error_code ec;
-    const auto root = std::filesystem::weakly_canonical(LightmapOutputDirectory(projectRoot, sceneGuid), ec);
+    const auto root =
+        std::filesystem::weakly_canonical(ASSETS::LIGHTING::BuildLightmapOutputDirectory(projectRoot, sceneGuid), ec);
     if (ec)
         return;
     const auto owned = std::filesystem::weakly_canonical(outputDirectory, ec);
@@ -70,7 +71,8 @@ bool DocumentSceneBakeCoordinator::CommitLightmapRecord(DocumentSceneBase& scene
                 for (const auto& livePage : live.pages)
                     referenced |= livePage.texturePath == previous.pages[i].texturePath;
             std::error_code ec;
-            const auto root = std::filesystem::weakly_canonical(LightmapOutputDirectory(projectRoot, sceneGuid), ec);
+            const auto root = std::filesystem::weakly_canonical(
+                ASSETS::LIGHTING::BuildLightmapOutputDirectory(projectRoot, sceneGuid), ec);
             if (ec)
                 continue;
             const auto oldPath = std::filesystem::weakly_canonical(path, ec);

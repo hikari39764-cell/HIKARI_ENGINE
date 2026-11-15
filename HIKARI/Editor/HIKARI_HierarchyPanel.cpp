@@ -1,6 +1,6 @@
 #include "HIKARI_HierarchyPanel.h"
 #include "Editor/Authoring/HIKARI_SceneFolderAuthoring.h"
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include <algorithm>
 #include <cctype>
@@ -23,13 +23,6 @@
 
 namespace HIKARI {
 namespace {
-
-bool MatchesSearch(const GameObject& object, std::string_view lowerSearch) {
-    if (lowerSearch.empty()) {
-        return true;
-    }
-    return TEXT::ToLowerAsciiCopy(object.GetName()).find(lowerSearch) != std::string::npos;
-}
 
 EDITOR::EditorGlyph ResolveObjectGlyph(const GameObject& object) {
     if (object.GetComponent<CameraComponent>() != nullptr) {
@@ -73,19 +66,19 @@ void HierarchyPanel::DrawContents(World& world, EditorSelection& selection,
 
     std::vector<GameObject*> filteredObjects{};
     filteredObjects.reserve(objects.size());
-    const std::string lowerSearch = TEXT::ToLowerAsciiCopy(searchBuffer_.data());
-    std::unordered_map<std::uint64_t, std::string> objectFolders;
-    if (document && !lowerSearch.empty()) {
+    const std::string_view search = searchBuffer_.data();
+    std::unordered_map<std::uint64_t, std::string_view> objectFolders;
+    if (document && !search.empty()) {
         objectFolders.reserve(document->objects.size());
         for (const auto& item : document->objects)
-            objectFolders.emplace(item.id.value, TEXT::ToLowerAsciiCopy(item.editorFolder));
+            objectFolders.emplace(item.id.value, item.editorFolder);
     }
     for (const auto& object : objects) {
         if (object == nullptr)
             continue;
         const auto folder = objectFolders.find(object->GetDocumentId().value);
-        if (MatchesSearch(*object, lowerSearch) ||
-            (folder != objectFolders.end() && folder->second.find(lowerSearch) != std::string::npos)) {
+        if (TEXT::ContainsAsciiFold(object->GetName(), search) ||
+            (folder != objectFolders.end() && TEXT::ContainsAsciiFold(folder->second, search))) {
             filteredObjects.push_back(object.get());
         }
     }
@@ -162,7 +155,7 @@ void HierarchyPanel::DrawContents(World& world, EditorSelection& selection,
         ImGui::PopID();
     };
     if (document && operations) {
-        DrawFolderContents(world, selection, filteredObjects, lowerSearch, *document, *operations, drawObject,
+        DrawFolderContents(world, selection, filteredObjects, search, *document, *operations, drawObject,
                            documentRevision);
     } else {
         ImGuiListClipper clipper{};

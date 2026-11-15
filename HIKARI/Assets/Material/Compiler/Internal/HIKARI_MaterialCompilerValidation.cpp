@@ -14,13 +14,18 @@
 
 namespace HIKARI::MATERIAL_COMPILER_INTERNAL {
 
-namespace {
-
 void AddDiagnostic(MaterialCompileResult& result, MaterialCompileDiagnosticSeverity severity, std::string code,
-                   std::string message, std::string subjectId = {}) {
+                   std::string message, std::string subjectId) {
     result.diagnostics.push_back(
         MaterialCompileDiagnostic{severity, std::move(code), std::move(message), std::move(subjectId)});
 }
+
+void AddError(MaterialCompileResult& result, std::string code, std::string message, std::string subjectId) {
+    AddDiagnostic(result, MaterialCompileDiagnosticSeverity::Error, std::move(code), std::move(message),
+                  std::move(subjectId));
+}
+
+namespace {
 
 bool ValidateStableValueList(const std::vector<MaterialGraphParameterData>& values, std::string_view listName,
                              MaterialCompileResult& result) {

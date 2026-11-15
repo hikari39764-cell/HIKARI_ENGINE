@@ -25,11 +25,6 @@ void AddError(LightProbeBakeResult& result, std::string message) {
     result.success = false;
 }
 
-std::filesystem::path LightProbeOutputDirectory(const std::filesystem::path& projectRoot,
-                                                const std::string& sceneGuid) {
-    return (ASSETS::LIGHTING::BuildLightingBakeRoot(projectRoot, sceneGuid) / "light_probes").lexically_normal();
-}
-
 void EvaluateSh9Basis(const MATH::Vec3& dir, float outBasis[9]) {
     const float x = dir.x;
     const float y = dir.y;
@@ -206,9 +201,9 @@ LightProbeBakeResult LightProbeBaker::BuildVolume(const LightProbeBakeRequest& r
         }
     }
 
-    result.volumePath =
-        (LightProbeOutputDirectory(request.projectRoot, request.sceneGuid) / (request.volumeId + ".hlpv"))
-            .lexically_normal();
+    result.volumePath = (ASSETS::LIGHTING::BuildLightProbeOutputDirectory(request.projectRoot, request.sceneGuid) /
+                         (request.volumeId + ".hlpv"))
+                            .lexically_normal();
     std::string saveMessage{};
     if (!ASSETS::LIGHTING::SaveLightProbeVolumeFile(result.volumePath, volume, &saveMessage)) {
         AddError(result, saveMessage);
@@ -220,8 +215,8 @@ LightProbeBakeResult LightProbeBaker::BuildVolume(const LightProbeBakeRequest& r
         result.messages.push_back(std::to_string(result.buriedProbeCount) + " of " + std::to_string(probeCount) +
                                   " probes are inside geometry and were disabled.");
 
-    result.debugJsonPath =
-        LightProbeOutputDirectory(request.projectRoot, request.sceneGuid) / (request.volumeId + "_debug.json");
+    result.debugJsonPath = ASSETS::LIGHTING::BuildLightProbeOutputDirectory(request.projectRoot, request.sceneGuid) /
+                           (request.volumeId + "_debug.json");
     if (SaveDebugJson(result.debugJsonPath, request, result, &saveMessage)) {
         result.debugJsonWritten = true;
         result.messages.push_back(saveMessage);

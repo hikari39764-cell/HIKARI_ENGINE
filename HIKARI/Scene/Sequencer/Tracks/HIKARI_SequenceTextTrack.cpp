@@ -6,6 +6,7 @@
 
 #include "Core/Text/HIKARI_EnumNames.h"
 #include "Scene/Sequencer/HIKARI_SequenceTrack.h"
+#include "Scene/Sequencer/Tracks/HIKARI_ClipsContentEnd.h"
 
 namespace HIKARI::SEQUENCER {
 namespace {
@@ -68,13 +69,7 @@ bool ValidateSequenceTextTrack(const SequenceTextTrack& track, std::string& erro
     return true;
 }
 
-float GetSequenceTextContentEnd(const SequenceTextTrack& track) noexcept {
-    float end = 0.0f;
-    for (const auto& clip : track.clips)
-        if (std::isfinite(clip.startSeconds) && std::isfinite(clip.durationSeconds))
-            end = (std::max)(end, clip.startSeconds + clip.durationSeconds);
-    return end;
-}
+float GetSequenceTextContentEnd(const SequenceTextTrack& track) noexcept { return ClipsContentEnd(track.clips); }
 
 float GetSequenceTextOpacity(const SequenceTextClip& clip, float localSeconds) noexcept {
     if (!std::isfinite(localSeconds) || localSeconds < 0.0f || localSeconds > clip.durationSeconds)

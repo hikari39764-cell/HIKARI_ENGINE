@@ -5,7 +5,7 @@
 #include <unordered_set>
 #include <utility>
 
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Scene/HIKARI_ComponentSystemPolicy.h"
 #include "Scene/HIKARI_SystemScheduler.h"
 #include "Scene/HIKARI_SystemTypeRegistry.h"
@@ -86,7 +86,6 @@ bool MatchesSceneSystemFilter(const SceneSystemAuthoringRow& row, std::string_vi
     if (filter.empty()) {
         return true;
     }
-    const std::string query = TEXT::ToLowerAsciiCopy(filter);
     std::string searchable = row.systemId;
     if (row.runtimeInfo) {
         searchable += " ";
@@ -94,7 +93,7 @@ bool MatchesSceneSystemFilter(const SceneSystemAuthoringRow& row, std::string_vi
         searchable += " ";
         searchable += row.runtimeInfo->featureId;
     }
-    return TEXT::ToLowerAsciiCopy(searchable).find(query) != std::string::npos;
+    return TEXT::ContainsAsciiFold(searchable, filter);
 }
 
 SceneSystemData MakeEditableSceneSystemEntry(const SceneSystemAuthoringRow& row, const SceneDocument& document,

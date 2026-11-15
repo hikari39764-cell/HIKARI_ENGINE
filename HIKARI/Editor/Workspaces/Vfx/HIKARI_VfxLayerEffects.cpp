@@ -1,9 +1,9 @@
 #include "Assets/Vfx/HIKARI_VfxBudgets.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxWorkspaceController.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxInspectorControls.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include <algorithm>
-#include <cctype>
 #include "imgui.h"
 
 namespace HIKARI::EDITOR {
@@ -231,12 +231,7 @@ void VfxWorkspaceController::DrawLayerEffects(AssetDatabase& database, const VFX
     if (ImGui::BeginPopup("EffectMenu")) {
         ImGui::InputTextWithHint("##EffectSearch", TEXT::Localize("ui.vfx.effects.search").c_str(), effectSearch_,
                                  sizeof(effectSearch_));
-        const auto matches = [this](std::string_view value) {
-            const std::string_view query{effectSearch_};
-            return std::search(value.begin(), value.end(), query.begin(), query.end(),
-                               [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); }) !=
-                   value.end();
-        };
+        const std::string_view query{effectSearch_};
         bool any = false;
         ImGui::BeginChild("EffectChoices", ImVec2(320, 360));
         for (uint32_t c = 0; c < static_cast<uint32_t>(MaterialEffectCategory::Count); ++c) {
@@ -250,7 +245,9 @@ void VfxWorkspaceController::DrawLayerEffects(AssetDatabase& database, const VFX
                     (adjustment ? !IsAdjustmentMaterialEffect(kind) : false))
                     continue;
                 const auto name = TEXT::Localize("ui.vfx.effect." + std::string(MaterialEffectName(kind)));
-                if (effectSearch_[0] && !matches(name) && !matches(MaterialEffectName(kind)) && !matches(categoryName))
+                if (!TEXT::ContainsAsciiFold(name, query) &&
+                    !TEXT::ContainsAsciiFold(MaterialEffectName(kind), query) &&
+                    !TEXT::ContainsAsciiFold(categoryName, query))
                     continue;
                 if (!heading) {
                     ImGui::SeparatorText(categoryName.c_str());

@@ -18,9 +18,6 @@ const char* ReflectionProbeInfluenceShapeName(ReflectionProbeInfluenceShape shap
 const char* ReflectionProbeProjectionShapeName(ReflectionProbeProjectionShape shape);
 const char* ProbeFaceName(uint32_t faceIndex);
 void AddBakeError(TOOLS::BAKING::LightingBakeReport& report, std::string message);
-std::filesystem::path ReflectionProbeOutputDirectory(const std::filesystem::path& projectRoot,
-                                                     const std::string& sceneGuid);
-std::filesystem::path LightmapOutputDirectory(const std::filesystem::path& projectRoot, const std::string& sceneGuid);
 
 ASSETS::LIGHTING::LightingBakeManifest LoadOrCreateLightingBakeManifest(const std::filesystem::path& manifestPath,
                                                                         const std::filesystem::path& projectRoot,

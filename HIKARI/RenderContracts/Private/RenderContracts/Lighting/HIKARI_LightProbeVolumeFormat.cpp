@@ -258,8 +258,7 @@ bool SaveLightProbeVolumeFile(const std::filesystem::path& path, const LightProb
 
 std::filesystem::path BuildLightProbeVolumeOutputPath(const std::filesystem::path& projectRoot,
                                                       const std::string& sceneGuid) {
-    return (BuildLightingBakeRoot(projectRoot, sceneGuid) / "light_probes" / "light_probe_volume.hlpv")
-        .lexically_normal();
+    return (BuildLightProbeOutputDirectory(projectRoot, sceneGuid) / "light_probe_volume.hlpv").lexically_normal();
 }
 
 } // namespace HIKARI::ASSETS::LIGHTING

@@ -1,6 +1,6 @@
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Workspaces/Sequence/HIKARI_SequenceLibraryPanel.h"
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 
 #include <algorithm>
 #include <cctype>
@@ -20,9 +20,8 @@ bool MatchesSearch(const AssetRecord& record, const char* searchText) {
     if (searchText == nullptr || searchText[0] == '\0') {
         return true;
     }
-    const std::string haystack =
-        TEXT::ToLowerAsciiCopy(record.displayName + " " + record.sourcePath.generic_string() + " " + record.guid.value);
-    return haystack.find(TEXT::ToLowerAsciiCopy(searchText)) != std::string::npos;
+    return TEXT::ContainsAsciiFold(
+        record.displayName + " " + record.sourcePath.generic_string() + " " + record.guid.value, searchText);
 }
 
 } // namespace

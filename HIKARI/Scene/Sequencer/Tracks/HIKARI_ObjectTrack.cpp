@@ -5,10 +5,18 @@
 #include <unordered_set>
 
 #include "Core/Math/HIKARI_MathValidation.h"
+#include "Core/Text/HIKARI_EnumNames.h"
 #include "Scene/Sequencer/HIKARI_SequenceTrack.h"
 
 namespace HIKARI::SEQUENCER {
 namespace {
+constexpr TEXT::EnumName<ObjectKeyInterpolation> kInterpolationNames[] = {
+    {ObjectKeyInterpolation::Smooth, "smooth"},
+    {ObjectKeyInterpolation::Linear, "linear"},
+    {ObjectKeyInterpolation::Ease, "ease"},
+    {ObjectKeyInterpolation::Step, "step"},
+};
+
 MATH::Quat Unit(const MATH::Quat& q) noexcept {
     const float length = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
     if (!std::isfinite(length) || length < 1.0e-6f)
@@ -128,25 +136,10 @@ bool SampleObjectTrack(const ObjectTrack& track, float timeSeconds, ObjectTrackS
 }
 
 const char* ToString(ObjectKeyInterpolation interpolation) noexcept {
-    switch (interpolation) {
-    case ObjectKeyInterpolation::Linear: return "linear";
-    case ObjectKeyInterpolation::Ease: return "ease";
-    case ObjectKeyInterpolation::Step: return "step";
-    default: return "smooth";
-    }
+    return TEXT::EnumToName(kInterpolationNames, interpolation, "smooth");
 }
 
 bool ParseObjectKeyInterpolation(const std::string& text, ObjectKeyInterpolation& out) noexcept {
-    if (text == "smooth")
-        out = ObjectKeyInterpolation::Smooth;
-    else if (text == "linear")
-        out = ObjectKeyInterpolation::Linear;
-    else if (text == "ease")
-        out = ObjectKeyInterpolation::Ease;
-    else if (text == "step")
-        out = ObjectKeyInterpolation::Step;
-    else
-        return false;
-    return true;
+    return TEXT::TryParseEnum(kInterpolationNames, text, out);
 }
 } // namespace HIKARI::SEQUENCER

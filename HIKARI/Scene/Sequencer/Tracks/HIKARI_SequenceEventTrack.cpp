@@ -1,10 +1,10 @@
 #include "HIKARI_SequenceEventTrack.h"
 
-#include <algorithm>
 #include <cmath>
 #include <unordered_set>
 
 #include "Scene/Sequencer/HIKARI_SequenceTrack.h"
+#include "Scene/Sequencer/Tracks/HIKARI_ClipsContentEnd.h"
 
 namespace HIKARI::SEQUENCER {
 bool ValidateSequenceEventTrack(const SequenceEventTrack& track, std::string& error) {
@@ -31,11 +31,5 @@ bool ValidateSequenceEventTrack(const SequenceEventTrack& track, std::string& er
     return true;
 }
 
-float GetSequenceEventContentEnd(const SequenceEventTrack& track) noexcept {
-    float end = 0.0f;
-    for (const auto& clip : track.clips)
-        if (std::isfinite(clip.startSeconds) && std::isfinite(clip.durationSeconds))
-            end = (std::max)(end, clip.startSeconds + clip.durationSeconds);
-    return end;
-}
+float GetSequenceEventContentEnd(const SequenceEventTrack& track) noexcept { return ClipsContentEnd(track.clips); }
 } // namespace HIKARI::SEQUENCER

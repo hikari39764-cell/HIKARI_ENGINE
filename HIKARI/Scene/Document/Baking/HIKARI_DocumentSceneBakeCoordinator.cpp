@@ -75,12 +75,10 @@ bool DocumentSceneBakeCoordinator::RequestReflectionProbeBake(DocumentSceneBase&
         projectRoot, scene.state_->identity.currentSceneAssetGuid.value);
     const std::string probeId =
         probe != nullptr ? "reflection_probe_" + std::to_string(probe->objectId.value) : "reflection_probe_invalid";
-    report.reflectionProbeCapturePath =
-        ReflectionProbeOutputDirectory(projectRoot, scene.state_->identity.currentSceneAssetGuid.value) /
-        (probeId + "_capture.dds");
-    report.reflectionProbePrefilteredPath =
-        ReflectionProbeOutputDirectory(projectRoot, scene.state_->identity.currentSceneAssetGuid.value) /
-        (probeId + "_prefiltered.dds");
+    const std::filesystem::path probeDirectory = ASSETS::LIGHTING::BuildReflectionProbeOutputDirectory(
+        projectRoot, scene.state_->identity.currentSceneAssetGuid.value);
+    report.reflectionProbeCapturePath = probeDirectory / (probeId + "_capture.dds");
+    report.reflectionProbePrefilteredPath = probeDirectory / (probeId + "_prefiltered.dds");
     report.reflectionProbeBrdfLutPath =
         (projectRoot / "Library" / "Generated" / "IBL" / "brdf_lut.dds").lexically_normal();
     report.reflectionProbeCaptureMode = "SceneCapture";

@@ -1,6 +1,6 @@
 #include "Editor/Shell/HIKARI_EditorDockLayout.h"
 #include "Core/Text/HIKARI_Localization.h"
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Editor/Workspaces/AnimationStateMachine/HIKARI_AnimationStateMachineWorkspaceController.h"
 
 #include <string>
@@ -99,9 +99,9 @@ void AnimationStateMachineWorkspaceController::DrawParametersWindow() {
     ImGui::EndDisabled();
     ImGui::Separator();
     SearchField("parameterSearch", TEXT::Localize("shell.search").c_str(), parameterSearch_, sizeof(parameterSearch_));
-    const auto filter = TEXT::ToLowerAsciiCopy(parameterSearch_);
+    const std::string_view filter = parameterSearch_;
     for (const auto& parameter : document_.Definition().parameters) {
-        if (!filter.empty() && TEXT::ToLowerAsciiCopy(parameter.name).find(filter) == std::string::npos)
+        if (!TEXT::ContainsAsciiFold(parameter.name, filter))
             continue;
         const bool selected = selectionKind_ == SelectionKind::Parameter && selectedParameterId_ == parameter.id;
         const std::string label = parameter.name + "  [" + ParameterTypeName(parameter.type) + "]##Parameter" +
@@ -141,7 +141,7 @@ void AnimationStateMachineWorkspaceController::DrawTransitionsWindow() {
                 sizeof(transitionSearch_));
     ImGui::Checkbox(TEXT::LocalizeWindow("editor.workflow.connectedTransitions", "connectedTransitions").c_str(),
                     &connectedTransitionsOnly_);
-    const auto filter = TEXT::ToLowerAsciiCopy(transitionSearch_);
+    const std::string_view filter = transitionSearch_;
     const auto& definition = document_.Definition();
     for (const auto& transition : definition.transitions) {
         if (connectedTransitionsOnly_ && selectionKind_ == SelectionKind::State && transition.sourceStateId.IsValid() &&
@@ -153,7 +153,7 @@ void AnimationStateMachineWorkspaceController::DrawTransitionsWindow() {
                                   (target != nullptr ? target->name : "<missing>") + "##Transition" +
                                   std::to_string(transition.id.value);
         const bool selected = selectionKind_ == SelectionKind::Transition && selectedTransitionId_ == transition.id;
-        if (!filter.empty() && TEXT::ToLowerAsciiCopy(label).find(filter) == std::string::npos)
+        if (!TEXT::ContainsAsciiFold(label, filter))
             continue;
         if (ImGui::Selectable(label.c_str(), selected)) {
             selectionKind_ = SelectionKind::Transition;

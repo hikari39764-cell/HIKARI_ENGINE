@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <string>
 
+#include "Core/Text/HIKARI_AsciiId.h"
+
 namespace HIKARI::EDITOR {
 namespace {
 
@@ -118,7 +120,6 @@ bool DescribeAiMaterialNode(std::string_view nodeType, std::string& outMessage, 
 bool ListAiMaterialNodes(std::string_view keyword, std::string_view nodeClass, std::string& outMessage,
                          std::vector<std::string>& outDetails, std::string& outCode) {
     outDetails.clear();
-    const std::string foldedKeyword = LowerAscii(std::string(keyword));
     std::string normalizedClass = LowerAscii(std::string(nodeClass));
     for (const MaterialNodeDefinition& definition : GetMaterialNodeDefinitions()) {
         if (!definition.paletteVisible) {
@@ -129,12 +130,10 @@ bool ListAiMaterialNodes(std::string_view keyword, std::string_view nodeClass, s
             LowerAscii(std::string(definition.stableName)) != normalizedClass) {
             continue;
         }
-        if (!foldedKeyword.empty()) {
-            const std::string haystack =
-                LowerAscii(std::string(definition.stableName) + " " + std::string(definition.summary));
-            if (haystack.find(foldedKeyword) == std::string::npos) {
-                continue;
-            }
+        if (!keyword.empty() &&
+            !TEXT::ContainsAsciiFold(std::string(definition.stableName) + " " + std::string(definition.summary),
+                                     keyword)) {
+            continue;
         }
         outDetails.push_back(std::string(definition.stableName) + " | " + className + " | " +
                              std::string(definition.summary));

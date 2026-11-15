@@ -1,5 +1,4 @@
 #include "Editor/Panels/HIKARI_InputActionMapEditorWidgets.h"
-#include "Core/Text/HIKARI_AsciiCase.h"
 #include "Core/Text/HIKARI_Localization.h"
 
 #include <algorithm>
@@ -73,12 +72,6 @@ bool EditString(const char* label, std::string& value, size_t capacity) {
         return false;
     value = buffer.data();
     return true;
-}
-
-bool MatchesFilter(std::string_view value, const char* filter) {
-    if (filter == nullptr || *filter == '\0')
-        return true;
-    return TEXT::ToLowerAsciiCopy(value).find(TEXT::ToLowerAsciiCopy(filter)) != std::string::npos;
 }
 
 bool DrawValueTypeCombo(const char* label, INPUT::InputActionValueType& valueType) {

@@ -9,7 +9,7 @@
 #include "Editor/Shell/HIKARI_EditorDockLayout.h"
 #include "Scene/Document/HIKARI_DocumentSceneBase.h"
 #include "Core/Text/HIKARI_Localization.h"
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 namespace HIKARI::EDITOR {
@@ -136,9 +136,9 @@ void TextStyleWorkspaceController::Draw(DocumentSceneBase& scene, EditorOperatio
             requestSwitch({});
         ImGui::SetNextItemWidth(-1);
         ImGui::InputTextWithHint("##Search", L("uix.search"), search_, sizeof(search_));
-        const auto search = TEXT::ToLowerAsciiCopy(search_);
+        const std::string_view search = search_;
         for (const auto* record : database.CollectByType(AssetType::TextStyle)) {
-            if (!search.empty() && TEXT::ToLowerAsciiCopy(record->displayName).find(search) == std::string::npos)
+            if (!TEXT::ContainsAsciiFold(record->displayName, search))
                 continue;
             ImGui::PushID(record->guid.value.c_str());
             if (ImGui::Selectable(record->displayName.c_str(), document_.Guid() == record->guid))

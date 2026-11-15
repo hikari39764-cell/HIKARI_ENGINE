@@ -7,6 +7,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "Assets/Material/Compiler/Internal/HIKARI_MaterialCompilerValidation.h"
 #include "Assets/Material/Graph/HIKARI_MaterialGraphValidation.h"
 #include "RenderContracts/Material/HIKARI_MaterialGraphQuery.h"
 
@@ -17,11 +18,6 @@ struct SourceEndpoint {
     std::string nodeId{};
     std::string pin{};
 };
-
-void AddError(MaterialCompileResult& result, std::string code, std::string message, std::string subjectId = {}) {
-    result.diagnostics.push_back(MaterialCompileDiagnostic{MaterialCompileDiagnosticSeverity::Error, std::move(code),
-                                                           std::move(message), std::move(subjectId)});
-}
 
 bool SameInterface(const std::vector<MaterialGraphParameterData>& cached,
                    const std::vector<MaterialGraphParameterData>& current) {

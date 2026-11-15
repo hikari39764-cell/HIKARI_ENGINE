@@ -1,9 +1,8 @@
 #include "Editor/Commands/HIKARI_EditorCommandRouter.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Workspaces/RuntimeBinding/HIKARI_RuntimeBindingWorkspaceController.h"
 
-#include <algorithm>
-#include <cctype>
 #include <string>
 #include <string_view>
 
@@ -14,19 +13,9 @@
 
 namespace HIKARI::EDITOR {
 namespace {
-bool ContainsInsensitive(std::string_view text, std::string_view query) {
-    if (query.empty()) {
-        return true;
-    }
-    return std::search(text.begin(), text.end(), query.begin(), query.end(),
-                       [](unsigned char left, unsigned char right) {
-                           return std::tolower(left) == std::tolower(right);
-                       }) != text.end();
-}
-
 bool MatchesCatalogSearch(std::string_view name, std::string_view id, const char* query) {
     const std::string_view filter = query != nullptr ? std::string_view(query) : std::string_view{};
-    return ContainsInsensitive(name, filter) || ContainsInsensitive(id, filter);
+    return TEXT::ContainsAsciiFold(name, filter) || TEXT::ContainsAsciiFold(id, filter);
 }
 } // namespace
 

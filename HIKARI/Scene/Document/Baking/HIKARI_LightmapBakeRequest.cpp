@@ -178,8 +178,8 @@ bool DocumentSceneBakeCoordinator::RequestLightmapBake(DocumentSceneBase& scene,
     job->settings.sampleCount = scene.state_->identity.document.lightingBake.sampleCount;
     job->settings.bounceCount = scene.state_->identity.document.lightingBake.bounceCount;
     job->settings.outputResolution = resolvedTarget.pages.front().outputResolution;
-    job->outputDirectory =
-        LightmapOutputDirectory(projectRoot, job->sceneGuid) / (record.id + "_" + GenerateAssetGuid().value);
+    job->outputDirectory = ASSETS::LIGHTING::BuildLightmapOutputDirectory(projectRoot, job->sceneGuid) /
+                           (record.id + "_" + GenerateAssetGuid().value);
     job->outputPath = job->outputDirectory / "page_0.dds";
     job->record = std::move(record);
 

@@ -37,11 +37,6 @@ void MergeValidationMessages(ReflectionProbeBakeResult& result,
     result.errors.insert(result.errors.end(), validation.errors.begin(), validation.errors.end());
 }
 
-std::filesystem::path ReflectionProbeOutputDirectory(const std::filesystem::path& projectRoot,
-                                                     const std::string& sceneGuid) {
-    return (ASSETS::LIGHTING::BuildLightingBakeRoot(projectRoot, sceneGuid) / "reflection_probes").lexically_normal();
-}
-
 } // namespace
 
 ReflectionProbeBakeResult ReflectionProbeBaker::FinalizeCapturedProbe(const ReflectionProbeBakeRequest& request,
@@ -74,7 +69,7 @@ ReflectionProbeBakeResult ReflectionProbeBaker::FinalizeCapturedProbe(const Refl
     }
 
     const std::filesystem::path outputDirectory =
-        ReflectionProbeOutputDirectory(request.projectRoot, request.sceneGuid);
+        ASSETS::LIGHTING::BuildReflectionProbeOutputDirectory(request.projectRoot, request.sceneGuid);
     result.prefilteredPath = outputDirectory / (request.probeId + "_prefiltered.dds");
     result.brdfLutPath = (request.projectRoot / "Library" / "Generated" / "IBL" / "brdf_lut.dds").lexically_normal();
 

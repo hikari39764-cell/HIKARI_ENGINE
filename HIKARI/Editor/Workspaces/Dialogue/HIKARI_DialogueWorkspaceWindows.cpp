@@ -2,13 +2,13 @@
 #include "Editor/Shell/HIKARI_EditorDockLayout.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Core/Hashing/HIKARI_FnvHash.h"
 #include "Editor/Workspaces/Dialogue/HIKARI_DialogueWorkspaceController.h"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -37,18 +37,6 @@ constexpr ImVec4 kReady{0.36f, 0.86f, 0.58f, 1.0f};
 uint64_t MergeGroup(std::string_view field) noexcept {
     const uint64_t hash = HASH::Fnv1aString(field);
     return hash != 0u ? hash : 1u;
-}
-
-bool ContainsCaseInsensitive(std::string_view value, std::string_view filter) {
-    if (filter.empty()) {
-        return true;
-    }
-    const auto lower = [](unsigned char character) { return static_cast<char>(std::tolower(character)); };
-    std::string loweredValue(value);
-    std::string loweredFilter(filter);
-    std::transform(loweredValue.begin(), loweredValue.end(), loweredValue.begin(), lower);
-    std::transform(loweredFilter.begin(), loweredFilter.end(), loweredFilter.begin(), lower);
-    return loweredValue.find(loweredFilter) != std::string::npos;
 }
 
 bool InputString(const char* label, std::string& value, bool multiline = false, size_t minimumCapacity = 512u,
@@ -533,8 +521,8 @@ private:
         const std::string_view search(controller_.assetSearch_.data());
         bool listedAsset = false;
         for (const DialogueAssetListEntry& asset : controller_.ListAssets(database_)) {
-            if (!ContainsCaseInsensitive(asset.name, search) &&
-                !ContainsCaseInsensitive(asset.sourcePath.generic_string(), search)) {
+            if (!TEXT::ContainsAsciiFold(asset.name, search) &&
+                !TEXT::ContainsAsciiFold(asset.sourcePath.generic_string(), search)) {
                 continue;
             }
             listedAsset = true;

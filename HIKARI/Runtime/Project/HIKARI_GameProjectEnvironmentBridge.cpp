@@ -10,6 +10,7 @@
 
 #include "Assets/RenderStyle/HIKARI_RenderStyleAssetStore.h"
 #include "Core/Math/HIKARI_MathValidation.h"
+#include "Runtime/Project/Internal/HIKARI_GameProjectActionValidation.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectFixedText.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectWorldBridgeInternal.h"
@@ -18,7 +19,10 @@
 namespace HIKARI {
 namespace {
 using ENVIRONMENT::EnvironmentRuntime;
+using PROJECT::INTERNAL::IsFinite;
 using PROJECT::INTERNAL::MakeWorldResult;
+using PROJECT::INTERNAL::ToProject;
+using PROJECT::INTERNAL::ToRuntime;
 
 // 存档の中身。内部の状態をそのまま写すので、同じエンジン版の間だけ互換。
 struct SnapshotPayload {
@@ -45,13 +49,6 @@ GameProjectWorldResult Resolve(GameProjectWorldHandle identity, EnvironmentRunti
                                               : GameProjectWorldResultCode::Unsupported);
 }
 
-GameProjectFloat3 ToFloat3(const MATH::Vec3& value) noexcept { return {value.x, value.y, value.z}; }
-
-MATH::Vec3 ToVec3(const GameProjectFloat3& value) noexcept { return {value.x, value.y, value.z}; }
-
-bool IsFinite(const GameProjectFloat3& value) noexcept {
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
 } // namespace
 
 EnvironmentView WorldView::GetEnvironment() const noexcept { return EnvironmentView(world_); }
@@ -68,9 +65,9 @@ GameProjectWorldResult EnvironmentView::GetState(GameProjectEnvironmentState& ou
     outState = {};
     outState.time = {state.time.year, state.time.month, state.time.day, state.time.localHours};
     outState.timeScale = runtime->Simulation().GetSnapshot().timeScale;
-    outState.sunDirection = ToFloat3(frame.sun.toLight);
+    outState.sunDirection = ToProject(frame.sun.toLight);
     outState.sunIlluminance = frame.sun.illuminance * frame.sun.horizonVisibility;
-    outState.moonDirection = ToFloat3(frame.moon.toLight);
+    outState.moonDirection = ToProject(frame.moon.toLight);
     outState.moonIlluminance = frame.moon.illuminance * frame.moon.horizonVisibility;
     outState.sunAltitudeDegrees = state.celestial.sunAltitudeDegrees;
     outState.surfaceWetness = state.surface.wetness;
@@ -177,9 +174,9 @@ GameProjectWorldResult EnvironmentView::GetColorGrading(GameProjectColorGrading&
     }
     const ColorGradingSettings& source = runtime->GetProfile().colorGrading;
     GameProjectColorGrading grading{};
-    grading.shadowsTint = ToFloat3(source.shadowsTint);
-    grading.midtonesTint = ToFloat3(source.midtonesTint);
-    grading.highlightsTint = ToFloat3(source.highlightsTint);
+    grading.shadowsTint = ToProject(source.shadowsTint);
+    grading.midtonesTint = ToProject(source.midtonesTint);
+    grading.highlightsTint = ToProject(source.highlightsTint);
     grading.lutIntensity = source.lutIntensity;
     PROJECT::DETAIL::WriteAssetGuidText(source.lut, grading.lutAssetGuid);
     outGrading = grading;
@@ -202,9 +199,9 @@ GameProjectWorldResult EnvironmentView::SetColorGradingOverride(const GameProjec
         if (!PROJECT::DETAIL::ReadAssetGuidText(grading.lutAssetGuid, settings.lut)) {
             return MakeWorldResult(GameProjectWorldResultCode::InvalidRequest);
         }
-        settings.shadowsTint = ToVec3(grading.shadowsTint);
-        settings.midtonesTint = ToVec3(grading.midtonesTint);
-        settings.highlightsTint = ToVec3(grading.highlightsTint);
+        settings.shadowsTint = ToRuntime(grading.shadowsTint);
+        settings.midtonesTint = ToRuntime(grading.midtonesTint);
+        settings.highlightsTint = ToRuntime(grading.highlightsTint);
         settings.lutIntensity = grading.lutIntensity;
         // 範囲への丸めと LUT の読み込みは EnvironmentRuntime が行う。
         std::string error;

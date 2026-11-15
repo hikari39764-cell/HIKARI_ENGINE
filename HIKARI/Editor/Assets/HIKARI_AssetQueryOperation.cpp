@@ -8,7 +8,7 @@
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetRecord.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Editor/Commands/HIKARI_EditorOperationContext.h"
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
@@ -29,7 +29,7 @@ EditorOperationResult QueryAssets(const std::function<DocumentSceneBase*()>& pro
     if (!typeName.empty() && type == AssetType::Unknown) {
         return OperationFailure("UNKNOWN_ASSET_TYPE", "Unknown asset type: " + typeName);
     }
-    const std::string keyword = TEXT::ToLowerAsciiCopy(parameters.value("keyword", std::string{}));
+    const std::string keyword = parameters.value("keyword", std::string{});
     const size_t offset = static_cast<size_t>((std::max)(0, parameters.value("offset", 0)));
     const size_t limit = static_cast<size_t>(std::clamp(parameters.value("limit", 32), 1, 128));
     const std::vector<const AssetRecord*> records =
@@ -39,8 +39,7 @@ EditorOperationResult QueryAssets(const std::function<DocumentSceneBase*()>& pro
     for (const AssetRecord* record : records) {
         const std::string name = GetAssetRecordDisplayName(*record);
         const std::string path = TEXT::PathToUtf8(record->sourcePath);
-        if (!keyword.empty() && TEXT::ToLowerAsciiCopy(name).find(keyword) == std::string::npos &&
-            TEXT::ToLowerAsciiCopy(path).find(keyword) == std::string::npos) {
+        if (!TEXT::ContainsAsciiFold(name, keyword) && !TEXT::ContainsAsciiFold(path, keyword)) {
             continue;
         }
         if (matched++ < offset || assets.size() >= limit) {

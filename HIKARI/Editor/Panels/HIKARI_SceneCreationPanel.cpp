@@ -1,5 +1,5 @@
 #include "Editor/Panels/HIKARI_SceneCreationPanel.h"
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 
 #include <algorithm>
@@ -19,7 +19,7 @@
 
 namespace HIKARI::EDITOR {
 bool SceneCreationPanel::MatchesSearch(std::string_view label, std::string_view search) {
-    return search.empty() || TEXT::ToLowerAsciiCopy(label).find(TEXT::ToLowerAsciiCopy(search)) != std::string::npos;
+    return TEXT::ContainsAsciiFold(label, search);
 }
 
 void SceneCreationPanel::DrawCreationMenu(DocumentSceneBase& scene, EditorContext& context,
@@ -28,7 +28,7 @@ void SceneCreationPanel::DrawCreationMenu(DocumentSceneBase& scene, EditorContex
     ImGui::SetNextItemWidth(280.0f);
     ImGui::InputTextWithHint("##CreateSearch", TEXT::Localize("ui.sceneCreation.searchHint").c_str(), searchBuffer_,
                              sizeof(searchBuffer_));
-    const std::string search = TEXT::ToLowerAsciiCopy(searchBuffer_);
+    const std::string_view search = searchBuffer_;
     ImGui::Separator();
 
     // 視点の前に置く物体。make は配置済みの要求から物体を作る。
@@ -162,11 +162,10 @@ void SceneCreationPanel::DrawCreationMenu(DocumentSceneBase& scene, EditorContex
     }
 
     const std::vector<PrefabAssetEntry> prefabs = commands.ListPrefabs(scene.GetAssetDatabase());
-    if (!prefabs.empty() &&
-        (search.empty() || MatchesSearch(TEXT::Localize("ui.sceneCreation.prefab").c_str(), search)) &&
+    if (!prefabs.empty() && MatchesSearch(TEXT::Localize("ui.sceneCreation.prefab").c_str(), search) &&
         ImGui::BeginMenu(TEXT::Localize("ui.sceneCreation.prefab").c_str())) {
         for (const PrefabAssetEntry& prefab : prefabs) {
-            if (search.empty() || MatchesSearch(prefab.name, search)) {
+            if (MatchesSearch(prefab.name, search)) {
                 if (ImGui::MenuItem(prefab.name.c_str())) {
                     commands.Execute(SceneObjectCommandId::InstantiatePrefab, scene, context, selectionSync,
                                      prefab.guid.value);
