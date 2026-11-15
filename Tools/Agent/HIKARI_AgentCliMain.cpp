@@ -41,16 +41,19 @@ constexpr const char* kUsage =
     "  play start|stop|status|pause|resume\n"
     "  play step <ticks>            按固定步长精确前进\n"
     "  play input <轨道文件|-|stop>  回放或停止输入轨道（InputTrack JSON）\n"
-    "  play run <ticks> [--track 文件] [--capture 30,60] [--no-pause]\n"
+    "  play run <ticks> [--track 文件] [--capture 30,60] [--actions 文件] [--no-pause]\n"
     "                               一次完成：需要时开始 Play、回放输入、前进、截图，返回截图与警告\n"
-    "  play background <ticks> [--track 文件] [--capture 120,240] [--track-objects 11,21] [--quality project]\n"
+    "  play background <ticks> [--track 文件] [--capture 120,240] [--track-objects 11,21] [--actions 文件]\n"
+    "           [--quality project]\n"
     "                               后台无头运行当前场景（不用保存，不占用编辑器），结果同 play run，\n"
     "                               --track-objects 每 30 tick 记录这些物体的位置\n"
     "  logs [--since N] [--level info|warning|error] [--contains 文本] [--limit N]\n"
-    "  headless <ticks> [--track 文件] [--capture 120,240] [--track-objects 11,21] [--quality project]\n"
-    "           [--allow-missing-module] [--perf 300-1500]\n"
+    "  headless <ticks> [--track 文件] [--capture 120,240] [--track-objects 11,21] [--actions 文件]\n"
+    "           [--quality project] [--allow-missing-module] [--perf 300-1500]\n"
     "                               编辑器没开时，用保存的开始场景无头运行一次（同 play background），\n"
     "                               --perf 在这段 tick 里测帧间隔、各 GPU 通道和 CPU 段的耗时（结果的 perf）\n"
+    "                               --actions 文件是 [{tick, operation, parameters}]，到该 tick 执行 vfx.spawn、\n"
+    "                               vfx.clear、sequence.play 或 sequence.stop\n"
     "  mcp                          作为 MCP 服务器运行（标准输入输出）\n"
     "\n"
     "选项：\n"
@@ -63,7 +66,7 @@ constexpr const char* kUsage =
 // 値を取る選択肢と、値を取らない旗。
 const std::set<std::string> kValueOptions = {"--project",       "--timeout", "--source", "--out",      "--track",
                                              "--capture",       "--since",   "--level",  "--contains", "--limit",
-                                             "--track-objects", "--quality", "--perf"};
+                                             "--track-objects", "--quality", "--perf",   "--actions"};
 const std::set<std::string> kFlags = {"--pretty", "--no-pause", "--allow-missing-module"};
 
 std::string ToUtf8(const wchar_t* text) {
@@ -162,6 +165,9 @@ bool BuildRunArguments(const CommandLine& line, size_t index, nlohmann::json& ou
         return false;
     if (!line.Value("--track-objects").empty() &&
         !ParseCountList(line.Value("--track-objects"), "--track-objects", outArguments["trackObjects"], outError))
+        return false;
+    // 動作表：[{tick, operation, parameters}] の JSON 文件（- なら标准输入）。構造の検査は编辑器がする。
+    if (!line.Value("--actions").empty() && !ReadJsonFile(line.Value("--actions"), outArguments["actions"], outError))
         return false;
     return true;
 }

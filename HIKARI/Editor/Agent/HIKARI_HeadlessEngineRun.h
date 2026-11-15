@@ -18,7 +18,7 @@ inline constexpr uint32_t kMaximumHeadlessTicks = 7200u;
 
 struct HeadlessEngineRun {
     std::filesystem::path descriptor{};
-    // play.run の引数（ticks、track / path、captureAt、trackObjects）。結果は同じ目录の result.json。
+    // play.run の引数（ticks、track / path、captureAt、trackObjects、actions、perf）。結果は同じ目录の result.json。
     std::filesystem::path request{};
     uint32_t ticks = 600u;
     std::filesystem::path runtimeConfig{};

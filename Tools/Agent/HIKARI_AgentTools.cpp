@@ -92,7 +92,7 @@ std::optional<AgentToolOutcome> InvokePlay(AgentClient& client, const nlohmann::
                                            std::string& outError) {
     const std::string action = arguments.value("action", std::string{});
     nlohmann::json parameters = nlohmann::json::object();
-    for (const char* key : {"ticks", "track", "path", "captureAt", "trackObjects", "pauseAfter"}) {
+    for (const char* key : {"ticks", "track", "path", "captureAt", "trackObjects", "actions", "perf", "pauseAfter"}) {
         if (arguments.contains(key))
             parameters[key] = arguments[key];
     }
@@ -188,7 +188,8 @@ const std::vector<AgentTool>& AgentTools() {
          InvokeCapture},
         {"hikari_play",
          "Run and test the game. action background (use this by default): play the current scene, saved or not, once "
-         "in a separate headless editor for ticks fixed ticks (60 per second) with an optional track, capture the game "
+         "in a separate headless editor for ticks fixed ticks (60 per second) with an optional track, run actions "
+         "(play a VFX or a Sequence) at given ticks, capture the game "
          "view at captureAt ticks, record positions of trackObjects every 30 ticks, and return captures, positions and "
          "log warnings and errors; the user's editor is untouched and the user approves starting the process. The "
          "other actions run Play in the user's editor (it takes over the game view and needs the scene saved), so use "
@@ -208,6 +209,13 @@ const std::vector<AgentTool>& AgentTools() {
                   {{"type", "array"},
                    {"items", {{"type", "integer"}}},
                    {"description", "run/background: object ids whose positions are recorded every 30 ticks"}}},
+                 {"actions",
+                  {{"type", "array"},
+                   {"items", {{"type", "object"}}},
+                   {"description",
+                    "run/background: up to 64 {tick, operation, parameters}; operation is vfx.spawn, vfx.clear, "
+                    "sequence.play or sequence.stop"}}},
+                 {"perf", {{"type", "object"}, {"description", "run/background: {from, to} tick range to time"}}},
                  {"pauseAfter", {{"type", "boolean"}}},
                  {"stop", {{"type", "boolean"}, {"description", "input: stop the current track"}}},
                  {"quality",

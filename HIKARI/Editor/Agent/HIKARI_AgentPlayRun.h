@@ -32,6 +32,16 @@ struct AgentPlayRun {
     size_t nextCapture = 0;
     uint64_t pendingCaptureId = 0;
     uint32_t pendingCaptureTick = 0;
+    // actions：到 tick（開始からの tick）で実行する编辑器操作。tick の昇順（同じ tick は依頼の順）。
+    struct Action {
+        size_t index = 0; // 依頼の actions の何番目か（結果と problems で示す）
+        uint32_t tick = 0;
+        std::string operation{};
+        nlohmann::json parameters = nlohmann::json::object();
+    };
+    std::vector<Action> actions{};
+    size_t nextAction = 0;
+    nlohmann::json actionResults = nlohmann::json::array();
     bool pauseAfter = true;
     // 開始時の固定歩長の完了数。
     uint64_t startTick = 0;

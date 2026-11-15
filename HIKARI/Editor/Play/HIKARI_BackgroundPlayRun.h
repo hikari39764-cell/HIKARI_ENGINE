@@ -33,7 +33,7 @@ public:
         std::string moduleSource{};
         std::string sceneGuid{};
         const SceneDocument* scene = nullptr;
-        // 確かめ済みの play.run の引数（ticks、track / path、captureAt、trackObjects）。
+        // 確かめ済みの play.run の引数（ticks、track / path、captureAt、trackObjects、actions、perf）。
         nlohmann::json run = nlohmann::json::object();
         // false なら軽い画質で走らせる（AGENT::HeadlessRuntimeSettings）。
         bool projectQuality = false;

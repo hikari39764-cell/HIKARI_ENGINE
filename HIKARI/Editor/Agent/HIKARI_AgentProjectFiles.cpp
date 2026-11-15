@@ -149,7 +149,8 @@ std::string MakeAgentsGuide(const AgentProjectFileInputs& inputs, const std::str
 - 撤回自己的修改：`scene.undo`。修改的结果里 `undo.label` 是这次积下的撤销步；撤销栈和用户共用，`hikari_state` 的
   `scene.undoLabel` 不是你的修改时不要撤。
 - 测玩法：`play.background`（`ticks`，每秒 60；`track` 或 `path` 输入轨道；`captureAt` 截游戏画面的 tick；
-  `trackObjects` 每 30 tick 记录这些物体的世界位置，用来证明东西移动到了哪里——游戏摄像机拍不到的地方也能确认）。
+  `trackObjects` 每 30 tick 记录这些物体的世界位置，用来证明东西移动到了哪里——游戏摄像机拍不到的地方也能确认；
+  `actions` 到指定 tick 执行 `vfx.spawn`、`vfx.clear`、`sequence.play`、`sequence.stop`，不用改场景就能看特效和演出）。
   默认用轻量画质（1280×720，降低 GI 和体积效果），截图要和正式画面一致时加 `"quality": "project"`。后台运行只带上
   当前场景未保存的修改；其他资产（材质、VFX、镜头等）从磁盘读，改过的要先保存（保存要用户批准）。
 - 只在用户要求时用：`hikari_capture`（用户当前的画面）、`hikari_play` 的 start / run 等和 `play.run`（在编辑器里 Play，

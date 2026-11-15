@@ -10,7 +10,7 @@ namespace HIKARI::AGENT_CLI {
 
 struct HeadlessRunOptions {
     std::filesystem::path projectRoot{};
-    // play.run の引数（ticks、track、captureAt、trackObjects）。
+    // play.run の引数（ticks、track、captureAt、trackObjects、actions、perf）。
     nlohmann::json run = nlohmann::json::object();
     bool projectQuality = false;
     bool allowMissingModule = false;
