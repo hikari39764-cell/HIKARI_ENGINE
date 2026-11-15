@@ -340,7 +340,9 @@ EDITOR::EditorOperationResult ReadAgentPlayRun(const nlohmann::json& parameters,
             if (capture.camera && capture.FrameTick() >= run.perfFrom && previousFrame < run.perfTo)
                 return EDITOR::OperationFailure(
                     "INVALID_PERF_RANGE",
-                    "perf measures the game camera; move custom-camera captures outside the perf range.");
+                    "perf measures the game camera, but a custom-camera capture holds the view from the frame after the "
+                    "previous capture until its own tick; keep those frames out of the perf range, for example by adding "
+                    "a {tick, camera: \"game\"} capture right after perf ends.");
             previousFrame = capture.FrameTick();
         }
     }

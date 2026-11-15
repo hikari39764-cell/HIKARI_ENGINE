@@ -56,7 +56,11 @@ std::optional<Camera3D> ResolveViewCameraOverride(const ViewCameraOverride& valu
         return std::nullopt;
     const float fovYRadians =
         value.fovDegrees > 0.0f ? value.fovDegrees * std::numbers::pi_v<float> / 180.0f : gameCamera.GetFovYRad();
-    return MakeViewpointCamera(eye, look, fovYRadians, aspect);
+    Camera3D camera = MakeViewpointCamera(eye, look, fovYRadians, aspect);
+    // 近・遠はゲームの相机に合わせる（機位までの距離で決めると、同じ tick のゲーム画面にある遠景が切れる）。
+    if (!gameCamera.IsOrthographic())
+        camera.SetPerspective(fovYRadians, aspect, gameCamera.GetNearZ(), gameCamera.GetFarZ());
+    return camera;
 }
 
 } // namespace HIKARI::CAMERA

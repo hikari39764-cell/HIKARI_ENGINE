@@ -442,13 +442,14 @@ void DocumentSceneBase::Render() {
     int captureW = 0;
     int captureH = 0;
     POST::PostSystem::GetSceneCaptureSize(captureW, captureH);
+    bool aspectChanged = false;
     if (captureW > 0 && captureH > 0) {
         const float aspect = static_cast<float>(captureW) / static_cast<float>(captureH);
-        const bool projectionChanged = std::abs(state_->camera.editorCamera.GetAspect() - aspect) > 1.0e-5f;
+        aspectChanged = std::abs(state_->camera.editorCamera.GetAspect() - aspect) > 1.0e-5f;
         state_->camera.editorCamera.SetAspect(aspect);
         state_->camera.resolvedFrame.camera = state_->camera.editorCamera;
         state_->camera.resolvedFrame.projectionChanged =
-            state_->camera.resolvedFrame.projectionChanged || projectionChanged;
+            state_->camera.resolvedFrame.projectionChanged || aspectChanged;
         state_->camera.resolvedFrame.valid = true;
     }
 
@@ -476,6 +477,11 @@ void DocumentSceneBase::Render() {
             viewFrame.camera = std::move(*camera);
             viewFrame.sourceCameraObjectId = 0;
             viewFrame.continuousCameraSource = false;
+            // ゲームの相机の切り替え・画角の跳びは指定機位の履歴に関係ない。切るのは下の revision の比較だけで、
+            // 投影の変化は画面の縦横比と、画角をゲームの相机に合わせている時のその跳びだけ。
+            viewFrame.cameraCut = false;
+            viewFrame.projectionChanged =
+                aspectChanged || (request.fovDegrees <= 0.0f && state_->camera.resolvedFrame.projectionChanged);
             viewOverridden = true;
         }
     }
