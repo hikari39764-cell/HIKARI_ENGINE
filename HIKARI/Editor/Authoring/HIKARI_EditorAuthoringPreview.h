@@ -34,7 +34,8 @@ public:
     EditorOperationResult Start(const std::filesystem::path& libraryRoot, nlohmann::json metadata);
     void Tick(bool documentReady, nlohmann::json diagnostics = nlohmann::json::object());
     void Fail(std::string error) { error_ = std::move(error); }
-    EditorOperationResult Poll();
+    // keepView：撮れた後も視点の要求を残す（続けて同じ視点へ次の要求を出す連続撮影用）。残した視点は Cancel で片づける。
+    EditorOperationResult Poll(bool keepView = false);
     void Cancel();
     bool IsPending() const noexcept { return pending_; }
     RENDER3D::RenderViewId ViewId() const noexcept { return viewId_; }
@@ -61,6 +62,10 @@ public:
     virtual EditorOperationResult Start(DocumentSceneBase& scene, const nlohmann::json& parameters) = 0;
     // 撮影が終わって結果が読まれるまで、毎フレーム呼ばれる。
     virtual void Tick(DocumentSceneBase& scene) { (void)scene; }
+    // 編集器の一フレームの画面と操作（智能体の操作を含む）の前後。世界へ一時的に書くプレビューは、書いたものを
+    // BeginUiFrame で戻し、次のフレームの更新と描画のためだけに EndUiFrame で書く（画面と操作に見せない）。
+    virtual void BeginUiFrame() {}
+    virtual void EndUiFrame(DocumentSceneBase& scene) { (void)scene; }
     virtual EditorOperationResult Poll() = 0;
     virtual void Cancel() = 0;
     virtual bool IsPending() const noexcept = 0;

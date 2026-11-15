@@ -181,6 +181,16 @@ void EditorAuthoringSessionHost::Tick(uint64_t frameIndex, float deltaSeconds) {
     }
 }
 
+void EditorAuthoringSessionHost::BeginUiFrame() {
+    for (auto& [id, session] : sessions_)
+        session.backend->BeginUiFrame();
+}
+
+void EditorAuthoringSessionHost::EndUiFrame() {
+    for (auto& [id, session] : sessions_)
+        session.backend->EndUiFrame();
+}
+
 void EditorAuthoringSessionHost::Reset() {
     FlushRecovery();
     for (const auto& [workspace, id] : visibleSessions_) {

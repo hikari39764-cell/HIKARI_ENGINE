@@ -574,6 +574,9 @@ void DocumentSceneEditorController::Draw(DocumentSceneBase& scene, EDITOR::Edito
         qualitySchedule_->Apply(TIME::GetFrameContext().frameIndex);
     if (inputScript_)
         inputScript_->Apply(TIME::GetFrameContext().frameIndex);
+    // 会話が前のフレームの末尾（EndUiFrame）で世界へ書いたもの（電影機の後台プレビューの物体姿勢）は、智能体の操作と
+    // 画面が読む前に戻す。次の書き込みは Draw の末尾。
+    authoringSessions_.BeginUiFrame();
     agentHost_.PumpActions();
     ApplyKeptPlayResults(scene);
     TickAgentPlayRun();
@@ -740,6 +743,8 @@ void DocumentSceneEditorController::Draw(DocumentSceneBase& scene, EDITOR::Edito
         const float margin = ImGui::GetStyle().WindowPadding.x;
         EDITOR::DrawFrameStatsOverlay({viewport->Pos.x + viewport->Size.x - margin, viewport->Pos.y}, {1.0f, 0.0f});
     }
+    // 画面と操作が済んだ。次のフレームの更新と描画のためだけに世界へ書くものは、ここで書く（毎フレームこの行を通ること）。
+    authoringSessions_.EndUiFrame();
 }
 
 void DocumentSceneEditorController::UpdatePlayWindowOverlay(const EDITOR::EditorPlaySession& playSession) {

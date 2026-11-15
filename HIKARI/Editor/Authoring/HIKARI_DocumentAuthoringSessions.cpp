@@ -114,12 +114,21 @@ public:
         if constexpr (requires(Controller& controller) { controller.TickBackgroundTasks(); })
             controller_.TickBackgroundTasks();
         if (preview_ && preview_->IsPending()) {
-            // 場面が替わったら、撮影の途中のプレビューを畳む（物体を書いていたら、世界が同じ時に限って元へ戻す）。
+            // 場面が替わったら、撮影の途中のプレビューを畳む（物体を書いていたら、場面が同じ時に限って元へ戻す）。
             if (auto* scene = scene_(); scene != nullptr && scene == captureScene_)
                 preview_->Tick(*scene);
             else
                 preview_->Cancel();
         }
+    }
+    void BeginUiFrame() override {
+        if (preview_)
+            preview_->BeginUiFrame();
+    }
+    void EndUiFrame() override {
+        // 場面が替わっていたら、Tick が次のフレームで畳む。ここでは書かない。
+        if (auto* scene = scene_(); preview_ && preview_->IsPending() && scene != nullptr && scene == captureScene_)
+            preview_->EndUiFrame(*scene);
     }
     EditorOperationResult Reveal() override {
         EditorWorkspaceOpenRequest request{};

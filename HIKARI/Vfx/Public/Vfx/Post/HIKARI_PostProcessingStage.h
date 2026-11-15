@@ -94,6 +94,8 @@ public:
     const SunGlareDebugStats& GetSunGlareDebugStats() const;
     const ActionScreenImpulseProvider::DebugState& GetActionScreenImpulseDebugState() const;
     const RENDER3D::COLOR::ExposureFrameState& GetExposureState() const;
+    // SetExposureSettings が最後に受けた露出補正（測光の状態 GetExposureState には、この補正が既に入っている）。
+    float GetExposureCompensationEv() const noexcept { return exposureSettings_.compensationEv; }
     // 測光を持たない用途（ツールのプレビュー）が、描画に使ったビューの露出を渡す。
     void SetExposureFrame(const RENDER3D::COLOR::ExposureFrameState& state) noexcept { exposureState_ = state; }
     const RENDER3D::COLOR::AutomaticExposureDebugState& GetAutomaticExposureDebugState() const;

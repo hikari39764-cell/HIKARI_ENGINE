@@ -25,6 +25,10 @@ public:
     virtual nlohmann::json Describe() const = 0;
     virtual std::any ControllerAddress() = 0;
     virtual void Tick(uint64_t, float) {}
+    // 編集器の一フレームの画面と操作（智能体の操作を含む）の前後。世界へ一時的に書くものは、BeginUiFrame で戻し、
+    // 次のフレームの更新と描画のためだけに EndUiFrame で書く（画面と操作からは見えない）。
+    virtual void BeginUiFrame() {}
+    virtual void EndUiFrame() {}
     virtual bool HasInteractiveEdit() const { return false; }
     virtual EditorOperationResult Preview(const nlohmann::json&) {
         return {false, "NO_VISUAL_PREVIEW",
@@ -58,6 +62,9 @@ public:
     void RegisterOperations(EditorOperationRegistry& registry);
     EditorOperationResult Execute(const std::string& action, const nlohmann::json& parameters);
     void Tick(uint64_t frameIndex, float deltaSeconds);
+    // 全会話へ転送する。BeginUiFrame は智能体の操作の前、EndUiFrame は画面を描き終えた後に呼ぶ。
+    void BeginUiFrame();
+    void EndUiFrame();
     void Reset();
     void SetRecoveryRoot(const std::filesystem::path& libraryRoot);
     void FlushRecovery();

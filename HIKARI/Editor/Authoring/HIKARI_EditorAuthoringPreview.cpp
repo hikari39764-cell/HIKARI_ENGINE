@@ -108,7 +108,7 @@ void EditorAuthoringPreview::Tick(bool documentReady, nlohmann::json diagnostics
             error_ = "The capture queue could not accept this preview.";
     }
 }
-EditorOperationResult EditorAuthoringPreview::Poll() {
+EditorOperationResult EditorAuthoringPreview::Poll(bool keepView) {
     if (!pending_)
         return {false, "NO_CAPTURE", "No capture is pending."};
     if (!error_.empty()) {
@@ -121,7 +121,8 @@ EditorOperationResult EditorAuthoringPreview::Poll() {
     if (result.ok && result.data.value("pending", false))
         return Pending();
     pending_ = false;
-    RENDER3D::EDITORVIEW::ClearRequest(viewId_);
+    if (!keepView)
+        RENDER3D::EDITORVIEW::ClearRequest(viewId_);
     if (!result.ok)
         return result;
     result.data.update(metadata_);

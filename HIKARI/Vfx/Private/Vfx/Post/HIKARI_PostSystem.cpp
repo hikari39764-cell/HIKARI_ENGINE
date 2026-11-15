@@ -202,6 +202,7 @@ const PostSystem::ActionScreenImpulseDebugState& PostSystem::GetActionScreenImpu
 const RENDER3D::COLOR::ExposureFrameState& PostSystem::GetExposureState() {
     return processingStage_.GetExposureState();
 }
+float PostSystem::GetExposureCompensationEv() { return processingStage_.GetExposureCompensationEv(); }
 const RENDER3D::COLOR::AutomaticExposureDebugState& PostSystem::GetAutomaticExposureDebugState() {
     return processingStage_.GetAutomaticExposureDebugState();
 }

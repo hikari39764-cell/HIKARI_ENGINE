@@ -897,10 +897,12 @@ bool RenderPending(const SceneEnvironment& environment, const LIGHTING::SceneLig
     }
     const SceneEnvironment& effectiveEnvironment = sequencedEnvironment ? *sequencedEnvironment : baseEnvironment;
     COLOR::ExposureFrameState viewExposure = ResolveViewExposureFrame(*selected, effectiveEnvironment);
-    if (sequencedEnvironment && viewExposure.mode == COLOR::ExposureMode::Automatic) {
-        // 自動露出は主ビューの測光を借りるので、演出の露出補正の差はここで掛ける（手動露出は補正込みで解かれる）。
+    if (viewExposure.mode == COLOR::ExposureMode::Automatic) {
+        // 自動露出は主ビューの測光を借りる。測光の状態には主ビューが今のフレームに使った露出補正（演出の補正を含む）が
+        // 既に入っているので、この視点が要る補正との差をここで掛ける（効果を持たない視点も、主ビューの演出で明暗が
+        // 動かないように）。手動露出は補正込みで解かれるので掛けない。
         viewExposure.exposure *=
-            std::exp2(sequencedEnvironment->exposure.compensationEv - baseEnvironment.exposure.compensationEv);
+            std::exp2(effectiveEnvironment.exposure.compensationEv - POST::PostSystem::GetExposureCompensationEv());
     }
     const COLOR::ScopedViewExposure viewExposureScope(viewExposure);
     const std::array<float, 4>& background = selected->request.backgroundColor;
