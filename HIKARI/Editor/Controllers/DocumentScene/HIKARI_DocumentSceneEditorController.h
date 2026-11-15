@@ -432,6 +432,11 @@ private:
     void DrawAgentPanel(DocumentSceneBase& scene);
     void StartAgentTurn(DocumentSceneBase& scene);
     void TickAgentPanel();
+    // このプロジェクトで「自動（無需批准）」を覚えているか（利用者設定。場面が無ければ false）。
+    bool IsAutoApproveRemembered() const;
+    // 覚えさせる・忘れさせる。人が画面で押した時だけ呼ぶ（操作表には出さない）。忘れる時は自動も切る。入れる時は
+    // 保存に成功した時だけ自動を入れる。保存に失敗したら false。
+    bool SetAutoApproveRemembered(bool remembered);
     void RecordAgentOperation(const std::string& action, const EDITOR::EditorOperationResult& result);
     EDITOR::AGENT::AgentPanelState agentPanel_{};
     EDITOR::EditorOperationResult ExecuteSceneObjectOperation(EDITOR::SceneObjectOperation operation,

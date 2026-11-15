@@ -1,5 +1,6 @@
 #include "Editor/Project/HIKARI_GameProjectEditorWorkspaceHost.h"
 #include "Editor/Controllers/DocumentScene/HIKARI_DocumentSceneEditorController.h"
+#include "Editor/Settings/HIKARI_EditorPreferences.h"
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Platform/HIKARI_EditorShellActions.h"
@@ -126,6 +127,21 @@ void DocumentSceneEditorController::DrawGlobalShell(DocumentSceneBase& scene) {
     contents.assistant = [&] { DrawAgentPanel(scene); };
     contents.settings = [&] {
         editorSettingsPanel_.DrawContents(context_, [&] {
+            // このプロジェクトで自動（無需批准）を覚える。人がここで押した時だけ変わる（操作表には無い）。
+            // 场景（項目根）が無い間は出さない。
+            if (aiOperationScene_ != nullptr) {
+                bool remembered = IsAutoApproveRemembered();
+                if (ImGui::Checkbox(TEXT::Localize("settings.aiBridge.rememberAutoApprove").c_str(), &remembered))
+                    SetAutoApproveRemembered(remembered);
+                if (!EditorPreferencesError().empty()) {
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{1.0f, 0.45f, 0.35f, 1.0f});
+                    ImGui::TextWrapped("%s", EditorPreferencesError().c_str());
+                    ImGui::PopStyleColor();
+                }
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                ImGui::TextWrapped("%s", TEXT::Localize("settings.aiBridge.rememberAutoApproveHint").c_str());
+                ImGui::PopStyleColor();
+            }
             if (ImGui::Button(TEXT::Localize("settings.aiBridge.writeAgentFiles").c_str()))
                 agentFilesMessage_ = operationRegistry_.Execute("project.agent_files.write").message;
             if (!agentFilesMessage_.empty())

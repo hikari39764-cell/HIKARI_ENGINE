@@ -61,9 +61,10 @@ public:
     void SetExecutor(Executor executor);
     // 主线程で、待っている操作の前に引く。無ければ承認の要る操作を含め何も実行しない。
     void SetPermissionResolver(PermissionResolver resolver);
-    // 自動（無需批准）：承認の要る操作も人を待たずに通す（実行は活動の記録と日志に残る）。人だけが切り替える
-    // （面板か起動引数 --agent-auto-approve）。どの操作からも切り替えられず、文件にも保存しない。访问模式と
-    // 引擎目录の禁止はそのまま効く。入れた時に待っている承認は通す。
+    // 自動（無需批准）：承認の要る操作も人を待たずに通す（実行は活動の記録と日志に残る）。自動は人だけが切り替える
+    // （面板、设置の「この项目で記憶」、起動引数 --agent-auto-approve）。どの操作からも切り替えられない。
+    // 記憶は利用者設定（项目の外）にあり、智能体からは書けない。访问模式と引擎目录の禁止はそのまま効く。
+    // 入れた時に待っている承認は通す。
     void SetAutoApprove(bool enabled);
     bool AutoApprove() const noexcept { return autoApprove_.load(); }
     // 人が操作している間は、読むだけでない操作を次のフレームへ回す（人の編集と一つの撤销に混ざらないように）。

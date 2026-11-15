@@ -5,6 +5,7 @@
 #include "Core/Text/HIKARI_Trim.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Editor/Agent/HIKARI_AgentProjectFiles.h"
+#include "Editor/Settings/HIKARI_EditorPreferences.h"
 #include "Scene/Document/HIKARI_DocumentSceneBase.h"
 
 #include <algorithm>
@@ -524,6 +525,22 @@ void DocumentSceneEditorController::RecordAgentOperation(const std::string& acti
             TEXT::Localize(agentHost_.AutoApprove() ? "agent.feedPrefixAuto" : "agent.feedPrefix") + action;
 }
 
+bool DocumentSceneEditorController::IsAutoApproveRemembered() const {
+    return aiOperationScene_ != nullptr &&
+           EDITOR::IsAutoApproveRemembered(EDITOR::GetEditorPreferences(),
+                                           aiOperationScene_->GetAssetDatabase().GetProjectRoot());
+}
+
+bool DocumentSceneEditorController::SetAutoApproveRemembered(bool remembered) {
+    if (aiOperationScene_ == nullptr)
+        return false;
+    const bool saved = EDITOR::SaveEditorPreferences(EDITOR::WithAutoApproveRemembered(
+        EDITOR::GetEditorPreferences(), aiOperationScene_->GetAssetDatabase().GetProjectRoot(), remembered));
+    // 覚えさせるのに保存できなかった時は入れない（画面の勾选が戻るのに自動だけ残るのを避ける）。
+    agentHost_.SetAutoApprove(remembered && saved);
+    return saved;
+}
+
 void DocumentSceneEditorController::DrawAgentPanel(DocumentSceneBase& scene) {
     EDITOR::AGENT::AgentPanelState& panel = agentPanel_;
     const std::filesystem::path agentRuns = scene.GetAssetDatabase().GetLibraryRoot() / "EditorAI" / "AgentRuns";
@@ -618,13 +635,25 @@ void DocumentSceneEditorController::DrawAgentPanel(DocumentSceneBase& scene) {
     ImGui::EndDisabled();
     WrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
                 TEXT::Localize(mode == AgentAccessMode::DevelopProject ? "agent.mode.develop" : "agent.mode.content"));
-    // 自動（無需批准）は人だけが入れる（どの操作からも切り替えられず、文件にも保存しない）。入れている間は目立たせる。
+    // 自動（無需批准）は人だけが入れる（どの操作からも切り替えられない）。入れている間は目立たせる。ここの勾选は
+    // この一回の運行だけ。项目への記憶は设置の AI 本地桥で入れる。覚えている間にここで切る時は記憶も外す
+    // （次に開いた時にまた入るのは人の意図と逆）。
     bool autoApprove = agentHost_.AutoApprove();
-    if (ImGui::Checkbox(TEXT::Localize("agent.autoApprove").c_str(), &autoApprove))
-        agentHost_.SetAutoApprove(autoApprove);
-    if (autoApprove)
+    const bool remembered = IsAutoApproveRemembered();
+    if (ImGui::Checkbox(TEXT::Localize("agent.autoApprove").c_str(), &autoApprove)) {
+        if (!autoApprove && remembered)
+            SetAutoApproveRemembered(false);
+        else
+            agentHost_.SetAutoApprove(autoApprove);
+    }
+    if (autoApprove) {
         WrappedText({1.0f, 0.62f, 0.3f, 1.0f}, TEXT::Localize("agent.autoApproveOn"));
-    else if (ImGui::IsItemHovered())
+        if (remembered) {
+            WrappedText({1.0f, 0.62f, 0.3f, 1.0f}, TEXT::Localize("agent.autoApproveRemembered"));
+            if (ImGui::SmallButton(TEXT::Localize("agent.autoApproveForget").c_str()))
+                SetAutoApproveRemembered(false);
+        }
+    } else if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", TEXT::Localize("agent.autoApproveHint").c_str());
     if (panel.session.Running() && ImGui::CollapsingHeader(TEXT::Localize("agent.usage.title").c_str()))
         DrawUsage(panel.session);

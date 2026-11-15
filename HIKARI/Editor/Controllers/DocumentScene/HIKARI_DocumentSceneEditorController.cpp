@@ -463,6 +463,12 @@ void DocumentSceneEditorController::Draw(DocumentSceneBase& scene, EDITOR::Edito
         authoringSessions_.Reset();
         authoringProjectRoot_ = projectRoot;
         authoringSessions_.SetRecoveryRoot(scene.GetAssetDatabase().GetLibraryRoot());
+        // 利用者設定（项目の外）が覚えているプロジェクトは、開いた時から自動（無需批准）。ここでは切らない
+        // （起動引数や人が面板で入れた分はそのまま）。
+        if (IsAutoApproveRemembered() && !agentHost_.AutoApprove()) {
+            agentHost_.SetAutoApprove(true);
+            HIKARI_LOG_INFO("[Agent] Auto-approve is on: remembered for this project in Settings > AI local bridge.");
+        }
     }
     if (aiSceneCaptureTicket_ && (aiSceneCaptureIdentity_ != scene.GetSceneId() + "|" + scene.GetScenePath() ||
                                   aiSceneCaptureRevision_ != scene.GetSceneDocumentRevision()))

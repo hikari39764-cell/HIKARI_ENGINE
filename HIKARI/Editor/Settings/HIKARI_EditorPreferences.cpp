@@ -1,5 +1,7 @@
 #include "Editor/Settings/HIKARI_EditorPreferences.h"
 #include "Core/HIKARI_Logger.h"
+#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_UtfPath.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include <Windows.h>
 #include <ShlObj.h>
@@ -9,12 +11,22 @@
 
 namespace HIKARI::EDITOR {
 namespace {
+// 覚えられる项目の数。溢れたら古い方から捨てる。
+constexpr size_t kMaximumAutoApproveProjects = 64u;
+
 EditorPreferences Normalize(EditorPreferences value) {
     if (static_cast<unsigned>(value.language) >= 3)
         value.language = TEXT::Language::English;
     value.uiScale = std::isfinite(value.uiScale) ? std::clamp(value.uiScale, 0.8f, 1.75f) : 1.0f;
     value.sidebarWidth = std::isfinite(value.sidebarWidth) ? std::clamp(value.sidebarWidth, 260.0f, 680.0f) : 340.0f;
     value.logCapacity = std::clamp(value.logCapacity, 200, 20000);
+    std::vector<std::string> projects;
+    for (std::string& project : value.autoApproveProjects)
+        if (!project.empty() && std::find(projects.begin(), projects.end(), project) == projects.end())
+            projects.push_back(std::move(project));
+    if (projects.size() > kMaximumAutoApproveProjects)
+        projects.erase(projects.begin(), projects.end() - static_cast<std::ptrdiff_t>(kMaximumAutoApproveProjects));
+    value.autoApproveProjects = std::move(projects);
     return value;
 }
 void Apply(const EditorPreferences& value) {
@@ -55,6 +67,11 @@ EditorPreferencesStore::EditorPreferencesStore(std::filesystem::path directory) 
             value_.navigationLabels = source_.value("navigationLabels", false);
             value_.highContrast = source_.value("highContrast", false);
             value_.logCapacity = source_.value("logCapacity", 4000);
+            const auto projects = source_.value("autoApproveProjects", nlohmann::json::array());
+            if (projects.is_array())
+                for (const auto& project : projects)
+                    if (project.is_string())
+                        value_.autoApproveProjects.push_back(project.get<std::string>());
         }
     } catch (const std::exception& e) {
         error_ = e.what();
@@ -75,6 +92,34 @@ std::filesystem::path EditorUserSettingsDirectory() {
 }
 const EditorPreferences& GetEditorPreferences() { return Store().Get(); }
 const std::string& EditorPreferencesError() { return Store().Error(); }
+std::string AutoApproveProjectKey(const std::filesystem::path& projectRoot) {
+    if (projectRoot.empty())
+        return {};
+    std::error_code error;
+    auto path = std::filesystem::weakly_canonical(projectRoot, error);
+    if (error)
+        path = std::filesystem::absolute(projectRoot, error);
+    std::string key = TEXT::ToLowerAsciiCopy(TEXT::PathToUtf8(path.lexically_normal()));
+    while (!key.empty() && key.back() == '/')
+        key.pop_back();
+    return key;
+}
+bool IsAutoApproveRemembered(const EditorPreferences& preferences, const std::filesystem::path& projectRoot) {
+    const std::string key = AutoApproveProjectKey(projectRoot);
+    return !key.empty() && std::find(preferences.autoApproveProjects.begin(), preferences.autoApproveProjects.end(),
+                                     key) != preferences.autoApproveProjects.end();
+}
+EditorPreferences WithAutoApproveRemembered(EditorPreferences preferences, const std::filesystem::path& projectRoot,
+                                            bool remembered) {
+    const std::string key = AutoApproveProjectKey(projectRoot);
+    if (key.empty())
+        return preferences;
+    auto& projects = preferences.autoApproveProjects;
+    std::erase(projects, key);
+    if (remembered)
+        projects.push_back(key);
+    return preferences;
+}
 bool SaveEditorPreferences(const EditorPreferences& preferences) {
     if (!Store().Save(preferences))
         return false;
@@ -107,6 +152,7 @@ bool EditorPreferencesStore::Save(const EditorPreferences& preferences) {
         data["navigationLabels"] = candidate.navigationLabels;
         data["highContrast"] = candidate.highContrast;
         data["logCapacity"] = candidate.logCapacity;
+        data["autoApproveProjects"] = candidate.autoApproveProjects;
         const auto target = directory_ / "preferences.json";
         temporary = target;
         temporary += L".tmp." + std::to_wstring(GetCurrentProcessId());

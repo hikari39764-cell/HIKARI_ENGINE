@@ -203,7 +203,9 @@ EDITOR::EditorOperationResult DocumentSceneEditorController::DescribeEditorState
     state["agent"] = {
         {"accessMode", std::string(TEXT::EnumToName(EDITOR::AGENT::kAgentAccessModeNames, agentHost_.AccessMode()))},
         {"pendingApprovals", agentHost_.PendingApprovals().size()},
-        {"autoApprove", agentHost_.AutoApprove()}};
+        {"autoApprove", agentHost_.AutoApprove()},
+        // 利用者設定が「このプロジェクトは開くたびに自動」と覚えているか（読むだけ。変えるのは人の設定画面）。
+        {"autoApproveRemembered", IsAutoApproveRemembered()}};
     DocumentSceneBase* scene = aiOperationScene_;
     if (scene == nullptr) {
         state["scene"] = nullptr;
