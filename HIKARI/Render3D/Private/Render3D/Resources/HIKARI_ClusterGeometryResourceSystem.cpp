@@ -14,6 +14,7 @@
 #include "RenderContracts/Geometry/HIKARI_HcmeshFormat.h"
 #include "Core/HIKARI_Logger.h"
 #include "Core/Numeric/HIKARI_IntegerConversion.h"
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
 #include "Gfx/HIKARI_DXCheck.h"
 #include "Gfx/HIKARI_DescriptorHeapLayout.h"
 #include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
@@ -66,14 +67,6 @@ struct ClusterGeometryUploadBuffer {
     Microsoft::WRL::ComPtr<ID3D12Resource> upload{};
     UINT64 byteSize = 0;
 };
-
-uint64_t NextMemorySourceRevision(ClusterGeometryResourceSystemState& state) noexcept {
-    const uint64_t revision = state.nextMemorySourceRevision++;
-    if (state.nextMemorySourceRevision == 0) {
-        state.nextMemorySourceRevision = 1;
-    }
-    return revision != 0 ? revision : state.nextMemorySourceRevision++;
-}
 
 bool EnterOwnerThread(ClusterGeometryResourceSystemState& state) noexcept {
     const uint32_t current = GetCurrentThreadId();
@@ -423,7 +416,7 @@ void RegisterClusterGeometryPackedSource(const std::string& path, CLUSTER::Clust
     }
     ClusterGeometryMemorySource source{};
     source.packed = std::move(packed);
-    source.revision = NextMemorySourceRevision(state);
+    source.revision = NUMERIC::TakeNonZero(state.nextMemorySourceRevision);
     state.memorySourcesBySourceKey[sourceKey] = std::move(source);
 
     const auto record = state.recordsBySourceKey.find(sourceKey);

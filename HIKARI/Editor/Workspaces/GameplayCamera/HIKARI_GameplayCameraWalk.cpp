@@ -11,6 +11,7 @@
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Views/Director/HIKARI_DirectorViewInternal.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 #include "Editor/Workspaces/LookDev/HIKARI_LookDevPlacement.h"
 #include "Scene/Camera/HIKARI_CameraVolume.h"
 #include "Scene/HIKARI_CameraDirector.h"
@@ -183,7 +184,7 @@ void GameplayCameraWalk::DrawOverlay(ImDrawList& draw, const World& world, const
         return;
     const ImVec2 origin{rect.x, rect.y}, size{rect.width, rect.height};
     const auto project = [&](const MATH::Vec3& point, ImVec2& out) {
-        return DIRECTOR_VIEW::ProjectWorldToViewport(view, point, origin, size, out);
+        return ProjectWorldToViewport(view, point, origin, size, out);
     };
     draw.PushClipRect(origin, {rect.x + rect.width, rect.y + rect.height}, true);
     const auto polyline = [&](const auto& samples, auto pick, ImU32 color, float thickness) {

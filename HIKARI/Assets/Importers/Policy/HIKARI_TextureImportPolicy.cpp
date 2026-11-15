@@ -10,10 +10,6 @@ namespace HIKARI::ASSETS::IMPORT_POLICY {
 
 namespace {
 
-bool EndsWith(std::string_view text, std::string_view suffix) noexcept {
-    return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
-}
-
 TextureImportSettings GuessTextureImportSettings(const std::filesystem::path& sourcePath) {
     TextureImportSettings settings{};
     settings.dimension = TextureAssetDimension::Texture2D;
@@ -22,14 +18,14 @@ TextureImportSettings GuessTextureImportSettings(const std::filesystem::path& so
     const std::string key = TEXT::ToLowerAsciiCopy(sourcePath.stem().string());
     const std::string extension = TEXT::ToLowerAsciiCopy(sourcePath.extension().string());
 
-    if (key.find("normal") != std::string::npos || key.find("_nrm") != std::string::npos || EndsWith(key, "_n")) {
+    if (key.find("normal") != std::string::npos || key.find("_nrm") != std::string::npos || key.ends_with("_n")) {
         settings.usage = TextureUsage::Normal;
         settings.colorSpace = TextureAssetColorSpace::Linear;
         settings.compression = TextureCompression::BC7;
         settings.mipPolicy = TextureMipPolicy::Generate;
     } else if (key.find("basecolor") != std::string::npos || key.find("base_color") != std::string::npos ||
                key.find("albedo") != std::string::npos || key.find("diffuse") != std::string::npos ||
-               key.find("_color") != std::string::npos || EndsWith(key, " color")) {
+               key.find("_color") != std::string::npos || key.ends_with(" color")) {
         settings.usage = TextureUsage::BaseColor;
         settings.colorSpace = TextureAssetColorSpace::Srgb;
         settings.compression = TextureCompression::BC7;

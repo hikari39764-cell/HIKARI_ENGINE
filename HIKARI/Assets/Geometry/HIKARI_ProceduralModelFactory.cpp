@@ -1,4 +1,5 @@
 #include "Assets/Geometry/HIKARI_ProceduralModelFactory.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 
 #include <algorithm>
 #include <array>
@@ -35,7 +36,7 @@ using ProceduralModelKey = ProceduralMeshSettings;
 struct KeyHasher {
     size_t operator()(const ProceduralModelKey& key) const noexcept {
         size_t seed = static_cast<size_t>(key.kind);
-        const auto mix = [&seed](size_t value) { seed ^= value + 0x9e3779b9 + (seed << 6) + (seed >> 2); };
+        const auto mix = [&seed](size_t value) { seed = HASH::Combine(seed, value); };
         mix(std::hash<float>{}(key.width));
         mix(std::hash<float>{}(key.height));
         mix(std::hash<float>{}(key.depth));

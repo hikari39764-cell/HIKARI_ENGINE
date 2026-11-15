@@ -1,4 +1,5 @@
 #include "Render3D/Vfx/Internal/HIKARI_ParticleMaterialResolver.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 
 #include <algorithm>
 #include <functional>
@@ -25,15 +26,12 @@ MATERIAL::GpuMaterialSourceKey BuildParticleMaterialSourceKey(const Material* ma
     const std::string_view resource = !IsCustomParticleMaterial(render.materialMode)
                                           ? std::string_view(render.colorTextureAssetGuid)
                                           : std::string_view(render.materialAssetGuid);
-    const auto combine = [](uint64_t seed, uint64_t value) {
-        return seed ^ (value + 0x9e3779b97f4a7c15ull + (seed << 6u) + (seed >> 2u));
-    };
     key.stableMaterialKey =
-        material ? combine(std::hash<std::string_view>{}(resource), reinterpret_cast<uintptr_t>(material))
+        material ? HASH::Combine(std::hash<std::string_view>{}(resource), reinterpret_cast<uintptr_t>(material))
                  : (rejected ? 2u : 1u);
     // スロット同一性はstableMaterialKeyで決まる。動的な値だけインスタンス専有にする。
     if (!render.animatedParameters.empty())
-        key.stableMaterialKey = combine(key.stableMaterialKey, instanceIdentity);
+        key.stableMaterialKey = HASH::Combine(key.stableMaterialKey, instanceIdentity);
     key.modelIdentity = sourceIdentity;
     key.materialRevision = material ? material->GetRevision() : 0u;
     return key;

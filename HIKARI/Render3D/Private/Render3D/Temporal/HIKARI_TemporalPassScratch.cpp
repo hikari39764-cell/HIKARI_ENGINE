@@ -1,4 +1,5 @@
 #include "Render3D/Temporal/Internal/HIKARI_TemporalPassScratch.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 
 #include <algorithm>
 #include <limits>
@@ -128,14 +129,13 @@ void ReleaseGeometrySlot(TemporalResourceState& state, TemporalGeometryUploadSlo
 
 size_t TemporalGeometryHistoryKeyHash::operator()(const TemporalGeometryHistoryKey& key) const noexcept {
     size_t hash = static_cast<size_t>(key.objectId);
-    hash ^= static_cast<size_t>(key.objectLifetimeGeneration) + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
-    hash ^= static_cast<size_t>(key.vertexBufferAddress) + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
-    hash ^= static_cast<size_t>(key.indexBufferAddress) + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
-    hash ^= static_cast<size_t>(key.sourceSurfaceInstanceIndex) + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
-    hash ^= static_cast<size_t>(key.startIndex) + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
-    hash ^= static_cast<size_t>(key.indexCount) + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
-    hash ^= static_cast<size_t>(static_cast<uint32_t>(key.baseVertex)) + 0x9e3779b97f4a7c15ull + (hash << 6u) +
-            (hash >> 2u);
+    hash = HASH::Combine(hash, static_cast<size_t>(key.objectLifetimeGeneration));
+    hash = HASH::Combine(hash, static_cast<size_t>(key.vertexBufferAddress));
+    hash = HASH::Combine(hash, static_cast<size_t>(key.indexBufferAddress));
+    hash = HASH::Combine(hash, static_cast<size_t>(key.sourceSurfaceInstanceIndex));
+    hash = HASH::Combine(hash, static_cast<size_t>(key.startIndex));
+    hash = HASH::Combine(hash, static_cast<size_t>(key.indexCount));
+    hash = HASH::Combine(hash, static_cast<size_t>(static_cast<uint32_t>(key.baseVertex)));
     return hash;
 }
 

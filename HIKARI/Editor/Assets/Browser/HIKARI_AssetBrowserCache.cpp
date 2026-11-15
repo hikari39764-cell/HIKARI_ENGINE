@@ -1,4 +1,5 @@
 #include "Editor/Assets/Browser/HIKARI_AssetBrowserCache.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 
 #include <algorithm>
 #include <utility>
@@ -68,9 +69,7 @@ int AssetBrowserStatisticsCache::Count(AssetType type) const noexcept {
 namespace {
 size_t UsageDocumentFingerprint(const SceneDocument& document) {
     size_t fingerprint = document.objects.size();
-    const auto append = [&](size_t value) {
-        fingerprint ^= value + 0x9e3779b9u + (fingerprint << 6u) + (fingerprint >> 2u);
-    };
+    const auto append = [&](size_t value) { fingerprint = HASH::Combine(fingerprint, value); };
     const std::hash<std::string> stringHash;
     const std::hash<nlohmann::json> propertyHash;
     append(stringHash(document.environment.profileId));

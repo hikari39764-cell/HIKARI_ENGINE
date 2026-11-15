@@ -171,10 +171,6 @@ static_assert(
     }(),
     "Importer semantics must match AssetImporterKind ordering");
 
-bool EndsWith(std::string_view text, std::string_view suffix) noexcept {
-    return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
-}
-
 bool IsSkyDirectoryPath(const std::filesystem::path& path) {
     for (const std::filesystem::path& part : path) {
         const std::string name = TEXT::ToLowerAsciiCopy(TEXT::PathToUtf8(part));
@@ -200,7 +196,7 @@ bool IsModelExtension(std::string_view extension) noexcept {
 }
 
 bool IsScenePath(const std::string& lowerPath, const std::string& lowerFilename, std::string_view extension) noexcept {
-    return extension == ".hscene" || EndsWith(lowerFilename, ".scene.json") ||
+    return extension == ".hscene" || lowerFilename.ends_with(".scene.json") ||
            (extension == ".json" && lowerPath.find("assets/scenes/") != std::string::npos);
 }
 
@@ -310,7 +306,7 @@ const AssetImporterSemantics* ResolveAssetSourceSemantics(const std::filesystem:
         kind = AssetImporterKind::AnimationStateMachine;
     } else if (extension == ".hdialogue") {
         kind = AssetImporterKind::Dialogue;
-    } else if (EndsWith(genericPath, ".material.json")) {
+    } else if (genericPath.ends_with(".material.json")) {
         kind = AssetImporterKind::Material;
     } else if (extension == ".hmodelmaterial") {
         kind = AssetImporterKind::ModelMaterialBinding;

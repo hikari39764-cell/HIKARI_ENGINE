@@ -3,6 +3,7 @@
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Views/Director/HIKARI_DirectorViewInternal.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
 #include "Scene/Components/Lighting/HIKARI_LightComponent.h"
 #include "Scene/Document/HIKARI_DocumentSceneBase.h"
@@ -391,8 +392,7 @@ bool CinematicsWorkspaceController::DrawObjectTrackGizmo(DocumentSceneBase& scen
             SEQUENCER::ObjectTrackSample sample;
             SEQUENCER::SampleObjectTrack(*track, first + (last - first) * i / 64.0f, sample);
             ImVec2 screen;
-            const bool valid = DIRECTOR_VIEW::ProjectWorldToViewport(observer, worldPoint(sample.position), origin,
-                                                                     size, screen);
+            const bool valid = ProjectWorldToViewport(observer, worldPoint(sample.position), origin, size, screen);
             if (valid && previousValid)
                 draw->AddLine(previous, screen, IM_COL32(236, 196, 128, 200), 1.5f);
             previous = screen;
@@ -400,8 +400,7 @@ bool CinematicsWorkspaceController::DrawObjectTrackGizmo(DocumentSceneBase& scen
         }
         for (size_t i = 0; i < track->keys.size(); ++i) {
             ImVec2 screen;
-            if (DIRECTOR_VIEW::ProjectWorldToViewport(observer, worldPoint(track->keys[i].position), origin, size,
-                                                      screen)) {
+            if (ProjectWorldToViewport(observer, worldPoint(track->keys[i].position), origin, size, screen)) {
                 const bool chosen = selectedObjectKey_ == static_cast<int>(i);
                 const float r = chosen ? 5.0f : 3.5f;
                 draw->AddQuadFilled({screen.x, screen.y - r}, {screen.x + r, screen.y}, {screen.x, screen.y + r},

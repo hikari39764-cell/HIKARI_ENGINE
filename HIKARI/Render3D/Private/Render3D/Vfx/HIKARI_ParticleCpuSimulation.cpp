@@ -1,4 +1,5 @@
 #include "Render3D/Vfx/HIKARI_ParticleCpuSimulation.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 #include "Core/Math/HIKARI_ScalarMath.h"
 
 #include <algorithm>
@@ -546,9 +547,9 @@ size_t ParticleCpuSimulation::GetAliveParticleCount(ParticleEmitterInstanceKey k
 
 size_t ParticleCpuSimulation::KeyHash::operator()(const ParticleEmitterInstanceKey& key) const noexcept {
     uint64_t hash = key.playbackNamespace;
-    hash ^= static_cast<uint64_t>(key.playbackSlot) + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
-    hash ^= static_cast<uint64_t>(key.playbackGeneration) + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
-    hash ^= static_cast<uint64_t>(key.emitterIndex) + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
+    hash = HASH::Combine(hash, key.playbackSlot);
+    hash = HASH::Combine(hash, key.playbackGeneration);
+    hash = HASH::Combine(hash, key.emitterIndex);
     return static_cast<size_t>(hash);
 }
 

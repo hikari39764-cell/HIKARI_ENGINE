@@ -80,10 +80,6 @@ std::string FirstSentence(std::string_view summary) {
     return text;
 }
 
-bool StartsWith(std::string_view text, std::string_view prefix) {
-    return text.size() >= prefix.size() && text.substr(0, prefix.size()) == prefix;
-}
-
 void ReplaceText(ImGuiInputTextCallbackData& data, std::string_view text) {
     data.DeleteChars(0, data.BufTextLen);
     data.InsertChars(0, text.data(), text.data() + text.size());
@@ -285,14 +281,14 @@ void ConsoleTool::AppendHelp(EditorToolContext& context, std::string_view prefix
         size_t shown = 0;
         if (service != nullptr) {
             for (const RUNTIME::DebugCommand& command : service->Commands()) {
-                if (!StartsWith(command.name, prefix))
+                if (!command.name.starts_with(prefix))
                     continue;
                 Append(LineKind::Plain, command.usage + "  - " + command.summary);
                 ++shown;
             }
         }
         for (const EditorOperationDefinition* operation : operations) {
-            if (!StartsWith(operation->id, prefix))
+            if (!operation->id.starts_with(prefix))
                 continue;
             Append(LineKind::Plain, operation->id + "  - " + FirstSentence(operation->summary));
             ++shown;

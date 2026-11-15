@@ -7,6 +7,7 @@
 
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
 #include "Editor/Views/HIKARI_EditorViewportGeometry.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 #include "Render3D/Core/HIKARI_Camera3D.h"
 #include "Render3D/Runtime/HIKARI_SceneRenderCache.h"
 #include "Scene/HIKARI_RenderSubmissionSystem.h"
@@ -51,12 +52,12 @@ MATH::Vec3 ShapeExtent(const ProceduralMeshSettings& shape) {
 
 bool ProjectLookDevPoint(const Camera3D& camera, const LookDevView& view, const MATH::Vec3& point,
                          MATH::Vec2& screen) noexcept {
-    const MATH::Vec4 clip = camera.GetViewProj().TransformPoint({point.x, point.y, point.z, 1.0f});
-    if (clip.w <= 1.0e-4f) {
+    ImVec2 projected{};
+    if (!ProjectWorldToViewport(camera, point, {view.x, view.y}, {view.width, view.height}, projected,
+                                {.minimumW = 1.0e-4f, .requireDepthRange = false})) {
         return false;
     }
-    screen = {view.x + (clip.x / clip.w * 0.5f + 0.5f) * view.width,
-              view.y + (-clip.y / clip.w * 0.5f + 0.5f) * view.height};
+    screen = {projected.x, projected.y};
     return true;
 }
 

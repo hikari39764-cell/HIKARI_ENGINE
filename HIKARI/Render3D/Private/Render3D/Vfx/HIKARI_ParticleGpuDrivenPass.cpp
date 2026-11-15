@@ -1,4 +1,5 @@
 #include "Render3D/Vfx/HIKARI_ParticleGpuDrivenPass.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 #include "Gfx/HIKARI_UploadTraffic.h"
 #include "Core/Numeric/HIKARI_NonZero.h"
 #include "Render3D/Vfx/HIKARI_ParticleCapacity.h"
@@ -52,16 +53,16 @@ using INTERNAL::ResolvedParticleMaterial;
 
 inline constexpr uint32_t kThreadGroupSize = kParticleAllocationGranularity;
 
+uint64_t HashEmitterKey(const ParticleEmitterInstanceKey& key) noexcept {
+    uint64_t value = key.playbackNamespace;
+    value = HASH::Combine(value, key.playbackSlot);
+    value = HASH::Combine(value, key.playbackGeneration);
+    return HASH::Combine(value, key.emitterIndex);
+}
+
 struct ParticleEmitterInstanceKeyHasher {
     size_t operator()(const ParticleEmitterInstanceKey& key) const noexcept {
-        size_t value = static_cast<size_t>(key.playbackNamespace);
-        const auto mix = [&](uint64_t next) {
-            value ^= static_cast<size_t>(next) + 0x9e3779b97f4a7c15ull + (value << 6u) + (value >> 2u);
-        };
-        mix(key.playbackSlot);
-        mix(key.playbackGeneration);
-        mix(key.emitterIndex);
-        return value;
+        return static_cast<size_t>(HashEmitterKey(key));
     }
 };
 
@@ -108,17 +109,6 @@ uint32_t AlignParticleCount(uint32_t value) noexcept {
 }
 
 uint32_t DispatchGroupCount(uint32_t value) noexcept { return (value + kThreadGroupSize - 1u) / kThreadGroupSize; }
-
-uint64_t HashCombine(uint64_t seed, uint64_t value) noexcept {
-    return seed ^ (value + 0x9e3779b97f4a7c15ull + (seed << 6u) + (seed >> 2u));
-}
-
-uint64_t HashEmitterKey(const ParticleEmitterInstanceKey& key) noexcept {
-    uint64_t value = key.playbackNamespace;
-    value = HashCombine(value, key.playbackSlot);
-    value = HashCombine(value, key.playbackGeneration);
-    return HashCombine(value, key.emitterIndex);
-}
 
 // 形状（ジオメトリ）段が読む per-draw パラメータを組み立てる唯一の実装。
 GpuParticleShapeState BuildShapeState(const ParticleEmitterRenderParameters& render) {
@@ -874,36 +864,37 @@ struct ParticleGpuDrivenPass::Impl {
             stats.simulationAcceptedToken = input.GetDeliveryToken();
         }
         if (source->assetRegistry != nullptr) {
-            materialVersion = HashCombine(materialVersion, source->assetRegistry->GetInstanceId());
-            materialVersion = HashCombine(materialVersion, source->assetRegistry->GetRevision());
+            materialVersion = HASH::Combine(materialVersion, source->assetRegistry->GetInstanceId());
+            materialVersion = HASH::Combine(materialVersion, source->assetRegistry->GetRevision());
         }
         for (uint32_t index = 0u; index < static_cast<uint32_t>(drawItems.size()); ++index) {
             DrawItem& item = drawItems[index];
-            materialVersion = HashCombine(materialVersion, std::hash<std::string>{}(item.render.effectMaterialKey));
+            materialVersion = HASH::Combine(materialVersion, std::hash<std::string>{}(item.render.effectMaterialKey));
             for (const auto& value : item.render.animatedParameters) {
                 const uint32_t bits = std::bit_cast<uint32_t>(value.value);
-                materialVersion = HashCombine(materialVersion, value.slot);
-                materialVersion = HashCombine(materialVersion, bits);
+                materialVersion = HASH::Combine(materialVersion, value.slot);
+                materialVersion = HASH::Combine(materialVersion, bits);
             }
             item.drawIndex = index;
-            layoutVersion = HashCombine(layoutVersion, static_cast<uint32_t>(item.render.shape));
-            layoutVersion = HashCombine(layoutVersion, item.render.ribbonSegmentCount);
-            layoutVersion = HashCombine(layoutVersion, item.render.ringSegmentCount);
-            layoutVersion = HashCombine(layoutVersion, !item.render.spatialEffects.empty());
-            layoutVersion = HashCombine(layoutVersion, HashEmitterKey(item.key));
-            layoutVersion = HashCombine(layoutVersion, item.particleOffset);
-            layoutVersion = HashCombine(layoutVersion, item.particleCapacity);
-            materialVersion = HashCombine(materialVersion, static_cast<uint64_t>(item.render.materialMode));
+            layoutVersion = HASH::Combine(layoutVersion, static_cast<uint32_t>(item.render.shape));
+            layoutVersion = HASH::Combine(layoutVersion, item.render.ribbonSegmentCount);
+            layoutVersion = HASH::Combine(layoutVersion, item.render.ringSegmentCount);
+            layoutVersion = HASH::Combine(layoutVersion, !item.render.spatialEffects.empty());
+            layoutVersion = HASH::Combine(layoutVersion, HashEmitterKey(item.key));
+            layoutVersion = HASH::Combine(layoutVersion, item.particleOffset);
+            layoutVersion = HASH::Combine(layoutVersion, item.particleCapacity);
+            materialVersion = HASH::Combine(materialVersion, static_cast<uint64_t>(item.render.materialMode));
             const std::string_view renderResourceGuid = !IsCustomParticleMaterial(item.render.materialMode)
                                                             ? std::string_view(item.render.colorTextureAssetGuid)
                                                             : std::string_view(item.render.materialAssetGuid);
-            materialVersion = HashCombine(materialVersion, std::hash<std::string_view>{}(renderResourceGuid));
-            materialVersion = HashCombine(materialVersion, reinterpret_cast<uintptr_t>(item.resolvedMaterial.material));
-            materialVersion = HashCombine(materialVersion, item.resolvedMaterial.material != nullptr
-                                                               ? item.resolvedMaterial.material->GetRevision()
-                                                               : (item.resolvedMaterial.rejected ? 2u : 1u));
+            materialVersion = HASH::Combine(materialVersion, std::hash<std::string_view>{}(renderResourceGuid));
+            materialVersion =
+                HASH::Combine(materialVersion, reinterpret_cast<uintptr_t>(item.resolvedMaterial.material));
+            materialVersion = HASH::Combine(materialVersion, item.resolvedMaterial.material != nullptr
+                                                                 ? item.resolvedMaterial.material->GetRevision()
+                                                                 : (item.resolvedMaterial.rejected ? 2u : 1u));
         }
-        materialVersion = HashCombine(materialVersion, materialSyncRetryVersion);
+        materialVersion = HASH::Combine(materialVersion, materialSyncRetryVersion);
         if (!SyncMaterials(*source, registry, layoutVersion, materialVersion)) {
             ++stats.materialFailures;
             inputAccepted = false;
@@ -913,13 +904,13 @@ struct ParticleGpuDrivenPass::Impl {
             for (uint32_t index = 0u; index < static_cast<uint32_t>(drawItems.size()); ++index) {
                 DrawItem& item = drawItems[index];
                 item.drawIndex = index;
-                layoutVersion = HashCombine(layoutVersion, static_cast<uint32_t>(item.render.shape));
-                layoutVersion = HashCombine(layoutVersion, item.render.ribbonSegmentCount);
-                layoutVersion = HashCombine(layoutVersion, item.render.ringSegmentCount);
-                layoutVersion = HashCombine(layoutVersion, !item.render.spatialEffects.empty());
-                layoutVersion = HashCombine(layoutVersion, HashEmitterKey(item.key));
-                layoutVersion = HashCombine(layoutVersion, item.particleOffset);
-                layoutVersion = HashCombine(layoutVersion, item.particleCapacity);
+                layoutVersion = HASH::Combine(layoutVersion, static_cast<uint32_t>(item.render.shape));
+                layoutVersion = HASH::Combine(layoutVersion, item.render.ribbonSegmentCount);
+                layoutVersion = HASH::Combine(layoutVersion, item.render.ringSegmentCount);
+                layoutVersion = HASH::Combine(layoutVersion, !item.render.spatialEffects.empty());
+                layoutVersion = HASH::Combine(layoutVersion, HashEmitterKey(item.key));
+                layoutVersion = HASH::Combine(layoutVersion, item.particleOffset);
+                layoutVersion = HASH::Combine(layoutVersion, item.particleCapacity);
             }
         }
         const bool compactDrawItems =

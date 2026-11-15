@@ -1,4 +1,5 @@
 #include "Render3D/Lighting/HIKARI_LightmapRuntime.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -21,9 +22,7 @@ struct LightmapRuntimeState {
     struct SurfaceKeyHash {
         size_t operator()(const SurfaceKey& key) const noexcept {
             size_t hash = std::hash<uint64_t>{}(key.objectId);
-            const auto combine = [&hash](uint32_t value) {
-                hash ^= std::hash<uint32_t>{}(value) + 0x9e3779b9u + (hash << 6u) + (hash >> 2u);
-            };
+            const auto combine = [&hash](uint32_t value) { hash = HASH::Combine(hash, std::hash<uint32_t>{}(value)); };
             combine(key.nodeIndex);
             combine(key.meshIndex);
             combine(key.primitiveIndex);

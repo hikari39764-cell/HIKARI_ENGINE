@@ -1,5 +1,6 @@
 #include "Core/Text/HIKARI_AsciiCase.h"
 #include "Core/Text/HIKARI_Localization.h"
+#include "Core/Text/HIKARI_Trim.h"
 #include "Editor/Assets/Browser/HIKARI_AssetBrowserPanel.h"
 
 #include <algorithm>
@@ -77,12 +78,7 @@ std::string SanitizeFileToken(const std::string& raw, const std::string& fallbac
         }
     }
 
-    while (!out.empty() && std::isspace(static_cast<unsigned char>(out.front())) != 0) {
-        out.erase(out.begin());
-    }
-    while (!out.empty() && std::isspace(static_cast<unsigned char>(out.back())) != 0) {
-        out.pop_back();
-    }
+    out = TEXT::TrimCopy(out);
     return out.empty() ? fallback : out;
 }
 

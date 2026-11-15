@@ -4,6 +4,7 @@
 #include <mutex>
 #include <thread>
 
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
 #include "Render3D/Surface/HIKARI_SceneSurfaceSet.h"
 
 namespace HIKARI::RENDER3D::SURFACE {
@@ -32,14 +33,6 @@ bool CheckOwnerThread(RegistryState& state, bool assignIfNeeded) noexcept {
         state.ownerThread = current;
     }
     return state.ownerThread != std::thread::id{} && state.ownerThread == current;
-}
-
-uint64_t AllocateGeneration(RegistryState& state) noexcept {
-    uint64_t generation = state.nextGeneration++;
-    if (generation == 0u) {
-        generation = state.nextGeneration++;
-    }
-    return generation;
 }
 
 RegistrySlot* FindSlot(RegistryState& state, RenderFrameSurfaceReceipt receipt) noexcept {
@@ -95,7 +88,7 @@ bool BeginRenderFrameSurfaces(RenderFrameToken frame, uint64_t deviceGeneration,
         return false;
     }
 
-    const RenderFrameSurfaceReceipt receipt{frame, deviceGeneration, AllocateGeneration(state)};
+    const RenderFrameSurfaceReceipt receipt{frame, deviceGeneration, NUMERIC::TakeNonZero(state.nextGeneration)};
     selected->surfaces.Reset(frame, deviceGeneration);
     selected->receipt = receipt;
     selected->active = true;

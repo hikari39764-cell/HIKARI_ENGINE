@@ -1,6 +1,7 @@
 #include "Gfx/HIKARI_Dx12Core.h"
 #include "Gfx/HIKARI_GpuCompletion.h"
 #include <DirectXTex.h>
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
 #include "Core/Presentation/HIKARI_LogicalDisplayDefaults.h"
 
 #include <d3d12.h>
@@ -30,14 +31,6 @@ namespace HIKARI::GFX {
 
 namespace {
 std::atomic<uint64_t> gNextDeviceGeneration{1u};
-
-uint64_t AllocateDeviceGeneration() noexcept {
-    uint64_t generation = gNextDeviceGeneration.fetch_add(1u, std::memory_order_relaxed);
-    if (generation == 0u) {
-        generation = gNextDeviceGeneration.fetch_add(1u, std::memory_order_relaxed);
-    }
-    return generation;
-}
 
 // バックバッファに対するレターボックスの位置とサイズを計算する。座標とサイズはバックバッファに対するピクセル単位。
 struct LetterboxRect {
@@ -183,7 +176,7 @@ bool Dx12Core::Initialize(HWND hwnd, int w, int h, bool enableDebugLayer, const 
         return false;
     }
     HIKARI_LOG_D3D12("Compatible adapter selected.");
-    deviceGeneration_ = AllocateDeviceGeneration();
+    deviceGeneration_ = NUMERIC::AllocateNonZero(gNextDeviceGeneration);
     ConfigureD3D12InfoQueue(device_.Get());
     SetD3D12Name(device_.Get(), L"HIKARI D3D12 Device");
     HIKARI_LOG_D3D12("Device created.");

@@ -1,33 +1,17 @@
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Text/HIKARI_OutMessage.h"
 
-#include <atomic>
-#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <fstream>
 #include <utility>
 
 #include "Core/IO/HIKARI_FileReplacementTransaction.h"
+#include "Core/IO/HIKARI_StagedFilePath.h"
 #include "Core/IO/HIKARI_NativeFilePath.h"
 
 namespace HIKARI::SERIALIZATION::JSON {
 namespace {
-
-std::filesystem::path MakeStagedPath(const std::filesystem::path& finalPath) {
-    static std::atomic_uint64_t sequence{0u};
-    const auto timestamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    std::filesystem::path stagedPath = finalPath;
-    stagedPath += std::filesystem::path(".hikari-json-" + std::to_string(timestamp) + "-" +
-                                        std::to_string(sequence.fetch_add(1u, std::memory_order_relaxed)))
-                      .native();
-    return stagedPath;
-}
-
-void RemoveStagedFile(const std::filesystem::path& path) noexcept {
-    std::error_code ignored{};
-    std::filesystem::remove(IO::NativeFilePath(path), ignored);
-}
 
 // 直列化した文書を、行き先と同じ場所の一時ファイルへ書く。WriteJsonFile と WriteJsonFileIfAbsent で共有する。
 bool StageJsonFile(const std::filesystem::path& path, const nlohmann::json& document,
@@ -54,7 +38,7 @@ bool StageJsonFile(const std::filesystem::path& path, const nlohmann::json& docu
         return false;
     }
 
-    const std::filesystem::path stagedPath = MakeStagedPath(path);
+    const std::filesystem::path stagedPath = IO::MakeStagedPath(path, "json");
     std::ofstream output(IO::NativeFilePath(stagedPath), std::ios::out | std::ios::trunc);
     if (!output.is_open()) {
         SetMessage(outMessage, "failed to open staged JSON file: " + stagedPath.generic_string());
@@ -64,7 +48,7 @@ bool StageJsonFile(const std::filesystem::path& path, const nlohmann::json& docu
     output << serializedDocument << '\n';
     output.close();
     if (output.fail()) {
-        RemoveStagedFile(stagedPath);
+        IO::RemoveStagedFile(stagedPath);
         SetMessage(outMessage, "failed while writing JSON file: " + path.generic_string());
         return false;
     }
@@ -119,7 +103,7 @@ bool WriteJsonFile(const std::filesystem::path& path, const nlohmann::json& docu
 
     std::string commitMessage{};
     if (!IO::CommitStagedFile(stagedPath, path, commitMessage)) {
-        RemoveStagedFile(stagedPath);
+        IO::RemoveStagedFile(stagedPath);
         SetMessage(outMessage, "failed to commit JSON file: " + commitMessage);
         return false;
     }
@@ -139,7 +123,7 @@ bool WriteJsonFileIfAbsent(const std::filesystem::path& path, const nlohmann::js
     std::string commitMessage{};
     const bool committed = IO::CommitStagedFileIfAbsent(stagedPath, path, outAlreadyExisted, commitMessage);
     if (!committed || outAlreadyExisted) {
-        RemoveStagedFile(stagedPath);
+        IO::RemoveStagedFile(stagedPath);
     }
     SetMessage(outMessage, committed ? std::string{} : "failed to create JSON file: " + commitMessage);
     return committed;

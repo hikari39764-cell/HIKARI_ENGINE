@@ -1,6 +1,7 @@
 #include "Editor/Agent/HIKARI_AgentBridge.h"
 
 #include "Editor/Agent/HIKARI_AgentConnection.h"
+#include "Core/Text/HIKARI_Trim.h"
 
 #include <algorithm>
 #include <array>
@@ -43,14 +44,6 @@ bool ConstantTimeEquals(std::string_view lhs, std::string_view rhs) noexcept {
     return difference == 0u;
 }
 
-std::string_view TrimView(std::string_view text) noexcept {
-    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())))
-        text.remove_prefix(1);
-    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
-        text.remove_suffix(1);
-    return text;
-}
-
 // ヘッダー名は大文字小文字を区別しない。
 std::optional<std::string_view> HeaderValue(std::string_view head, std::string_view name) {
     size_t cursor = head.find("\r\n");
@@ -62,7 +55,7 @@ std::optional<std::string_view> HeaderValue(std::string_view head, std::string_v
         if (colon == name.size() && std::equal(name.begin(), name.end(), line.begin(), [](char a, char b) {
                 return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
             })) {
-            return TrimView(line.substr(colon + 1u));
+            return TEXT::TrimView(line.substr(colon + 1u));
         }
         cursor = end;
     }

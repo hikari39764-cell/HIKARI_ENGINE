@@ -1,4 +1,5 @@
 #include "Scene/Vfx/HIKARI_VfxPlayerSystem.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 
 #include <algorithm>
 #include <memory>
@@ -193,7 +194,7 @@ void VfxPlayerSystem::RefreshActive(const VfxPlayerSlot& slot, const VFX::VfxBin
 
 size_t VfxPlayerSystem::SlotKeyHash::operator()(const SlotKey& key) const noexcept {
     uint64_t hash = key.owner.ToValue();
-    hash ^= key.slotId.value + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
+    hash = HASH::Combine(hash, key.slotId.value);
     return static_cast<size_t>(hash);
 }
 

@@ -1,4 +1,5 @@
 #include "Core/HIKARI_MathConfig.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 #include "Render3D/Core/MeshRenderer/Pipeline/HIKARI_MeshPipelineStore.h"
 
 #include <cstddef>
@@ -22,13 +23,13 @@ using Microsoft::WRL::ComPtr;
 size_t VariantKeyHasher::operator()(const MeshPipelineVariantQuery& variant) const noexcept {
     const auto& key = variant.material;
     size_t seed = std::hash<std::string>{}(key.shaderId);
-    seed ^= std::hash<std::string>{}(key.vertexShaderId) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-    seed ^= std::hash<std::string>{}(key.pixelShaderId) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-    seed ^= static_cast<size_t>(key.featureBits) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-    seed ^= static_cast<size_t>(key.composite) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-    seed ^= static_cast<size_t>(key.depthTest) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-    seed ^= static_cast<size_t>(key.depthWrite) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-    seed ^= static_cast<size_t>(key.doubleSided) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+    seed = HASH::Combine(seed, std::hash<std::string>{}(key.vertexShaderId));
+    seed = HASH::Combine(seed, std::hash<std::string>{}(key.pixelShaderId));
+    seed = HASH::Combine(seed, static_cast<size_t>(key.featureBits));
+    seed = HASH::Combine(seed, static_cast<size_t>(key.composite));
+    seed = HASH::Combine(seed, static_cast<size_t>(key.depthTest));
+    seed = HASH::Combine(seed, static_cast<size_t>(key.depthWrite));
+    seed = HASH::Combine(seed, static_cast<size_t>(key.doubleSided));
     return seed ^ (static_cast<size_t>(variant.reflectionCapture) << 1) ^
            (static_cast<size_t>(variant.subsurfaceCapture) << 2);
 }

@@ -33,10 +33,6 @@ struct ManifestFile final {
     std::string sha256{};
 };
 
-bool StartsWith(std::string_view value, std::string_view prefix) {
-    return value.size() >= prefix.size() && value.substr(0u, prefix.size()) == prefix;
-}
-
 bool RequireFile(const std::filesystem::path& packageRoot, const std::filesystem::path& relativePath,
                  std::string& outMessage) {
     std::error_code ec{};
@@ -54,9 +50,9 @@ bool IsForbiddenGamePackagePath(const std::filesystem::path& relativePath) {
     const std::string filename = TEXT::ToLowerAsciiCopy(TEXT::PathToUtf8(relativePath.filename()));
     const std::string extension = TEXT::ToLowerAsciiCopy(TEXT::PathToUtf8(relativePath.extension()));
 
-    if (StartsWith(path, "assets/") || StartsWith(path, "source/") || StartsWith(path, "gameproject/") ||
-        StartsWith(path, "content/assets/") || StartsWith(path, "content/projectsettings/assetmeta/") ||
-        StartsWith(path, "content/library/assetdatabase/") || StartsWith(path, "content/library/shadercache/")) {
+    if (path.starts_with("assets/") || path.starts_with("source/") || path.starts_with("gameproject/") ||
+        path.starts_with("content/assets/") || path.starts_with("content/projectsettings/assetmeta/") ||
+        path.starts_with("content/library/assetdatabase/") || path.starts_with("content/library/shadercache/")) {
         return true;
     }
 
@@ -64,10 +60,10 @@ bool IsForbiddenGamePackagePath(const std::filesystem::path& relativePath) {
         return true;
     }
 
-    const bool installedShaderHeader = extension == ".h" && StartsWith(path, "enginecontent/shaders/");
-    const bool runtimeAudioPayload = StartsWith(path, "content/runtimepayload/assets/audio/");
+    const bool installedShaderHeader = extension == ".h" && path.starts_with("enginecontent/shaders/");
+    const bool runtimeAudioPayload = path.starts_with("content/runtimepayload/assets/audio/");
     // 場面の隣の格子フォルダ（Main.cells）の .bin は実行時に読むデータ（実例の格子、モジュールが添えた瓦片）。
-    const bool sceneCellData = StartsWith(path, "content/runtimepayload/assets/") &&
+    const bool sceneCellData = path.starts_with("content/runtimepayload/assets/") &&
                                ASSETS::SEMANTICS::IsSceneCellDirectoryName(
                                    TEXT::ToLowerAsciiCopy(TEXT::PathToUtf8(relativePath.parent_path().filename())));
     if (extension == ".sln" || extension == ".bak" || extension == ".tmp" || extension == ".log" ||
@@ -86,7 +82,7 @@ bool IsForbiddenGamePackagePath(const std::filesystem::path& relativePath) {
     }
 
     if ((extension == ".png" || extension == ".jpg" || extension == ".jpeg") &&
-        !StartsWith(path, "content/runtimepayload/spine/")) {
+        !path.starts_with("content/runtimepayload/spine/")) {
         return true;
     }
     return false;

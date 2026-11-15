@@ -3,18 +3,12 @@
 #include <algorithm>
 #include <utility>
 
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
+
 namespace HIKARI::BINDING {
 namespace {
 std::atomic<uint64_t> gNextStoreInstanceId{1u};
 thread_local std::shared_ptr<const Snapshot> gCurrentSnapshot{};
-
-uint64_t AllocateStoreInstanceId() noexcept {
-    uint64_t id = gNextStoreInstanceId.fetch_add(1u, std::memory_order_relaxed);
-    if (id == 0u) {
-        id = gNextStoreInstanceId.fetch_add(1u, std::memory_order_relaxed);
-    }
-    return id;
-}
 
 bool IsWritableValue(const VariableDefinition& definition, const Value& value) noexcept {
     return IsValueCompatible(value, definition.defaultValue.type) && IsValueFinite(value) &&
@@ -22,7 +16,7 @@ bool IsWritableValue(const VariableDefinition& definition, const Value& value) n
 }
 } // namespace
 
-RuntimeBindingStore::RuntimeBindingStore() noexcept : instanceId_(AllocateStoreInstanceId()) {}
+RuntimeBindingStore::RuntimeBindingStore() noexcept : instanceId_(NUMERIC::AllocateNonZero(gNextStoreInstanceId)) {}
 
 const Value* Snapshot::Find(std::string_view id) const noexcept {
     const auto found = values.find(std::string(id));

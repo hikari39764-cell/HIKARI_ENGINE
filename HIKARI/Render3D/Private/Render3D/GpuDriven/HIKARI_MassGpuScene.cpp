@@ -1,4 +1,5 @@
 #include "Render3D/GpuDriven/HIKARI_MassGpuScene.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 
 #include <algorithm>
 #include <array>
@@ -17,9 +18,10 @@
 namespace HIKARI::RENDER3D::GPUDRIVEN {
 namespace {
 
+// 0 は未設定を表すので、混ぜた結果が 0 なら 1 にする。
 uint64_t HashCombine(uint64_t seed, uint64_t value) noexcept {
-    seed ^= value + 0x9e3779b97f4a7c15ull + (seed << 6u) + (seed >> 2u);
-    return seed != 0u ? seed : 1u;
+    const uint64_t combined = HASH::Combine(seed, value);
+    return combined != 0u ? combined : 1u;
 }
 
 uint64_t HashString(uint64_t seed, const std::string& value) noexcept {

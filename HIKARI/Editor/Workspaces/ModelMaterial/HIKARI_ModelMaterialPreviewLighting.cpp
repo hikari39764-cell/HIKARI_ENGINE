@@ -6,6 +6,7 @@
 #include <string>
 
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 
 #include "imgui.h"
 
@@ -14,18 +15,9 @@ namespace {
 
 bool ProjectPreviewPoint(const Camera3D& camera, const MATH::Vec3& point, const ImVec2& origin, const ImVec2& size,
                          ImVec2& outScreen) {
-    const MATH::Vec4 clip = camera.GetViewProj().TransformPoint({point.x, point.y, point.z, 1.0f});
-    if (clip.w <= 1.0e-5f) {
+    if (!ProjectWorldToViewport(camera, point, origin, size, outScreen)) {
         return false;
     }
-    const float inverseW = 1.0f / clip.w;
-    const float ndcX = clip.x * inverseW;
-    const float ndcY = clip.y * inverseW;
-    const float ndcZ = clip.z * inverseW;
-    if (ndcZ < 0.0f || ndcZ > 1.0f) {
-        return false;
-    }
-    outScreen = {origin.x + (ndcX * 0.5f + 0.5f) * size.x, origin.y + (-ndcY * 0.5f + 0.5f) * size.y};
     constexpr float kMarkerMargin = 18.0f;
     return outScreen.x >= origin.x + kMarkerMargin && outScreen.x <= origin.x + size.x - kMarkerMargin &&
            outScreen.y >= origin.y + kMarkerMargin && outScreen.y <= origin.y + size.y - kMarkerMargin;

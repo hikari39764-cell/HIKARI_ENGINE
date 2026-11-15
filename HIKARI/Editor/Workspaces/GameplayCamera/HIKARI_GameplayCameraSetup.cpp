@@ -4,6 +4,7 @@
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Views/Director/HIKARI_DirectorViewInternal.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 #include "Editor/Widgets/HIKARI_NumberField.h"
 #include "Editor/Workspaces/GameplayCamera/HIKARI_GameplayCameraWorkspaceController.h"
 #include "Scene/Camera/HIKARI_CameraVolume.h"
@@ -47,8 +48,8 @@ void DrawWorldBox(ImDrawList& draw, const Camera3D& camera, const EditorViewport
     for (int index = 0; index < 8; ++index) {
         const MATH::Vec4 point = world.TransformPoint(
             {index & 1 ? half.x : -half.x, index & 2 ? half.y : -half.y, index & 4 ? half.z : -half.z, 1.0f});
-        if (!DIRECTOR_VIEW::ProjectWorldToViewport(camera, {point.x, point.y, point.z}, {rect.x, rect.y},
-                                                   {rect.width, rect.height}, corners[static_cast<size_t>(index)])) {
+        if (!ProjectWorldToViewport(camera, {point.x, point.y, point.z}, {rect.x, rect.y}, {rect.width, rect.height},
+                                    corners[static_cast<size_t>(index)])) {
             return;
         }
     }
@@ -430,16 +431,15 @@ void GameplayCameraWorkspaceController::DrawZoneOverlay(DocumentSceneBase& scene
             DrawWorldBox(draw, camera, rect, object.GetTransform().GetWorldMatrix(), zone.GetHalfExtents(), color,
                          active || selected ? 2.0f : 1.2f);
             ImVec2 label{};
-            if (DIRECTOR_VIEW::ProjectWorldToViewport(camera, CAMERA::WorldPosition(object), {rect.x, rect.y},
-                                                      {rect.width, rect.height}, label)) {
+            if (ProjectWorldToViewport(camera, CAMERA::WorldPosition(object), {rect.x, rect.y},
+                                       {rect.width, rect.height}, label)) {
                 draw.AddText(label, color, object.GetName().c_str());
             }
         });
     // 選んだ機位の軌道の線と竞技场の中心。
     if (const CAMERA::GameplayCameraMode* mode = document_.Profile().FindMode(mode_)) {
         const auto project = [&](const MATH::Vec3& point, ImVec2& screen) {
-            return DIRECTOR_VIEW::ProjectWorldToViewport(camera, point, {rect.x, rect.y}, {rect.width, rect.height},
-                                                         screen);
+            return ProjectWorldToViewport(camera, point, {rect.x, rect.y}, {rect.width, rect.height}, screen);
         };
         ImVec2 a{}, b{};
         if (mode->mount == CAMERA::CameraMount::Rail && project(mode->railStart, a) && project(mode->railEnd, b)) {

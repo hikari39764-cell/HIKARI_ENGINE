@@ -2,6 +2,7 @@
 #include "Editor/Commands/HIKARI_EditorCommandRouter.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
 #include "Editor/Views/Director/HIKARI_DirectorViewInternal.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
 #include "Core/Text/HIKARI_Localization.h"
@@ -291,7 +292,7 @@ bool CinematicsWorkspaceController::DrawRailOverlay(DocumentSceneBase& scene, Ci
         return MATH::Vec3{v.x, v.y, v.z};
     };
     const auto project = [&](const MATH::Vec3& point, ImVec2& screen) {
-        return DIRECTOR_VIEW::ProjectWorldToViewport(observer, point, origin, size, screen);
+        return ProjectWorldToViewport(observer, point, origin, size, screen);
     };
     const ImU32 color = IM_COL32(255, 160, 90, 230);
     ImVec2 last;
@@ -349,7 +350,7 @@ bool CinematicsWorkspaceController::DrawShotOverlays(DocumentSceneBase& scene, C
     auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(origin, {origin.x + size.x, origin.y + size.y}, true);
     const auto project = [&](MATH::Vec3 point, ImVec2& screen) {
-        return DIRECTOR_VIEW::ProjectWorldToViewport(observer, point, origin, size, screen);
+        return ProjectWorldToViewport(observer, point, origin, size, screen);
     };
     const auto line = [&](MATH::Vec3 a, MATH::Vec3 b, ImU32 color) {
         ImVec2 pa, pb;

@@ -12,6 +12,7 @@
 
 #include "Core/HIKARI_Logger.h"
 #include "Core/Math/HIKARI_MathValidation.h"
+#include "Core/Numeric/HIKARI_NonZero.h"
 
 namespace HIKARI::EDITOR {
 
@@ -345,11 +346,7 @@ EditorOperationRegistrationResult EditorOperationRegistry::RegisterInternal(Edit
 }
 
 EditorOperationOwnerToken EditorOperationRegistry::CreateOwnerToken() noexcept {
-    ++nextOwnerToken_;
-    if (nextOwnerToken_ == 0u) {
-        ++nextOwnerToken_;
-    }
-    return nextOwnerToken_;
+    return NUMERIC::AdvanceNonZero(nextOwnerToken_);
 }
 
 EditorOperationRegistrationResult EditorOperationRegistry::RegisterOwned(EditorOperationDefinition definition,

@@ -1,6 +1,7 @@
 #include "Editor/Controllers/DocumentScene/HIKARI_DocumentSceneEditorViewportPresentation.h"
 
 #include "Core/Text/HIKARI_Localization.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 #include "Render3D/Lighting/HIKARI_SceneLightingRuntimeData.h"
 #include "Render3D/Reflection/HIKARI_ReflectionProbeRuntime.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
@@ -136,25 +137,11 @@ bool DrawRenderDebugViewCombo(const char* label, ViewportDebugViewState& debugVi
     return changed;
 }
 
-bool ProjectWorldToViewport(const Camera3D& camera, const MATH::Vec3& worldPosition, const ImVec2& viewportOrigin,
-                            const ImVec2& viewportSize, ImVec2& outScreenPosition) {
-    const MATH::Vec4 clip =
-        camera.GetViewProj().TransformPoint({worldPosition.x, worldPosition.y, worldPosition.z, 1.0f});
-    if (std::fabs(clip.w) <= 1.0e-5f) {
-        return false;
-    }
-
-    const float invW = 1.0f / clip.w;
-    const float ndcX = clip.x * invW;
-    const float ndcY = clip.y * invW;
-    const float ndcZ = clip.z * invW;
-    if (ndcZ < 0.0f || ndcZ > 1.0f) {
-        return false;
-    }
-
-    outScreenPosition.x = viewportOrigin.x + (ndcX * 0.5f + 0.5f) * viewportSize.x;
-    outScreenPosition.y = viewportOrigin.y + (-ndcY * 0.5f + 0.5f) * viewportSize.y;
-    return outScreenPosition.x >= viewportOrigin.x && outScreenPosition.x <= viewportOrigin.x + viewportSize.x &&
+// 視口の中に写る時だけ true。
+bool ProjectIntoViewport(const Camera3D& camera, const MATH::Vec3& worldPosition, const ImVec2& viewportOrigin,
+                         const ImVec2& viewportSize, ImVec2& outScreenPosition) {
+    return ProjectWorldToViewport(camera, worldPosition, viewportOrigin, viewportSize, outScreenPosition) &&
+           outScreenPosition.x >= viewportOrigin.x && outScreenPosition.x <= viewportOrigin.x + viewportSize.x &&
            outScreenPosition.y >= viewportOrigin.y && outScreenPosition.y <= viewportOrigin.y + viewportSize.y;
 }
 
@@ -209,7 +196,7 @@ void DrawCameraIcon(ImDrawList* drawList, const ImVec2& center, ImU32 color, flo
 MATH::Vec2 ProjectedDirection(const Camera3D& camera, const MATH::Vec3& position, const MATH::Vec3& forward,
                               const ImVec2& origin, const ImVec2& size, const ImVec2& screen) {
     ImVec2 tip{};
-    if (!ProjectWorldToViewport(camera, position + forward, origin, size, tip)) {
+    if (!ProjectIntoViewport(camera, position + forward, origin, size, tip)) {
         return {};
     }
     const float dx = tip.x - screen.x, dy = tip.y - screen.y, length = std::sqrt(dx * dx + dy * dy);
@@ -245,7 +232,7 @@ std::vector<ViewportObjectIcon> CollectObjectOverlayIcons(DocumentSceneBase& sce
         const MATH::Mat4 world = object->GetTransform().GetWorldMatrix();
         const MATH::Vec3 position{world.m[3][0], world.m[3][1], world.m[3][2]};
         ImVec2 screen{};
-        if (!ProjectWorldToViewport(camera, position, viewportOrigin, viewportSize, screen)) {
+        if (!ProjectIntoViewport(camera, position, viewportOrigin, viewportSize, screen)) {
             continue;
         }
         const MATH::Vec3 forward = MATH::Normalize({world.m[2][0], world.m[2][1], world.m[2][2]});

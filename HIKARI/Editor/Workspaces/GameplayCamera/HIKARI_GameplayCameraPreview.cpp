@@ -5,6 +5,7 @@
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Views/Director/HIKARI_DirectorViewInternal.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 #include "Editor/Workspaces/GameplayCamera/HIKARI_GameplayCameraWorkspaceController.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
 #include "Runtime/Presentation/HIKARI_FramePresentationService.h"
@@ -165,10 +166,10 @@ void GameplayCameraWorkspaceController::DrawViews(DocumentSceneBase& scene, Edit
             const auto& pose = shown->GameplayState().outputPose;
             ImVec2 eye, target;
             const auto& rect = result.viewport;
-            if (DIRECTOR_VIEW::ProjectWorldToViewport(observer_.GetViewCamera(), pose.eye, {rect.x, rect.y},
-                                                      {rect.width, rect.height}, eye) &&
-                DIRECTOR_VIEW::ProjectWorldToViewport(observer_.GetViewCamera(), pose.target, {rect.x, rect.y},
-                                                      {rect.width, rect.height}, target)) {
+            if (ProjectWorldToViewport(observer_.GetViewCamera(), pose.eye, {rect.x, rect.y}, {rect.width, rect.height},
+                                       eye) &&
+                ProjectWorldToViewport(observer_.GetViewCamera(), pose.target, {rect.x, rect.y},
+                                       {rect.width, rect.height}, target)) {
                 auto* draw = ImGui::GetWindowDrawList();
                 const auto color =
                     shown->Runtime().collisionLimited ? IM_COL32(255, 155, 85, 255) : IM_COL32(70, 210, 225, 255);

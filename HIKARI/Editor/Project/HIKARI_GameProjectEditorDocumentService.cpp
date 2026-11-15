@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -16,6 +15,7 @@
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
 #include "Core/IO/HIKARI_FileReplacementTransaction.h"
+#include "Core/IO/HIKARI_StagedFilePath.h"
 #include "Core/IO/HIKARI_NativeFilePath.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Editor/Documents/HIKARI_EditorSourceVersion.h"
@@ -55,20 +55,6 @@ EditorDocumentCode MapDataFileCode(PROJECT_DATA::ProjectDataFileCode code) noexc
     case PROJECT_DATA::ProjectDataFileCode::IoFailure: return EditorDocumentCode::IoFailure;
     }
     return EditorDocumentCode::InvalidPath;
-}
-
-std::filesystem::path MakeStagedPath(const std::filesystem::path& finalPath) {
-    static std::atomic<uint64_t> serial{1u};
-    const auto ticks = std::chrono::steady_clock::now().time_since_epoch().count();
-    std::filesystem::path staged = finalPath;
-    staged += L".hikari-project-document-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(ticks) +
-              L"-" + std::to_wstring(serial.fetch_add(1u, std::memory_order_relaxed));
-    return staged;
-}
-
-void RemoveStagedFile(const std::filesystem::path& path) noexcept {
-    std::error_code ignored{};
-    std::filesystem::remove(IO::NativeFilePath(path), ignored);
 }
 
 bool WriteStagedText(const std::filesystem::path& path, std::string_view text) {
@@ -494,19 +480,19 @@ EditorDocumentResult GameProjectEditorDocumentService::Save(EditorDocumentHandle
                           document);
     }
 
-    const std::filesystem::path stagedPath = MakeStagedPath(finalPath);
+    const std::filesystem::path stagedPath = IO::MakeStagedPath(finalPath, "project-document");
     if (!WriteStagedText(stagedPath, *document->current)) {
-        RemoveStagedFile(stagedPath);
+        IO::RemoveStagedFile(stagedPath);
         return MakeResult(EditorDocumentCode::IoFailure, document);
     }
     if (!document->sourceVersion.CanSave(conflictMessage)) {
-        RemoveStagedFile(stagedPath);
+        IO::RemoveStagedFile(stagedPath);
         return MakeResult(EditorDocumentCode::ExternalConflict, document);
     }
     const auto finalRevalidation =
         PROJECT_DATA::ResolveProjectDataFile(root, document->relativePath, finalPath, pathMessage);
     if (finalRevalidation != PROJECT_DATA::ProjectDataFileCode::Resolved || !SamePath(finalPath, document->path)) {
-        RemoveStagedFile(stagedPath);
+        IO::RemoveStagedFile(stagedPath);
         return MakeResult(finalRevalidation == PROJECT_DATA::ProjectDataFileCode::Resolved
                               ? EditorDocumentCode::InvalidPath
                               : MapDataFileCode(finalRevalidation),
@@ -515,7 +501,7 @@ EditorDocumentResult GameProjectEditorDocumentService::Save(EditorDocumentHandle
 
     std::string commitMessage{};
     if (!IO::CommitStagedFile(stagedPath, finalPath, commitMessage)) {
-        RemoveStagedFile(stagedPath);
+        IO::RemoveStagedFile(stagedPath);
         return MakeResult(EditorDocumentCode::IoFailure, document);
     }
     document->sourceVersion.Accept(finalPath);

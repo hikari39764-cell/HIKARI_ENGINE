@@ -2,6 +2,8 @@
 
 #include <atomic>
 
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
+
 namespace HIKARI::RENDER3D {
 namespace {
 
@@ -13,11 +15,7 @@ RenderFrameToken AllocateRenderFrameToken(uint64_t frameIndex, RenderViewId view
     if (viewId.value == 0u) {
         return {};
     }
-    uint64_t generation = 0u;
-    do {
-        generation = gNextRenderFrameGeneration.fetch_add(1u, std::memory_order_relaxed);
-    } while (generation == 0u);
-    return RenderFrameToken{frameIndex, viewId, generation};
+    return RenderFrameToken{frameIndex, viewId, NUMERIC::AllocateNonZero(gNextRenderFrameGeneration)};
 }
 
 } // namespace HIKARI::RENDER3D

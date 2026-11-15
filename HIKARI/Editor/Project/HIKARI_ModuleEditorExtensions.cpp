@@ -11,6 +11,7 @@
 #include "Editor/Project/HIKARI_GameProjectEditorModuleLibrary.h"
 #include "Editor/Project/HIKARI_GameProjectEditorWorkspaceUi.h"
 #include "Editor/Views/HIKARI_EditorViewportGeometry.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 #include "Platform/HIKARI_Win32Window.h"
 #include "Render3D/Core/HIKARI_Camera3D.h"
 #include "imgui.h"
@@ -80,14 +81,9 @@ public:
 private:
     int hintLines_ = 0;
     bool Project(const GameProjectFloat3& point, ImVec2& outScreen) const {
-        const MATH::Vec4 clip = viewProjection_.TransformPoint({point.x, point.y, point.z, 1.0f});
-        if (clip.w <= 1.0e-4f) {
-            return false;
-        }
-        const float inverseW = 1.0f / clip.w;
-        outScreen.x = viewport_.x + (clip.x * inverseW * 0.5f + 0.5f) * viewport_.width;
-        outScreen.y = viewport_.y + (1.0f - (clip.y * inverseW * 0.5f + 0.5f)) * viewport_.height;
-        return true;
+        return ProjectWorldToViewport(viewProjection_, {point.x, point.y, point.z}, {viewport_.x, viewport_.y},
+                                      {viewport_.width, viewport_.height}, outScreen,
+                                      {.minimumW = 1.0e-4f, .requireDepthRange = false});
     }
 
     MATH::Mat4 viewProjection_{};
