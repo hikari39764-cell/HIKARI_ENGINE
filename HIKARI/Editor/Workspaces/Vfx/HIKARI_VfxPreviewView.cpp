@@ -201,7 +201,7 @@ void VfxPreviewSession::SubmitPreviewRequest(EditorViewInstance& previewView, bo
     request.guideOverlay.axisLength = 1.25f;
     request.suppressSpatialLightingProviders = true;
     request.useDefaultSkyIbl = true;
-    request.backgroundColor = {previewBackdrop_, previewBackdrop_, previewBackdrop_, 1.0f};
+    request.backgroundColor = {previewBackdrop_[0], previewBackdrop_[1], previewBackdrop_[2], 1.0f};
     request.spatialAntiAliasing = true;
     RENDER3D::EDITORVIEW::SubmitRequest(request);
     cameraCutPending_ = false;
