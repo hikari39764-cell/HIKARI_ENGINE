@@ -10,6 +10,7 @@
 
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetRecord.h"
+#include "Assets/Vfx/HIKARI_VfxEnumNames.h"
 #include "Assets/Vfx/HIKARI_VfxPropertySchema.h"
 #include "Assets/Vfx/HIKARI_VfxLayerOrder.h"
 #include "Core/Text/HIKARI_Localization.h"
@@ -122,18 +123,10 @@ void VfxWorkspaceController::DrawHierarchyWindow(AssetDatabase& database) {
                 ImGui::OpenPopup("Add VFX Input");
             }
             if (ImGui::BeginPopup("Add VFX Input")) {
-                for (const VFX::VfxValueType type : {
-                         VFX::VfxValueType::Bool,
-                         VFX::VfxValueType::Int,
-                         VFX::VfxValueType::Float,
-                         VFX::VfxValueType::Float2,
-                         VFX::VfxValueType::Float3,
-                         VFX::VfxValueType::Float4,
-                         VFX::VfxValueType::Color,
-                     }) {
-                    if (ImGui::MenuItem(std::string(VFX::ToString(type)).c_str())) {
+                for (const TEXT::EnumName<VFX::VfxValueType>& entry : VFX::kVfxValueTypeNames) {
+                    if (ImGui::MenuItem(entry.name)) {
                         std::string id{};
-                        (void)AddInput(type, {}, {}, id, statusMessage_);
+                        (void)AddInput(entry.value, {}, {}, id, statusMessage_);
                     }
                 }
                 ImGui::EndPopup();

@@ -1,4 +1,5 @@
 #include "RenderContracts/Material/HIKARI_MaterialEffectStack.h"
+#include "Core/Math/HIKARI_MathValidation.h"
 #include <algorithm>
 #include <cmath>
 
@@ -18,23 +19,20 @@ std::span<const std::string_view> GetMaterialEffectMasks(MaterialEffectSpace spa
                                                                           : 0);
 }
 std::string_view ValidateMaterialEffect(const MaterialEffectStep& s) noexcept {
-    const auto finite = [](const MATH::Vec4& v) {
-        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w);
-    };
     if (GetMaterialEffectMasks(s.space).empty() ||
         (s.space == MaterialEffectSpace::Group3D && !SupportsSpatialMaterialEffect(s.kind)) ||
         size_t(s.mask) >= GetMaterialEffectMasks(s.space).size())
         return "Effect space requires a supported mapping and compatible mask";
-    if (MaterialEffectName(s.kind) == "Invalid" || !finite(s.parameters) || !finite(s.parameters2) ||
-        !finite(s.colorA) || !finite(s.colorB) || !finite(s.maskParameters) || !std::isfinite(s.mix) || s.mix < 0 ||
-        s.mix > 1 || s.maskParameters.z < 0 || s.maskParameters.z > 2 || s.maskParameters.w < 0 ||
-        s.maskParameters.w > 2)
+    if (MaterialEffectName(s.kind) == "Invalid" || !MATH::IsFinite(s.parameters) || !MATH::IsFinite(s.parameters2) ||
+        !MATH::IsFinite(s.colorA) || !MATH::IsFinite(s.colorB) || !MATH::IsFinite(s.maskParameters) ||
+        !std::isfinite(s.mix) || s.mix < 0 || s.mix > 1 || s.maskParameters.z < 0 || s.maskParameters.z > 2 ||
+        s.maskParameters.w < 0 || s.maskParameters.w > 2)
         return "Effect values must be finite and blend/mask values within range";
     if (size_t(s.textureTarget) >= GetMaterialEffectTextureTargets(s.kind).size())
         return "Texture target is not supported by this effect";
     if (s.colorStops.size() > kMaximumMaterialEffectColorStops ||
         std::any_of(s.colorStops.begin(), s.colorStops.end(), [&](const auto& stop) {
-            return !std::isfinite(stop.time) || stop.time < 0 || stop.time > 1 || !finite(stop.color);
+            return !std::isfinite(stop.time) || stop.time < 0 || stop.time > 1 || !MATH::IsFinite(stop.color);
         }))
         return "Gradient stops must be finite and within 0..1 and the stop limit";
     return {};

@@ -1,6 +1,7 @@
 #include "Editor/Controllers/DocumentScene/HIKARI_DocumentSceneEditorController.h"
 
 #include "Core/HIKARI_Logger.h"
+#include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Core/Text/HIKARI_Trim.h"
 #include "Core/Text/HIKARI_UtfPath.h"
@@ -55,9 +56,8 @@ std::string ClipTitle(const std::string& text) {
 void LoadConversations(EDITOR::AGENT::AgentPanelState& panel, const std::filesystem::path& file) {
     panel.conversations.clear();
     panel.conversationsFile = file;
-    std::ifstream input(file, std::ios::binary);
-    const nlohmann::json list = nlohmann::json::parse(input, nullptr, false);
-    if (!list.is_array())
+    nlohmann::json list;
+    if (!SERIALIZATION::JSON::ReadJsonFile(file, list) || !list.is_array())
         return;
     for (const nlohmann::json& entry : list) {
         if (!entry.is_object())
@@ -153,9 +153,8 @@ void ApplyRemembered(EDITOR::AGENT::AgentPanelState& panel) {
 
 void LoadPreferences(EDITOR::AGENT::AgentPanelState& panel, const std::filesystem::path& file) {
     panel.preferencesFile = file;
-    std::ifstream input(file, std::ios::binary);
-    const nlohmann::json value = nlohmann::json::parse(input, nullptr, false);
-    if (value.is_object()) {
+    nlohmann::json value;
+    if (SERIALIZATION::JSON::ReadJsonFile(file, value) && value.is_object()) {
         (void)TEXT::TryParseEnum(EDITOR::AGENT::kAgentKindNames, value.value("agent", std::string{}), panel.kind);
         for (const auto& entry : EDITOR::AGENT::kAgentKindNames) {
             const nlohmann::json settings = value.value(std::string(entry.name), nlohmann::json::object());

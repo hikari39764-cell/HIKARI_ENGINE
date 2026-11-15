@@ -264,73 +264,34 @@ inline bool FitScreenSurfaceUv(const MeshPrimitive& primitive, const float low[3
 // 同じ求め方で、各隅の UV には結び付けの UV 変換（切り出し・回転・反転）を材質と同じ式で掛ける。
 inline RENDER3D::ScreenCompositeWorldFrame CollectScreenComposites(World& world, SceneCaptureService& captures) {
     RENDER3D::ScreenCompositeWorldFrame frame{};
-    const auto* presentation = world.Services().Find<PresentationTransformService>();
-    const auto* activity = world.Services().Find<RuntimeObjectActivityService>();
-    for (const auto& binding : captures.Bindings()) {
-        if (!binding.applied || !binding.appliedTexture.IsValid() || !binding.ShouldCompositeAfterTemporal())
-            continue;
-        auto* object = world.FindObject(binding.modelObject);
-        auto* model = object ? object->GetComponent<ModelComponent>() : nullptr;
-        const auto* asset = model ? model->GetModelAsset() : nullptr;
-        if (!model || !model->IsVisible() || !asset ||
-            (activity && activity->Get(object->GetRuntimeHandle()) == GameProjectRuntimeActivity::SuspendedHidden))
-            continue;
-        Transform3D transform{};
-        if (!world.TryGetWorldTransform(object->GetRuntimeHandle(), transform))
-            continue;
-        auto worldMatrix = transform.GetWorldMatrix();
-        if (presentation)
-            (void)presentation->TryGetWorldMatrix(object->GetRuntimeHandle(), worldMatrix);
-        RuntimeTextureSlot slot{};
-        ApplyMaterialBindingUvTransform(binding, slot);
-        const float sine = std::sin(slot.uvRotation), cosine = std::cos(slot.uvRotation);
-        const MATH::Vec4 baseColor =
-            binding.appliedMaterial ? binding.appliedMaterial->GetBaseColor() : MATH::Vec4{1.0f, 1.0f, 1.0f, 1.0f};
-        const auto visibility = model->ResolveRuntimeNodeVisibilityMask(*asset);
-        const auto nodeGlobals = BOUNDS::BuildModelNodeGlobals(*asset);
-        for (size_t nodeIndex = 0; nodeIndex < asset->nodes.size(); ++nodeIndex) {
-            const auto& node = asset->nodes[nodeIndex];
-            if (node.meshIndex < 0 || static_cast<size_t>(node.meshIndex) >= asset->meshes.size() ||
-                node.skinIndex >= 0 || (!visibility.empty() && !visibility[nodeIndex]))
-                continue;
-            for (const auto& primitive : asset->meshes[node.meshIndex].primitives) {
-                if (primitive.materialIndex != binding.resolvedMaterialIndex ||
-                    primitive.layout != VertexLayoutKind::StaticPNTT)
-                    continue;
-                if (frame.count == RENDER3D::kScreenCompositeCandidateCount)
-                    return frame;
-                const auto& bounds = primitive.bounds;
-                const float low[]{bounds.min.x, bounds.min.y, bounds.min.z};
-                const float high[]{bounds.max.x, bounds.max.y, bounds.max.z};
-                const float extent[]{high[0] - low[0], high[1] - low[1], high[2] - low[2]};
-                const int thin = static_cast<int>(std::min_element(extent, extent + 3) - extent);
-                const int u = (thin + 1) % 3, v = (thin + 2) % 3;
-                if (extent[u] < .00001f || extent[v] < .00001f ||
-                    extent[thin] > (std::min)(extent[u], extent[v]) * .02f)
-                    continue;
-                std::array<MATH::Vec2, 4> meshUv{};
-                if (!FitScreenSurfaceUv(primitive, low, extent, u, v, meshUv))
-                    continue;
-                RENDER3D::ScreenCompositeWorldRegion& region = frame.regions[frame.count];
-                const auto matrix = worldMatrix * nodeGlobals[nodeIndex];
-                constexpr float signs[4][2]{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
-                for (uint32_t corner = 0; corner < 4; ++corner) {
-                    float p[]{(low[0] + high[0]) * .5f, (low[1] + high[1]) * .5f, (low[2] + high[2]) * .5f};
-                    p[u] += extent[u] * .5f * signs[corner][0];
-                    p[v] += extent[v] * .5f * signs[corner][1];
-                    const auto point = matrix.TransformPoint({p[0], p[1], p[2], 1});
-                    region.corners[corner] = {point.x, point.y, point.z};
-                    // 材質の UV 変換（HikariApplyMaterialUvTransform と同じ：拡大縮小 → 回転 → ずらし）。
-                    const float x = meshUv[corner].x * slot.uvScale.x, y = meshUv[corner].y * slot.uvScale.y;
-                    region.uv[corner] = {x * cosine - y * sine + slot.uvOffset.x,
-                                         x * sine + y * cosine + slot.uvOffset.y};
-                }
-                region.texture = binding.appliedTexture;
-                region.baseColor = baseColor;
-                ++frame.count;
+    ForEachCaptureSurfaceQuad(
+        world, captures,
+        [](const SceneCaptureMaterialBinding& binding) {
+            return binding.appliedTexture.IsValid() && binding.ShouldCompositeAfterTemporal();
+        },
+        [&frame](const CaptureSurfaceQuad& quad) {
+            if (frame.count == RENDER3D::kScreenCompositeCandidateCount)
+                return false;
+            std::array<MATH::Vec2, 4> meshUv{};
+            if (!FitScreenSurfaceUv(quad.primitive, quad.low, quad.extent, quad.u, quad.v, meshUv))
+                return true;
+            const SceneCaptureMaterialBinding& binding = quad.binding;
+            RuntimeTextureSlot slot{};
+            ApplyMaterialBindingUvTransform(binding, slot);
+            const float sine = std::sin(slot.uvRotation), cosine = std::cos(slot.uvRotation);
+            RENDER3D::ScreenCompositeWorldRegion& region = frame.regions[frame.count];
+            region.corners = quad.corners;
+            for (uint32_t corner = 0; corner < 4; ++corner) {
+                // 材質の UV 変換（HikariApplyMaterialUvTransform と同じ：拡大縮小 → 回転 → ずらし）。
+                const float x = meshUv[corner].x * slot.uvScale.x, y = meshUv[corner].y * slot.uvScale.y;
+                region.uv[corner] = {x * cosine - y * sine + slot.uvOffset.x, x * sine + y * cosine + slot.uvOffset.y};
             }
-        }
-    }
+            region.texture = binding.appliedTexture;
+            region.baseColor =
+                binding.appliedMaterial ? binding.appliedMaterial->GetBaseColor() : MATH::Vec4{1.0f, 1.0f, 1.0f, 1.0f};
+            ++frame.count;
+            return true;
+        });
     return frame;
 }
 

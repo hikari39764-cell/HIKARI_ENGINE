@@ -1,11 +1,11 @@
 #include "Editor/Diagnostics/HIKARI_EditorInputScript.h"
 
-#include <fstream>
 #include <string_view>
 
 #include <json.hpp>
 
 #include "Core/HIKARI_Logger.h"
+#include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "imgui.h"
@@ -37,9 +37,8 @@ std::optional<EditorInputScript> EditorInputScript::FromCommandLine() {
     const auto path = ReadRuntimeCommandLinePath(L"--editor-input-script");
     if (!path)
         return std::nullopt;
-    std::ifstream file(*path);
-    const nlohmann::json root = nlohmann::json::parse(file, nullptr, false);
-    if (root.is_discarded() || !root.contains("events") || !root["events"].is_array()) {
+    nlohmann::json root;
+    if (!SERIALIZATION::JSON::ReadJsonFile(*path, root) || !root.contains("events") || !root["events"].is_array()) {
         HIKARI_LOG_ERROR("[InputScript] cannot read " + TEXT::PathToUtf8(*path));
         return std::nullopt;
     }

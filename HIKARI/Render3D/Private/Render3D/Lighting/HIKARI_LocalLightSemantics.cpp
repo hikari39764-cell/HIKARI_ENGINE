@@ -4,6 +4,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "Core/Math/HIKARI_MathValidation.h"
 #include "Render3D/Lighting/HIKARI_LightingProviderContract.h"
 
 namespace HIKARI::RENDER3D::LIGHTING {
@@ -13,10 +14,6 @@ namespace {
 constexpr float kMinimumConeSeparationDegrees = 0.1f;
 
 float DegreesToRadians(float degrees) noexcept { return degrees * std::numbers::pi_v<float> / 180.0f; }
-
-bool Finite(MATH::Vec3 value) noexcept {
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
 
 } // namespace
 
@@ -29,8 +26,8 @@ float SanitizeLocalLightSourceRadius(float radius) noexcept {
 }
 
 bool IsLocalLightUploadable(const SceneLightProvider& light) noexcept {
-    return light.enabled && Finite(light.position) && Finite(light.color) && light.color.x >= 0 && light.color.y >= 0 &&
-           light.color.z >= 0 && std::isfinite(light.intensity) && light.intensity > 0.0f &&
+    return light.enabled && MATH::IsFinite(light.position) && MATH::IsFinite(light.color) && light.color.x >= 0 &&
+           light.color.y >= 0 && light.color.z >= 0 && std::isfinite(light.intensity) && light.intensity > 0.0f &&
            std::isfinite(light.range) && light.range > 0.0f;
 }
 
@@ -46,12 +43,12 @@ float ResolveLocalLightInfluenceRadius(const SceneLightProvider& light) noexcept
 }
 
 MATH::Vec3 ResolveSpotLightDirection(const SceneLightProvider& light) noexcept {
-    const MATH::Vec3 direction = Finite(light.direction) ? MATH::Normalize(light.direction) : MATH::Vec3{};
+    const MATH::Vec3 direction = MATH::IsFinite(light.direction) ? MATH::Normalize(light.direction) : MATH::Vec3{};
     return MATH::Length(direction) > 1e-6f ? direction : MATH::Vec3{0.0f, -1.0f, 0.0f};
 }
 
 MATH::Vec3 ResolveAreaLightTangent(const SceneLightProvider& light, const MATH::Vec3& normal) noexcept {
-    MATH::Vec3 tangent = Finite(light.tangent) ? light.tangent : MATH::Vec3{1.0f, 0.0f, 0.0f};
+    MATH::Vec3 tangent = MATH::IsFinite(light.tangent) ? light.tangent : MATH::Vec3{1.0f, 0.0f, 0.0f};
     tangent = tangent - normal * MATH::Dot(tangent, normal);
     if (MATH::Length(tangent) <= 1e-6f) {
         tangent = std::abs(normal.x) < 0.9f ? MATH::Vec3{1.0f, 0.0f, 0.0f} : MATH::Vec3{0.0f, 0.0f, 1.0f};

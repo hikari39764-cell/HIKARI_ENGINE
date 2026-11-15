@@ -4,14 +4,11 @@
 #include <cmath>
 #include <unordered_set>
 
+#include "Core/Math/HIKARI_MathValidation.h"
 #include "Scene/Sequencer/HIKARI_SequenceTrack.h"
 
 namespace HIKARI::SEQUENCER {
 namespace {
-bool Finite(const MATH::Vec3& v) noexcept { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
-bool Finite(const MATH::Quat& q) noexcept {
-    return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w);
-}
 MATH::Quat Unit(const MATH::Quat& q) noexcept {
     const float length = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
     if (!std::isfinite(length) || length < 1.0e-6f)
@@ -34,10 +31,10 @@ void NormalizeObjectTracks(std::vector<ObjectTrack>& tracks) {
         for (auto& key : track.keys) {
             if (!std::isfinite(key.time) || key.time < 0.0f)
                 key.time = 0.0f;
-            if (!Finite(key.position))
+            if (!MATH::IsFinite(key.position))
                 key.position = {};
-            key.rotation = Finite(key.rotation) ? Unit(key.rotation) : MATH::Quat::Identity();
-            if (!Finite(key.scale))
+            key.rotation = MATH::IsFinite(key.rotation) ? Unit(key.rotation) : MATH::Quat::Identity();
+            if (!MATH::IsFinite(key.scale))
                 key.scale = {1.0f, 1.0f, 1.0f};
             if (!std::isfinite(key.light) || key.light < 0.0f)
                 key.light = 1.0f;
@@ -66,8 +63,8 @@ bool ValidateObjectTracks(const std::vector<ObjectTrack>& tracks, std::string& e
         for (const auto& key : track.keys) {
             if (!std::isfinite(key.time) || key.time < 0.0f || key.time > kMaxSequenceDurationSeconds)
                 return invalid("invalid key time");
-            if (!Finite(key.position) || !Finite(key.rotation) || !Finite(key.scale) || !std::isfinite(key.light) ||
-                key.light < 0.0f)
+            if (!MATH::IsFinite(key.position) || !MATH::IsFinite(key.rotation) || !MATH::IsFinite(key.scale) ||
+                !std::isfinite(key.light) || key.light < 0.0f)
                 return invalid("invalid key value");
             if (key.interpolation > ObjectKeyInterpolation::Step)
                 return invalid("unknown interpolation");

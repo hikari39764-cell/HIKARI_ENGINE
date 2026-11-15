@@ -1,4 +1,5 @@
 #include "HIKARI_EditorAuthoringSessionHost.h"
+#include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include <algorithm>
 #include <fstream>
 #ifdef _WIN32
@@ -56,8 +57,10 @@ void EditorAuthoringSessionHost::SetRecoveryRoot(const std::filesystem::path& li
         try {
             if (iterator->file_size() > 32u * 1024u * 1024u)
                 throw std::runtime_error("Draft exceeds recovery file limit.");
-            std::ifstream input(path, std::ios::binary);
-            const auto data = nlohmann::json::parse(input);
+            nlohmann::json data;
+            std::string readError;
+            if (!SERIALIZATION::JSON::ReadJsonFile(path, data, &readError))
+                throw std::runtime_error(readError);
             if (data.at("version") != 1 || data.at("sessionId") != id)
                 throw std::runtime_error("Invalid draft version or identity.");
             const auto workspace = data.at("workspace").get<std::string>();

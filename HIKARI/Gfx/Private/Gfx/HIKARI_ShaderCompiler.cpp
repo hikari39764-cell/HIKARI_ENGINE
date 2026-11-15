@@ -20,6 +20,7 @@
 #include <wrl/client.h>
 
 #include "Core/Content/HIKARI_EngineContentContext.h"
+#include "Core/Hashing/HIKARI_FnvHash.h"
 #include "Core/HIKARI_Logger.h"
 #include "Diagnostics/HIKARI_DebugLogBuffer.h"
 #include "Gfx/HIKARI_DXCheck.h"
@@ -153,13 +154,6 @@ bool CopyDxcBlobToD3DBlob(IDxcBlob* shaderBlob, ID3DBlob** outBlob) {
 // 実行ファイルの大きさと更新時刻を鍵に含める。モジュールの着色器は実行ファイルと別に入れ替わるので、
 // 同じフォルダの原文（取り込まれる .hlsli を含む）の大きさと更新時刻も鍵に含める。
 // 原文を直す開発中のビルドでは使わない（出荷ビルドだけ）。
-uint64_t Fnv1a(const void* data, size_t size, uint64_t hash = 1469598103934665603ull) {
-    const auto* bytes = static_cast<const uint8_t*>(data);
-    for (size_t i = 0; i < size; ++i)
-        hash = (hash ^ bytes[i]) * 1099511628211ull;
-    return hash;
-}
-
 const std::string& ExecutableStamp() {
     static const std::string stamp = [] {
         wchar_t buffer[MAX_PATH * 2]{};
@@ -205,16 +199,16 @@ std::filesystem::path RuntimeShaderCacheDirectory() {
 
 uint64_t RuntimeShaderKey(const void* source, size_t sourceBytes, const wchar_t* name, const char* entry,
                           const wchar_t* profile) {
-    uint64_t key = Fnv1a(source, sourceBytes);
+    uint64_t key = HASH::Fnv1aBytes(HASH::kFnv1a64OffsetBasis, source, sourceBytes);
     const std::wstring nameText = name != nullptr ? name : L"";
     const std::string entryText = entry != nullptr ? entry : "";
     const std::wstring profileText = profile != nullptr ? profile : L"";
-    key = Fnv1a(nameText.data(), nameText.size() * sizeof(wchar_t), key);
-    key = Fnv1a(entryText.data(), entryText.size(), key);
-    key = Fnv1a(profileText.data(), profileText.size() * sizeof(wchar_t), key);
-    key = Fnv1a(ExecutableStamp().data(), ExecutableStamp().size(), key);
+    key = HASH::Fnv1aBytes(key, nameText.data(), nameText.size() * sizeof(wchar_t));
+    key = HASH::Fnv1aBytes(key, entryText.data(), entryText.size());
+    key = HASH::Fnv1aBytes(key, profileText.data(), profileText.size() * sizeof(wchar_t));
+    key = HASH::Fnv1aBytes(key, ExecutableStamp().data(), ExecutableStamp().size());
 #if defined(_DEBUG)
-    key = Fnv1a("debug", 5, key);
+    key = HASH::Fnv1aBytes(key, "debug", 5);
 #endif
     return key;
 }
@@ -244,7 +238,7 @@ bool LoadRuntimeShaderCache(uint64_t key, ID3DBlob** outBlob) {
     ComPtr<ID3DBlob> blob;
     if (FAILED(D3DCreateBlob(header.size, blob.GetAddressOf())) ||
         !in.read(static_cast<char*>(blob->GetBufferPointer()), header.size) ||
-        Fnv1a(blob->GetBufferPointer(), header.size) != header.checksum)
+        HASH::Fnv1aBytes(HASH::kFnv1a64OffsetBasis, blob->GetBufferPointer(), header.size) != header.checksum)
         return false;
     *outBlob = blob.Detach();
     return true;
@@ -259,7 +253,7 @@ void StoreRuntimeShaderCache(uint64_t key, ID3DBlob* blob) {
     RuntimeShaderCacheHeader header{};
     header.size = static_cast<uint32_t>(blob->GetBufferSize());
     header.key = key;
-    header.checksum = Fnv1a(blob->GetBufferPointer(), blob->GetBufferSize());
+    header.checksum = HASH::Fnv1aBytes(HASH::kFnv1a64OffsetBasis, blob->GetBufferPointer(), blob->GetBufferSize());
     // 別のスレッドが同じ鍵を書いても壊れないよう、一時名で書いてから置き換える。
     const std::filesystem::path path = RuntimeShaderCachePath(directory, key);
     std::filesystem::path temporary = path;

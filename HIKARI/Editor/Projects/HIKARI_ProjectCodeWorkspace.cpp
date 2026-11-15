@@ -5,7 +5,6 @@
 
 #include <Windows.h>
 #include <algorithm>
-#include <fstream>
 #include <stdexcept>
 
 namespace HIKARI::EDITOR::PROJECT_CODE {
@@ -100,10 +99,9 @@ nlohmann::json Snapshot(const std::filesystem::path& root) {
     return result;
 }
 nlohmann::json ReadDescriptor(const std::filesystem::path& root) {
-    const auto path = ResolveCodeFile(root, "Project.hikari");
-    std::ifstream input(path, std::ios::binary);
-    const auto descriptor = nlohmann::json::parse(input, nullptr, false);
-    if (!descriptor.is_object())
+    nlohmann::json descriptor;
+    if (!SERIALIZATION::JSON::ReadJsonFile(ResolveCodeFile(root, "Project.hikari"), descriptor) ||
+        !descriptor.is_object())
         throw std::runtime_error("Cannot read Project.hikari.");
     return descriptor;
 }

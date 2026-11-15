@@ -3,17 +3,15 @@
 #include <cmath>
 
 #include "Assets/Vfx/HIKARI_VfxEnumNames.h"
+#include "Core/Math/HIKARI_MathValidation.h"
 
 namespace HIKARI::VFX {
 bool IsValidVfxSpecialOutputProfile(const VfxSpecialOutputData& output) noexcept {
     const auto inRange = [](auto value, auto minimum, auto maximum) noexcept {
         return std::isfinite(static_cast<double>(value)) && value >= minimum && value <= maximum;
     };
-    const auto finiteColor = [](const MATH::Vec4& color) noexcept {
-        return std::isfinite(color.x) && std::isfinite(color.y) && std::isfinite(color.z) && std::isfinite(color.w);
-    };
     const auto positiveColor = [&](const MATH::Vec4& color) noexcept {
-        return finiteColor(color) && color.x >= 0 && color.y >= 0 && color.z >= 0 && color.w >= 0;
+        return MATH::IsFinite(color) && color.x >= 0 && color.y >= 0 && color.z >= 0 && color.w >= 0;
     };
     switch (output.type) {
     case VfxSpecialOutputType::WeaponPathDistortion: {
@@ -55,7 +53,7 @@ bool IsValidVfxSpecialOutputProfile(const VfxSpecialOutputData& output) noexcept
     }
     case VfxSpecialOutputType::Light: {
         const auto& light = output.light;
-        return finiteColor(light.color) && std::isfinite(light.luminousFlux) && light.luminousFlux >= 0 &&
+        return MATH::IsFinite(light.color) && std::isfinite(light.luminousFlux) && light.luminousFlux >= 0 &&
                std::isfinite(light.range) && light.range > 0 && std::isfinite(light.sourceRadius) &&
                light.sourceRadius >= 0 && std::isfinite(light.flickerFrequency) &&
                std::isfinite(light.flickerAmplitude) && std::isfinite(light.glowShare) &&
@@ -70,8 +68,7 @@ bool IsValidVfxHistory(const VfxHistoryData& h) noexcept {
            h.duration <= 2.0f && h.samples >= 2u && h.samples <= 16u && std::isfinite(h.breakDistance) &&
            h.breakDistance > 0.0f && h.breakDistance <= 10000.0f && std::isfinite(h.tailWidth) && h.tailWidth >= 0 &&
            h.tailWidth <= 4 && std::isfinite(h.fadePower) && h.fadePower >= 0.05f && h.fadePower <= 8 &&
-           std::isfinite(h.tailColor.x) && std::isfinite(h.tailColor.y) && std::isfinite(h.tailColor.z) &&
-           std::isfinite(h.tailColor.w) && h.tailColor.x >= 0 && h.tailColor.y >= 0 && h.tailColor.z >= 0 &&
+           MATH::IsFinite(h.tailColor) && h.tailColor.x >= 0 && h.tailColor.y >= 0 && h.tailColor.z >= 0 &&
            h.tailColor.w >= 0 && h.tailColor.w <= 1;
 }
 

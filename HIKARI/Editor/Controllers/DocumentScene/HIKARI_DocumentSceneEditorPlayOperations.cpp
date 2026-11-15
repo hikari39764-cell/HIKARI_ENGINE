@@ -4,6 +4,7 @@
 #include "Core/HIKARI_AssetGuid.h"
 #include "Core/HIKARI_Logger.h"
 #include "Core/HIKARI_TimeService.h"
+#include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Serialization/Json/HIKARI_JsonMath.h"
 #include "Core/Text/HIKARI_EnumNames.h"
 #include "Core/Text/HIKARI_UtfPath.h"
@@ -962,8 +963,9 @@ void DocumentSceneEditorController::TickAgentPlayRun() {
     // 終わったら同じ目录の result.json に play.run.status と同じ結果を書く（起動した側が読んで引擎を止める）。
     if (pendingBackgroundRun_ && aiOperationScene_ != nullptr && aiPlaySession_ != nullptr) {
         const std::filesystem::path request = *std::exchange(pendingBackgroundRun_, std::nullopt);
-        std::ifstream file(request, std::ios::binary);
-        const nlohmann::json parameters = nlohmann::json::parse(file, nullptr, false);
+        nlohmann::json parameters;
+        (void)SERIALIZATION::JSON::ReadJsonFile(request,
+                                                parameters); // 読めない依頼は null のまま下で INVALID_REQUEST にする。
         // 起動の間の警告とエラーも結果に入れる。長い回では日志の履歴から押し出されるので、始める前に取っておく。
         // この回の分を食わないよう、起動の分は kMaximumStartupLogRecords 件まで（省いた件数は problemsTruncated）。
         ProblemRecords startupProblems = ReadProblems(0u, kMaximumStartupLogRecords);

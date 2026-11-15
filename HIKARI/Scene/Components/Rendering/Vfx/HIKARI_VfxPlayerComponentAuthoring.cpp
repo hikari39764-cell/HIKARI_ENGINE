@@ -1,7 +1,6 @@
 #include "Scene/Components/Rendering/Vfx/HIKARI_VfxPlayerComponentAuthoring.h"
 
 #include <algorithm>
-#include <cmath>
 #include <span>
 #include <string>
 #include <string_view>
@@ -9,6 +8,7 @@
 #include <vector>
 
 #include "Core/HIKARI_AssetGuid.h"
+#include "Core/Math/HIKARI_MathValidation.h"
 #include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
 #include "RenderContracts/Asset/HIKARI_AssetTypes.h"
 #include "Authoring/HIKARI_IInspectorBuilder.h"
@@ -47,10 +47,6 @@ const VFX::VfxProgramInput* FindProgramInput(const VFX::VfxProgram* program, std
     const auto found = std::find_if(program->inputs.begin(), program->inputs.end(),
                                     [inputId](const VFX::VfxProgramInput& input) { return input.id == inputId; });
     return found == program->inputs.end() ? nullptr : &*found;
-}
-
-bool IsFiniteVec3(const MATH::Vec3& value) noexcept {
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
 AuthoringCommandResult Error(std::string code, std::string message) {
@@ -131,7 +127,6 @@ AuthoringCommandResult ValidateVfxPlayerComponentAuthoring(const IComponent& bas
     using VfxPlayerAuthoringInternal::Cast;
     using VfxPlayerAuthoringInternal::Error;
     using VfxPlayerAuthoringInternal::FindProgramInput;
-    using VfxPlayerAuthoringInternal::IsFiniteVec3;
     using VfxPlayerAuthoringInternal::Ok;
     using VfxPlayerAuthoringInternal::ToBindingType;
 
@@ -143,8 +138,8 @@ AuthoringCommandResult ValidateVfxPlayerComponentAuthoring(const IComponent& bas
     const BINDING::RuntimeBindingStore* bindingStore =
         context.worldServices != nullptr ? context.worldServices->Find<BINDING::RuntimeBindingStore>() : nullptr;
     for (const VfxPlayerSlot& slot : component->GetSlots()) {
-        if (!IsFiniteVec3(slot.offset.position) || !IsFiniteVec3(slot.offset.rotationEulerDegrees) ||
-            !IsFiniteVec3(slot.offset.scale)) {
+        if (!MATH::IsFinite(slot.offset.position) || !MATH::IsFinite(slot.offset.rotationEulerDegrees) ||
+            !MATH::IsFinite(slot.offset.scale)) {
             return Error("NON_FINITE_VFX_OFFSET", "VFX slot offsets must contain only finite values.");
         }
         const VFX::VfxProgram* program = nullptr;

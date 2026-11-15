@@ -3,6 +3,8 @@
 #include <fstream>
 #include <system_error>
 
+#include "Core/Serialization/Json/HIKARI_JsonFile.h"
+
 namespace HIKARI::EDITOR::AGENT {
 namespace {
 
@@ -64,11 +66,11 @@ nlohmann::json HeadlessRuntimeSettings(bool light) {
 }
 
 nlohmann::json ReadHeadlessPlayResult(const HeadlessEngineRun& run) {
-    std::ifstream input(run.request.parent_path() / "result.json", std::ios::binary);
-    if (!input)
-        return nullptr;
-    nlohmann::json result = nlohmann::json::parse(input, nullptr, false);
-    return result.is_discarded() ? nullptr : result;
+    // 読めない・書きかけは、この回の結果なしとして次の回に回す。
+    nlohmann::json result;
+    return SERIALIZATION::JSON::ReadJsonFile(run.request.parent_path() / "result.json", result)
+               ? result
+               : nlohmann::json(nullptr);
 }
 
 uint32_t HeadlessRunTimeoutSeconds(uint32_t ticks, bool light) { return ticks / (light ? 20u : 4u) + 180u; }

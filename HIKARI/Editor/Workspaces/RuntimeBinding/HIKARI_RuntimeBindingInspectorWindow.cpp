@@ -28,15 +28,7 @@ bool DrawValueTypeCombo(const char* id, BINDING::ValueType current, BINDING::Val
     bool changed = false;
     const std::string preview(BINDING::ToString(current));
     if (ImGui::BeginCombo(id, preview.c_str())) {
-        for (const BINDING::ValueType type : {
-                 BINDING::ValueType::Bool,
-                 BINDING::ValueType::Int,
-                 BINDING::ValueType::Float,
-                 BINDING::ValueType::Float2,
-                 BINDING::ValueType::Float3,
-                 BINDING::ValueType::Float4,
-                 BINDING::ValueType::Color,
-             }) {
+        for (const BINDING::ValueType type : BINDING::kAllValueTypes) {
             const bool selected = current == type;
             const std::string label(BINDING::ToString(type));
             if (ImGui::Selectable(label.c_str(), selected)) {

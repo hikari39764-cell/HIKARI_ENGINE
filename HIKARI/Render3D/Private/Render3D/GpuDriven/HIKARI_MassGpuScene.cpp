@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "Core/Hashing/HIKARI_FnvHash.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
 #include "Render3D/GpuDriven/HIKARI_GpuSceneSurfaceRecord.h"
@@ -22,11 +23,8 @@ uint64_t HashCombine(uint64_t seed, uint64_t value) noexcept {
 }
 
 uint64_t HashString(uint64_t seed, const std::string& value) noexcept {
-    for (const unsigned char byte : value) {
-        seed ^= static_cast<uint64_t>(byte);
-        seed *= 1099511628211ull;
-    }
-    return seed != 0u ? seed : 1u;
+    const uint64_t hash = HASH::Fnv1aBytes(seed, value.data(), value.size());
+    return hash != 0u ? hash : 1u;
 }
 
 uint64_t BuildTemplateKey(const MassRenderProxyTemplateRequest& request) noexcept {

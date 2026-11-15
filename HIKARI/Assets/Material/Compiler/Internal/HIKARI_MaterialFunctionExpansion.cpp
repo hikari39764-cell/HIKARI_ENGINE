@@ -23,31 +23,6 @@ void AddError(MaterialCompileResult& result, std::string code, std::string messa
                                                            std::move(message), std::move(subjectId)});
 }
 
-const MaterialGraphNodeData* FindNode(const MaterialGraphData& graph, std::string_view id) noexcept {
-    return FindMaterialGraphNode(graph, id);
-}
-
-std::unordered_set<std::string> CollectReachable(const MaterialGraphData& graph) {
-    std::unordered_set<std::string> reachable{};
-    std::vector<std::string> pending{};
-    if (!graph.outputNodeId.empty()) {
-        pending.push_back(graph.outputNodeId);
-    }
-    while (!pending.empty()) {
-        std::string id = std::move(pending.back());
-        pending.pop_back();
-        if (!reachable.emplace(id).second) {
-            continue;
-        }
-        for (const MaterialGraphEdgeData& edge : graph.edges) {
-            if (edge.targetNodeId == id) {
-                pending.push_back(edge.sourceNodeId);
-            }
-        }
-    }
-    return reachable;
-}
-
 bool SameInterface(const std::vector<MaterialGraphParameterData>& cached,
                    const std::vector<MaterialGraphParameterData>& current) {
     if (cached.empty()) {
@@ -173,7 +148,7 @@ bool ExpandCall(MaterialGraphData& graph, const MaterialGraphNodeData& call, con
     }
 
     const MaterialGraphNodeData* functionOutputNode =
-        FindNode(function.function.graph, function.function.graph.outputNodeId);
+        FindMaterialGraphNode(function.function.graph, function.function.graph.outputNodeId);
     if (functionOutputNode == nullptr) {
         AddError(result, "Material.FunctionOutputMissing", "Material Function outputNodeId does not resolve to a node",
                  call.id);
@@ -329,7 +304,7 @@ bool ExpandCall(MaterialGraphData& graph, const MaterialGraphNodeData& call, con
 bool ExpandGraph(MaterialGraphData& graph, const MaterialCompileOptions& options, std::vector<std::string>& callStack,
                  std::vector<AssetGuid>& dependencies, MaterialCompileResult& result) {
     for (;;) {
-        const std::unordered_set<std::string> reachable = CollectReachable(graph);
+        const std::unordered_set<std::string> reachable = CollectMaterialGraphUpstreamNodes(graph);
         const auto call =
             std::find_if(graph.nodes.begin(), graph.nodes.end(), [&reachable](const MaterialGraphNodeData& node) {
                 return node.kind == MaterialNodeKind::FunctionCall && reachable.contains(node.id);

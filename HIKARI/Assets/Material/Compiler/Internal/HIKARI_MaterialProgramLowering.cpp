@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "Assets/Material/Graph/HIKARI_MaterialGraphValidation.h"
+#include "RenderContracts/Material/HIKARI_MaterialGraphQuery.h"
 
 namespace HIKARI::MATERIAL_COMPILER_INTERNAL {
 namespace {
@@ -17,31 +18,10 @@ MaterialProgramOpcode ToProgramOpcode(const MaterialNodeTypeId& typeId) noexcept
     return kind;
 }
 
-std::unordered_set<std::string> CollectReachable(const MaterialGraphData& graph) {
-    std::unordered_set<std::string> reachable{};
-    if (graph.outputNodeId.empty()) {
-        return reachable;
-    }
-    std::vector<std::string> pending{graph.outputNodeId};
-    while (!pending.empty()) {
-        std::string nodeId = std::move(pending.back());
-        pending.pop_back();
-        if (!reachable.emplace(nodeId).second) {
-            continue;
-        }
-        for (const MaterialGraphEdgeData& edge : graph.edges) {
-            if (edge.targetNodeId == nodeId) {
-                pending.push_back(edge.sourceNodeId);
-            }
-        }
-    }
-    return reachable;
-}
-
 } // namespace
 
 void BuildMaterialProgramInstructions(const MaterialGraphData& graph, MaterialProgramIR& program) {
-    const std::unordered_set<std::string> reachable = CollectReachable(graph);
+    const std::unordered_set<std::string> reachable = CollectMaterialGraphUpstreamNodes(graph);
     std::unordered_map<std::string, const MaterialGraphNodeData*> nodes{};
     std::unordered_map<std::string, uint32_t> indegree{};
     std::unordered_map<std::string, std::vector<std::string>> successors{};

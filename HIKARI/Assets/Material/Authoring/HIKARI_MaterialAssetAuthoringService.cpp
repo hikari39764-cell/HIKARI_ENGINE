@@ -3,10 +3,10 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cmath>
 #include <system_error>
 
 #include "Assets/HIKARI_AssetDatabase.h"
+#include "Core/Math/HIKARI_MathValidation.h"
 #include "RenderContracts/Material/HIKARI_MaterialAssetData.h"
 #include "Assets/Material/HIKARI_MaterialAssetLookup.h"
 #include "RenderContracts/Material/HIKARI_MaterialGraphQuery.h"
@@ -28,9 +28,7 @@ bool SetMaterialParameterValue(MaterialAssetData& source, std::string_view param
                                                                : nullptr;
     auto* parameter = graph ? FindMaterialGraphParameter(*graph, parameterId) : nullptr;
     const bool finite =
-        value.type == MaterialValueType::Bool ||
-        (IsMaterialNumericType(value.type) && std::isfinite(value.numeric.x) && std::isfinite(value.numeric.y) &&
-         std::isfinite(value.numeric.z) && std::isfinite(value.numeric.w));
+        value.type == MaterialValueType::Bool || (IsMaterialNumericType(value.type) && MATH::IsFinite(value.numeric));
     if (!parameter) {
         outError = "Unknown material parameter: " + std::string(parameterId);
         return false;

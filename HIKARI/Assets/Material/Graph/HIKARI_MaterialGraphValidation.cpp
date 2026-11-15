@@ -10,6 +10,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "Core/Math/HIKARI_MathValidation.h"
 #include "RenderContracts/Material/HIKARI_MaterialNodeDefinition.h"
 #include "RenderContracts/Material/HIKARI_MaterialGraphQuery.h"
 
@@ -48,8 +49,7 @@ bool IsFiniteValue(const MaterialValueData& value) noexcept {
     if (!IsMaterialNumericType(value.type)) {
         return true;
     }
-    return std::isfinite(value.numeric.x) && std::isfinite(value.numeric.y) && std::isfinite(value.numeric.z) &&
-           std::isfinite(value.numeric.w);
+    return MATH::IsFinite(value.numeric);
 }
 NodeSignature MakeSignature(const MaterialGraphNodeData& node,
                             const std::unordered_map<std::string, MaterialValueType>& parameters) {
@@ -330,29 +330,8 @@ bool IsCanonicalStylizedOutputEdge(const MaterialNodeTypeId& source, const Mater
     }
 }
 
-std::unordered_set<std::string> CollectRuntimeReachableNodes(const MaterialGraphData& graph) {
-    std::unordered_set<std::string> reachable{};
-    std::vector<std::string> pending{};
-    if (!graph.outputNodeId.empty()) {
-        pending.push_back(graph.outputNodeId);
-    }
-    while (!pending.empty()) {
-        std::string nodeId = std::move(pending.back());
-        pending.pop_back();
-        if (!reachable.emplace(nodeId).second) {
-            continue;
-        }
-        for (const MaterialGraphEdgeData& edge : graph.edges) {
-            if (edge.targetNodeId == nodeId) {
-                pending.push_back(edge.sourceNodeId);
-            }
-        }
-    }
-    return reachable;
-}
-
 void ValidateRuntimeSemantics(const MaterialGraphData& graph, std::vector<MaterialGraphDiagnostic>& diagnostics) {
-    const std::unordered_set<std::string> reachable = CollectRuntimeReachableNodes(graph);
+    const std::unordered_set<std::string> reachable = CollectMaterialGraphUpstreamNodes(graph);
     for (const MaterialGraphEdgeData& edge : graph.edges) {
         if (!reachable.contains(edge.targetNodeId)) {
             continue;
@@ -722,7 +701,7 @@ bool ValidateMaterialGraph(const MaterialGraphData& graph, const MaterialGraphVa
 
     std::unordered_map<std::string, size_t> nodeIndices{};
     std::unordered_map<std::string, MaterialValueType> runtimeVariableTypes{};
-    const std::unordered_set<std::string> runtimeReachable = CollectRuntimeReachableNodes(graph);
+    const std::unordered_set<std::string> runtimeReachable = CollectMaterialGraphUpstreamNodes(graph);
     for (size_t index = 0; index < graph.nodes.size(); ++index) {
         const MaterialGraphNodeData& node = graph.nodes[index];
         if (!IsValidMaterialStableId(node.id) || !nodeIndices.emplace(node.id, index).second) {

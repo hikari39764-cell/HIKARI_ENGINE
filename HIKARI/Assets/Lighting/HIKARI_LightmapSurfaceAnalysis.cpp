@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "Core/Math/HIKARI_MathValidation.h"
+
 namespace HIKARI::ASSETS::LIGHTING {
 
 namespace {
@@ -13,8 +15,6 @@ namespace {
 void AddIssue(LightmapSurfaceAnalysis& analysis, LightmapSurfaceIssue issue) {
     analysis.issueMask |= static_cast<uint32_t>(issue);
 }
-
-bool IsFiniteUv(const MATH::Vec2& uv) { return std::isfinite(uv.x) && std::isfinite(uv.y); }
 
 bool IsInsideUnitRange(const MATH::Vec2& uv) {
     constexpr float kTolerance = 0.0001f;
@@ -243,7 +243,7 @@ LightmapSurfaceAnalysis AnalyzeLightmapSurface(const MeshPrimitive& primitive, A
                                primitive.staticVertices[indices[2]].uv1};
         bool finite = true;
         for (const MATH::Vec2& corner : uv) {
-            if (!IsFiniteUv(corner)) {
+            if (!MATH::IsFinite(corner)) {
                 AddIssue(analysis, LightmapSurfaceIssue::UvNonFinite);
                 finite = false;
             } else if (!IsInsideUnitRange(corner)) {

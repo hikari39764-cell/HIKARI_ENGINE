@@ -20,8 +20,6 @@ const VFX::VfxProgram* ResolveProgram(const AssetRegistry* registry, const VfxPl
 
 const VFX::VfxProgramInput* FindProgramInput(const VFX::VfxProgram* program, std::string_view inputId) noexcept;
 
-bool IsFiniteVec3(const MATH::Vec3& value) noexcept;
-
 AuthoringCommandResult Error(std::string code, std::string message);
 
 AuthoringCommandResult Ok(std::string message, nlohmann::json data = nlohmann::json::object());
