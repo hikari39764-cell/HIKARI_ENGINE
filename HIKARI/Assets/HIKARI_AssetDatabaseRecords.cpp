@@ -92,6 +92,7 @@ AssetRecord AssetDatabase::BuildRecordForSource(const std::filesystem::path& sou
     record.type = GuessAssetTypeFromPath(normalizedSource);
     record.displayName = TEXT::PathToUtf8(normalizedSource.stem());
     bool metadataChanged = false;
+    bool metadataCreated = false;
 
     if (record.metaExists) {
         AssetMeta meta{};
@@ -133,6 +134,7 @@ AssetRecord AssetDatabase::BuildRecordForSource(const std::filesystem::path& sou
         record.guid = record.meta.guid;
         record.displayName = record.meta.displayName;
         metadataChanged = true;
+        metadataCreated = true;
     } else {
         record.meta = AssetMeta{};
         record.meta.type = record.type;
@@ -167,8 +169,15 @@ AssetRecord AssetDatabase::BuildRecordForSource(const std::filesystem::path& sou
     }
 
     // 全ての補正を一度だけ保存し、失敗時は ScanAssets の snapshot を戻す。
-    if (createMissingMeta && metadataChanged && !WriteMeta(record)) {
-        throw std::runtime_error("Failed to persist asset metadata: " + TEXT::PathToUtf8(record.metaPath));
+    if (createMissingMeta && metadataChanged) {
+        bool alreadyExisted = false;
+        if (metadataCreated ? !CreateMetaIfAbsent(record, alreadyExisted) : !WriteMeta(record)) {
+            throw std::runtime_error("Failed to persist asset metadata: " + TEXT::PathToUtf8(record.metaPath));
+        }
+        // 新規作成は上書きしない。別のプロセスが先に同じ資産のメタを作っていたら、それを読み直して使う。
+        if (alreadyExisted) {
+            return BuildRecordForSource(sourcePath, createMissingMeta);
+        }
     }
 
     if (!record.guid.IsValid() && record.meta.guid.IsValid()) {

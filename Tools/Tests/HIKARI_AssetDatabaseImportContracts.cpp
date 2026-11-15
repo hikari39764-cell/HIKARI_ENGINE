@@ -32,6 +32,7 @@
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
 #include "Assets/Formats/HIKARI_HmodelFormat.h"
+#include "Core/IO/HIKARI_FileReplacementTransaction.h"
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Project/HIKARI_ProjectDescriptor.h"
 #include "Project/HIKARI_ProjectModules.h"
@@ -1324,6 +1325,83 @@ void CheckModuleAssetTypes(const fs::path& root) {
     assert(database.ScanAssets(true) && !database.ImportAsset(ruleGuid));
 }
 
+// ファイルの置換と新規作成：置換は途中で失敗したら全部元に戻り、新規作成は既にあるファイルを上書きしない。
+void CheckFileReplacementAndCreation(const fs::path& root) {
+    using namespace HIKARI;
+    const fs::path dir = root / "Replacement";
+    assert(fs::create_directories(dir));
+    const auto write = [](const fs::path& path, const std::string& bytes) {
+        std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+        stream << bytes;
+        assert(stream.good());
+    };
+    const auto strays = [&](std::string_view marker) {
+        size_t count = 0;
+        for (const auto& entry : fs::directory_iterator(dir))
+            count += entry.path().filename().string().find(marker) != std::string::npos ? 1u : 0u;
+        return count;
+    };
+    const fs::path a = dir / "a.txt", b = dir / "b.txt", unreachable = dir / "missing" / "c.txt";
+    const auto reset = [&] {
+        write(a, "old-a");
+        write(b, "old-b");
+        write(dir / "a.new", "new-a");
+        write(dir / "b.new", "new-b");
+        write(dir / "c.new", "new-c");
+    };
+    std::string message;
+
+    // 3 つ目の改名が失敗（行き先の親が無い）しても、先に置換した 2 つは元の内容に戻る。
+    reset();
+    const IO::FileReplacementOperation failingReplace[] = {{.finalPath = a, .stagedPath = dir / "a.new"},
+                                                           {.finalPath = b, .stagedPath = dir / "b.new"},
+                                                           {.finalPath = unreachable, .stagedPath = dir / "c.new"}};
+    assert(!IO::CommitFileReplacementTransaction(failingReplace, message) && !message.empty());
+    assert(Read(a) == "old-a" && Read(b) == "old-b" && strays(".hikari-backup-") == 0u);
+    assert(fs::is_regular_file(dir / "c.new")); // 置換できなかった暫定ファイルは残る
+
+    // 削除に回った元ファイルも同じ失敗で戻る。
+    reset();
+    const IO::FileReplacementOperation failingDelete[] = {{.finalPath = a, .stagedPath = dir / "a.new"},
+                                                          {.finalPath = b, .deleteFinal = true},
+                                                          {.finalPath = unreachable, .stagedPath = dir / "c.new"}};
+    assert(!IO::CommitFileReplacementTransaction(failingDelete, message));
+    assert(Read(a) == "old-a" && Read(b) == "old-b" && strays(".hikari-backup-") == 0u);
+
+    // 成功すれば全部が新しい内容になり、バックアップは残らない。
+    reset();
+    const IO::FileReplacementOperation commit[] = {{.finalPath = a, .stagedPath = dir / "a.new"},
+                                                   {.finalPath = b, .deleteFinal = true}};
+    assert(IO::CommitFileReplacementTransaction(commit, message) && message.empty());
+    assert(Read(a) == "new-a" && !fs::exists(b) && !fs::exists(dir / "a.new") && strays(".hikari-backup-") == 0u);
+
+    // 新規作成は無い時だけ。内容は WriteJsonFile と同じで、既にあれば何も書かない。
+    const nlohmann::json document = {{"guid", "first"}, {"list", {1, 2}}};
+    const fs::path created = dir / "created.json", written = dir / "written.json";
+    bool existed = true;
+    assert(SERIALIZATION::JSON::WriteJsonFileIfAbsent(created, document, existed) && !existed);
+    assert(SERIALIZATION::JSON::WriteJsonFile(written, document) && Read(created) == Read(written));
+    const std::string firstBytes = Read(created);
+    assert(SERIALIZATION::JSON::WriteJsonFileIfAbsent(created, {{"guid", "second"}}, existed) && existed);
+    assert(Read(created) == firstBytes && strays(".hikari-json-") == 0u);
+}
+
+// 資産メタデータの新規作成は上書きしない：別のプロセスが先に作った GUID を残し、内容は WriteMeta と同じ。
+void CheckMetaCreationKeepsExisting(HIKARI::AssetDatabase& database, const HIKARI::AssetRecord& existing) {
+    using namespace HIKARI;
+    AssetRecord other = existing;
+    other.meta.guid = AssetGuid{"0123456789abcdef0123456789abcdef"};
+    const std::string existingBytes = Read(existing.metaPath);
+    bool existed = false;
+    assert(database.CreateMetaIfAbsent(other, existed) && existed && Read(existing.metaPath) == existingBytes);
+    other.metaPath += ".created";
+    assert(database.CreateMetaIfAbsent(other, existed) && !existed);
+    const std::string created = Read(other.metaPath);
+    other.metaPath += ".written";
+    assert(database.WriteMeta(other) && Read(other.metaPath) == created);
+    assert(created.find("0123456789abcdef0123456789abcdef") != std::string::npos);
+}
+
 void CheckProjectPostContracts(const std::filesystem::path& testRoot);
 
 int main(int argc, char** argv) {
@@ -1365,12 +1443,14 @@ int main(int argc, char** argv) {
     }
     assert(SERIALIZATION::JSON::ReadJsonFile(jsonPath, json) && json["value"].size() == 3 &&
            json["unicode"] == "\xe6\x97\xa5");
+    CheckFileReplacementAndCreation(root);
     WriteTga(source, {255, 0, 0});
     AssetDatabase database;
     assert(database.Initialize(root) && database.ScanAssets(true));
     const auto* sourceRecord = database.FindByPath("Assets/reference.tga");
     assert(sourceRecord);
     const auto guid = sourceRecord->guid;
+    CheckMetaCreationKeepsExisting(database, *sourceRecord);
     assert(database.ImportAsset(guid));
     CheckImportSettings(database, root, guid);
     const auto artifact = database.GetImportedDirectory(guid) / "texture.htex";

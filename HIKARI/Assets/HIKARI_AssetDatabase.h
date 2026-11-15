@@ -113,6 +113,9 @@ public:
     std::vector<const AssetRecord*> CollectInDirectory(const std::filesystem::path& directory, bool recursive) const;
 
     bool WriteMeta(const AssetRecord& record);
+    // WriteMeta と同じ内容を、メタデータが無い時だけ作る。別のプロセスが先に作っていたら何も書かず、
+    // outAlreadyExisted を立てて true を返す（呼び出し側が読み直す）。
+    bool CreateMetaIfAbsent(const AssetRecord& record, bool& outAlreadyExisted);
     bool UpdateImportSettings(const AssetGuid& guid, const AssetMeta& expected, const AssetMeta& edited,
                               std::string& error);
     bool ReadMeta(const std::filesystem::path& metaPath, AssetMeta& outMeta) const;
@@ -141,6 +144,7 @@ private:
     void RestoreContentSnapshot(ContentSnapshot&& snapshot) noexcept;
     bool TryTakeContentSnapshot(ContentSnapshot& outSnapshot);
     bool CheckOwnerThread(const char* operation) const;
+    bool CanWriteMeta(const AssetRecord& record);
     bool CanReplaceContentSnapshot() const;
     AssetRecord BuildRecordForSource(const std::filesystem::path& sourcePath, bool createMissingMeta);
     AssetType GuessAssetTypeFromPath(const std::filesystem::path& sourcePath) const;

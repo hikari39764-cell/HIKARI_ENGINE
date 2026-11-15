@@ -29,6 +29,49 @@ void RemoveStagedFile(const std::filesystem::path& path) noexcept {
     std::filesystem::remove(IO::NativeFilePath(path), ignored);
 }
 
+// 直列化した文書を、行き先と同じ場所の一時ファイルへ書く。WriteJsonFile と WriteJsonFileIfAbsent で共有する。
+bool StageJsonFile(const std::filesystem::path& path, const nlohmann::json& document,
+                   std::filesystem::path& outStagedPath, std::string* outMessage) {
+    if (path.empty()) {
+        SetMessage(outMessage, "JSON output path is empty");
+        return false;
+    }
+
+    std::string serializedDocument{};
+    try {
+        serializedDocument = document.dump(2);
+    } catch (const std::exception& exception) {
+        SetMessage(outMessage, "failed to serialize JSON document: " + std::string(exception.what()));
+        return false;
+    }
+
+    std::error_code ec{};
+    if (!path.parent_path().empty()) {
+        std::filesystem::create_directories(IO::NativeFilePath(path.parent_path()), ec);
+    }
+    if (ec) {
+        SetMessage(outMessage, "failed to create JSON directory: " + ec.message());
+        return false;
+    }
+
+    const std::filesystem::path stagedPath = MakeStagedPath(path);
+    std::ofstream output(IO::NativeFilePath(stagedPath), std::ios::out | std::ios::trunc);
+    if (!output.is_open()) {
+        SetMessage(outMessage, "failed to open staged JSON file: " + stagedPath.generic_string());
+        return false;
+    }
+
+    output << serializedDocument << '\n';
+    output.close();
+    if (output.fail()) {
+        RemoveStagedFile(stagedPath);
+        SetMessage(outMessage, "failed while writing JSON file: " + path.generic_string());
+        return false;
+    }
+    outStagedPath = stagedPath;
+    return true;
+}
+
 } // namespace
 
 bool ReadJsonFile(const std::filesystem::path& path, nlohmann::json& outDocument, std::string* outMessage) {
@@ -69,40 +112,8 @@ bool ReadJsonFile(const std::filesystem::path& path, nlohmann::json& outDocument
 }
 
 bool WriteJsonFile(const std::filesystem::path& path, const nlohmann::json& document, std::string* outMessage) {
-    if (path.empty()) {
-        SetMessage(outMessage, "JSON output path is empty");
-        return false;
-    }
-
-    std::string serializedDocument{};
-    try {
-        serializedDocument = document.dump(2);
-    } catch (const std::exception& exception) {
-        SetMessage(outMessage, "failed to serialize JSON document: " + std::string(exception.what()));
-        return false;
-    }
-
-    std::error_code ec{};
-    if (!path.parent_path().empty()) {
-        std::filesystem::create_directories(IO::NativeFilePath(path.parent_path()), ec);
-    }
-    if (ec) {
-        SetMessage(outMessage, "failed to create JSON directory: " + ec.message());
-        return false;
-    }
-
-    const std::filesystem::path stagedPath = MakeStagedPath(path);
-    std::ofstream output(IO::NativeFilePath(stagedPath), std::ios::out | std::ios::trunc);
-    if (!output.is_open()) {
-        SetMessage(outMessage, "failed to open staged JSON file: " + stagedPath.generic_string());
-        return false;
-    }
-
-    output << serializedDocument << '\n';
-    output.close();
-    if (output.fail()) {
-        RemoveStagedFile(stagedPath);
-        SetMessage(outMessage, "failed while writing JSON file: " + path.generic_string());
+    std::filesystem::path stagedPath{};
+    if (!StageJsonFile(path, document, stagedPath, outMessage)) {
         return false;
     }
 
@@ -115,6 +126,23 @@ bool WriteJsonFile(const std::filesystem::path& path, const nlohmann::json& docu
 
     SetMessage(outMessage, {});
     return true;
+}
+
+bool WriteJsonFileIfAbsent(const std::filesystem::path& path, const nlohmann::json& document, bool& outAlreadyExisted,
+                           std::string* outMessage) {
+    outAlreadyExisted = false;
+    std::filesystem::path stagedPath{};
+    if (!StageJsonFile(path, document, stagedPath, outMessage)) {
+        return false;
+    }
+
+    std::string commitMessage{};
+    const bool committed = IO::CommitStagedFileIfAbsent(stagedPath, path, outAlreadyExisted, commitMessage);
+    if (!committed || outAlreadyExisted) {
+        RemoveStagedFile(stagedPath);
+    }
+    SetMessage(outMessage, committed ? std::string{} : "failed to create JSON file: " + commitMessage);
+    return committed;
 }
 
 } // namespace HIKARI::SERIALIZATION::JSON
