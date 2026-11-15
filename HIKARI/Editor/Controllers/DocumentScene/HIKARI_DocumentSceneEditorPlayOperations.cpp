@@ -46,7 +46,9 @@ constexpr size_t kMaximumRunCaptures = 64u;
 constexpr size_t kMaximumRunActions = 64u;
 constexpr size_t kMaximumRuntimeObjects = 64u;
 constexpr size_t kMaximumLogRecords = 500u;
+// 結果の problems の総数の上限と、そのうち起動の間の分の上限（回の分に最低 30 件を残す）。
 constexpr size_t kMaximumRunLogRecords = 50u;
+constexpr size_t kMaximumStartupLogRecords = 20u;
 // trackObjects：記録する物体の数、記録の間隔（tick）、結果に残す最大の数。
 constexpr size_t kMaximumTrackedObjects = 16u;
 constexpr uint64_t kTrackSampleTicks = 30u;
@@ -174,8 +176,8 @@ std::vector<EDITOR::EditorOperationParameter> AgentRunParameters(EDITOR::EditorO
         {"required", nlohmann::json::array({"every", "count"})},
         {"additionalProperties", false},
         {"properties",
-         {{"from", {{"type", "integer"}, {"minimum", 0}}},
-          {"every", {{"type", "integer"}, {"minimum", 1}}},
+         {{"from", {{"type", "integer"}, {"minimum", 0}, {"maximum", kMaximumRunTicks}}},
+          {"every", {{"type", "integer"}, {"minimum", 1}, {"maximum", kMaximumRunTicks}}},
           {"count", {{"type", "integer"}, {"minimum", 1}, {"maximum", kMaximumRunCaptures}}}}}};
     const nlohmann::json captureAtSchema{
         {"type", "array"},
@@ -276,6 +278,8 @@ EDITOR::EditorOperationResult ReadAgentPlayRun(const nlohmann::json& parameters,
         const uint64_t from = burst->value("from", uint64_t{0});
         const uint64_t every = burst->at("every").get<uint64_t>();
         const uint64_t count = burst->at("count").get<uint64_t>();
+        // from と every は schema が kMaximumRunTicks 以下に、count は kMaximumRunCaptures 以下に抑えているので、
+        // 64 ビットで掛けても足しても溢れない。
         const uint64_t last = from + every * (count - 1u);
         if (last > run.ticks)
             return EDITOR::OperationFailure("INVALID_CAPTURE_TICK",
@@ -404,21 +408,64 @@ nlohmann::json DescribeLogRecord(const CORE::LogRecord& record) {
     return entry;
 }
 
+bool PassesLogFilter(const CORE::LogRecord& record, CORE::LogLevel minimum, std::string_view contains) {
+    // D3D12 の記録は初期化の経過（デバイスや堆の作成）で、警告でも错误でもない。
+    const bool passes = minimum == CORE::LogLevel::Info ||
+                        (minimum == CORE::LogLevel::Warn &&
+                         (record.level == CORE::LogLevel::Warn || record.level == CORE::LogLevel::Error)) ||
+                        (minimum == CORE::LogLevel::Error && record.level == CORE::LogLevel::Error);
+    return passes && (contains.empty() || record.message.find(contains) != std::string::npos ||
+                      record.source.find(contains) != std::string::npos);
+}
+
 nlohmann::json ReadLogs(uint64_t afterSequence, CORE::LogLevel minimum, size_t limit, std::string_view contains) {
     nlohmann::json records = nlohmann::json::array();
     for (const CORE::LogRecord& record : CORE::ReadLogHistory(afterSequence)) {
         if (records.size() >= limit)
             break;
-        // D3D12 の記録は初期化の経過（デバイスや堆の作成）で、警告でも错误でもない。
-        const bool passes = minimum == CORE::LogLevel::Info ||
-                            (minimum == CORE::LogLevel::Warn &&
-                             (record.level == CORE::LogLevel::Warn || record.level == CORE::LogLevel::Error)) ||
-                            (minimum == CORE::LogLevel::Error && record.level == CORE::LogLevel::Error);
-        if (passes && (contains.empty() || record.message.find(contains) != std::string::npos ||
-                       record.source.find(contains) != std::string::npos))
+        if (PassesLogFilter(record, minimum, contains))
             records.push_back(DescribeLogRecord(record));
     }
     return records;
+}
+
+// 失敗した動作は警告を 2 件残す：登録表の「[EditorOperation][n] end id=<操作> ok=false …」と、続く「[PlayRun] actions[i]
+// <操作> at tick …」。前者は後者と同じ事実なので、後者がすぐ後ろに続く前者は problems から省く。
+bool IsActionFailureEcho(const CORE::LogRecord& registry, const CORE::LogRecord& playRun) {
+    constexpr std::string_view kRegistryPrefix = "[EditorOperation][";
+    constexpr std::string_view kPlayRunPrefix = "[PlayRun] actions[";
+    if (!registry.message.starts_with(kRegistryPrefix) || !playRun.message.starts_with(kPlayRunPrefix))
+        return false;
+    const size_t operationStart = playRun.message.find("] ", kPlayRunPrefix.size());
+    const size_t operationEnd =
+        operationStart == std::string::npos ? std::string::npos : playRun.message.find(" at tick ", operationStart);
+    if (operationEnd == std::string::npos)
+        return false;
+    const std::string operation = playRun.message.substr(operationStart + 2u, operationEnd - operationStart - 2u);
+    return registry.message.find("] end id=" + operation + " ok=false ") != std::string::npos;
+}
+
+// 結果の problems の一段：afterSequence 以降の警告とエラーを limit 件まで（動作の失敗の重複は省く）。入りきらずに
+// 省いた件数は omitted に数える。
+struct ProblemRecords {
+    nlohmann::json records = nlohmann::json::array();
+    size_t omitted = 0u;
+};
+
+ProblemRecords ReadProblems(uint64_t afterSequence, size_t limit) {
+    std::vector<CORE::LogRecord> problems = CORE::ReadLogHistory(afterSequence);
+    std::erase_if(problems,
+                  [](const CORE::LogRecord& record) { return !PassesLogFilter(record, CORE::LogLevel::Warn, {}); });
+    ProblemRecords result;
+    for (size_t index = 0u; index < problems.size(); ++index) {
+        if (index + 1u < problems.size() && IsActionFailureEcho(problems[index], problems[index + 1u]))
+            continue;
+        if (result.records.size() < limit)
+            result.records.push_back(DescribeLogRecord(problems[index]));
+        else
+            ++result.omitted;
+    }
+    return result;
 }
 
 // perf の区間の性能捕獲を始める（熱身なし）。摘要は内部の捕獲として run.perfReport に受け取る。
@@ -918,7 +965,8 @@ void DocumentSceneEditorController::TickAgentPlayRun() {
         std::ifstream file(request, std::ios::binary);
         const nlohmann::json parameters = nlohmann::json::parse(file, nullptr, false);
         // 起動の間の警告とエラーも結果に入れる。長い回では日志の履歴から押し出されるので、始める前に取っておく。
-        nlohmann::json startupProblems = ReadLogs(0u, CORE::LogLevel::Warn, kMaximumRunLogRecords, {});
+        // この回の分を食わないよう、起動の分は kMaximumStartupLogRecords 件まで（省いた件数は problemsTruncated）。
+        ProblemRecords startupProblems = ReadProblems(0u, kMaximumStartupLogRecords);
         // 依頼は登録操作を通らないので、play.run の引数宣言で検証してから始める。
         const EDITOR::EditorOperationDefinition* definition = operationRegistry_.Find("play.run");
         EDITOR::EditorOperationResult started =
@@ -929,9 +977,12 @@ void DocumentSceneEditorController::TickAgentPlayRun() {
             started = StartAgentPlayRun(parameters);
         backgroundResult_ = request.parent_path() / "result.json";
         if (started.ok) {
-            agentPlayRun_->startupProblems = std::move(startupProblems);
+            agentPlayRun_->startupProblems = std::move(startupProblems.records);
+            agentPlayRun_->startupProblemsOmitted = startupProblems.omitted;
         } else {
-            started.data["problems"] = std::move(startupProblems);
+            started.data["problems"] = std::move(startupProblems.records);
+            if (startupProblems.omitted != 0u)
+                started.data["problemsTruncated"] = {{"startup", startupProblems.omitted}, {"run", 0u}};
             WriteBackgroundResult(started);
         }
     }
@@ -1171,10 +1222,12 @@ EDITOR::EditorOperationResult DocumentSceneEditorController::PollAgentPlayRun(ui
         return EDITOR::OperationOk("Run in progress.", std::move(data));
     }
     nlohmann::json problems = run.startupProblems;
-    for (nlohmann::json& record :
-         ReadLogs(run.logSequenceAtStart, CORE::LogLevel::Warn, kMaximumRunLogRecords - problems.size(), {}))
+    ProblemRecords runProblems = ReadProblems(run.logSequenceAtStart, kMaximumRunLogRecords - problems.size());
+    for (nlohmann::json& record : runProblems.records)
         problems.push_back(std::move(record));
     data["problems"] = std::move(problems);
+    if (run.startupProblemsOmitted != 0u || runProblems.omitted != 0u)
+        data["problemsTruncated"] = {{"startup", run.startupProblemsOmitted}, {"run", runProblems.omitted}};
     if (!run.samples.empty())
         data["tracked"] = ThinSamples(run.samples);
     if (run.perfReport)

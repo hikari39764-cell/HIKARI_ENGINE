@@ -173,7 +173,7 @@ private:
     // play.background：保存前の場面を後ろの無頭の引擎で遊ばせる。
     EDITOR::BackgroundPlayRun backgroundPlay_{};
     EDITOR::EditorOperationResult StartBackgroundPlay(const nlohmann::json& parameters);
-    // 智能体が書き込めない引擎目录（この编辑器の安装先）。
+    // 智能体が書き込めない目录（この编辑器の安装先と利用者設定の目录）。
     std::vector<std::filesystem::path> engineRoots_ = EDITOR::AGENT::FindEngineRoots();
     EDITOR::EditorSettingsPanel editorSettingsPanel_{};
     EDITOR::EditorShell editorShell_{};

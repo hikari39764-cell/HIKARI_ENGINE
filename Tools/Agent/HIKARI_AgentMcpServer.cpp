@@ -4,6 +4,7 @@
 #include "HIKARI_AgentTools.h"
 
 #include "Core/Text/HIKARI_Base64.h"
+#include "Core/Text/HIKARI_UtfPath.h"
 
 #include <array>
 #include <cstdint>
@@ -24,7 +25,7 @@
 namespace HIKARI::AGENT_CLI {
 namespace {
 
-// 縮めても 4 MiB を超える画像はパスだけ返す（文脈を圧迫しないため）。
+// 縮めても 4 MiB を超える画像はパスだけ返す（文脈を圧迫しないため。省いたことは text で知らせる）。
 constexpr std::uintmax_t kMaximumInlineImageBytes = 4u * 1024u * 1024u;
 constexpr std::array<std::string_view, 3> kSupportedProtocols = {"2025-06-18", "2025-03-26", "2024-11-05"};
 constexpr std::string_view kSessionToolName = "hikari_session";
@@ -95,8 +96,14 @@ nlohmann::json CallTool(std::map<std::string, AgentClient>& clients, const Agent
     for (const std::filesystem::path& image : outcome->images) {
         const std::string bytes = ReadImageForModel(
             image, outcome->fullSizeImages ? (std::numeric_limits<uint32_t>::max)() : outcome->imageLongSide);
-        if (!bytes.empty() && bytes.size() <= kMaximumInlineImageBytes)
+        if (bytes.empty())
+            continue;
+        if (bytes.size() <= kMaximumInlineImageBytes)
             content.push_back({{"type", "image"}, {"data", TEXT::EncodeBase64(bytes)}, {"mimeType", "image/png"}});
+        else
+            content.push_back({{"type", "text"},
+                               {"text", "Image omitted (over " + std::to_string(kMaximumInlineImageBytes >> 20u) +
+                                            " MB after scaling): " + TEXT::PathToUtf8(image)}});
     }
     return {{"content", std::move(content)}, {"isError", !outcome->result.value("ok", false)}};
 }

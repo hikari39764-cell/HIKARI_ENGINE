@@ -605,6 +605,11 @@ void RenderSubmissionSystem::SetAssetContext(const AssetRegistry* assetRegistry,
     InvalidateSceneResources(projectRootChanged);
 }
 
+void RenderSubmissionSystem::BindFluidShapes(VFX::VfxPlaybackService& playback) {
+    sVfxFluidShapes_.Bind(sAssetRegistry_, sModelManager_);
+    playback.SetFluidShapeCache(&sVfxFluidShapes_);
+}
+
 void RenderSubmissionSystem::SetRenderViewPurpose(RENDER3D::RenderViewPurpose purpose) {
     if (sRenderViewPurpose_ == purpose) {
         return;
@@ -721,10 +726,8 @@ void RenderSubmissionSystem::PreRender(World& world, const FrameContext& frame) 
         static const auto timer = CPU_PROFILE::RegisterDynamicPass("Vfx.MeshOutput");
         const CPU_PROFILE::ScopedDynamicCpuTimer scope(timer);
         // 流体源の模型の形：模型から焼いた距離の体積の出どころを再生へ渡す（次の再生の更新から使われる）。
-        if (auto* playback = world.Services().Find<VFX::VfxPlaybackService>()) {
-            sVfxFluidShapes_.Bind(sAssetRegistry_, sModelManager_);
-            playback->SetFluidShapeCache(&sVfxFluidShapes_);
-        }
+        if (auto* playback = world.Services().Find<VFX::VfxPlaybackService>())
+            BindFluidShapes(*playback);
         // VFX の Mesh 出力は world 由来の同期が終わった直後に差し込み、
         // 同じフレームの GPU scene へ載せる。world 側の所有物は触らない。
         if (const auto* vfxPlayback = world.Services().Find<VFX::VfxPlaybackService>()) {

@@ -14,19 +14,39 @@ namespace {
 // 覚えられる项目の数。溢れたら古い方から捨てる。
 constexpr size_t kMaximumAutoApproveProjects = 64u;
 
+// 記憶リストの正規化：空と重複を捨て、溢れたら古い方から捨てる。
+std::vector<std::string> NormalizeProjects(std::vector<std::string> source) {
+    std::vector<std::string> projects;
+    for (std::string& project : source)
+        if (!project.empty() && std::find(projects.begin(), projects.end(), project) == projects.end())
+            projects.push_back(std::move(project));
+    if (projects.size() > kMaximumAutoApproveProjects)
+        projects.erase(projects.begin(), projects.end() - static_cast<std::ptrdiff_t>(kMaximumAutoApproveProjects));
+    return projects;
+}
+// 設定ファイルの autoApproveProjects（無い・配列でない・文字列でない項は空として扱う）。
+std::vector<std::string> ReadProjects(const nlohmann::json& source) {
+    std::vector<std::string> projects;
+    if (!source.is_object())
+        return projects;
+    const auto found = source.find("autoApproveProjects");
+    if (found != source.end() && found->is_array())
+        for (const auto& project : *found)
+            if (project.is_string())
+                projects.push_back(project.get<std::string>());
+    return projects;
+}
+bool Contains(const std::vector<std::string>& list, const std::string& item) {
+    return std::find(list.begin(), list.end(), item) != list.end();
+}
+
 EditorPreferences Normalize(EditorPreferences value) {
     if (static_cast<unsigned>(value.language) >= 3)
         value.language = TEXT::Language::English;
     value.uiScale = std::isfinite(value.uiScale) ? std::clamp(value.uiScale, 0.8f, 1.75f) : 1.0f;
     value.sidebarWidth = std::isfinite(value.sidebarWidth) ? std::clamp(value.sidebarWidth, 260.0f, 680.0f) : 340.0f;
     value.logCapacity = std::clamp(value.logCapacity, 200, 20000);
-    std::vector<std::string> projects;
-    for (std::string& project : value.autoApproveProjects)
-        if (!project.empty() && std::find(projects.begin(), projects.end(), project) == projects.end())
-            projects.push_back(std::move(project));
-    if (projects.size() > kMaximumAutoApproveProjects)
-        projects.erase(projects.begin(), projects.end() - static_cast<std::ptrdiff_t>(kMaximumAutoApproveProjects));
-    value.autoApproveProjects = std::move(projects);
+    value.autoApproveProjects = NormalizeProjects(std::move(value.autoApproveProjects));
     return value;
 }
 void Apply(const EditorPreferences& value) {
@@ -67,11 +87,7 @@ EditorPreferencesStore::EditorPreferencesStore(std::filesystem::path directory) 
             value_.navigationLabels = source_.value("navigationLabels", false);
             value_.highContrast = source_.value("highContrast", false);
             value_.logCapacity = source_.value("logCapacity", 4000);
-            const auto projects = source_.value("autoApproveProjects", nlohmann::json::array());
-            if (projects.is_array())
-                for (const auto& project : projects)
-                    if (project.is_string())
-                        value_.autoApproveProjects.push_back(project.get<std::string>());
+            value_.autoApproveProjects = ReadProjects(source_);
         }
     } catch (const std::exception& e) {
         error_ = e.what();
@@ -128,7 +144,7 @@ bool SaveEditorPreferences(const EditorPreferences& preferences) {
 }
 
 bool EditorPreferencesStore::Save(const EditorPreferences& preferences) {
-    const auto candidate = Normalize(preferences);
+    auto candidate = Normalize(preferences);
     if (directory_.empty()) {
         // 保存先が無い（無頭の描画）時はこの起動の間だけ持つ。
         value_ = candidate;
@@ -138,6 +154,21 @@ bool EditorPreferencesStore::Save(const EditorPreferences& preferences) {
     std::filesystem::path temporary;
     try {
         std::filesystem::create_directories(directory_);
+        const auto target = directory_ / "preferences.json";
+        // 免審批の記憶は、別のエディタ（や Launcher）が先に書いた分を落とさないよう、この起動で読み書きした時点
+        // （value_）との差だけを、保存の直前にディスクにある最新のリストへ当てる（取り消した記憶が書き戻されない）。
+        // 読めない時は空として扱う。
+        std::vector<std::string> remembered;
+        if (std::ifstream input(target); input)
+            remembered = ReadProjects(nlohmann::json::parse(input, nullptr, false));
+        for (const std::string& project : value_.autoApproveProjects)
+            if (!Contains(candidate.autoApproveProjects, project))
+                std::erase(remembered, project);
+        for (const std::string& project : candidate.autoApproveProjects)
+            if (!Contains(value_.autoApproveProjects, project)) {
+                std::erase(remembered, project);
+                remembered.push_back(project);
+            }
         auto data = source_;
         data["version"] = 1;
         data["language"] = candidate.language == TEXT::Language::Chinese    ? "zh"
@@ -152,8 +183,8 @@ bool EditorPreferencesStore::Save(const EditorPreferences& preferences) {
         data["navigationLabels"] = candidate.navigationLabels;
         data["highContrast"] = candidate.highContrast;
         data["logCapacity"] = candidate.logCapacity;
+        candidate.autoApproveProjects = NormalizeProjects(std::move(remembered));
         data["autoApproveProjects"] = candidate.autoApproveProjects;
-        const auto target = directory_ / "preferences.json";
         temporary = target;
         temporary += L".tmp." + std::to_wstring(GetCurrentProcessId());
         {

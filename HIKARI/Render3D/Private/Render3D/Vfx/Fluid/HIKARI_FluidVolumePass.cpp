@@ -466,13 +466,15 @@ void FluidVolumePass::Impl::GatherSources(DomainState& domain, const FluidDomain
     for (const FluidSourceSubmission& source : sceneSources) {
         if (frameSources.size() >= kMaximumFluidSourcesPerDomain)
             break;
-        if ((FluidChannelMask(source.settings.channel) & domainChannels) == 0u || !shaped(source))
+        if ((FluidChannelMask(source.settings.channel) & domainChannels) == 0u)
             continue;
         // 今の位置か、まだ掃いていない始点から届けば入れる（域を横切って出ていく速い源の尾迹も残す）。
+        // 形の体積を域に固定する shaped は届くと決まった源にだけ使う（届かない源に体積を取られないように）。
         const float reach = domainRadius + INTERNAL::FluidSourceReach(source, domain.resources.layout.cellSize);
         const int track = find(source.id);
-        if (MATH::Length(toLocal(source.worldPosition)) <= reach ||
-            (track >= 0 && MATH::Length(domain.tracks[static_cast<size_t>(track)].position) <= reach))
+        if ((MATH::Length(toLocal(source.worldPosition)) <= reach ||
+             (track >= 0 && MATH::Length(domain.tracks[static_cast<size_t>(track)].position) <= reach)) &&
+            shaped(source))
             frameSources.push_back(source);
     }
     const MATH::Quat inverseFrame{-domain.frameRotation.x, -domain.frameRotation.y, -domain.frameRotation.z,

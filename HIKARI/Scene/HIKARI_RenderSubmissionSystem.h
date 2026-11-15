@@ -20,6 +20,9 @@ namespace HIKARI {
 
 class AssetRegistry;
 class ModelManager;
+namespace VFX {
+class VfxPlaybackService;
+}
 
 enum class RenderSubmissionRouteMode : uint8_t {
     GpuDrivenMainline,
@@ -58,6 +61,9 @@ public:
 
     static void SetAssetContext(const AssetRegistry* assetRegistry, std::filesystem::path projectRoot,
                                 ModelManager* modelManager = nullptr);
+    // 流体源の模型の形が読む距離の体積の出どころを、今の資産文脈に合わせて再生へ渡す（場面の PreRender と
+    // 特効の预览が同じ出どころを使う。次の再生の更新から効く）。
+    static void BindFluidShapes(VFX::VfxPlaybackService& playback);
     static void SetRenderViewPurpose(RENDER3D::RenderViewPurpose purpose);
     static RENDER3D::RenderViewPurpose GetRenderViewPurpose();
     static void InvalidateSurfaceResourceBindings();

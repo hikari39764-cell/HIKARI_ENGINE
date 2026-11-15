@@ -14,6 +14,7 @@
 #include "Render3D/Lighting/HIKARI_SceneEnvironment.h"
 #include "Render3D/Vfx/HIKARI_ParticleRenderInput.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
+#include "Scene/HIKARI_RenderSubmissionSystem.h"
 #include "Scene/Vfx/HIKARI_VfxLightOutput.h"
 
 #include "Render3D/Lighting/HIKARI_LightingProviderContract.h"
@@ -348,6 +349,8 @@ bool VfxPreviewSession::SeekActivePreview(float seconds, std::string& outMessage
                             : maximumSteps <= 1u
                                 ? simulationSpan
                                 : (std::max)(kNominalFixedStep, simulationSpan / static_cast<float>(maximumSteps - 1u));
+    // 模型の形の流体源は、場面と同じ出どころの距離の体積で入れる（場面の PreRender と同じ経路）。
+    RenderSubmissionSystem::BindFluidShapes(playbackService_);
     const VFX::VfxSeekResult result =
         playbackService_.Seek(previewHandle_, previewFrameIndex_, target, fixedStep, maximumSteps);
     if (!result.accepted || !result.complete) {
@@ -587,6 +590,7 @@ void VfxPreviewSession::UpdatePreview(uint64_t frameIndex, float deltaSeconds) {
         if (simulationDelta <= 0.0f) {
             return;
         }
+        RenderSubmissionSystem::BindFluidShapes(playbackService_);
         playbackService_.Update(frameIndex, simulationDelta);
         previewAccumulatedDeltaSeconds_ = (std::max)(previewAccumulatedDeltaSeconds_ - simulationDelta, 0.0f);
         if (previewPlaying_ && !previewPaused_) {

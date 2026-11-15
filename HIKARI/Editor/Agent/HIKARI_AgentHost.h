@@ -66,7 +66,10 @@ public:
     void SetPermissionResolver(PermissionResolver resolver);
     // 自動（無需批准）：承認の要る操作も人を待たずに通す（実行は活動の記録と日志に残る）。自動は人だけが切り替える
     // （面板、设置の「この项目で記憶」、起動引数 --agent-auto-approve）。どの操作からも切り替えられない。
-    // 記憶は利用者設定（项目の外）にあり、智能体からは書けない。访问模式と引擎目录の禁止はそのまま効く。
+    // 記憶は利用者設定（项目の外）にあり、どの編集器操作からも書けない。智能体の文件编辑と、その目录を文字で挙げる
+    // 命令は引擎目录と同じ仕組みで拦ぐ（FindEngineRoots）。ただ命令は文字でしか見分けられず、変数や相対パスを使う
+    // 命令は拦げない：免審批の開発项目模式では、沙箱の外で動く命令が利用者設定を書き換えうる。
+    // 访问模式と引擎目录の禁止はそのまま効く。
     // 入れた時に待っている承認は通す。
     void SetAutoApprove(bool enabled);
     bool AutoApprove() const noexcept { return autoApprove_.load(); }

@@ -37,6 +37,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationSearch.h"
 #include "Editor/Projects/HIKARI_EditorChildProcess.h"
 #include "Editor/Projects/HIKARI_ProjectOpenWorkflow.h"
+#include "Editor/Settings/HIKARI_EditorPreferences.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
 #include "Scene/Components/HIKARI_ColliderComponent.h"
 #include "Scene/Components/HIKARI_ProceduralMeshComponent.h"
@@ -569,7 +570,13 @@ void TestEngineRoots(const std::filesystem::path& root) {
         request.protectedRoots = roots;
         CHECK(!session.Start(request, error) && error.find("engine directory") != std::string::npos);
     }
-    CHECK(!AGENT::FindEngineRoots().empty());
+    // 利用者設定の目录（免審批の記憶 preferences.json）も同じ守りに入る：書き込み先としても、命令の文の中でも。
+    const auto installRoots = AGENT::FindEngineRoots();
+    const auto settings = HIKARI::EDITOR::EditorUserSettingsDirectory();
+    CHECK(!installRoots.empty() && !settings.empty());
+    CHECK(AGENT::TouchesEngineRoots(installRoots, settings / "preferences.json"));
+    CHECK(
+        AGENT::MentionsEngineRoots(installRoots, "Set-Content '" + NativeUtf8(settings / "preferences.json") + "' x"));
 }
 
 // 書き込みの確認。偽の CLI は引擎目录のファイル、项目の Source/、引擎目录を消す命令（Codex は引擎目录を含む書き込み権限も）

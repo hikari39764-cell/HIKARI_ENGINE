@@ -281,7 +281,8 @@ private:
             const std::filesystem::path path = TEXT::PathFromUtf8(target);
             if (TouchesEngineRoots(settings.protectedRoots, path, settings.projectRoot))
                 return Block(session, approval, "engine", target,
-                             "HIKARI blocks writes into the engine directory. Change only files inside the project.");
+                             "HIKARI blocks writes into the engine directory and the editor's user settings. Change "
+                             "only files inside the project.");
             if (!settings.allowProjectEdits)
                 return Block(
                     session, approval, "content", target,
@@ -292,8 +293,9 @@ private:
         } else if (!command.empty()) {
             if (MentionsEngineRoots(settings.protectedRoots, command))
                 return Block(session, approval, "engine", command,
-                             "HIKARI blocks commands that reference the engine directory. Read engine files with "
-                             "Read, Glob or Grep, and write only inside the project.");
+                             "HIKARI blocks commands that reference the engine directory or the editor's user "
+                             "settings. Read engine files with Read, Glob or Grep, and write only inside the "
+                             "project.");
             approval.warning = "command";
         }
         if (session.AddApproval(approval))

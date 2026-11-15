@@ -74,6 +74,8 @@ struct AgentPlayRun {
     // --agent-play-run の時だけ：起動してからこの回を始めるまでの警告とエラー（项目設定や运行时功能の解決、
     // 場面の読み込み）。結果ではこの回の分より前に並べる。
     nlohmann::json startupProblems = nlohmann::json::array();
+    // startupProblems に入りきらず省いた件数（結果の problemsTruncated.startup）。
+    size_t startupProblemsOmitted = 0;
     nlohmann::json captures = nlohmann::json::array();
     // 位置を記録する物体（trackObjects）。30 tick ごとと終点の世界位置を samples に残す。
     std::vector<uint64_t> trackObjects{};

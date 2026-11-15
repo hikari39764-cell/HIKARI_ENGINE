@@ -163,7 +163,8 @@ struct AgentSessionRequest {
     std::string resumeSession{};
     // 项目访问模式が「开发项目」の時だけ、源码の書き換えを CLI に許す。命令の実行は常に確認する。
     bool allowProjectEdits = false;
-    // どの模式でも書き込みを拒む目录（FindEngineRoots）。読むのは構わない。项目がこの中にあれば起動しない。
+    // どの模式でも書き込みを拒む目录（FindEngineRoots：引擎目录と利用者設定の目录）。読むのは構わない。项目がこの中に
+    // あれば起動しない。
     std::vector<std::filesystem::path> protectedRoots{};
     std::string model{};
     std::string effort{};
