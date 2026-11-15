@@ -34,7 +34,6 @@
 #include "Render3D/Upscaling/HIKARI_StreamlineRuntime.h"
 #include "Runtime/Host/HIKARI_HostBootstrapConfig.h"
 #include "Runtime/Host/HIKARI_IEditorUiServices.h"
-#include "Runtime/Project/Internal/HIKARI_GameProjectActionValidation.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectCameraLensConversion.h"
 #include "Vfx/Post/HIKARI_PostSystem.h"
 
@@ -76,6 +75,9 @@ GameProjectCameraViewSnapshot gLatestPrimaryViewSnapshot{};
 bool gHasLatestPrimaryViewSnapshot = false;
 FramePresentationDestination gPreparedPresentationDestination = FramePresentationDestination::BackBuffer;
 
+// Presentation は Project の Internal を読まない（モジュール境界）。三成分を写すだけなのでここに置く。
+GameProjectFloat3 ToProject(const MATH::Vec3& value) noexcept { return {value.x, value.y, value.z}; }
+
 bool CopyPresentedLens(const RENDER3D::ResolvedCameraFrame& frame, uint64_t sourceCameraObjectHandle,
                        GameProjectCameraLens& outLens, GameProjectCameraViewPose& outPose, float& outAspect) noexcept {
     if (!frame.valid) {
@@ -97,9 +99,9 @@ bool CopyPresentedLens(const RENDER3D::ResolvedCameraFrame& frame, uint64_t sour
                                            camera.GetFarZ(), optics)) {
         return false;
     }
-    outPose.eye = PROJECT::INTERNAL::ToProject(eye);
-    outPose.target = PROJECT::INTERNAL::ToProject(target);
-    outPose.up = PROJECT::INTERNAL::ToProject(up);
+    outPose.eye = ToProject(eye);
+    outPose.target = ToProject(target);
+    outPose.up = ToProject(up);
     outAspect = camera.GetAspect();
     return true;
 }
