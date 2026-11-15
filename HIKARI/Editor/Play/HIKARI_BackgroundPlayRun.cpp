@@ -74,6 +74,8 @@ EditorOperationResult BackgroundPlayRun::Start(const Request& request) {
     return OperationOk("Background Play started; the editor stays free.", std::move(data));
 }
 
+bool BackgroundPlayRun::Running() const noexcept { return process_ && process_->Running(); }
+
 EditorOperationResult BackgroundPlayRun::Failure(std::string code, std::string message, uint32_t exitCode) const {
     EditorOperationResult result = OperationFailure(std::move(code), std::move(message));
     result.data = {{"runId", runId_}, {"exitCode", exitCode}};

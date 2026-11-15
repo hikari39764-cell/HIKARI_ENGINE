@@ -24,41 +24,37 @@ const char* SelectEditorPreset() noexcept {
 }
 
 // 項目にある無頭の会話（hikari session start）を hikari.exe で止める。会話は項目の模块 DLL を就地で読み込んでいるので、
-// そのままだと重建のリンクが「ファイルが使用中」で失敗する。会話の未保存の内容は捨てられる。hikari.exe は Launcher の隣。
-void StopHeadlessSessions(const std::filesystem::path& runtimeRoot, const std::filesystem::path& projectRoot) {
+// そのままだと構築した模块の差し替えが「ファイルが使用中」で失敗する。会話の未保存の内容は捨てられる。hikari.exe は
+// Launcher の隣。止めようとした会話（作業フォルダー）の数を返す。
+size_t StopHeadlessSessions(const std::filesystem::path& runtimeRoot, const std::filesystem::path& projectRoot) {
     constexpr DWORD kStopWaitMilliseconds = 45000u;
     const std::filesystem::path hikari = runtimeRoot.parent_path() / "hikari.exe";
     std::error_code ec{};
     if (!std::filesystem::is_regular_file(hikari, ec))
-        return;
+        return 0u;
     const std::filesystem::path sessions = AGENT::HeadlessSessionsRoot(AGENT::FindProjectLibraryRoot(projectRoot));
+    size_t stopped = 0u;
     for (const auto& entry : std::filesystem::directory_iterator(sessions, ec)) {
         if (!AGENT::IsValidHeadlessSessionName(TEXT::PathToUtf8(entry.path().filename())))
             continue;
         // 動いていない会話の stop は、残った作業フォルダーを片付けるだけ。
-        const std::wstring arguments[] = {hikari.wstring(),
-                                          L"--project",
-                                          projectRoot.wstring(),
-                                          L"session",
-                                          L"stop",
-                                          L"--session",
-                                          entry.path().filename().wstring()};
-        std::wstring commandLine{};
-        for (const std::wstring& argument : arguments)
-            PROJECT_PROCESS::AppendWindowsArgument(commandLine, argument);
-        std::vector<wchar_t> mutableCommandLine(commandLine.begin(), commandLine.end());
-        mutableCommandLine.push_back(L'\0');
-        STARTUPINFOW startupInfo{};
-        startupInfo.cb = sizeof(startupInfo);
-        PROCESS_INFORMATION process{};
-        if (!CreateProcessW(hikari.c_str(), mutableCommandLine.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
-                            nullptr, runtimeRoot.c_str(), &startupInfo, &process))
+        HANDLE process = nullptr;
+        std::string ignored;
+        if (!PROJECT_PROCESS::LaunchProcess(hikari,
+                                            {L"--project", projectRoot.wstring(), L"session", L"stop", L"--session",
+                                             entry.path().filename().wstring()},
+                                            runtimeRoot, "Could not stop the headless session", ignored, &process,
+                                            CREATE_NO_WINDOW))
             continue;
-        CloseHandle(process.hThread);
-        WaitForSingleObject(process.hProcess, kStopWaitMilliseconds);
-        CloseHandle(process.hProcess);
+        WaitForSingleObject(process, kStopWaitMilliseconds);
+        CloseHandle(process);
+        ++stopped;
     }
+    return stopped;
 }
+
+// 発行の最後に、構築した模块を差し替えられなかった時の HikariProjectPublication.ps1 の文。
+constexpr std::string_view kModuleInUseText = "Project module is in use";
 
 } // namespace
 
@@ -79,6 +75,7 @@ bool ProjectOpenWorkflow::StartRebuildAfterProcessExit(const std::filesystem::pa
         return false;
     }
     editorFlags_ = std::move(editorFlags);
+    sessionsStopped_ = false;
     if (processId == 0u || processId == GetCurrentProcessId()) {
         state_ = ProjectOpenWorkflowState::Failed;
         statusMessage_ = "The previous project editor process ID is invalid; "
@@ -116,6 +113,7 @@ bool ProjectOpenWorkflow::StartRequest(const std::filesystem::path& projectRoot,
         outMessage = "A project build is already running.";
         return false;
     }
+    sessionsStopped_ = false;
     return BeginBuild(projectRoot, request, outMessage);
 }
 
@@ -150,8 +148,11 @@ bool ProjectOpenWorkflow::BeginBuild(const std::filesystem::path& projectRoot, P
         outMessage = statusMessage_;
         return false;
     }
-    if (request_ == ProjectOpenWorkflowRequest::RebuildAndReload)
+    // 重建して再起動する時は、先に会話を止める。普通に開く時は、模块を差し替える段で使用中と断られた場合だけ（Update）。
+    if (request_ == ProjectOpenWorkflowRequest::RebuildAndReload) {
         StopHeadlessSessions(runtimeRoot_, projectRoot_);
+        sessionsStopped_ = true;
+    }
 
     buildLogPath_ = projectRoot_ / "Library" / "Build" / "HIKARI_ProjectBuild.log";
     std::filesystem::create_directories(buildLogPath_.parent_path(), ec);
@@ -344,8 +345,19 @@ void ProjectOpenWorkflow::Update() {
     logPoll_ = {}; // 終了直前の診断をポーリング間隔で取りこぼさない。
     PollBuildLog();
     if (exitCode != 0u) {
+        const bool moduleInUse = logTail_.find(kModuleInUseText) != std::string::npos;
+        // 会話が模块 DLL を握っていると差し替えに失敗する。会話を止められたら一度だけ最初からやり直す。
+        std::string retryMessage;
+        if (moduleInUse && !sessionsStopped_) {
+            sessionsStopped_ = true;
+            if (StopHeadlessSessions(runtimeRoot_, projectRoot_) > 0u &&
+                BeginBuild(projectRoot_, request_, retryMessage))
+                return;
+        }
         state_ = ProjectOpenWorkflowState::Failed;
         statusMessage_ = TEXT::Localize("launcher.buildFailed") + " (" + std::to_string(exitCode) + ")";
+        if (moduleInUse)
+            statusMessage_ += " " + TEXT::Localize("launcher.moduleInUse");
         return;
     }
     std::string message;

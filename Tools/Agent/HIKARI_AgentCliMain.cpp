@@ -66,7 +66,7 @@ constexpr const char* kUsage =
     "                               名字默认 agent；没有请求 --idle 分钟（默认 15）后自己退出，未保存的修改丢弃\n"
     "  session stop [--session 名字]  停掉无头会话\n"
     "  session list                  列出这个项目的无头会话\n"
-    "  mcp                          作为 MCP 服务器运行（标准输入输出）\n"
+    "  mcp [--no-sessions]          作为 MCP 服务器运行（标准输入输出）；--no-sessions 不提供无头会话\n"
     "\n"
     "选项：\n"
     "  --project <目录>   项目目录；默认从当前目录向上查找 Project.hikari\n"
@@ -81,7 +81,7 @@ const std::set<std::string> kValueOptions = {
     "--project",       "--timeout",  "--source",     "--out",           "--track",   "--capture", "--since",
     "--level",         "--contains", "--limit",      "--track-objects", "--quality", "--perf",    "--actions",
     "--capture-every", "--sheet",    "--sheet-crop", "--sheet-cell",    "--camera",  "--session", "--idle"};
-const std::set<std::string> kFlags = {"--pretty", "--no-pause", "--allow-missing-module"};
+const std::set<std::string> kFlags = {"--pretty", "--no-pause", "--allow-missing-module", "--no-sessions"};
 
 std::string ToUtf8(const wchar_t* text) {
     const int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
@@ -391,7 +391,13 @@ int wmain(int argc, wchar_t** argv) {
     if (command == "mcp") {
         // MCP は智能体のセッションの間ずっと動くので、編集器の再起動を長めに待つ。
         options.reconnectWait = std::chrono::seconds(60);
-        return RunMcpServer(options);
+        // --no-sessions（编辑器面板起动的智能体）：会话不经审批，不能让它们绕开面板的审批。
+        const bool allowSessions = !line.flags.contains("--no-sessions");
+        if (!allowSessions && !options.session.empty()) {
+            PrintUtf8("--no-sessions 不能和 --session 一起用", stderr);
+            return kExitUsage;
+        }
+        return RunMcpServer(options, allowSessions);
     }
     AgentClient client(options);
 

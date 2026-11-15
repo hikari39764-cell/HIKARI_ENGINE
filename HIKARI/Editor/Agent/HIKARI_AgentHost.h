@@ -32,6 +32,9 @@ inline constexpr TEXT::EnumName<AgentAccessMode> kAgentAccessModeNames[] = {
 };
 
 bool AllowsAgentOperation(AgentAccessMode mode, std::string_view operation) noexcept;
+// 無頭の会話（--headless-session）は審批なしで動くので、外部プロセスを起こす操作は後ろの試玩（play.background）だけ通す。
+// 構築・書き出しなど引擎や項目の成果物を作り替えるものは、人のいる编辑器で行う。
+bool AllowsHeadlessSessionOperation(EditorOperationPermission permission, std::string_view operation) noexcept;
 
 // 操作ごとの承認の扱い。
 struct AgentOperationPolicy {

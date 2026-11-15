@@ -51,6 +51,8 @@ public:
     // 走っている間は pending、終われば play.run.status と同じ結果（截图・位置の記録・警告と错误）。
     EditorOperationResult Status();
     uint64_t RunId() const noexcept { return runId_; }
+    // 後ろの引擎が走っている間（結果を読まれて止められるまで）。
+    bool Running() const noexcept;
 
 private:
     // 結果を書く前に引擎が終わった・止めた時の、その回の日志の警告と错误。

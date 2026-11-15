@@ -2387,6 +2387,10 @@
     {"launcher.earlyExit", "準備完了前にエディタが終了しました。プロジェクトログを確認してください。"},
     {"launcher.slowStart", "起動に時間がかかっています。エディタを終了せずに待機だけを終了できます。"},
     {"launcher.buildFailed", "プロジェクトのビルドに失敗しました。前のビルド結果は保持されています。"},
+    {"launcher.moduleInUse",
+     "プロジェクトのモジュールが使用中のため置き換えられませんでした。このプロジェクトを使っているエディタやゲームを閉じて"
+     "から再試行してください（無頭セッションの可能性もあります：hikari session list で確認、hikari session stop "
+     "で停止）。"},
     {"launcher.search", "名前・パスを検索"}, {"launcher.pinnedOnly", "固定したプロジェクトのみ"},
     {"launcher.pin", "プロジェクトを固定"}, {"launcher.unpin", "固定を解除"}, {"launcher.more", "プロジェクト操作"},
     {"launcher.locate", "場所を指定"}, {"launcher.showFolder", "エクスプローラーで開く"},

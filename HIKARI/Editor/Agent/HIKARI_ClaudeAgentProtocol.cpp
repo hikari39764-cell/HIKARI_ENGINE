@@ -38,7 +38,9 @@ public:
             {"mcpServers",
              {{"hikari",
                {{"command", AgentGenericPath(request.hikariExecutable)},
-                {"args", nlohmann::json::array({"mcp", "--project", AgentGenericPath(request.projectRoot)})}}}}}};
+                // --no-sessions：面板の智能体は無頭の会話（審批なしで動く）を使えない。編集器自身の承認を迂回させない。
+                {"args", nlohmann::json::array(
+                             {"mcp", "--project", AgentGenericPath(request.projectRoot), "--no-sessions"})}}}}}};
         std::ofstream output(config, std::ios::binary | std::ios::trunc);
         output << mcp.dump(2);
         if (!output) {

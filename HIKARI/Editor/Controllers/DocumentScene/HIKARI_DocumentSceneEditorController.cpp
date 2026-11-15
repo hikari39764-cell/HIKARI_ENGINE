@@ -58,10 +58,9 @@ namespace HIKARI {
 
 namespace {
 
-// 無頭の会話：要求がこの時間来なければ帧を間引く／間引いた時の一帧の待ち／桥が開く前（起動と最初の取り込み）の猶予。
+// 無頭の会話：進める作業も要求も無い時間がこれだけ続いたら帧を間引く／間引いた時の一帧の待ち。
 constexpr std::chrono::seconds kHeadlessSessionThrottleAfter{3};
 constexpr std::chrono::milliseconds kHeadlessSessionIdleFrame{100};
-constexpr std::chrono::seconds kHeadlessSessionStartupGrace{600};
 
 void KeepWorkspaceDockSpacesAlive() {
     // 非表示の workspace も dock node を維持し、切替で window が浮くことを防ぐ。
@@ -123,6 +122,7 @@ DocumentSceneEditorController::DocumentSceneEditorController() {
             headlessSessionExit_ = true;
         }
     }
+    draftRecovery_ = headlessSession_.empty() && !pendingBackgroundRun_;
     agentHost_.SetExecutor([this](const std::string& operation, const nlohmann::json& parameters) {
         return ExecuteAgentAction(operation, parameters);
     });
@@ -210,6 +210,11 @@ EDITOR::EditorOperationResult DocumentSceneEditorController::ExecuteAgentAction(
     if (!EDITOR::AGENT::AllowsAgentOperation(agentHost_.AccessMode(), operation))
         return EDITOR::OperationFailure("PROJECT_ACCESS_REQUIRED",
                                         "This project code operation is unavailable in the current access mode.");
+    // 無頭の会話は免審批（--agent-auto-approve）なので、外部プロセスの操作は許した一つだけ。
+    if (!headlessSession_.empty() && !EDITOR::AGENT::AllowsHeadlessSessionOperation(definition->permission, operation))
+        return EDITOR::OperationFailure("SESSION_OPERATION_BLOCKED",
+                                        operation + " starts external builds or tools and is not available in a "
+                                                    "headless session; use the editor.");
     if (const std::optional<std::string> output =
             EDITOR::AGENT::FindEngineOutputParameter(*definition, parameters, engineRoots_)) {
         EDITOR::EditorOperationResult blocked = EDITOR::OperationFailure(
@@ -270,6 +275,9 @@ void DocumentSceneEditorController::Shutdown() {
     CancelAiSceneCapture();
     authoringSessions_.Reset();
     aiOperationScene_ = nullptr;
+    // 空闲で自分から終わった会話の作業フォルダー（session stop と同じ片付け）。握っていない引擎は他の会話のものを消さない。
+    if (headlessSessionLock_.Owns())
+        EDITOR::AGENT::RemoveHeadlessSessionFolder(headlessLibraryRoot_, headlessSession_);
 }
 
 EDITOR::EditorOperationResult DocumentSceneEditorController::ExecuteAiAssetImport(const nlohmann::json& parameters) {
@@ -409,6 +417,16 @@ void DocumentSceneEditorController::EnsureAgentBridge(DocumentSceneBase& scene) 
         headlessSessionExit_ = true;
         return;
     }
+    // 同じ名前の会話がもう動いているなら、こちらは直ちに終わる（hikari session start は先に起きた方を待つ）。
+    if (!headlessSession_.empty() && !headlessSessionExit_ && !headlessSessionLock_.Owns()) {
+        headlessLibraryRoot_ = scene.GetAssetDatabase().GetLibraryRoot();
+        if (!headlessSessionLock_.TryAcquire(headlessLibraryRoot_, headlessSession_)) {
+            HIKARI_LOG_ERROR("[HeadlessSession] " + headlessSession_ +
+                             " is already running for this project; this engine exits.");
+            headlessSessionExit_ = true;
+            return;
+        }
+    }
     if (!agentBridge_.IsRunning()) {
         if (agentBridgeStartFailed_)
             return;
@@ -448,14 +466,33 @@ void DocumentSceneEditorController::EnsureAgentBridge(DocumentSceneBase& scene) 
                                     TEXT::Localize("settings.aiBridge.connectionFile") + TEXT::PathToUtf8(path);
 }
 
+bool DocumentSceneEditorController::HasHeadlessSessionWork() const {
+    using Phase = EDITOR::AGENT::AgentPlayRun::Phase;
+    if (backgroundPlay_.Running())
+        return true;
+    if (aiSceneCaptureTicket_ != 0u && !RENDER3D::EDITORVIEW::GetViewCaptureResult(aiSceneCaptureTicket_).done)
+        return true;
+    if (agentPlayRun_ && agentPlayRun_->phase != Phase::Done && agentPlayRun_->phase != Phase::Failed)
+        return true;
+    // 暫停中の Play は進める物が無い。動いている・始まる・終わる途中なら進める。
+    if (aiPlaySession_ != nullptr && ((aiPlaySession_->IsRunning() && !aiPlaySession_->IsPaused()) ||
+                                      aiPlaySession_->IsTransitioning() || aiPlaySession_->HasPendingStart()))
+        return true;
+    return aiOperationScene_ != nullptr && aiOperationScene_->GetAssetDatabase().GetQueuedImportStatus().active;
+}
+
 void DocumentSceneEditorController::TickHeadlessSession() {
     if (headlessSession_.empty() || headlessSessionExit_)
         return;
-    const auto idle = agentBridge_.IdleFor();
+    const auto now = std::chrono::steady_clock::now();
+    if (HasHeadlessSessionWork())
+        headlessSessionLastWork_ = now;
+    // 要求が処理中か直近なら、作業が終わって間もないなら、空闲ではない。
+    const auto idle = (std::min)(agentBridge_.IdleFor(), now - headlessSessionLastWork_);
     // 桥が開く前（起動と最初の取り込み）は短い空闲時間で終わらせない。桥が最後まで開かなくても、この猶予で終わる。
-    const std::chrono::seconds limit = agentBridge_.IsRunning()
-                                           ? headlessSessionIdleLimit_
-                                           : (std::max)(headlessSessionIdleLimit_, kHeadlessSessionStartupGrace);
+    const std::chrono::seconds limit =
+        agentBridge_.IsRunning() ? headlessSessionIdleLimit_
+                                 : (std::max)(headlessSessionIdleLimit_, EDITOR::AGENT::kHeadlessSessionStartupGrace);
     if (idle >= limit) {
         const bool unsaved = aiOperationScene_ != nullptr && HasKnownUnsavedProjectChanges(*aiOperationScene_);
         HIKARI_LOG_INFO("[HeadlessSession] " + headlessSession_ + " idle for " + std::to_string(limit.count()) +
@@ -463,9 +500,8 @@ void DocumentSceneEditorController::TickHeadlessSession() {
         headlessSessionExit_ = true;
         return;
     }
-    // Play 中（锁步の play.run を含む）は進みを落とさない。
-    if (idle >= kHeadlessSessionThrottleAfter &&
-        !(aiOperationScene_ != nullptr && aiOperationScene_->IsRuntimePlayActive()))
+    // 進める作業の無い間だけ帧を間引く。桥が開く前の起動は、読み込みを遅らせないよう間引かない。
+    if (agentBridge_.IsRunning() && idle >= kHeadlessSessionThrottleAfter)
         std::this_thread::sleep_for(kHeadlessSessionIdleFrame);
 }
 
@@ -516,9 +552,8 @@ void DocumentSceneEditorController::Draw(DocumentSceneBase& scene, EDITOR::Edito
         CancelAiSceneCapture();
         authoringSessions_.Reset();
         authoringProjectRoot_ = projectRoot;
-        // 無頭の会話は草稿の復旧を使わない：人の編集器の草稿（Library/EditorAI/Drafts）を自分の文書として読み込まず、
-        // 上書きも削除もしない。会話が終われば未保存の文書は捨てる。
-        if (headlessSession_.empty())
+        // 草稿の復旧を使うのは人の編集器だけ（draftRecovery_）。会話や後ろの引擎は、終われば未保存の文書を捨てる。
+        if (draftRecovery_)
             authoringSessions_.SetRecoveryRoot(scene.GetAssetDatabase().GetLibraryRoot());
         // 利用者設定（项目の外）が覚えているプロジェクトは、開いた時から自動（無需批准）。ここでは切らない
         // （起動引数や人が面板で入れた分はそのまま）。

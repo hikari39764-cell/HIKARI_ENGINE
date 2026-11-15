@@ -2030,6 +2030,9 @@
     {"launcher.earlyExit", "编辑器在就绪前退出，请检查项目日志。"},
     {"launcher.slowStart", "启动时间较长。可以停止等待，编辑器不会被强行关闭。"},
     {"launcher.buildFailed", "项目构建失败，之前的构建结果已保留。"}, {"launcher.search", "搜索名称或路径"},
+    {"launcher.moduleInUse",
+     "项目模块正被占用，没能替换。请关闭正在使用该项目的编辑器或游戏后重试（也可能是无头会话：用 hikari session list "
+     "查看，hikari session stop 停止）。"},
     {"launcher.pinnedOnly", "只看固定项目"}, {"launcher.pin", "固定项目"}, {"launcher.unpin", "取消固定"},
     {"launcher.more", "项目操作"}, {"launcher.locate", "重新定位"}, {"launcher.showFolder", "在资源管理器中打开"},
     {"launcher.chooseImage", "选择项目封面"}, {"launcher.noMatches", "没有可显示的项目"},

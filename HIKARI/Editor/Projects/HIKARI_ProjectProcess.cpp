@@ -50,7 +50,7 @@ std::string MakeWindowsError(std::string_view action, unsigned long error) {
 
 bool LaunchProcess(const std::filesystem::path& executable, const std::vector<std::wstring>& arguments,
                    const std::filesystem::path& workingDirectory, std::string_view action, std::string& outMessage,
-                   HANDLE* outProcess) {
+                   HANDLE* outProcess, DWORD extraCreationFlags) {
     std::wstring commandLine{};
     AppendWindowsArgument(commandLine, executable.wstring());
     for (const std::wstring& argument : arguments) {
@@ -64,7 +64,7 @@ bool LaunchProcess(const std::filesystem::path& executable, const std::vector<st
     startupInfo.cb = sizeof(startupInfo);
     PROCESS_INFORMATION processInformation{};
     if (!CreateProcessW(executable.c_str(), mutableCommandLine.data(), nullptr, nullptr, FALSE,
-                        CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT, nullptr,
+                        CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT | extraCreationFlags, nullptr,
                         workingDirectory.empty() ? nullptr : workingDirectory.c_str(), &startupInfo,
                         &processInformation)) {
         outMessage = MakeWindowsError(action, GetLastError());

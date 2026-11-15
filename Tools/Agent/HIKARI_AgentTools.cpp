@@ -162,9 +162,21 @@ std::optional<AgentToolOutcome> InvokeSession(AgentClient& client, const nlohman
         HeadlessSessionOptions options{};
         options.projectRoot = project;
         options.session = session;
-        options.idleMinutes = arguments.value("idleMinutes", options.idleMinutes);
+        // 型違いは例外にせず、理由を返す（0 以下を黙って既定や上限に直さない）。
+        if (const auto idle = arguments.find("idleMinutes"); idle != arguments.end()) {
+            if (!idle->is_number_integer() || idle->get<int64_t>() < 1) {
+                outError = "idleMinutes must be an integer from 1 to 1440";
+                return std::nullopt;
+            }
+            options.idleMinutes = static_cast<uint32_t>((std::min<int64_t>)(idle->get<int64_t>(), 1440));
+        }
+        const auto missingModule = arguments.find("allowMissingModule");
+        if (missingModule != arguments.end() && !missingModule->is_boolean()) {
+            outError = "allowMissingModule must be a boolean";
+            return std::nullopt;
+        }
+        options.allowMissingModule = missingModule != arguments.end() && missingModule->get<bool>();
         options.projectQuality = arguments.value("quality", std::string("light")) == "project";
-        options.allowMissingModule = arguments.value("allowMissingModule", false);
         return Finish(std::make_optional(StartHeadlessSession(options)));
     }
     if (action == "stop")
@@ -212,8 +224,8 @@ const std::vector<AgentTool>& AgentTools() {
          "Run one editor operation. Edits are visible in the editor and can be undone there; while the user is "
          "dragging something in the scene, edits wait until they let go. Asynchronous operations are followed for up "
          "to 30 seconds. Saving, imports and external processes wait for the user's approval in the editor (a headless "
-         "session runs them immediately). Images in the result are scaled to 768 px on the long side unless full is "
-         "true.",
+         "session runs saving and imports immediately, and of the external processes only play.background). Images "
+         "in the result are scaled to 768 px on the long side unless full is true.",
          Schema({{"operation", {{"type", "string"}, {"description", "Operation id"}}},
                  {"parameters", {{"type", "object"}, {"description", "Parameters of the operation"}}},
                  {"full", {{"type", "boolean"}, {"description", "Return images at their original size"}}}},
@@ -306,8 +318,8 @@ const std::vector<AgentTool>& AgentTools() {
          InvokeLogs},
         {"hikari_session",
          "Headless editor sessions, for when nobody has the editor open. start launches a hidden editor with the "
-         "bridge and no approvals (saving and creating assets run immediately; content access mode; the engine "
-         "directory stays read-only) and returns when it is ready; then pass its name as session to the other "
+         "bridge and no approvals (saving and creating assets run immediately; content access mode; builds and exports "
+         "are not available, only play.background; the engine directory stays read-only) and returns when it is ready; then pass its name as session to the other "
          "hikari_* tools. It is a separate process from the user's editor: it sees what is saved on disk, not their "
          "unsaved edits, and while they have the project open do not save the scene they are editing. It exits by "
          "itself after idleMinutes without calls and discards unsaved changes. stop ends it; list shows sessions.",
@@ -354,16 +366,21 @@ const AgentTool* FindAgentTool(std::string_view name) {
     return found != tools.end() ? &*found : nullptr;
 }
 
-const char* AgentUsageInstructions() {
+std::string AgentUsageInstructions(bool allowSessions) {
     // 本地桥は便利な道具の一つで、智能体の作業方法を縛らない。文件の直接編集・脚本・命令行・無頭運行・引擎源码の
     // 修改と構築も同じく使ってよい。利用者と同じ编辑器を使う時の気配りだけを伝える。
-    return "Optional HIKARI editor tools. Use them when they are the quickest way to inspect or change the open "
-           "editor; editing project files directly, scripts, the command line, headless runs (hikari headless) and "
-           "changing or building the engine source are equally valid, so never stop work because the editor, this "
-           "bridge or an approval is unavailable. When nobody has the editor open, hikari_session start gives you a "
-           "headless editor; pass session to the other tools. hikari_state shows the live editor and hikari_search "
-           "finds operations. While the user works in the same editor, avoid moving their view or selection unless asked. "
-           "Read AGENTS.md in the project root for project conventions.";
+    std::string text =
+        "Optional HIKARI editor tools. Use them when they are the quickest way to inspect or change the open "
+        "editor; editing project files directly, scripts, the command line, headless runs (hikari headless) and "
+        "changing or building the engine source are equally valid, so never stop work because the editor, this "
+        "bridge or an approval is unavailable. ";
+    if (allowSessions)
+        text += "When nobody has the editor open, hikari_session start gives you a headless editor; pass session to "
+                "the other tools. ";
+    text += "hikari_state shows the live editor and hikari_search finds operations. While the user works in the same "
+            "editor, avoid moving their view or selection unless asked. Read AGENTS.md in the project root for "
+            "project conventions.";
+    return text;
 }
 
 } // namespace HIKARI::AGENT_CLI

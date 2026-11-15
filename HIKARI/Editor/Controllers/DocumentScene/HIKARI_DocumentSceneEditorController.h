@@ -17,6 +17,7 @@
 #include "Render3D/Debug/HIKARI_DebugCameraController3D.h"
 
 #include "Editor/Agent/HIKARI_AgentBridge.h"
+#include "Editor/Agent/HIKARI_AgentConnection.h"
 #include "Editor/Agent/HIKARI_AgentEngineRoots.h"
 #include "Editor/Agent/HIKARI_AgentHost.h"
 #include "Editor/Agent/HIKARI_AgentPanelState.h"
@@ -188,6 +189,16 @@ private:
     std::string headlessSession_{};
     std::chrono::seconds headlessSessionIdleLimit_{900};
     bool headlessSessionExit_ = false;
+    // 同じ Library・同じ名前の会話の引擎は一つだけ。握っている引擎だけが、終わる時に作業フォルダーを片付ける。
+    EDITOR::AGENT::HeadlessSessionLock headlessSessionLock_{};
+    std::filesystem::path headlessLibraryRoot_{};
+    // 最後に進める作業（取り込み・Play・試玩・截图）があった時。無頭の会話の空闲はここと最後の要求の新しい方から数える。
+    std::chrono::steady_clock::time_point headlessSessionLastWork_ = std::chrono::steady_clock::now();
+    // 帧ごとに進める作業が進行中か（空闲に数えず、帧を間引かない）。
+    bool HasHeadlessSessionWork() const;
+    // 草稿の復旧（Library/EditorAI/Drafts）を使うのは人の編集器だけ。無頭の会話と、後ろで動く無頭の引擎（--agent-play-run）は
+    // 人の草稿を自分の未保存の文書として読み込まず、上書きも削除もしない。
+    bool draftRecovery_ = true;
     EnvironmentPanel environmentPanel_{};
     QualityPanel qualityPanel_{};
     EDITOR::EditorToolHost toolHost_{};

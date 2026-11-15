@@ -34,12 +34,14 @@ struct HeadlessSessionOptions {
     bool allowMissingModule = false;
 };
 
-// 無頭の会話を起こし、本地桥が応えるまで待つ。もう動いていれば何もしない（data.alreadyRunning）。
+// 無頭の会話を起こし、本地桥が応えるまで待つ（引擎の起動の猶予まで）。もう動いていれば二つ目は起こさず、起動中なら
+// その就绪を待つ（data.alreadyRunning。別の --idle・画質で呼ばれたら data.note で無視したと知らせる）。
 // {ok, code, message, data: {session, processId, connectionFile, idleMinutes, module, log}}。
 nlohmann::json StartHeadlessSession(const HeadlessSessionOptions& options);
-// 会話に editor.exit を頼み、終わらなければその進程を止める。動いていなければ NOT_RUNNING（成功）。
+// 会話に editor.exit を頼み、終わらなければその進程を止める（桥がまだ無い起動中の会話は直ちに進程を止める）。
+// 動いていなければ NOT_RUNNING（成功）。
 nlohmann::json StopHeadlessSession(const std::filesystem::path& projectRoot, const std::string& session);
-// {data: {sessions: [{session, processId, running}]}}。
+// {data: {sessions: [{session, processId, running, ready}]}}。running は進程が動いている、ready は桥が答える。
 nlohmann::json ListHeadlessSessions(const std::filesystem::path& projectRoot);
 
 } // namespace HIKARI::AGENT_CLI

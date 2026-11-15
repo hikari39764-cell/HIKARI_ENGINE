@@ -19,6 +19,9 @@
 #include <thread>
 #include <vector>
 
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
 #include "Authoring/HIKARI_IInspectorBuilder.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Editor/Agent/HIKARI_AgentBridge.h"
@@ -33,6 +36,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
 #include "Editor/Commands/HIKARI_EditorOperationSearch.h"
 #include "Editor/Projects/HIKARI_EditorChildProcess.h"
+#include "Editor/Projects/HIKARI_ProjectOpenWorkflow.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
 #include "Scene/Components/HIKARI_ColliderComponent.h"
 #include "Scene/Components/HIKARI_ProceduralMeshComponent.h"
@@ -259,6 +263,11 @@ void TestAgentHost() {
     CHECK(code.get()["ok"] == true && executed.size() == 7u);
     host.SetAccessMode(AGENT::AgentAccessMode::Content);
     CHECK(host.Execute(R"({"operation":"project.build.status"})")["code"] == "PROJECT_ACCESS_REQUIRED");
+    // 無頭の会話：外部プロセスの操作は後ろの試玩だけ通す。ほかの権限の操作には触れない。
+    CHECK(AGENT::AllowsHeadlessSessionOperation(EditorOperationPermission::ExecuteExternalProcess, "play.background") &&
+          !AGENT::AllowsHeadlessSessionOperation(EditorOperationPermission::ExecuteExternalProcess, "export.start") &&
+          !AGENT::AllowsHeadlessSessionOperation(EditorOperationPermission::ExecuteExternalProcess, "project.build") &&
+          AGENT::AllowsHeadlessSessionOperation(EditorOperationPermission::ModifyProjectFiles, "project.save"));
 
     // 人が場面を操作している間は修改を待たせ、読むだけの操作は通す。松手すると順番どおりに実行する。
     bool editing = true;
@@ -394,6 +403,54 @@ void TestLocalBridge(const std::filesystem::path& root) {
     CHECK(sessionBridge.IdleFor() < std::chrono::seconds(5));
     sessionBridge.Stop();
     CHECK(!std::filesystem::exists(sessionPath) && std::filesystem::exists(connectionPath));
+
+    // 無頭の会話の進程の記録：自分の進程は動いていて、作成時刻が合わなければ（進程番号の使い回し）動いていない。
+    const auto sessionFolder = sessionPath.parent_path();
+    auto self = AGENT::DescribeProcess(GetCurrentProcess());
+    CHECK(self && self->processId == GetCurrentProcessId() && self->creationTime != 0u);
+    self->idleMinutes = 7u;
+    CHECK(AGENT::WriteHeadlessSessionProcess(sessionFolder, *self));
+    const auto recorded = AGENT::ReadHeadlessSessionProcess(sessionFolder);
+    CHECK(recorded && recorded->processId == self->processId && recorded->creationTime == self->creationTime &&
+          recorded->idleMinutes == 7u);
+    void* alive = AGENT::OpenHeadlessSessionProcess(*recorded);
+    CHECK(alive != nullptr);
+    CloseHandle(alive);
+    AGENT::HeadlessSessionProcess reused = *recorded;
+    reused.creationTime += 1u;
+    CHECK(AGENT::OpenHeadlessSessionProcess(reused) == nullptr);
+
+    // 会話に繋ぐ時：進程が動いている間（桥がまだ無い起動中）は待ち、動いていなければ待たずに会話の文だけで返す。
+    // 不正な名前は INVALID_SESSION で、人の編集器の連接文件には届かない。
+    HIKARI::AGENT_CLI::AgentClient starting(sessionOptions);
+    std::string startingError;
+    CHECK(!starting.Call("quick", Json::object(), startingError) &&
+          startingError.find("正在启动") != std::string::npos);
+    std::filesystem::remove(AGENT::HeadlessSessionProcessPath(sessionFolder));
+    const auto goneStart = std::chrono::steady_clock::now();
+    std::string goneError;
+    CHECK(!HIKARI::AGENT_CLI::AgentClient({project, std::chrono::seconds(30), std::chrono::seconds(30), "s1"})
+               .Call("quick", Json::object(), goneError));
+    CHECK(std::chrono::steady_clock::now() - goneStart < std::chrono::seconds(5) &&
+          goneError.find("没有在运行") != std::string::npos && goneError.find("请打开项目") == std::string::npos);
+    const auto invalidSession =
+        HIKARI::AGENT_CLI::AgentClient({project, std::chrono::seconds(5), std::chrono::seconds(1), ".."})
+            .Call("quick", Json::object(), error);
+    CHECK(invalidSession && (*invalidSession)["code"] == "INVALID_SESSION");
+
+    // 同じ Library・同じ名前の引擎は一つだけ（握っている間は二つ目が取れない）。作業フォルダーの片付けは名前を確かめる。
+    {
+        AGENT::HeadlessSessionLock first, second, other;
+        CHECK(first.TryAcquire(project / "Library", "s1") && first.Owns());
+        CHECK(!second.TryAcquire(project / "Library", "s1") && !second.Owns());
+        CHECK(other.TryAcquire(project / "Library", "s2"));
+    }
+    AGENT::HeadlessSessionLock again;
+    CHECK(again.TryAcquire(project / "Library", "s1"));
+    AGENT::RemoveHeadlessSessionFolder(project / "Library", "../x");
+    CHECK(std::filesystem::exists(sessionFolder));
+    AGENT::RemoveHeadlessSessionFolder(project / "Library", "s1");
+    CHECK(!std::filesystem::exists(sessionFolder));
 
     HIKARI::AGENT_CLI::AgentClient client({project, std::chrono::seconds(10), std::chrono::seconds(3)});
     std::optional<Json> slow;
@@ -580,7 +637,7 @@ while ($true) {
       $answers += ([Console]::In.ReadLine() | ConvertFrom-Json).response.response.behavior
     }
     $mode = $args[[array]::IndexOf($args, '--permission-mode') + 1]
-    $text = 'probe ' + ($answers -join ' ') + ' mode=' + $mode + ' editsOff=' + ($args -contains 'Edit Write MultiEdit NotebookEdit') + ' engineRule=' + (@($args | Where-Object { $_ -like 'Edit(//*/agent-engine/`*`*)' }).Count -eq 1) + ' strict=' + ($args -contains '--strict-mcp-config') + ' prompts=' + $args[[array]::IndexOf($args, '--permission-prompt-tool') + 1]
+    $text = 'probe ' + ($answers -join ' ') + ' mode=' + $mode + ' editsOff=' + ($args -contains 'Edit Write MultiEdit NotebookEdit') + ' engineRule=' + (@($args | Where-Object { $_ -like 'Edit(//*/agent-engine/`*`*)' }).Count -eq 1) + ' strict=' + ($args -contains '--strict-mcp-config') + ' prompts=' + $args[[array]::IndexOf($args, '--permission-prompt-tool') + 1] + ' noSessions=' + (Get-Content -Raw $args[[array]::IndexOf($args, '--mcp-config') + 1]).Contains('"--no-sessions"')
     Send (@{type='assistant'; message=@{content=@(@{type='text'; text=$text})}} | ConvertTo-Json -Compress -Depth 6)
     Send '{"type":"result","subtype":"success","num_turns":1,"result":"probe","usage":{"input_tokens":1,"output_tokens":1}}'
   } elseif ($m.type -eq 'user') {
@@ -640,10 +697,12 @@ while ($true) {
     CHECK(HasEvent(session, AGENT::AgentEvent::Kind::Blocked, "dir") && session.PendingApprovals().empty());
     session.Stop();
     // 利用者設定の defaultMode を使わず、文件编辑は编辑器が書き込み先で決める。引擎目录は CLI の deny 規則でも拒む。
-    ProbeWrites(root, folder, AGENT::AgentKind::ClaudeCode, script, true,
-                "probe deny allow deny mode=manual editsOff=False engineRule=True strict=True prompts=stdio");
-    ProbeWrites(root, folder, AGENT::AgentKind::ClaudeCode, script, false,
-                "probe deny deny deny mode=manual editsOff=True engineRule=True strict=True prompts=stdio");
+    ProbeWrites(
+        root, folder, AGENT::AgentKind::ClaudeCode, script, true,
+        "probe deny allow deny mode=manual editsOff=False engineRule=True strict=True prompts=stdio noSessions=True");
+    ProbeWrites(
+        root, folder, AGENT::AgentKind::ClaudeCode, script, false,
+        "probe deny deny deny mode=manual editsOff=True engineRule=True strict=True prompts=stdio noSessions=True");
 }
 
 void TestCodexSession(const std::filesystem::path& root) {
@@ -684,7 +743,7 @@ while ($true) {
         $answers += $(if ($null -eq $granted) { 'denied' } else { 'granted' })
         $policy = $m.params.sandboxPolicy
         $roots = $(if ($null -eq $policy.writableRoots) { '-' } else { @($policy.writableRoots).Count })
-        $text = 'probe ' + ($answers -join ' ') + ' sandbox=' + $sandbox + ' policy=' + $policy.type + ' roots=' + $roots + ' mcpApproved=' + ($args -join ' ').Contains('hikari.default_tools_approval_mode')
+        $text = 'probe ' + ($answers -join ' ') + ' sandbox=' + $sandbox + ' policy=' + $policy.type + ' roots=' + $roots + ' mcpApproved=' + ($args -join ' ').Contains('hikari.default_tools_approval_mode') + ' noSessions=' + ($args -join ' ').Contains('--no-sessions')
         Send (@{method='item/completed'; params=@{threadId='t1'; turnId='u1'; completedAtMs=0; item=@{type='agentMessage'; id='a3'; text=$text}}} | ConvertTo-Json -Compress -Depth 8)
         Send '{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u1","items":[],"status":"completed"}}}'
         continue
@@ -728,9 +787,56 @@ while ($true) {
     // 沙箱は毎轮明示し、利用者設定の writable_roots を引き継がない。
     ProbeWrites(
         root, folder, AGENT::AgentKind::Codex, script, true,
-        "probe decline accept decline denied sandbox=workspace-write policy=workspaceWrite roots=0 mcpApproved=True");
-    ProbeWrites(root, folder, AGENT::AgentKind::Codex, script, false,
-                "probe decline decline decline denied sandbox=read-only policy=readOnly roots=- mcpApproved=True");
+        "probe decline accept decline denied sandbox=workspace-write policy=workspaceWrite roots=0 mcpApproved=True noSessions=True");
+    ProbeWrites(
+        root, folder, AGENT::AgentKind::Codex, script, false,
+        "probe decline decline decline denied sandbox=read-only policy=readOnly roots=- mcpApproved=True noSessions=True");
+}
+
+// 構築の最後に「模块が使用中」と断られたら、項目の無頭の会話を止めて一度だけやり直す。会話が無ければやり直さず、
+// 理由を添えて失敗する。偽の構築脚本（初回だけ使用中と言って失敗）と偽の hikari.exe（引数を捨てて直ちに終わる whoami）で確かめる。
+void TestOpenWorkflowSessionRetry(const std::filesystem::path& root) {
+    const auto folder = root / "agent-open-workflow";
+    std::filesystem::remove_all(folder);
+    const auto runtime = folder / "bin" / "Runtime";
+    std::filesystem::create_directories(runtime / "Sdk" / "Tools");
+    std::filesystem::copy_file(std::filesystem::path(std::getenv("SystemRoot")) / "System32" / "whoami.exe",
+                               folder / "bin" / "hikari.exe");
+    std::ofstream(runtime / "Sdk" / "Tools" / "Build-HikariProject.ps1")
+        << "param([string]$Preset, [string]$Project, [string]$SdkRoot, [switch]$ForceBuild)\n"
+           "$calls = Join-Path $Project 'Library/calls.txt'\n"
+           "Add-Content -LiteralPath $calls -Value 'call'\n"
+           "if ((Get-Content -LiteralPath $calls).Count -eq 1) { Write-Host 'Project module is in use; candidate "
+           "built'; exit 1 }\n"
+           "exit 0\n";
+    const auto drive = [&](const std::string& name, bool withSession) {
+        const auto project = folder / name;
+        std::filesystem::create_directories(project / "Library");
+        std::ofstream(project / "Project.hikari") << R"({"formatVersion":1,"name":"WorkflowTest"})";
+        std::ofstream(project / "CMakeLists.txt") << "";
+        if (withSession)
+            std::filesystem::create_directories(AGENT::HeadlessSessionFolder(project / "Library", "s1"));
+        ProjectOpenWorkflow workflow(runtime);
+        std::string message;
+        CHECK(workflow.Start(project, message));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+        while (workflow.IsBusy() && std::chrono::steady_clock::now() < deadline) {
+            workflow.Update();
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        CHECK(workflow.GetState() == ProjectOpenWorkflowState::Failed);
+        std::ifstream calls(project / "Library" / "calls.txt");
+        const auto count =
+            static_cast<int>(std::count(std::istreambuf_iterator<char>(calls), std::istreambuf_iterator<char>(), '\n'));
+        return std::make_pair(count, workflow.GetStatusMessage());
+    };
+    // 会話がある：止めて一度だけやり直す。やり直しは成功し、その先（引擎の実行ファイルが無い）で失敗する。
+    const auto retried = drive("with-session", true);
+    CHECK(retried.first == 2 && retried.second.find("not produced") != std::string::npos);
+    // 会話が無い：止める相手がいないのでやり直さず、構築の失敗に使用中の理由を添える。
+    const auto plain = drive("without-session", false);
+    CHECK(plain.first == 1 && plain.second.find("(1)") != std::string::npos &&
+          plain.second.find("not produced") == std::string::npos);
 }
 
 // 後ろで動かす無頭の引擎の引数と结果の拾い方：本地桥を開かない、輸入轨道があれば Play、模块が無ければ模块なし、
@@ -853,6 +959,7 @@ int main(int argc, char** argv) {
         TestCodexSession(root);
         TestLoginCheck(root);
         TestHeadlessEngineRun(root);
+        TestOpenWorkflowSessionRetry(root);
         TestAgentProjectFiles(root);
         std::cout << "PASS agent host, bridge, operation search, component properties, agent session and engine "
                      "directory contracts\n";

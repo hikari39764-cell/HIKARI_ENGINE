@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <set>
@@ -26,6 +27,10 @@ struct HeadlessEngineRun {
     // 空なら --allow-missing-project-module。
     std::filesystem::path projectModule{};
 };
+
+// 無頭の会話の起動の猶予：桥が開くまで（起動と最初の取り込み）は、これより短い空闲では終わらない。桥が最後まで開かなくても
+// この時間で終わる。hikari session start も同じだけ就绪を待つ。
+inline constexpr std::chrono::seconds kHeadlessSessionStartupGrace{600};
 
 // hikari session start：本地桥を開いたまま常駐する無頭の编辑器。--exit-after-frame は付けず、空闲で自分から終わる。
 struct HeadlessSessionLaunch {

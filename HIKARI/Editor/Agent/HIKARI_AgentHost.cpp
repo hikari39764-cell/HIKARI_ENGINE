@@ -35,6 +35,10 @@ bool AllowsAgentOperation(AgentAccessMode mode, std::string_view operation) noex
            (!operation.starts_with("project.build") && operation != "project.reload");
 }
 
+bool AllowsHeadlessSessionOperation(EditorOperationPermission permission, std::string_view operation) noexcept {
+    return permission != EditorOperationPermission::ExecuteExternalProcess || operation == "play.background";
+}
+
 AgentHost::AgentHost() = default;
 
 AgentHost::~AgentHost() { SetOpen(false); }

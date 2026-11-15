@@ -38,7 +38,7 @@ const AgentTool* FindAgentTool(std::string_view name);
 // （模型はよく文字列にして渡す）。問題があれば理由を返す。MCP と命令行はこれを通してから invoke を呼ぶ。
 std::optional<std::string> NormalizeAgentToolArguments(const AgentTool& tool, nlohmann::json& arguments);
 
-// MCP の initialize が返す、智能体向けの使い方。
-const char* AgentUsageInstructions();
+// MCP の initialize が返す、智能体向けの使い方。allowSessions が偽なら無頭の会話（hikari_session）には触れない。
+std::string AgentUsageInstructions(bool allowSessions);
 
 } // namespace HIKARI::AGENT_CLI

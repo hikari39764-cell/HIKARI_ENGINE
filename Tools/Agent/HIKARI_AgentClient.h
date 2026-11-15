@@ -44,10 +44,15 @@ public:
 
 private:
     bool Refresh(std::string& outError);
+    // 会話に繋ぐ時、その会話はもう動いていない（進程の記録が終わっている、または記録も連接文件も無い）。待っても現れない。
+    bool SessionGone() const;
+    std::string SessionGoneMessage() const;
     // HTTP の状態と本文。接続できなければ status 0。
     int Post(const std::string& body, std::string& outResponse, std::string& outError) const;
 
     AgentClientOptions options_{};
+    // 会話名は作業フォルダー名になるので、不正な名前（.. など）は人の編集器の連接文件を指す前に断る。
+    bool sessionValid_ = true;
     std::filesystem::path connectionPath_{};
     std::optional<EDITOR::AGENT::AgentConnection> connection_{};
 };

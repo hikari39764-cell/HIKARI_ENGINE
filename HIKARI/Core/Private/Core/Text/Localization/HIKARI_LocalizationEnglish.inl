@@ -2359,6 +2359,9 @@
     {"launcher.slowStart",
      "Startup is taking longer than expected. You can stop waiting without terminating the editor."},
     {"launcher.buildFailed", "Project build failed. Your previous build has been preserved."},
+    {"launcher.moduleInUse",
+     "The project module is in use and could not be replaced. Close the editor or game using this project and retry "
+     "(it may be a headless session: hikari session list shows it, hikari session stop ends it)."},
     {"launcher.search", "Search names or paths"}, {"launcher.pinnedOnly", "Pinned projects only"},
     {"launcher.pin", "Pin project"}, {"launcher.unpin", "Unpin project"}, {"launcher.more", "Project actions"},
     {"launcher.locate", "Locate project"}, {"launcher.showFolder", "Show in Explorer"},

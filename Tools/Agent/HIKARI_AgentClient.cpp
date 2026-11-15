@@ -138,20 +138,46 @@ std::optional<uint32_t> QueryBridgeProcessId(uint16_t port) {
 }
 
 AgentClient::AgentClient(AgentClientOptions options) : options_(std::move(options)) {
-    connectionPath_ = EDITOR::AGENT::FindAgentConnectionPath(options_.projectRoot, options_.session);
+    sessionValid_ = options_.session.empty() || EDITOR::AGENT::IsValidHeadlessSessionName(options_.session);
+    if (sessionValid_)
+        connectionPath_ = EDITOR::AGENT::FindAgentConnectionPath(options_.projectRoot, options_.session);
+}
+
+bool AgentClient::SessionGone() const {
+    if (options_.session.empty())
+        return false;
+    // 進程の記録があれば、それが生きているかで決める。記録が無ければ、連接文件も無い時だけ「起こされていない」。
+    if (const auto record = EDITOR::AGENT::ReadHeadlessSessionProcess(connectionPath_.parent_path())) {
+        void* alive = EDITOR::AGENT::OpenHeadlessSessionProcess(*record);
+        if (alive != nullptr)
+            CloseHandle(alive);
+        return alive == nullptr;
+    }
+    std::error_code ignored;
+    return !std::filesystem::exists(connectionPath_, ignored);
+}
+
+std::string AgentClient::SessionGoneMessage() const {
+    return "无头会话 " + options_.session + " 没有在运行（可能已经空闲退出）；用 hikari session start --session " +
+           options_.session + " 重新启动。";
 }
 
 bool AgentClient::Refresh(std::string& outError) {
     connection_ = EDITOR::AGENT::ReadAgentConnection(connectionPath_, outError);
-    // 連接文件が無いだけなら、次にすることを添える。在るのに読めない時（沙箱など）は読み取りの案内のまま。
+    if (connection_)
+        return true;
+    // 連接文件が無いだけなら、次にすることだけを伝える（会話ではファイルが無い理由の方が要点なので、桥の案内は付けない）。
+    // 在るのに読めない時（沙箱など）は読み取りの案内のまま。
     std::error_code ignored;
-    if (!connection_ && !std::filesystem::exists(connectionPath_, ignored))
-        outError += options_.session.empty()
-                        ? " 没有人开编辑器时，可以用 hikari session start 起一个无头会话，再给命令加 --session <名字>。"
-                        : " 无头会话 " + options_.session +
-                              " 没有在运行（可能已经空闲退出）；用 hikari session start --session " + options_.session +
-                              " 重新启动。";
-    return connection_.has_value();
+    if (std::filesystem::exists(connectionPath_, ignored))
+        return false;
+    if (options_.session.empty())
+        outError += " 没有人开编辑器时，可以用 hikari session start 起一个无头会话，再给命令加 --session <名字>。";
+    else if (SessionGone())
+        outError = SessionGoneMessage();
+    else
+        outError = "无头会话 " + options_.session + " 正在启动，桥还没有就绪；稍后再试。";
+    return false;
 }
 
 int AgentClient::Post(const std::string& body, std::string& outResponse, std::string& outError) const {
@@ -165,12 +191,17 @@ int AgentClient::Post(const std::string& body, std::string& outResponse, std::st
 
 std::optional<nlohmann::json> AgentClient::Call(const std::string& operation, const nlohmann::json& parameters,
                                                 std::string& outError) {
+    if (!sessionValid_)
+        return nlohmann::json{{"ok", false},
+                              {"code", "INVALID_SESSION"},
+                              {"message", "会话名只能用英文字母、数字、_ 和 -，最多 32 个字符。"}};
     const std::string body = nlohmann::json{{"operation", operation}, {"parameters", parameters}}.dump();
     const auto giveUp = std::chrono::steady_clock::now() + options_.reconnectWait;
     bool refreshed = false;
     while (true) {
         if (!connection_ && !Refresh(outError)) {
-            if (std::chrono::steady_clock::now() >= giveUp)
+            // 会話が動いていないなら待っても現れない（人の編集器は再起動を待つ）。
+            if (SessionGone() || std::chrono::steady_clock::now() >= giveUp)
                 return std::nullopt;
             std::this_thread::sleep_for(kReconnectInterval);
             continue;
@@ -185,6 +216,10 @@ std::optional<nlohmann::json> AgentClient::Call(const std::string& operation, co
             }
             connection_.reset();
             refreshed = status == 401;
+            if (status == 0 && SessionGone()) {
+                outError = SessionGoneMessage();
+                return std::nullopt;
+            }
             if (status == 0 && std::chrono::steady_clock::now() >= giveUp)
                 return std::nullopt;
             if (status == 0)
