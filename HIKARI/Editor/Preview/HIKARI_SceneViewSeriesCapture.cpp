@@ -18,6 +18,7 @@
 #include "Editor/Preview/HIKARI_EditorPreviewCapture.h"
 #include "Render3D/Color/HIKARI_ExposureState.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
+#include "Scene/Camera/HIKARI_ViewpointCamera.h"
 #include "Scene/Document/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
@@ -39,13 +40,6 @@ constexpr ViewAngle kViewAngles[] = {
     {"front", 0.0f, 0.0f},  {"three_quarter", 45.0f, 0.0f}, {"right", 90.0f, 0.0f},
     {"back", 180.0f, 0.0f}, {"left", 270.0f, 0.0f},         {"top", 0.0f, 89.0f},
 };
-
-// 中心から見る人への向き（方位 0 が +Z、90 が +X、仰角は上向きが正）。
-MATH::Vec3 OrbitDirection(float azimuthDegrees, float elevationDegrees) {
-    const float yaw = azimuthDegrees * std::numbers::pi_v<float> / 180.0f;
-    const float elevation = elevationDegrees * std::numbers::pi_v<float> / 180.0f;
-    return {std::sin(yaw) * std::cos(elevation), std::sin(elevation), std::cos(yaw) * std::cos(elevation)};
-}
 
 // 照明つき・照明なし（底色）・中性の灰色の照明。
 constexpr TEXT::EnumName<RENDER3D::EDITORVIEW::EditorInteractiveShadingMode> kShadingNames[] = {
@@ -154,16 +148,16 @@ EditorOperationResult SceneViewSeriesCapture::Start(DocumentSceneBase& scene, co
                                         "Named views are editor, front, three_quarter, right, back, left and top.");
             }
             label = angle->id;
-            eye =
-                center +
-                OrbitDirection(angle->yawDegrees, angle->pitchDegrees != 0.0f ? angle->pitchDegrees : pitch) * distance;
+            eye = center + CAMERA::ViewpointOrbitDirection(angle->yawDegrees,
+                                                           angle->pitchDegrees != 0.0f ? angle->pitchDegrees : pitch) *
+                               distance;
         } else if (item.is_object() && item.contains("position")) {
             eye = JSONREAD::Vec3MemberOr(item, "position", center);
             look = JSONREAD::Vec3MemberOr(item, "target", center);
             label = item.value("label", std::string("custom"));
         } else if (item.is_object()) {
-            eye = center + OrbitDirection(item.value("azimuth", 0.0f),
-                                          std::clamp(item.value("elevation", pitch), -89.0f, 89.0f)) *
+            eye = center + CAMERA::ViewpointOrbitDirection(item.value("azimuth", 0.0f),
+                                                           std::clamp(item.value("elevation", pitch), -89.0f, 89.0f)) *
                                std::clamp(item.value("distance", distance), 0.1f, 10000.0f);
             label = item.value("label", std::string("orbit"));
         } else {
@@ -176,16 +170,9 @@ EditorOperationResult SceneViewSeriesCapture::Start(DocumentSceneBase& scene, co
             return OperationFailure("INVALID_VIEW", "Each view is a name, {azimuth, elevation, distance} or "
                                                     "{position, target} with distinct finite points.");
         }
-        const float range = MATH::Length(look - eye);
-        View view{std::move(label), {}};
-        view.camera.SetPerspective(viewFov, static_cast<float>(width_) / static_cast<float>(height_),
-                                   (std::max)(0.01f, range * 0.001f), (std::max)(1000.0f, range * 50.0f));
-        // 真上・真下から見る時は上方向を奥へ倒して退化を避ける。
-        const MATH::Vec3 forward = MATH::Normalize(look - eye);
-        const MATH::Vec3 up =
-            std::abs(forward.y) > 0.98f ? MATH::Vec3{0.0f, 0.0f, -1.0f} : MATH::Vec3{0.0f, 1.0f, 0.0f};
-        view.camera.SetLookAt(eye, look, up);
-        views_.push_back(std::move(view));
+        views_.push_back(
+            {std::move(label), CAMERA::MakeViewpointCamera(eye, look, viewFov,
+                                                           static_cast<float>(width_) / static_cast<float>(height_))});
     }
     if (!viewId_.value) {
         viewId_ = {AllocateAuthoringPreviewViewId()};

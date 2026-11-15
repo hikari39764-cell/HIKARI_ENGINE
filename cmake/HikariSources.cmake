@@ -142,6 +142,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/HIKARI_CameraFollowSystem.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Camera/HIKARI_CameraCollision.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Camera/HIKARI_CameraScreenComposition.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Camera/HIKARI_ViewpointCamera.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/HIKARI_CharacterInputSystem.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/HIKARI_DialogueRuntimeSystem.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/HIKARI_CharacterLocomotionSystem.cpp"

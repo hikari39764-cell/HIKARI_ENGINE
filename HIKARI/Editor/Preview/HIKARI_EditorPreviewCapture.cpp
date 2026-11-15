@@ -21,6 +21,7 @@ EditorOperationResult PollEditorPreviewCapture(RENDER3D::EDITORVIEW::PreviewCapt
              {"height", result.height},
              {"outputRevision", result.outputRevision},
              {"frameIndex", result.frameIndex},
+             {"fixedTickIndex", result.fixedTickIndex},
              {"sceneRevision", result.sceneRevision},
              {"source", result.viewId == RENDER3D::kPrimaryRenderViewId ? "game_output" : "tool_preview"},
              {"camera",

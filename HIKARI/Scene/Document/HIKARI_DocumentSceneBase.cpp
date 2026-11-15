@@ -464,6 +464,28 @@ void DocumentSceneBase::Render() {
     }
 #endif
 
+    // 主ビューへ渡す相机。指定機位（play.run）が無ければ解決したゲームの相机そのもの。指定があっても、音声の監听・ゲームへ
+    // 渡す主ビューの快照・雷の灯・流体の観測者は下でもゲームの相机を読む。
+    RENDER3D::ResolvedCameraFrame viewFrame = state_->camera.resolvedFrame;
+    bool viewOverridden = false;
+    if (state_->runtime.playActive && state_->camera.viewCameraOverride) {
+        const CAMERA::ViewCameraOverride& request = *state_->camera.viewCameraOverride;
+        if (std::optional<Camera3D> camera =
+                CAMERA::ResolveViewCameraOverride(request, state_->runtime.world, state_->camera.resolvedFrame.camera,
+                                                  state_->camera.editorCamera.GetAspect())) {
+            viewFrame.camera = std::move(*camera);
+            viewFrame.sourceCameraObjectId = 0;
+            viewFrame.continuousCameraSource = false;
+            viewOverridden = true;
+        }
+    }
+    // 指定の有無や内容が変わったフレーム（ゲームの相机へ戻るフレームも）は時間方向の履歴を切る。
+    const uint64_t usedViewRevision = viewOverridden ? state_->camera.viewCameraOverride->revision : 0u;
+    if (usedViewRevision != state_->camera.appliedViewCameraOverrideRevision) {
+        viewFrame.cameraCut = true;
+        state_->camera.appliedViewCameraOverrideRevision = usedViewRevision;
+    }
+
     RENDERER3D::DEBUG::Reset();
     MODELRENDERER::ResetFrame();
     SKYRENDERER::Reset();
@@ -492,15 +514,14 @@ void DocumentSceneBase::Render() {
     }
     POST::PostSystem::SetBloomSettings(bloom);
     POST::PostSystem::SetToneMappingSettings(tone);
-    POST::PostSystem::SetCameraMotionBlur(state_->camera.resolvedFrame.camera.GetMotionBlurSettings(),
-                                          state_->camera.resolvedFrame.camera.IsOrthographic());
+    POST::PostSystem::SetCameraMotionBlur(viewFrame.camera.GetMotionBlurSettings(), viewFrame.camera.IsOrthographic());
     POST::PostSystem::SetColorGrading(state_->lighting.environment.colorGrading,
                                       state_->runtime.environment.GetColorLut());
     POST::PostSystem::SetExposureSettings(exposure);
     // 目の順応は実時間で進める（一時停止やスローでも露出は追従する）。
     const bool renderPrimaryView = !SERVICES::ShouldProduceEditorUiFrame() || SERVICES::IsEditorGameViewportVisible();
-    const RENDER3D::COLOR::ExposureIllumination illumination = SKYRENDERER::EstimateExposureIllumination(
-        state_->lighting.environment, state_->camera.resolvedFrame.camera.GetPosition().y);
+    const RENDER3D::COLOR::ExposureIllumination illumination =
+        SKYRENDERER::EstimateExposureIllumination(state_->lighting.environment, viewFrame.camera.GetPosition().y);
     POST::PostSystem::AdvanceExposure(TIME::GetFrameContext().unscaledDt, illumination, renderPrimaryView);
     // 相対の灯の基準照度（入射式露出計と同じ較正 C = 250：E = 2.5 × 2^EV100）。下で組む照明セットが使う。
     SetSceneKeyIlluminance(2.5f * std::exp2(illumination.incidentEv100));
@@ -604,7 +625,7 @@ void DocumentSceneBase::Render() {
     MESHRENDERER::SetGpuDrivenCullingCameraFreezeEnabled(DrawDebugHelpers() &&
                                                          state_->editor.viewportDebugViewState.freezeCullingCamera);
     SHADOW::SetDebugFrustumVisible(DrawDebugHelpers() && state_->editor.viewportDebugViewState.showShadowCascades);
-    const Camera3D& renderCamera = state_->camera.editorCamera;
+    const Camera3D& renderCamera = viewFrame.camera;
 
     const GFX::Context graphics = GFX::GetCurrentContext();
     if (renderPrimaryView) {
@@ -637,7 +658,9 @@ void DocumentSceneBase::Render() {
         primaryView.viewId = RENDER3D::kPrimaryRenderViewId;
         primaryView.purpose =
             state_->runtime.playActive ? RENDER3D::RenderViewPurpose::Game : RENDER3D::RenderViewPurpose::EditorScene;
-        primaryView.cameraFrame = &state_->camera.resolvedFrame;
+        primaryView.cameraFrame = &viewFrame;
+        // 流体の解算の LOD と域の選択は、指定機位でもゲームの相机で決める（回読が游戏へ戻るため）。
+        primaryView.simulationObserver = viewOverridden ? &state_->camera.resolvedFrame.camera : nullptr;
         const GameProjectPrimaryViewSource presentationSource =
             state_->runtime.playActive                     ? GameProjectPrimaryViewSource::Game
             : IsEditorCameraPreviewActive()                ? GameProjectPrimaryViewSource::EditorCameraPreview
@@ -660,8 +683,7 @@ void DocumentSceneBase::Render() {
                 state_->runtime.world.GetRuntimeIdentity(), frame.frameIndex);
         }
 #if defined(HIKARI_WITH_EDITOR)
-        RENDER3D::EDITORVIEW::SetPrimaryViewCaptureFrame(state_->camera.resolvedFrame,
-                                                         state_->identity.documentRevision);
+        RENDER3D::EDITORVIEW::SetPrimaryViewCaptureFrame(viewFrame, state_->identity.documentRevision);
 #endif
         primaryView.assetRegistry = &state_->assets.Registry();
         primaryView.worldSpriteFrameSource = &RenderSubmissionSystem::GetWorldSpriteFrameSource();
@@ -833,6 +855,9 @@ const RENDER3D::ResolvedCameraFrame& DocumentSceneBase::GetResolvedCameraFrame()
     return state_->camera.resolvedFrame;
 }
 DebugCameraController3D& DocumentSceneBase::GetDebugCamera() { return state_->camera.debugCamera; }
+void DocumentSceneBase::SetViewCameraOverride(std::optional<CAMERA::ViewCameraOverride> value) {
+    state_->camera.viewCameraOverride = state_->runtime.playActive ? std::move(value) : std::nullopt;
+}
 bool& DocumentSceneBase::GetEnvironmentLightingEnabled() { return state_->lighting.environmentLightingEnabled; }
 ComponentGizmoRegistry& DocumentSceneBase::GetComponentGizmoRegistry() noexcept {
     return state_->editor.componentGizmoRenderer.Registry();

@@ -111,8 +111,8 @@ std::optional<AgentToolOutcome> InvokePlay(AgentClient& client, const nlohmann::
                                            std::string& outError) {
     const std::string action = arguments.value("action", std::string{});
     nlohmann::json parameters = nlohmann::json::object();
-    for (const char* key : {"ticks", "track", "path", "captureAt", "captureEvery", "contactSheet", "trackObjects",
-                            "actions", "perf", "pauseAfter"}) {
+    for (const char* key : {"ticks", "track", "path", "captureAt", "captureEvery", "camera", "contactSheet",
+                            "trackObjects", "actions", "perf", "pauseAfter"}) {
         if (arguments.contains(key))
             parameters[key] = arguments[key];
     }
@@ -227,8 +227,18 @@ const std::vector<AgentTool>& AgentTools() {
                  {"path", {{"type", "string"}, {"description", ".hinputtrack file instead of track"}}},
                  {"captureAt",
                   {{"type", "array"},
-                   {"items", {{"type", "integer"}}},
-                   {"description", "Ticks to capture (at most 64 together with captureEvery)"}}},
+                   {"items", nlohmann::json::object()},
+                   {"description",
+                    "Ticks to capture (at most 64 together with captureEvery); each is a tick number or "
+                    "{tick, camera} with its own viewpoint (camera: a viewpoint or \"game\"). The capture of tick N "
+                    "shows the world after tick N is simulated; the result gives simulatedTick and fixedTickIndex"}}},
+                 {"camera",
+                  {{"type", "object"},
+                   {"description",
+                    "run/background: default viewpoint for every capture: {position, target} or {objectId, azimuth, "
+                    "elevation, distance} around the object's displayed position, optional fovDegrees. Only the "
+                    "rendered view changes; game cameras, audio, game code and fluid simulation keep the game "
+                    "camera"}}},
                  {"captureEvery",
                   {{"type", "object"},
                    {"description", "run/background: {from, every, count} burst captures; with captureAt at most 64"}}},

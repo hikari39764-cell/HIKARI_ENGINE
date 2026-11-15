@@ -346,6 +346,7 @@ bool RenderMeshLightingFrame(const GFX::Context& graphics, const RenderViewConte
         return false;
     }
     MESHRENDERER::MeshFrameCameraOverrides cameraOverrides{};
+    cameraOverrides.simulationObserver = view.simulationObserver;
     const auto cloudSolarVisibility =
         CLOUDS::PrepareCloudLightingFrame(frame, temporalFrame, environment, renderQuality.volumetricCloudQuality);
     if (temporalFrame.camera.valid) {

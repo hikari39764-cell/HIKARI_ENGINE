@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@
 #include "Render3D/Lighting/HIKARI_SceneEnvironment.h"
 #include "Render3D/Lighting/HIKARI_SkyManager.h"
 #include "Runtime/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Scene/Camera/HIKARI_ViewpointCamera.h"
 #include "Scene/Debug/HIKARI_ComponentGizmoRenderer.h"
 #include "Scene/Debug/HIKARI_ViewportDebugState.h"
 #include "Scene/Environment/HIKARI_EnvironmentRuntime.h"
@@ -125,6 +127,9 @@ public:
     const CameraDirector& GetCameraDirector() const;
     const RENDER3D::ResolvedCameraFrame& GetResolvedCameraFrame() const;
     DebugCameraController3D& GetDebugCamera();
+    // 主ビューへ渡す相机だけを指定機位に置き換える（play.run の指定機位）。ゲームの相机・場面の相机・監听・ゲームへ渡す主ビューの
+    // 快照・流体の観測者は変えない。Play の間だけ受け付け、nullopt でゲームの相机に戻す。revision は呼び出し側が変更のたびに増やす。
+    void SetViewCameraOverride(std::optional<CAMERA::ViewCameraOverride> value);
 
     bool& GetEnvironmentLightingEnabled();
     bool ReloadAssets();

@@ -162,6 +162,8 @@ struct PreviewCaptureResult {
     uint64_t frameIndex = 0;
     uint64_t sceneRevision = 0;
     ResolvedCameraFrame cameraFrame{};
+    // The fixed-tick count the game code sees at the frame this capture recorded.
+    uint64_t fixedTickIndex = 0;
 };
 PreviewCaptureResult GetViewCaptureResult(PreviewCaptureId id);
 void CancelViewCapture(PreviewCaptureId id);

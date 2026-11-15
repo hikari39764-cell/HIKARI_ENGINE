@@ -25,6 +25,7 @@
 #include "Vfx/MaterialFx/HIKARI_MaterialFxProfile.h"
 
 namespace HIKARI {
+class Camera3D;
 class Material;
 }
 
@@ -77,6 +78,8 @@ struct CameraCB {
 };
 
 struct MeshFrameCameraOverrides {
+    // 流体の解算 LOD と域の選択に使う相机。null なら描画する相机。
+    const Camera3D* simulationObserver = nullptr;
     const MATH::Mat4* renderViewProj = nullptr;
     const MATH::Mat4* renderInvViewProj = nullptr;
     const MATH::Mat4* cullingViewProj = nullptr;
