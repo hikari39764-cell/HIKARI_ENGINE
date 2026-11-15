@@ -13,7 +13,7 @@ std::filesystem::path FromUtf8(const std::string& text) {
     return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
 }
 
-// 截图（data.images）と play.run の截图（data.captures）のパス。
+// 截图（data.images）と play.run の截图（data.captures）のパス。模型へ渡すのは kMaximumModelImages 枚まで。
 std::vector<std::filesystem::path> CollectImages(const nlohmann::json& result) {
     std::vector<std::filesystem::path> images;
     if (!result.contains("data") || !result["data"].is_object())
@@ -27,14 +27,33 @@ std::vector<std::filesystem::path> CollectImages(const nlohmann::json& result) {
                 images.push_back(FromUtf8(image["path"].get<std::string>()));
         }
     }
+    if (images.size() > kMaximumModelImages)
+        images.resize(kMaximumModelImages);
     return images;
+}
+
+// play.run の接触表（data.contactSheet.path）。
+std::optional<std::filesystem::path> FindContactSheet(const nlohmann::json& result) {
+    if (!result.contains("data") || !result["data"].is_object())
+        return std::nullopt;
+    const auto sheet = result["data"].find("contactSheet");
+    if (sheet == result["data"].end() || !sheet->is_object() || !sheet->contains("path") ||
+        !(*sheet)["path"].is_string())
+        return std::nullopt;
+    return FromUtf8((*sheet)["path"].get<std::string>());
 }
 
 std::optional<AgentToolOutcome> Finish(std::optional<nlohmann::json> result, bool fullSizeImages = false) {
     if (!result)
         return std::nullopt;
     AgentToolOutcome outcome{};
-    outcome.images = CollectImages(*result);
+    // 接触表があれば模型にはその一枚だけ渡す（コマの原图は結果のパスから読める）。
+    if (const std::optional<std::filesystem::path> sheet = FindContactSheet(*result)) {
+        outcome.images = {*sheet};
+        outcome.imageLongSide = kContactSheetLongSide;
+    } else {
+        outcome.images = CollectImages(*result);
+    }
     outcome.result = std::move(*result);
     outcome.fullSizeImages = fullSizeImages;
     return outcome;
@@ -92,7 +111,8 @@ std::optional<AgentToolOutcome> InvokePlay(AgentClient& client, const nlohmann::
                                            std::string& outError) {
     const std::string action = arguments.value("action", std::string{});
     nlohmann::json parameters = nlohmann::json::object();
-    for (const char* key : {"ticks", "track", "path", "captureAt", "trackObjects", "actions", "perf", "pauseAfter"}) {
+    for (const char* key : {"ticks", "track", "path", "captureAt", "captureEvery", "contactSheet", "trackObjects",
+                            "actions", "perf", "pauseAfter"}) {
         if (arguments.contains(key))
             parameters[key] = arguments[key];
     }
@@ -190,7 +210,8 @@ const std::vector<AgentTool>& AgentTools() {
          "Run and test the game. action background (use this by default): play the current scene, saved or not, once "
          "in a separate headless editor for ticks fixed ticks (60 per second) with an optional track, run actions "
          "(play a VFX or a Sequence) at given ticks, capture the game "
-         "view at captureAt ticks, record positions of trackObjects every 30 ticks, and return captures, positions and "
+         "view at captureAt ticks (captureEvery bursts frames; contactSheet returns them as one labelled image), "
+         "record positions of trackObjects every 30 ticks, and return captures, positions and "
          "log warnings and errors; the user's editor is untouched and the user approves starting the process. The "
          "other actions run Play in the user's editor (it takes over the game view and needs the scene saved), so use "
          "them only when the user wants to watch: "
@@ -204,7 +225,18 @@ const std::vector<AgentTool>& AgentTools() {
                  {"ticks", {{"type", "integer"}, {"description", "step: 1-3600, run: 1-36000, background: 1-7200"}}},
                  {"track", {{"type", "object"}, {"description", "InputTrack for input or run"}}},
                  {"path", {{"type", "string"}, {"description", ".hinputtrack file instead of track"}}},
-                 {"captureAt", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
+                 {"captureAt",
+                  {{"type", "array"},
+                   {"items", {{"type", "integer"}}},
+                   {"description", "Ticks to capture (at most 64 together with captureEvery)"}}},
+                 {"captureEvery",
+                  {{"type", "object"},
+                   {"description", "run/background: {from, every, count} burst captures; with captureAt at most 64"}}},
+                 {"contactSheet",
+                  {{"type", "object"},
+                   {"description",
+                    "run/background: {columns, crop [x,y,w,h] fractions, cellWidth}; only this one sheet image is "
+                    "returned"}}},
                  {"trackObjects",
                   {{"type", "array"},
                    {"items", {{"type", "integer"}}},

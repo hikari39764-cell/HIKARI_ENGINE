@@ -929,6 +929,7 @@ set(HIKARI_EDITOR_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Controllers/DocumentScene/HIKARI_DocumentSceneAuthoringSessions.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Documents/HIKARI_EditorSourceVersion.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Preview/HIKARI_EditorPreviewCapture.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Preview/HIKARI_ContactSheet.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Preview/HIKARI_SceneViewSeriesCapture.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Authoring/HIKARI_MaterialAuthoringSession.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Authoring/HIKARI_DocumentAuthoringSessions.cpp"

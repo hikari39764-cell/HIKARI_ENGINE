@@ -66,7 +66,7 @@ nlohmann::json CallTool(AgentClient& client, const nlohmann::json& params) {
         {{"type", "text"}, {"text", outcome->result.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)}});
     for (const std::filesystem::path& image : outcome->images) {
         const std::string bytes = ReadImageForModel(
-            image, outcome->fullSizeImages ? (std::numeric_limits<uint32_t>::max)() : kModelImageLongSide);
+            image, outcome->fullSizeImages ? (std::numeric_limits<uint32_t>::max)() : outcome->imageLongSide);
         if (!bytes.empty() && bytes.size() <= kMaximumInlineImageBytes)
             content.push_back({{"type", "image"}, {"data", TEXT::EncodeBase64(bytes)}, {"mimeType", "image/png"}});
     }

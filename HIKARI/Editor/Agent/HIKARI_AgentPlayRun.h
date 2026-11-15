@@ -8,6 +8,7 @@
 
 #include <json.hpp>
 
+#include "Editor/Preview/HIKARI_ContactSheet.h"
 #include "Input/Assets/HIKARI_InputTrack.h"
 
 namespace HIKARI::EDITOR::AGENT {
@@ -27,11 +28,18 @@ struct AgentPlayRun {
     Phase phase = Phase::WaitingForPlay;
     uint32_t ticks = 0;
     std::optional<INPUT::InputTrack> input{};
-    // 昇順の截图 tick。
+    // 昇順で重複のない截图 tick。
     std::vector<uint32_t> captureTicks{};
     size_t nextCapture = 0;
-    uint64_t pendingCaptureId = 0;
-    uint32_t pendingCaptureTick = 0;
+    // 頼んだがまだ撮れていない截图（主画面は 1 フレームに 1 枚、頼んだ順に撮れる）。
+    struct PendingCapture {
+        uint64_t captureId = 0;
+        uint32_t tick = 0;
+    };
+    std::vector<PendingCapture> pendingCaptures{};
+    // contactSheet を頼まれた時の並べ方と、書いた結果（{path, width, ...} か {error}）。
+    std::optional<ContactSheetLayout> contactSheet{};
+    nlohmann::json contactSheetResult = nullptr;
     // actions：到 tick（開始からの tick）で実行する编辑器操作。tick の昇順（同じ tick は依頼の順）。
     struct Action {
         size_t index = 0; // 依頼の actions の何番目か（結果と problems で示す）

@@ -8,6 +8,7 @@
 #include <json.hpp>
 
 #include "HIKARI_AgentClient.h"
+#include "HIKARI_AgentImage.h"
 
 // hikari.exe の命令行と MCP が共有する道具の表。どちらも同じ要求を編集器の本地桥へ送る。
 namespace HIKARI::AGENT_CLI {
@@ -17,8 +18,10 @@ struct AgentToolOutcome {
     nlohmann::json result = nlohmann::json::object();
     // 結果に含まれる画像（截图）。MCP は画像として返し、命令行はパスを出す。
     std::vector<std::filesystem::path> images{};
-    // MCP で画像を元の大きさのまま返す（既定は kModelImageLongSide へ縮める）。
+    // MCP で画像を元の大きさのまま返す（既定は imageLongSide へ縮める）。
     bool fullSizeImages = false;
+    // MCP で画像を縮める時の長辺。既定は kModelImageLongSide、接触表だけを返す時は kContactSheetLongSide。
+    uint32_t imageLongSide = kModelImageLongSide;
 };
 
 struct AgentTool {
