@@ -948,22 +948,23 @@ RenderTarget2D* PostProcessingStage::ResolveDebugLdr(RenderTarget2D& source, DXG
     return ready ? &ldrTarget_ : nullptr;
 }
 
-RenderTarget2D* PostProcessingStage::ResolveHdrBloomOnly(RenderTarget2D& source, QuadDrawer& quad) {
+RenderTarget2D* PostProcessingStage::ResolveHdrPreview(RenderTarget2D& source, QuadDrawer& quad) {
     commonParams_.resolutionX = static_cast<float>((std::max)(1, source.GetWidth()));
     commonParams_.resolutionY = static_cast<float>((std::max)(1, source.GetHeight()));
-    RenderTarget2D* bloom = ApplyBloom(source, quad);
+    RenderTarget2D* output = ApplySequenceEffects(source, quad);
+    RenderTarget2D* bloom = ApplyBloom(*output, quad);
     if (bloom != nullptr && bloom->GetResource() != nullptr) {
-        source.Rebind();
-        if (quad.SetOutputFormat(source.GetFormat())) {
+        output->Rebind();
+        if (quad.SetOutputFormat(output->GetFormat())) {
             float bloomCurvature = 0.0f;
             float bloomStrength = 0.0f;
             GetRadialScreenWarp(bloomCurvature, bloomStrength);
             quad.DrawBlended(bloom->GetSrvHeap(), bloom->GetSrvGpu(), BlendOption::Additive,
                              bloomCurvature * bloomStrength);
         }
-        source.EndCapture();
+        output->EndCapture();
     }
-    return &source;
+    return output;
 }
 
 RenderTarget2D* PostProcessingStage::ResolveLdr(RenderTarget2D& source, DXGI_FORMAT outputFormat, QuadDrawer& quad,

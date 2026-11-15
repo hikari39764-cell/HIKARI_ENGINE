@@ -306,13 +306,14 @@ void EditorAuthoringSessionHost::RegisterOperations(EditorOperationRegistry& reg
          {"times",
           T::Json,
           false,
-          "VFX: 1 to " + std::to_string(kMaximumAuthoringPreviewTimes) + " preview times in seconds, captured in order",
+          "VFX and Cinematics: 1 to " + std::to_string(kMaximumAuthoringPreviewTimes) +
+              " preview times in seconds, one image each, captured in order",
           {{"type", "array"},
            {"minItems", 1},
            {"maxItems", kMaximumAuthoringPreviewTimes},
            {"items", {{"type", "number"}, {"minimum", 0}}}}},
          {"contactSheet", T::Json, false,
-          "VFX with times: also write one contact sheet of the frames, each cell labelled with "
+          "VFX and Cinematics with times: also write one contact sheet of the frames, each cell labelled with "
           "its time",
           ContactSheetSchema()},
          {"background",

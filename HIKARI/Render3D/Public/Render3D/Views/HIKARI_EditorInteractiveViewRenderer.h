@@ -19,6 +19,10 @@ struct SceneEnvironment;
 class SkyManager;
 } // namespace HIKARI
 
+namespace HIKARI::SEQUENCER {
+struct ScreenEffectSample;
+}
+
 namespace HIKARI::RENDER3D::PARTICLES {
 struct ParticleRenderInput;
 }
@@ -112,6 +116,9 @@ struct EditorInteractiveViewRequest {
     std::shared_ptr<const PARTICLES::ParticleRenderInput> particleInputOverride{};
     // particleInputOverride の流体域の発光の回読を受け取る先（特效の预览が自分の再生側へ返す。火の光源が読む）。
     std::shared_ptr<std::vector<FLUID::FluidGlowReport>> fluidGlowReports{};
+    // 演出の画面効果（この視点だけに掛ける）。bloom・露出補正・色調はこの視点の環境の写しに混ぜ、残りは bloom の前の
+    // HDR の pass で描く（主ビューと同じ規則）。
+    std::shared_ptr<const std::vector<HIKARI::SEQUENCER::ScreenEffectSample>> sequenceEffects{};
     EditorInteractiveViewGuideOverlay guideOverlay{};
     bool suppressSpatialLightingProviders = false;
     bool useDefaultSkyIbl = false;

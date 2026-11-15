@@ -12,7 +12,7 @@
 
 namespace HIKARI::EDITOR {
 
-// authoring.preview の times に並べられる時刻の上限（宣言の maxItems とVFX 会話の検査で共用）。
+// authoring.preview の times に並べられる時刻の上限（宣言の maxItems と ReadPreviewTimes の検査で共用）。
 inline constexpr size_t kMaximumAuthoringPreviewTimes = 16u;
 
 // ワークスペースの文書・操作を UI の可視性から切り離す。各領域は既存の

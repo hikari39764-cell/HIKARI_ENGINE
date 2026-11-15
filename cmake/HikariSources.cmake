@@ -934,6 +934,7 @@ set(HIKARI_EDITOR_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Preview/HIKARI_SceneViewSeriesCapture.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Authoring/HIKARI_MaterialAuthoringSession.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Authoring/HIKARI_DocumentAuthoringSessions.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Authoring/HIKARI_SequenceFramePreview.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Workspaces/ModelMaterial/HIKARI_MaterialGraphAuthoringOperations.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Agent/HIKARI_AgentBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Agent/HIKARI_AgentBridge.h"

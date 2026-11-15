@@ -109,11 +109,10 @@ public:
                                bool lightingEnabled, RenderTarget2D* sceneDepthOwner,
                                const RENDER3D::RenderTextureView* surfaceFeatureMask = nullptr,
                                RenderTarget2D* preservedVfx = nullptr, ID3D12Resource* stableSceneDepth = nullptr);
-    // Bloom だけを適用して source へ加算合成する。エディタのツールプレビュー
-    // 用: 本編と同じ bloom を見せつつ、ゲーム状態に紐づく後処理
-    // (画面衝撃・自動露出計測・サングレア・遷移) を引き込まない。
-    // 毎フレーム同じ入力なら同じ結果になる (プレビューのちらつき防止)。
-    RenderTarget2D* ResolveHdrBloomOnly(RenderTarget2D& source, QuadDrawer& quad);
+    // ツールプレビュー用の HDR 解決：この段に渡された演出の画面効果（SetSequenceEffects）を掛け、bloom を加算合成する。
+    // 本編と同じ pass を同じ順序で使い、ゲーム状態に紐づく後処理（画面衝撃・自動露出計測・サングレア・遷移・全体後処理の層）
+    // は引き込まない。同じ入力なら同じ結果になる。戻り値は結果の入った目標（source か、この段の一時目標）。
+    RenderTarget2D* ResolveHdrPreview(RenderTarget2D& source, QuadDrawer& quad);
     RenderTarget2D* ResolveDebugLdr(RenderTarget2D& source, DXGI_FORMAT outputFormat, QuadDrawer& quad);
     RenderTarget2D* ResolveLdr(RenderTarget2D& source, DXGI_FORMAT outputFormat, QuadDrawer& quad,
                                ID3D12Resource* sceneDepth, RenderTarget2D* lightTarget);

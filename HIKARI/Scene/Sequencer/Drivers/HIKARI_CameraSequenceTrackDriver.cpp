@@ -152,15 +152,11 @@ void CameraSequenceTrackDriver::Evaluate(const SequencePlaybackInstanceView& ins
             CameraDirector::BlendViews(state->entryCamera, evaluatedCamera, weight * weight * (3 - 2 * weight));
         state->entryFinished = weight >= 1;
     }
-    const auto shot = std::find_if(sequence.cameraCutTrack.clips.begin(), sequence.cameraCutTrack.clips.end(),
-                                   [&](const auto& clip) { return clip.id == evaluation.shotId; });
     const auto submitPresentation = [&]() {
         if (!presentation_ || !state->overrideToken.IsValid())
             return;
         std::vector<ScreenEffectSample> samples;
-        if (shot != sequence.cameraCutTrack.clips.end())
-            SampleScreenEffects(shot->effects, evaluation.localTimeSeconds + shot->sourceOffsetSeconds, samples);
-        SampleScreenEffects(sequence.screenEffects, context.currentTimeSeconds, samples);
+        SampleSequenceScreenEffects(sequence, evaluation, context.currentTimeSeconds, samples);
         presentation_->Set(state->overrideToken, std::move(samples));
     };
     if (state->overrideToken.IsValid() && !discontinuous && state->cameraObjectId == evaluation.cameraObjectId &&

@@ -144,4 +144,14 @@ bool EvaluateSequenceCameraView(const CinematicSequence& sequence, const Sequenc
     }
     return true;
 }
+
+void SampleSequenceScreenEffects(const CinematicSequence& sequence, const CinematicCameraEvaluation& evaluation,
+                                 float seconds, std::vector<ScreenEffectSample>& output) {
+    for (const auto& clip : sequence.cameraCutTrack.clips)
+        if (clip.id == evaluation.shotId) {
+            SampleScreenEffects(clip.effects, evaluation.localTimeSeconds + clip.sourceOffsetSeconds, output);
+            break;
+        }
+    SampleScreenEffects(sequence.screenEffects, seconds, output);
+}
 } // namespace HIKARI::SEQUENCER

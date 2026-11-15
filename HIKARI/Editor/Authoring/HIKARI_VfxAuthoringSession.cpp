@@ -10,13 +10,10 @@
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Core/HIKARI_AssetGuid.h"
 #include "Core/Math/HIKARI_MathValidation.h"
-#include "Core/Text/HIKARI_UtfPath.h"
 #include "Editor/Preview/HIKARI_ContactSheet.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cstdio>
-#include <filesystem>
 #include <optional>
 #include <vector>
 
@@ -36,28 +33,6 @@ bool ReadPreviewBackdrop(const nlohmann::json& value, std::array<float, 3>& rgb)
         return false;
     rgb[1] = rgb[2] = rgb[0];
     return true;
-}
-
-// 撮れた各時刻の画像を、時刻を添えて一枚の接触表に並べる。images と times は同じ順で同じ数。
-// 結果は WriteContactSheet の data、書けなければ {error}。
-nlohmann::json WriteTimelineContactSheet(const nlohmann::json& images, const std::vector<float>& times,
-                                         const ContactSheetLayout& layout) {
-    std::vector<ContactSheetCell> cells;
-    std::filesystem::path folder;
-    for (size_t index = 0; index < images.size() && index < times.size(); ++index) {
-        if (!images[index].contains("path") || !images[index]["path"].is_string())
-            continue;
-        char label[32];
-        std::snprintf(label, sizeof(label), "%.2fs", times[index]);
-        cells.push_back({TEXT::PathFromUtf8(images[index]["path"].get<std::string>()), label});
-        if (folder.empty())
-            folder = cells.back().image.parent_path();
-    }
-    const EditorOperationResult written =
-        WriteContactSheet(cells, layout, folder / (GenerateAssetGuid().value + "_sheet.png"));
-    if (!written.ok)
-        return {{"error", written.code + ": " + written.message}};
-    return written.data;
 }
 
 class VfxAuthoringSession final : public EditorAuthoringSession {
@@ -130,8 +105,6 @@ public:
         return {true, "OK", "VFX workspace requested."};
     }
     EditorOperationResult Preview(const nlohmann::json& parameters) override {
-        const std::string timesMessage =
-            "times must list 1 to " + std::to_string(kMaximumAuthoringPreviewTimes) + " non-negative seconds values.";
         if (parameters.value("frameCount", 1) != 1)
             return {false, "USE_TIMED_PREVIEWS",
                     "Pass times with up to " + std::to_string(kMaximumAuthoringPreviewTimes) +
@@ -155,15 +128,8 @@ public:
         contactSheet_.reset();
         backdrop_.reset();
         grid_.reset();
-        if (const auto sheet = parameters.find("contactSheet"); sheet != parameters.end()) {
-            ContactSheetLayout layout{};
-            std::string error;
-            if (!parameters.contains("times"))
-                return {false, "INVALID_CONTACT_SHEET", "contactSheet needs times."};
-            if (!ReadContactSheetLayout(*sheet, layout, error))
-                return {false, "INVALID_CONTACT_SHEET", std::move(error)};
-            contactSheet_ = layout;
-        }
+        if (auto read = ReadPreviewContactSheet(parameters, contactSheet_); !read.ok)
+            return read;
         if (const auto background = parameters.find("background"); background != parameters.end()) {
             std::array<float, 3> rgb{};
             if (!ReadPreviewBackdrop(*background, rgb))
@@ -175,18 +141,9 @@ public:
                 return {false, "INVALID_GRID", "grid must be true or false."};
             grid_ = grid->get<bool>();
         }
-        if (parameters.contains("times")) {
-            const nlohmann::json& times = parameters["times"];
-            if (!times.is_array() || times.empty() || times.size() > kMaximumAuthoringPreviewTimes)
-                return {false, "INVALID_TIMES", timesMessage};
-            for (const nlohmann::json& time : times) {
-                if (!time.is_number() || !MATH::IsFinite(time.get<float>()) || time.get<float>() < 0.0f)
-                    return {false, "INVALID_TIMES", timesMessage};
-                pendingTimes_.push_back(time.get<float>());
-            }
-        } else {
-            pendingTimes_.push_back(parameters.value("time", controller_.Preview().GetRequestedPreviewSeconds()));
-        }
+        if (auto read = ReadPreviewTimes(parameters, controller_.Preview().GetRequestedPreviewSeconds(), pendingTimes_);
+            !read.ok)
+            return read;
         return StartCapture(*scene);
     }
     EditorOperationResult StartCapture(DocumentSceneBase& scene) {

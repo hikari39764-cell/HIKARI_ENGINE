@@ -31,6 +31,10 @@ bool EvaluateSequenceCameraView(const CinematicSequence& sequence, const Sequenc
                                 const World& world, const CameraDirector& director, float seconds, float aspect,
                                 CinematicCameraEvaluation& evaluation, Camera3D& out);
 
+// その時刻に効いている画面効果（評価された镜头のものと演出全体のもの）。実行時とバックグラウンドプレビューで共有する。
+void SampleSequenceScreenEffects(const CinematicSequence& sequence, const CinematicCameraEvaluation& evaluation,
+                                 float seconds, std::vector<ScreenEffectSample>& output);
+
 class CameraSequenceTrackDriver final : public ISequenceTrackDriver {
 public:
     CameraSequenceTrackDriver(CameraDirector& cameraDirector, const World& world, const Camera3D& viewportCamera,
