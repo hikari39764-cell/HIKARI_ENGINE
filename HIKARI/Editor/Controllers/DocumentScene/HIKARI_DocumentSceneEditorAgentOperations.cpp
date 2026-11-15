@@ -192,6 +192,22 @@ void DocumentSceneEditorController::RegisterAgentOperations() {
     agentFiles.permission = EDITOR::EditorOperationPermission::ModifyProjectFiles;
     agentFiles.searchTerms = {"AGENTS.md", "CLAUDE.md", "mcp", "agent setup", "智能体说明"};
     operationRegistry_.Register(std::move(agentFiles), EDITOR::EditorOperationKind::Mutation, false);
+
+    if (!headlessSession_.empty()) {
+        // 無頭の会話だけ：hikari session stop が呼ぶ。人の編集器には登録しない（智能体が人の編集器を閉じられないように）。
+        EDITOR::EditorOperationDefinition exitSession{
+            "editor.exit",
+            "Exit this headless session (hikari session stop). Unsaved changes are discarded.",
+            "general",
+            {},
+            [this](const nlohmann::json&) {
+                headlessSessionExit_ = true;
+                return EDITOR::OperationOk("The headless session is exiting.");
+            }};
+        exitSession.permission = EDITOR::EditorOperationPermission::ModifyEditorState;
+        exitSession.exposureMask = EDITOR::EditorOperationExposureMask::Agent;
+        operationRegistry_.Register(std::move(exitSession), EDITOR::EditorOperationKind::Session, false);
+    }
 }
 
 EDITOR::EditorOperationResult DocumentSceneEditorController::DescribeEditorState() {
@@ -206,6 +222,8 @@ EDITOR::EditorOperationResult DocumentSceneEditorController::DescribeEditorState
         {"autoApprove", agentHost_.AutoApprove()},
         // 利用者設定が「このプロジェクトは開くたびに自動」と覚えているか（読むだけ。変えるのは人の設定画面）。
         {"autoApproveRemembered", IsAutoApproveRemembered()}};
+    if (!headlessSession_.empty())
+        state["agent"]["headlessSession"] = headlessSession_;
     DocumentSceneBase* scene = aiOperationScene_;
     if (scene == nullptr) {
         state["scene"] = nullptr;

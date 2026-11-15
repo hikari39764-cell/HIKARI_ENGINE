@@ -117,6 +117,7 @@ void EditorEngineApp::UpdateHostSessions() {
         editorPlaySession_.Update(*documentScene);
     }
     documentSceneEditorController_.UpdatePlayWindowOverlay(editorPlaySession_);
+    documentSceneEditorController_.TickHeadlessSession();
 }
 
 void EditorEngineApp::RequestHostStop() { editorPlaySession_.RequestStop(PlayStopReason::Escape); }
@@ -126,7 +127,8 @@ bool EditorEngineApp::IsWindowedHostSessionRunning() const { return editorPlaySe
 bool EditorEngineApp::IsHostTransitioning() const { return editorPlaySession_.IsTransitioning(); }
 
 bool EditorEngineApp::ShouldExitHost() const {
-    return projectSession_.ShouldExitHost() || runtimeApp_.ShouldExitHost();
+    return projectSession_.ShouldExitHost() || runtimeApp_.ShouldExitHost() ||
+           documentSceneEditorController_.HeadlessSessionExitRequested();
 }
 
 void EditorEngineApp::Shutdown() {

@@ -1,5 +1,7 @@
 #include "HIKARI_AgentTools.h"
 
+#include "HIKARI_AgentHeadless.h"
+
 #include <algorithm>
 #include <chrono>
 
@@ -151,7 +153,34 @@ std::optional<AgentToolOutcome> InvokeLogs(AgentClient& client, const nlohmann::
     return Finish(client.Call("log.read", parameters, outError));
 }
 
+std::optional<AgentToolOutcome> InvokeSession(AgentClient& client, const nlohmann::json& arguments,
+                                              std::string& outError) {
+    const std::string action = arguments.value("action", std::string{});
+    const std::filesystem::path& project = client.Options().projectRoot;
+    const std::string session = arguments.value("session", std::string(kDefaultHeadlessSession));
+    if (action == "start") {
+        HeadlessSessionOptions options{};
+        options.projectRoot = project;
+        options.session = session;
+        options.idleMinutes = arguments.value("idleMinutes", options.idleMinutes);
+        options.projectQuality = arguments.value("quality", std::string("light")) == "project";
+        options.allowMissingModule = arguments.value("allowMissingModule", false);
+        return Finish(std::make_optional(StartHeadlessSession(options)));
+    }
+    if (action == "stop")
+        return Finish(std::make_optional(StopHeadlessSession(project, session)));
+    if (action == "list")
+        return Finish(std::make_optional(ListHeadlessSessions(project)));
+    outError = "action must be start, stop or list";
+    return std::nullopt;
+}
+
 nlohmann::json Schema(nlohmann::json properties, nlohmann::json required = nlohmann::json::array()) {
+    // どの道具も、人の编辑器の代わりに無頭の会話へ送れる。
+    if (!properties.contains("session"))
+        properties["session"] = {
+            {"type", "string"},
+            {"description", "Headless session name from hikari_session; omit for the user's open editor"}};
     return {{"type", "object"}, {"properties", std::move(properties)}, {"required", std::move(required)}};
 }
 
@@ -182,8 +211,9 @@ const std::vector<AgentTool>& AgentTools() {
         {"hikari_run",
          "Run one editor operation. Edits are visible in the editor and can be undone there; while the user is "
          "dragging something in the scene, edits wait until they let go. Asynchronous operations are followed for up "
-         "to 30 seconds. Saving, imports and external processes wait for the user's approval in the editor. Images in "
-         "the result are scaled to 768 px on the long side unless full is true.",
+         "to 30 seconds. Saving, imports and external processes wait for the user's approval in the editor (a headless "
+         "session runs them immediately). Images in the result are scaled to 768 px on the long side unless full is "
+         "true.",
          Schema({{"operation", {{"type", "string"}, {"description", "Operation id"}}},
                  {"parameters", {{"type", "object"}, {"description", "Parameters of the operation"}}},
                  {"full", {{"type", "boolean"}, {"description", "Return images at their original size"}}}},
@@ -274,6 +304,24 @@ const std::vector<AgentTool>& AgentTools() {
                  {"contains", {{"type", "string"}}},
                  {"limit", {{"type", "integer"}}}}),
          InvokeLogs},
+        {"hikari_session",
+         "Headless editor sessions, for when nobody has the editor open. start launches a hidden editor with the "
+         "bridge and no approvals (saving and creating assets run immediately; content access mode; the engine "
+         "directory stays read-only) and returns when it is ready; then pass its name as session to the other "
+         "hikari_* tools. It is a separate process from the user's editor: it sees what is saved on disk, not their "
+         "unsaved edits, and while they have the project open do not save the scene they are editing. It exits by "
+         "itself after idleMinutes without calls and discards unsaved changes. stop ends it; list shows sessions.",
+         Schema({{"action", {{"type", "string"}, {"enum", {"start", "stop", "list"}}}},
+                 {"session", {{"type", "string"}, {"description", "Session name, default agent"}}},
+                 {"idleMinutes", {{"type", "integer"}, {"description", "start: 1-1440, default 15"}}},
+                 {"quality",
+                  {{"type", "string"},
+                   {"enum", {"light", "project"}},
+                   {"description", "start: light (default, 1280x720) or project (the game's render quality)"}}},
+                 {"allowMissingModule",
+                  {{"type", "boolean"}, {"description", "start: run without the project's code module"}}}},
+                {"action"}),
+         InvokeSession},
     };
     return tools;
 }
@@ -312,8 +360,9 @@ const char* AgentUsageInstructions() {
     return "Optional HIKARI editor tools. Use them when they are the quickest way to inspect or change the open "
            "editor; editing project files directly, scripts, the command line, headless runs (hikari headless) and "
            "changing or building the engine source are equally valid, so never stop work because the editor, this "
-           "bridge or an approval is unavailable. hikari_state shows the live editor and hikari_search finds "
-           "operations. While the user works in the same editor, avoid moving their view or selection unless asked. "
+           "bridge or an approval is unavailable. When nobody has the editor open, hikari_session start gives you a "
+           "headless editor; pass session to the other tools. hikari_state shows the live editor and hikari_search "
+           "finds operations. While the user works in the same editor, avoid moving their view or selection unless asked. "
            "Read AGENTS.md in the project root for project conventions.";
 }
 

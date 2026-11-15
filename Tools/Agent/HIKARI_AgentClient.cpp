@@ -37,32 +37,9 @@ struct WinsockSession {
     }
 };
 
-} // namespace
-
-std::optional<std::filesystem::path> FindProjectRoot(const std::filesystem::path& start) {
-    std::error_code error;
-    std::filesystem::path current = std::filesystem::absolute(start, error);
-    while (!error && !current.empty()) {
-        if (IsProjectFolder(current))
-            return current;
-        const std::filesystem::path parent = current.parent_path();
-        if (parent == current)
-            break;
-        current = parent;
-    }
-    return std::nullopt;
-}
-
-AgentClient::AgentClient(AgentClientOptions options) : options_(std::move(options)) {
-    connectionPath_ = EDITOR::AGENT::FindAgentConnectionPath(options_.projectRoot);
-}
-
-bool AgentClient::Refresh(std::string& outError) {
-    connection_ = EDITOR::AGENT::ReadAgentConnection(connectionPath_, outError);
-    return connection_.has_value();
-}
-
-int AgentClient::Post(const std::string& body, std::string& outResponse, std::string& outError) const {
+// 127.0.0.1:port へ request を送り、閉じられるまで受け取る。HTTP の状態を返し、本文を outResponse へ。接続できなければ 0。
+int Exchange(uint16_t port, const std::string& request, std::chrono::seconds timeout, std::string& outResponse,
+             std::string& outError) {
     WinsockSession winsock;
     if (!winsock.ok) {
         outError = "WSAStartup 失败";
@@ -76,17 +53,12 @@ int AgentClient::Post(const std::string& body, std::string& outResponse, std::st
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    address.sin_port = htons(connection_->port);
+    address.sin_port = htons(port);
     if (connect(client, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
         closesocket(client);
-        outError = "无法连接编辑器（127.0.0.1:" + std::to_string(connection_->port) + "）。编辑器是否还在运行？";
+        outError = "无法连接编辑器（127.0.0.1:" + std::to_string(port) + "）。编辑器是否还在运行？";
         return 0;
     }
-    std::string request =
-        "POST /v2/operation HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(connection_->port) +
-        "\r\nAuthorization: Bearer " + connection_->token +
-        "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + std::to_string(body.size()) +
-        "\r\n\r\n" + body;
     for (size_t sent = 0u; sent < request.size();) {
         const int result = send(client, request.data() + sent, static_cast<int>(request.size() - sent), 0);
         if (result <= 0) {
@@ -96,7 +68,7 @@ int AgentClient::Post(const std::string& body, std::string& outResponse, std::st
         }
         sent += static_cast<size_t>(result);
     }
-    const auto deadline = std::chrono::steady_clock::now() + options_.requestTimeout;
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
     std::string response;
     while (true) {
         if (std::chrono::steady_clock::now() >= deadline) {
@@ -107,8 +79,8 @@ int AgentClient::Post(const std::string& body, std::string& outResponse, std::st
         fd_set readSet;
         FD_ZERO(&readSet);
         FD_SET(client, &readSet);
-        timeval timeout{0, 200000};
-        const int ready = select(0, &readSet, nullptr, nullptr, &timeout);
+        timeval pollTimeout{0, 200000};
+        const int ready = select(0, &readSet, nullptr, nullptr, &pollTimeout);
         if (ready == SOCKET_ERROR)
             break;
         if (ready == 0)
@@ -133,6 +105,62 @@ int AgentClient::Post(const std::string& body, std::string& outResponse, std::st
         outError = "编辑器的回应格式不正确";
         return 0;
     }
+}
+
+} // namespace
+
+std::optional<std::filesystem::path> FindProjectRoot(const std::filesystem::path& start) {
+    std::error_code error;
+    std::filesystem::path current = std::filesystem::absolute(start, error);
+    while (!error && !current.empty()) {
+        if (IsProjectFolder(current))
+            return current;
+        const std::filesystem::path parent = current.parent_path();
+        if (parent == current)
+            break;
+        current = parent;
+    }
+    return std::nullopt;
+}
+
+std::optional<uint32_t> QueryBridgeProcessId(uint16_t port) {
+    const std::string request =
+        "GET /health HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\nConnection: close\r\n\r\n";
+    std::string response;
+    std::string error;
+    if (Exchange(port, request, std::chrono::seconds(3), response, error) != 200)
+        return std::nullopt;
+    const nlohmann::json value = nlohmann::json::parse(response, nullptr, false);
+    if (!value.is_object() || !value.value("ok", false) || !value.contains("processId") ||
+        !value["processId"].is_number_unsigned())
+        return std::nullopt;
+    return value["processId"].get<uint32_t>();
+}
+
+AgentClient::AgentClient(AgentClientOptions options) : options_(std::move(options)) {
+    connectionPath_ = EDITOR::AGENT::FindAgentConnectionPath(options_.projectRoot, options_.session);
+}
+
+bool AgentClient::Refresh(std::string& outError) {
+    connection_ = EDITOR::AGENT::ReadAgentConnection(connectionPath_, outError);
+    // 連接文件が無いだけなら、次にすることを添える。在るのに読めない時（沙箱など）は読み取りの案内のまま。
+    std::error_code ignored;
+    if (!connection_ && !std::filesystem::exists(connectionPath_, ignored))
+        outError += options_.session.empty()
+                        ? " 没有人开编辑器时，可以用 hikari session start 起一个无头会话，再给命令加 --session <名字>。"
+                        : " 无头会话 " + options_.session +
+                              " 没有在运行（可能已经空闲退出）；用 hikari session start --session " + options_.session +
+                              " 重新启动。";
+    return connection_.has_value();
+}
+
+int AgentClient::Post(const std::string& body, std::string& outResponse, std::string& outError) const {
+    const std::string request =
+        "POST /v2/operation HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(connection_->port) +
+        "\r\nAuthorization: Bearer " + connection_->token +
+        "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + std::to_string(body.size()) +
+        "\r\n\r\n" + body;
+    return Exchange(connection_->port, request, options_.requestTimeout, outResponse, outError);
 }
 
 std::optional<nlohmann::json> AgentClient::Call(const std::string& operation, const nlohmann::json& parameters,

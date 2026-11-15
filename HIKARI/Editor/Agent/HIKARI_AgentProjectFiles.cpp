@@ -156,6 +156,9 @@ std::string MakeAgentsGuide(const AgentProjectFileInputs& inputs, const std::str
   比逐张看省得多，各帧原图的路径仍在 `captures` 里。
   默认用轻量画质（1280×720，降低 GI 和体积效果），截图要和正式画面一致时加 `"quality": "project"`。后台运行只带上
   当前场景未保存的修改；其他资产（材质、VFX、镜头等）从磁盘读，改过的要先保存（保存要用户批准）。
+- 没有人开编辑器（`hikari_state` 连不上）时：`hikari_session` 的 `start` 起一个无头会话，之后每个工具带 `session`
+  （命令行加 `--session <名字>`），用完 `stop`。会话免审批，是另一个编辑器进程：看不到用户没保存的修改；
+  用户开着编辑器时不要在会话里保存用户正在编辑的场景。
 - 只在用户要求时用：`hikari_capture`（用户当前的画面）、`hikari_play` 的 start / run 等和 `play.run`（在编辑器里 Play，
   会占用游戏视图，要求场景已保存）、`scene.object.focus`（会移动用户的视角）。
 

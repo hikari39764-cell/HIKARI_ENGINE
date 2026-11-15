@@ -194,6 +194,7 @@ bool AgentBridge::Start(Executor executor, std::string& outError, uint16_t port)
         executor_ = std::move(executor);
     }
     stopRequested_.store(false);
+    MarkRequest();
     running_.store(true);
     try {
         acceptThread_ = std::thread(&AgentBridge::AcceptLoop, this);
@@ -298,6 +299,17 @@ std::string AgentBridge::GetEndpoint() const {
 std::filesystem::path AgentBridge::GetConnectionPath() const {
     std::lock_guard<std::mutex> lock(stateMutex_);
     return connectionPath_;
+}
+
+void AgentBridge::MarkRequest() const noexcept {
+    lastRequestTicks_.store(std::chrono::steady_clock::now().time_since_epoch().count());
+}
+
+std::chrono::steady_clock::duration AgentBridge::IdleFor() const noexcept {
+    if (servingRequests_.load() != 0u)
+        return {};
+    return std::chrono::steady_clock::now() -
+           std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(lastRequestTicks_.load()));
 }
 
 void AgentBridge::ReapFinishedConnections() {
@@ -438,6 +450,18 @@ void AgentBridge::Serve(uintptr_t clientSocket) const {
         closesocket(client);
         return;
     }
+    // 実行中は空闲に数えず、始まりと終わりで時刻を進める。
+    struct Serving {
+        const AgentBridge& bridge;
+        explicit Serving(const AgentBridge& owner) : bridge(owner) {
+            bridge.servingRequests_.fetch_add(1u);
+            bridge.MarkRequest();
+        }
+        ~Serving() {
+            bridge.MarkRequest();
+            bridge.servingRequests_.fetch_sub(1u);
+        }
+    } serving{*this};
     try {
         SendResponse(client, 200, executor(body));
     } catch (const std::exception& error) {

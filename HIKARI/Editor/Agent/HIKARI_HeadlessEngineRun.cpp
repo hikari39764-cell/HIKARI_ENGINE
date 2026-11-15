@@ -15,25 +15,40 @@ std::filesystem::path Absolute(const std::filesystem::path& path) {
 // 起動・资产の読み込み・Play の開始に使うフレームの余裕。
 constexpr uint32_t kStartupFrames = 2400u;
 
+// 一回の運行と常駐の会話で同じ部分：项目、無頭、项目模块、運行設定。相対パスは引擎が見つけられず黙って既定に戻るので、
+// 絶対パスで渡す。
+std::vector<std::wstring> CommonArguments(const std::filesystem::path& descriptor,
+                                          const std::filesystem::path& projectModule,
+                                          const std::filesystem::path& runtimeConfig) {
+    std::vector<std::wstring> arguments = {L"--project", descriptor.wstring(), L"--headless-render"};
+    if (projectModule.empty())
+        arguments.push_back(L"--allow-missing-project-module");
+    else
+        arguments.insert(arguments.end(), {L"--project-module", Absolute(projectModule).wstring()});
+    if (!runtimeConfig.empty())
+        arguments.insert(arguments.end(), {L"--runtime-config", Absolute(runtimeConfig).wstring()});
+    return arguments;
+}
+
 } // namespace
 
 std::vector<std::wstring> BuildHeadlessEngineArguments(const HeadlessEngineRun& run) {
+    std::vector<std::wstring> arguments = CommonArguments(run.descriptor, run.projectModule, run.runtimeConfig);
     // 結果を書いたら起動した側が止める。--exit-after-frame は戻ってこない時の上限。
-    std::vector<std::wstring> arguments = {L"--project",
-                                           run.descriptor.wstring(),
-                                           L"--headless-render",
-                                           L"--exit-after-frame",
-                                           std::to_wstring(run.ticks + kStartupFrames),
-                                           L"--agent-bridge-off",
-                                           L"--agent-play-run",
-                                           Absolute(run.request).wstring()};
-    if (run.projectModule.empty())
-        arguments.push_back(L"--allow-missing-project-module");
-    else
-        arguments.insert(arguments.end(), {L"--project-module", Absolute(run.projectModule).wstring()});
-    // 相対パスは引擎が見つけられず黙って既定に戻るので、絶対パスで渡す。
-    if (!run.runtimeConfig.empty())
-        arguments.insert(arguments.end(), {L"--runtime-config", Absolute(run.runtimeConfig).wstring()});
+    arguments.insert(arguments.end(), {L"--exit-after-frame", std::to_wstring(run.ticks + kStartupFrames),
+                                       L"--agent-bridge-off", L"--agent-play-run", Absolute(run.request).wstring()});
+    return arguments;
+}
+
+std::vector<std::wstring> BuildHeadlessSessionArguments(const HeadlessSessionLaunch& launch) {
+    std::vector<std::wstring> arguments =
+        CommonArguments(launch.descriptor, launch.projectModule, launch.runtimeConfig);
+    // 会話の名前は英数字と _ - だけ（IsValidHeadlessSessionName）なので、そのまま広げられる。
+    arguments.insert(arguments.end(),
+                     {L"--headless-session", std::wstring(launch.session.begin(), launch.session.end()),
+                      L"--headless-session-idle", std::to_wstring(launch.idleSeconds), L"--agent-auto-approve"});
+    if (!launch.projectEditorModule.empty())
+        arguments.insert(arguments.end(), {L"--project-editor-module", Absolute(launch.projectEditorModule).wstring()});
     return arguments;
 }
 

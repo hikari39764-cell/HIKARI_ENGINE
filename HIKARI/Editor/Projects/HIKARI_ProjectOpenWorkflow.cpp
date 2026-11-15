@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Core/Text/HIKARI_UtfPath.h"
+#include "Editor/Agent/HIKARI_AgentConnection.h"
 #include "Editor/Projects/HIKARI_ProjectProcess.h"
 #include "Project/HIKARI_ProjectDescriptor.h"
 #include "Project/Paths/HIKARI_ProjectPath.h"
@@ -20,6 +21,43 @@ const char* SelectEditorPreset() noexcept {
 #else
     return "editor-release";
 #endif
+}
+
+// 項目にある無頭の会話（hikari session start）を hikari.exe で止める。会話は項目の模块 DLL を就地で読み込んでいるので、
+// そのままだと重建のリンクが「ファイルが使用中」で失敗する。会話の未保存の内容は捨てられる。hikari.exe は Launcher の隣。
+void StopHeadlessSessions(const std::filesystem::path& runtimeRoot, const std::filesystem::path& projectRoot) {
+    constexpr DWORD kStopWaitMilliseconds = 45000u;
+    const std::filesystem::path hikari = runtimeRoot.parent_path() / "hikari.exe";
+    std::error_code ec{};
+    if (!std::filesystem::is_regular_file(hikari, ec))
+        return;
+    const std::filesystem::path sessions = AGENT::HeadlessSessionsRoot(AGENT::FindProjectLibraryRoot(projectRoot));
+    for (const auto& entry : std::filesystem::directory_iterator(sessions, ec)) {
+        if (!AGENT::IsValidHeadlessSessionName(TEXT::PathToUtf8(entry.path().filename())))
+            continue;
+        // 動いていない会話の stop は、残った作業フォルダーを片付けるだけ。
+        const std::wstring arguments[] = {hikari.wstring(),
+                                          L"--project",
+                                          projectRoot.wstring(),
+                                          L"session",
+                                          L"stop",
+                                          L"--session",
+                                          entry.path().filename().wstring()};
+        std::wstring commandLine{};
+        for (const std::wstring& argument : arguments)
+            PROJECT_PROCESS::AppendWindowsArgument(commandLine, argument);
+        std::vector<wchar_t> mutableCommandLine(commandLine.begin(), commandLine.end());
+        mutableCommandLine.push_back(L'\0');
+        STARTUPINFOW startupInfo{};
+        startupInfo.cb = sizeof(startupInfo);
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(hikari.c_str(), mutableCommandLine.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                            nullptr, runtimeRoot.c_str(), &startupInfo, &process))
+            continue;
+        CloseHandle(process.hThread);
+        WaitForSingleObject(process.hProcess, kStopWaitMilliseconds);
+        CloseHandle(process.hProcess);
+    }
 }
 
 } // namespace
@@ -112,6 +150,8 @@ bool ProjectOpenWorkflow::BeginBuild(const std::filesystem::path& projectRoot, P
         outMessage = statusMessage_;
         return false;
     }
+    if (request_ == ProjectOpenWorkflowRequest::RebuildAndReload)
+        StopHeadlessSessions(runtimeRoot_, projectRoot_);
 
     buildLogPath_ = projectRoot_ / "Library" / "Build" / "HIKARI_ProjectBuild.log";
     std::filesystem::create_directories(buildLogPath_.parent_path(), ec);

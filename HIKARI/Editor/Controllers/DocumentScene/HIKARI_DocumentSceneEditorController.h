@@ -2,6 +2,7 @@
 #include "Editor/Authoring/HIKARI_SceneObjectOperations.h"
 #include "Editor/Authoring/HIKARI_EditorAuthoringSessionHost.h"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -102,6 +103,10 @@ public:
     // 開閉と、重ね描きの ImGui フレームを作るかを決める。Draw はそのフレームがある時だけ、Draw の代わりに呼ぶ。
     void UpdatePlayWindowOverlay(const EDITOR::EditorPlaySession& playSession);
     void DrawPlayWindowOverlay(DocumentSceneBase& scene);
+    // 無頭の会話（--headless-session）：毎フレーム、描画の有無に関わらず呼ぶ。要求が来ない時間が続いたら終了を頼み、
+    // 要求が無い間は帧を間引く（人の編集器と GPU を奪い合わない）。
+    void TickHeadlessSession();
+    bool HeadlessSessionExitRequested() const noexcept { return headlessSessionExit_; }
 
 private:
     void RegisterEditorOperations();
@@ -178,6 +183,11 @@ private:
     EDITOR::AGENT::AgentBridge agentBridge_{};
     // 起動に失敗したら設定を切り替えるまで毎フレーム再試行しない。
     bool agentBridgeStartFailed_ = false;
+    // --headless-session <名前>：hikari session start が起こした無頭の会話。接続情報と作業ファイルを人の編集器のものと
+    // 分け（Library/EditorAI/Sessions/<名前>）、草稿の復旧は使わない。空なら通常の編集器。
+    std::string headlessSession_{};
+    std::chrono::seconds headlessSessionIdleLimit_{900};
+    bool headlessSessionExit_ = false;
     EnvironmentPanel environmentPanel_{};
     QualityPanel qualityPanel_{};
     EDITOR::EditorToolHost toolHost_{};

@@ -12,6 +12,7 @@
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Runtime/Diagnostics/HIKARI_PerformanceCapture.h"
 #include "Core/Paths/HIKARI_ExecutablePath.h"
+#include "Editor/Agent/HIKARI_AgentConnection.h"
 #include "Editor/Agent/HIKARI_HeadlessEngineRun.h"
 #include "Editor/Play/HIKARI_EditorPlaySession.h"
 #include "Editor/Preview/HIKARI_EditorPreviewCapture.h"
@@ -1196,6 +1197,10 @@ EDITOR::EditorOperationResult DocumentSceneEditorController::StartBackgroundPlay
     request.engine = PLATFORM::GetExecutablePath();
     request.descriptor = EDITOR::AGENT::FindProjectDescriptor(assets.GetProjectRoot());
     request.libraryRoot = assets.GetLibraryRoot();
+    request.runRoot =
+        (headlessSession_.empty() ? assets.GetLibraryRoot() / "EditorAI"
+                                  : EDITOR::AGENT::HeadlessSessionFolder(assets.GetLibraryRoot(), headlessSession_)) /
+        "BackgroundPlay";
     // 编辑器と同じ项目模块で遊ばせる。project.build がそれより新しい模块を作っていればそれを使う
     // （C++ の规则を直すたびに编辑器を重载しなくても試せる）。
     request.projectModule = ReadRuntimeCommandLinePath(L"--project-module").value_or(std::filesystem::path{});

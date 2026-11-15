@@ -237,6 +237,7 @@ int RunEditor() {
         };
     }
     options.product = HIKARI::RUNTIME::EngineHostProduct::Editor;
+    options.allowUnboundedHeadless = HIKARI::ReadRuntimeCommandLinePath(L"--headless-session").has_value();
     return HIKARI::RUNTIME::RunEngineHost(application, options);
 }
 

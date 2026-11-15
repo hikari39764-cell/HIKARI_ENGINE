@@ -369,6 +369,32 @@ void TestLocalBridge(const std::filesystem::path& root) {
     const auto connection = AGENT::ReadAgentConnection(connectionPath, error);
     CHECK(connection && connection->port != 0u && connection->token.size() == 64u);
 
+    // 無頭の会話は別の連接文件を使い、人の編集器の連接文件を変えない。
+    CHECK(AGENT::IsValidHeadlessSessionName("agent-1") && !AGENT::IsValidHeadlessSessionName("") &&
+          !AGENT::IsValidHeadlessSessionName("../x") && !AGENT::IsValidHeadlessSessionName("a b") &&
+          !AGENT::IsValidHeadlessSessionName(std::string(33u, 'a')));
+    const auto sessionPath = AGENT::FindAgentConnectionPath(project, "s1");
+    CHECK(sessionPath == project / "Library" / "EditorAI" / "Sessions" / "s1" / "bridge.json");
+    AGENT::AgentBridge sessionBridge;
+    CHECK(sessionBridge.Start(
+        [](std::string_view) -> Json { return {{"ok", true}, {"code", "OK"}, {"message", "session"}}; }, error));
+    CHECK(sessionBridge.PublishConnection(sessionPath, "test", error));
+    const auto humanAgain = AGENT::ReadAgentConnection(connectionPath, error);
+    CHECK(humanAgain && humanAgain->port == connection->port && humanAgain->token == connection->token);
+    HIKARI::AGENT_CLI::AgentClientOptions sessionOptions{project, std::chrono::seconds(5), std::chrono::seconds(1)};
+    sessionOptions.session = "s1";
+    const auto fromSession = HIKARI::AGENT_CLI::AgentClient(sessionOptions).Call("quick", Json::object(), error);
+    CHECK(fromSession && (*fromSession)["message"] == "session");
+    const auto fromHuman = HIKARI::AGENT_CLI::AgentClient({project, std::chrono::seconds(5), std::chrono::seconds(1)})
+                               .Call("quick", Json::object(), error);
+    CHECK(fromHuman && (*fromHuman)["message"] == "quick");
+    const auto sessionConnection = AGENT::ReadAgentConnection(sessionPath, error);
+    CHECK(sessionConnection &&
+          HIKARI::AGENT_CLI::QueryBridgeProcessId(sessionConnection->port) == sessionConnection->processId);
+    CHECK(sessionBridge.IdleFor() < std::chrono::seconds(5));
+    sessionBridge.Stop();
+    CHECK(!std::filesystem::exists(sessionPath) && std::filesystem::exists(connectionPath));
+
     HIKARI::AGENT_CLI::AgentClient client({project, std::chrono::seconds(10), std::chrono::seconds(3)});
     std::optional<Json> slow;
     std::thread slowCall([&] {
@@ -724,6 +750,17 @@ void TestHeadlessEngineRun(const std::filesystem::path& root) {
     };
     CHECK(has(L"--agent-bridge-off") && has(L"--agent-play-run") && has(L"--allow-missing-project-module") &&
           !has(L"--play-on-start"));
+    // 常駐の会話：桥を開き、免审批、帧数の上限を付けない。
+    AGENT::HeadlessSessionLaunch launch;
+    launch.descriptor = folder / "Project.hikari";
+    launch.session = "s1";
+    const std::vector<std::wstring> sessionArguments = AGENT::BuildHeadlessSessionArguments(launch);
+    const auto sessionHas = [&sessionArguments](std::wstring_view value) {
+        return std::find(sessionArguments.begin(), sessionArguments.end(), value) != sessionArguments.end();
+    };
+    CHECK(sessionHas(L"--headless-session") && sessionHas(L"--headless-render") &&
+          sessionHas(L"--agent-auto-approve") && sessionHas(L"--allow-missing-project-module") &&
+          !sessionHas(L"--agent-bridge-off") && !sessionHas(L"--exit-after-frame") && !sessionHas(L"--agent-play-run"));
     CHECK(AGENT::ReadHeadlessPlayResult(run).is_null());
     std::ofstream(folder / "result.json") << "{\"ok\": true, \"data\": {\"captures\": []}}";
     CHECK(AGENT::ReadHeadlessPlayResult(run).value("ok", false));

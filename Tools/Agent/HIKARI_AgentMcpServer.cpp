@@ -13,6 +13,7 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <string>
 #include <string_view>
 
@@ -47,7 +48,8 @@ nlohmann::json ToolList() {
     return {{"tools", std::move(tools)}};
 }
 
-nlohmann::json CallTool(AgentClient& client, const nlohmann::json& params) {
+nlohmann::json CallTool(std::map<std::string, AgentClient>& clients, const AgentClientOptions& options,
+                        const nlohmann::json& params) {
     const std::string name = params.value("name", std::string{});
     const AgentTool* tool = FindAgentTool(name);
     if (tool == nullptr)
@@ -57,6 +59,14 @@ nlohmann::json CallTool(AgentClient& client, const nlohmann::json& params) {
         arguments = nlohmann::json::object();
     if (const std::optional<std::string> invalid = NormalizeAgentToolArguments(*tool, arguments))
         return {{"content", {{{"type", "text"}, {"text", *invalid}}}}, {"isError", true}};
+    // session があればその無頭の会話へ、無ければ既定（hikari mcp --session、通常は人の編集器）へ送る。
+    AgentClientOptions target = options;
+    if (const auto session = arguments.find("session"); session != arguments.end()) {
+        if (!session->is_string())
+            return {{"content", {{{"type", "text"}, {"text", "session must be a string."}}}}, {"isError", true}};
+        target.session = session->get<std::string>();
+    }
+    AgentClient& client = clients.try_emplace(target.session, target).first->second;
     std::string error;
     const std::optional<AgentToolOutcome> outcome = tool->invoke(client, arguments, error);
     if (!outcome)
@@ -75,7 +85,9 @@ nlohmann::json CallTool(AgentClient& client, const nlohmann::json& params) {
 
 } // namespace
 
-int RunMcpServer(AgentClient& client) {
+int RunMcpServer(const AgentClientOptions& options) {
+    // 会話の名前ごとの客户端（空は人の編集器）。
+    std::map<std::string, AgentClient> clients;
     // 標準入出力は改行区切りの JSON-RPC。CRLF 変換で壊さないようにバイナリにする。stdout には応答だけを書く。
     (void)_setmode(_fileno(stdin), _O_BINARY);
     (void)_setmode(_fileno(stdout), _O_BINARY);
@@ -111,7 +123,7 @@ int RunMcpServer(AgentClient& client) {
         } else if (method == "tools/list") {
             Reply(id, ToolList());
         } else if (method == "tools/call") {
-            Reply(id, CallTool(client, params));
+            Reply(id, CallTool(clients, options, params));
         } else {
             ReplyError(id, -32601, "Method not found: " + method);
         }

@@ -1,5 +1,6 @@
 #include "Editor/Agent/HIKARI_AgentConnection.h"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <string_view>
@@ -37,8 +38,22 @@ bool ReadText(const std::filesystem::path& path, std::string& outText) {
 
 } // namespace
 
-std::filesystem::path AgentConnectionPath(const std::filesystem::path& libraryRoot) {
-    return libraryRoot / "EditorAI" / "bridge.json";
+bool IsValidHeadlessSessionName(std::string_view name) noexcept {
+    return !name.empty() && name.size() <= 32u && std::all_of(name.begin(), name.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+    });
+}
+
+std::filesystem::path HeadlessSessionsRoot(const std::filesystem::path& libraryRoot) {
+    return libraryRoot / "EditorAI" / "Sessions";
+}
+
+std::filesystem::path HeadlessSessionFolder(const std::filesystem::path& libraryRoot, std::string_view session) {
+    return HeadlessSessionsRoot(libraryRoot) / std::filesystem::path(session);
+}
+
+std::filesystem::path AgentConnectionPath(const std::filesystem::path& libraryRoot, std::string_view session) {
+    return (session.empty() ? libraryRoot / "EditorAI" : HeadlessSessionFolder(libraryRoot, session)) / "bridge.json";
 }
 
 std::filesystem::path FindProjectLibraryRoot(const std::filesystem::path& projectRoot) {
@@ -54,8 +69,8 @@ std::filesystem::path FindProjectLibraryRoot(const std::filesystem::path& projec
     return library.is_absolute() ? library : projectRoot / library;
 }
 
-std::filesystem::path FindAgentConnectionPath(const std::filesystem::path& projectRoot) {
-    return AgentConnectionPath(FindProjectLibraryRoot(projectRoot));
+std::filesystem::path FindAgentConnectionPath(const std::filesystem::path& projectRoot, std::string_view session) {
+    return AgentConnectionPath(FindProjectLibraryRoot(projectRoot), session);
 }
 
 bool WriteAgentConnection(const std::filesystem::path& path, const AgentConnection& connection, std::string& outError) {

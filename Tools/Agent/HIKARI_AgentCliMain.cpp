@@ -61,10 +61,16 @@ constexpr const char* kUsage =
     "                               vfx.clear、sequence.play 或 sequence.stop\n"
     "                               --camera 文件是 {position, target} 或 {objectId, azimuth, elevation, distance}，\n"
     "                               可带 fovDegrees，所有截图用这个机位\n"
+    "  session start [--session 名字] [--idle 分钟] [--quality project] [--allow-missing-module]\n"
+    "                               没有人开编辑器时：起一个无头会话（不带界面的编辑器，带本地桥、免审批），\n"
+    "                               名字默认 agent；没有请求 --idle 分钟（默认 15）后自己退出，未保存的修改丢弃\n"
+    "  session stop [--session 名字]  停掉无头会话\n"
+    "  session list                  列出这个项目的无头会话\n"
     "  mcp                          作为 MCP 服务器运行（标准输入输出）\n"
     "\n"
     "选项：\n"
     "  --project <目录>   项目目录；默认从当前目录向上查找 Project.hikari\n"
+    "  --session <名字>   连无头会话，而不是人开着的编辑器（先 session start）\n"
     "  --timeout <秒>     单个请求最长等待时间，默认 600（包括等待用户审批）\n"
     "  --pretty           缩进输出 JSON\n"
     "\n"
@@ -74,7 +80,7 @@ constexpr const char* kUsage =
 const std::set<std::string> kValueOptions = {
     "--project",       "--timeout",  "--source",     "--out",           "--track",   "--capture", "--since",
     "--level",         "--contains", "--limit",      "--track-objects", "--quality", "--perf",    "--actions",
-    "--capture-every", "--sheet",    "--sheet-crop", "--sheet-cell",    "--camera"};
+    "--capture-every", "--sheet",    "--sheet-crop", "--sheet-cell",    "--camera",  "--session", "--idle"};
 const std::set<std::string> kFlags = {"--pretty", "--no-pause", "--allow-missing-module"};
 
 std::string ToUtf8(const wchar_t* text) {
@@ -356,16 +362,36 @@ int wmain(int argc, wchar_t** argv) {
         }
         return print(RunHeadless(headless));
     }
+    if (command == "session") {
+        const std::string action = line.positional.size() == 2u ? line.positional[1] : std::string{};
+        const std::string name = line.Value("--session").empty() ? kDefaultHeadlessSession : line.Value("--session");
+        if (action == "start") {
+            HeadlessSessionOptions session{};
+            session.projectRoot = project;
+            session.session = name;
+            if (const std::optional<uint64_t> idle = ParseCount(line.Value("--idle")))
+                session.idleMinutes = static_cast<uint32_t>((std::min)(*idle, uint64_t{1440}));
+            session.projectQuality = line.Value("--quality") == "project";
+            session.allowMissingModule = line.flags.contains("--allow-missing-module");
+            return print(StartHeadlessSession(session));
+        }
+        if (action == "stop")
+            return print(StopHeadlessSession(project, name));
+        if (action == "list")
+            return print(ListHeadlessSessions(project));
+        PrintUtf8("session 需要子命令：start、stop、list", stderr);
+        return kExitUsage;
+    }
 
     AgentClientOptions options{};
     options.projectRoot = project;
+    options.session = line.Value("--session");
     if (const std::optional<uint64_t> timeout = ParseCount(line.Value("--timeout")))
         options.requestTimeout = std::chrono::seconds((std::max)(*timeout, uint64_t{1}));
     if (command == "mcp") {
         // MCP は智能体のセッションの間ずっと動くので、編集器の再起動を長めに待つ。
         options.reconnectWait = std::chrono::seconds(60);
-        AgentClient mcpClient(options);
-        return RunMcpServer(mcpClient);
+        return RunMcpServer(options);
     }
     AgentClient client(options);
 

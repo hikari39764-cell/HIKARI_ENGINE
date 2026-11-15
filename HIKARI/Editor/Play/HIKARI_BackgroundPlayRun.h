@@ -21,13 +21,16 @@ namespace HIKARI::EDITOR {
 class EditorChildProcess;
 
 // 編集中の場面を保存せずに、後ろの無頭の编辑器で play.run を一回走らせる。人の编辑器の視点・選択・Play は使わない。
-// 場面と依頼は Library/EditorAI/BackgroundPlay/<id>/ へ写し、引擎は本地桥を開かない。一度に一回だけ。
+// 場面と依頼は <runRoot>/<id>/ へ写し、引擎は本地桥を開かない。一度に一回だけ。
 class BackgroundPlayRun {
 public:
     struct Request {
         std::filesystem::path engine{};
         std::filesystem::path descriptor{};
         std::filesystem::path libraryRoot{};
+        // 回ごとのフォルダー（<runRoot>/<番号>）を作る場所。人の編集器は Library/EditorAI/BackgroundPlay、
+        // 無頭の会話は自分の作業フォルダーの下（Library/EditorAI/Sessions/<名前>/BackgroundPlay）。
+        std::filesystem::path runRoot{};
         // 遊ばせる项目模块（無ければ模块なしで動かす）と、その出所（loaded：编辑器と同じ、projectBuild：最新の構築）。
         std::filesystem::path projectModule{};
         std::string moduleSource{};

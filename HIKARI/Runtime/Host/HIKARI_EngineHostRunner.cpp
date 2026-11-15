@@ -119,7 +119,8 @@ int RunEngineHost(IHostApplication& application, const EngineHostRunOptions& opt
     EnableProcessDpiAwareness();
     const bool headless = HasRuntimeCommandLineFlag(L"--headless-render");
     const auto boundedFrames = ReadRuntimeCommandLineUint32(L"--exit-after-frame");
-    if (headless && (!boundedFrames || *boundedFrames == 0 || *boundedFrames > 10000)) {
+    if (headless && !options.allowUnboundedHeadless &&
+        (!boundedFrames || *boundedFrames == 0 || *boundedFrames > 10000)) {
         return ReportLaunchFailure("--headless-render requires --exit-after-frame in [1,10000].", false);
     }
     // 単体ゲームは進捗つきの読み込み画面、エディタなどは標志だけの起動画面を出す。
