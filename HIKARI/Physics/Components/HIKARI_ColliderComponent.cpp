@@ -1,7 +1,6 @@
 #include "Physics/Components/HIKARI_ColliderComponent.h"
 
 #include <algorithm>
-#include <cmath>
 #include <limits>
 #include <string>
 #include <utility>
@@ -9,19 +8,20 @@
 #include "Physics/HIKARI_PhysicsBodyValidator.h"
 #include "Physics/Components/HIKARI_PhysicsBodyComponent.h"
 #include "Scene/Geometry/HIKARI_GeometryFitProvider.h"
+#include "Scene/Geometry/HIKARI_PrimitiveShapeScale.h"
 #include "Scene/HIKARI_GameObject.h"
 
 namespace HIKARI {
 
 ResolvedColliderShape ScaleColliderShape(const ResolvedColliderShape& shape, const MATH::Vec3& worldScale) noexcept {
-    const MATH::Vec3 scale{std::abs(worldScale.x), std::abs(worldScale.y), std::abs(worldScale.z)};
+    const PrimitiveShapeExtent extent =
+        ScalePrimitiveShape({shape.center, shape.size, shape.radius, shape.height},
+                            shape.type == PHYSICS::PhysicsShapeType::Sphere, worldScale);
     ResolvedColliderShape scaled = shape;
-    scaled.center = {shape.center.x * scale.x, shape.center.y * scale.y, shape.center.z * scale.z};
-    scaled.size = {shape.size.x * scale.x, shape.size.y * scale.y, shape.size.z * scale.z};
-    const float radialScale = shape.type == PHYSICS::PhysicsShapeType::Sphere ? (std::max)({scale.x, scale.y, scale.z})
-                                                                              : (std::max)(scale.x, scale.z);
-    scaled.radius = shape.radius * radialScale;
-    scaled.height = shape.height * scale.y;
+    scaled.center = extent.center;
+    scaled.size = extent.size;
+    scaled.radius = extent.radius;
+    scaled.height = extent.height;
     return scaled;
 }
 

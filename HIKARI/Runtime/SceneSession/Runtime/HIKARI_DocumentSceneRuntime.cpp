@@ -505,6 +505,8 @@ bool DocumentSceneBase::ConfigureRuntimeWorldServices() {
     // カメラ導演（Scene 層）は遮蔽物の補正を接口の型で頼む。実装は Gameplay 層にあり、世界ごとに無条件で登録する。
     success =
         services.Register<CAMERA::IGameplayCameraSafetyService>(state_->runtime.gameplayCameraSafetyService) && success;
+    // 流体の障碍物（Scene 層）は物体の碰撞器の形を接口の型で頼む。実装は Physics 層にあり、世界ごとに無条件で登録する。
+    success = services.Register<IFluidObstacleColliderSource>(state_->runtime.colliderFluidObstacleSource) && success;
     state_->assets.GameplayCameras().Configure(&state_->assets.Database());
     success = services.Register(state_->assets.GameplayCameras()) && success;
     state_->assets.TextAssets().Configure(&state_->assets.Database());

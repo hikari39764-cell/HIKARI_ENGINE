@@ -1,18 +1,23 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "HIKARI/Project/FrameContext.h"
 #include "Physics/Backends/Jolt/HIKARI_JoltPhysicsBackend.h"
+#include "Physics/Fluid/HIKARI_ColliderFluidObstacleSource.h"
 #include "Physics/HIKARI_KinematicMotionService.h"
 #include "Physics/HIKARI_PhysicsSystem.h"
 #include "Physics/HIKARI_PhysicsRuntimeStatusService.h"
 #include "Physics/HIKARI_PhysicsWorldService.h"
 #include "Physics/Components/HIKARI_ColliderComponent.h"
 #include "Physics/Components/HIKARI_PhysicsBodyComponent.h"
+#include "Scene/Components/Rendering/Vfx/HIKARI_FluidObstacleComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_RuntimeWorldServices.h"
 #include "Scene/HIKARI_World.h"
+#include "Scene/Vfx/HIKARI_FluidObstacleSystem.h"
 
 namespace {
 using namespace HIKARI;
@@ -189,6 +194,183 @@ void CheckSupportCase(SupportCase test) {
         Require(result.pose.position.x < .34f, "secondary support check must not bypass real wall collision");
     }
 }
+// 流体の障碍物の解決：作者の形と碰撞器の形が、物体の拡縮・回転を受けて世界の障碍物になる結果（実例の番号・順序・位置・
+// 向き・形・大きさ・通道）を手計算の値で確かめる。物体は位置 (10,20,30)、Y 軸まわりに 90°、拡縮 (2,3,0.5)。
+// Y 軸まわり 90° は (x, y, z) を (z, y, -x) へ移し、局所の X・Y・Z 軸は世界の (0,0,-1)・(0,1,0)・(1,0,0) へ行く。
+// 向きは四元数の符号に左右されないよう、局所の軸が向かう世界の向きで比べる。
+using RENDER3D::FLUID::FluidInteractionKind;
+using RENDER3D::FLUID::FluidInteractionShape;
+
+// 通道 Channel3 の集合（bit 3）。
+constexpr uint32_t kFluidTestChannelMask = 8u;
+
+struct ExpectedObstacle {
+    uint64_t instance = 0u;
+    FluidInteractionShape shape = FluidInteractionShape::Box;
+    MATH::Vec3 position{};
+    MATH::Vec3 extents{};
+    // 局所の X・Y・Z 軸が向かう世界の向き。
+    MATH::Vec3 axisX{}, axisY{}, axisZ{};
+};
+
+bool Near(const MATH::Vec3& a, const MATH::Vec3& b) {
+    return std::abs(a.x - b.x) < 5e-4f && std::abs(a.y - b.y) < 5e-4f && std::abs(a.z - b.z) < 5e-4f;
+}
+
+void RequireObstacle(const std::vector<FluidObstacleInstance>& out, size_t index, const ExpectedObstacle& expected,
+                     uint32_t channels, const char* label) {
+    const std::string name = std::string(label) + " [" + std::to_string(index) + "]";
+    const auto check = [&](bool ok, const char* what) {
+        if (!ok)
+            throw std::runtime_error("fluid obstacle " + name + ": " + what);
+    };
+    check(index < out.size(), "entry is missing");
+    const FluidObstacleInstance& actual = out[index];
+    const auto& interaction = actual.interaction;
+    check(actual.instance == expected.instance, "instance id");
+    check(interaction.kind == FluidInteractionKind::Obstacle, "kind");
+    check(interaction.shape == expected.shape, "shape");
+    check(Near(interaction.worldPosition, expected.position), "world position");
+    check(Near(interaction.extents, expected.extents), "extents");
+    check(Near(MATH::RotateVector(interaction.worldRotation, {1.f, 0.f, 0.f}), expected.axisX), "rotation X axis");
+    check(Near(MATH::RotateVector(interaction.worldRotation, {0.f, 1.f, 0.f}), expected.axisY), "rotation Y axis");
+    check(Near(MATH::RotateVector(interaction.worldRotation, {0.f, 0.f, 1.f}), expected.axisZ), "rotation Z axis");
+    check(interaction.channels == channels, "channels");
+}
+
+struct FluidObstacleFixture {
+    ColliderFluidObstacleSource colliderSource;
+    World world;
+    GameObject* object = nullptr;
+    FluidObstacleComponent* obstacle = nullptr;
+
+    FluidObstacleFixture() {
+        Require(world.Services().Register<IFluidObstacleColliderSource>(colliderSource), "register collider source");
+        object = world.CreateObject("FluidObstacleOwner");
+        Transform3D pose{};
+        pose.position = {10.f, 20.f, 30.f};
+        constexpr float kHalfSqrt2 = 0.70710678f;
+        pose.rotation = {0.f, kHalfSqrt2, 0.f, kHalfSqrt2};
+        pose.scale = {2.f, 3.f, .5f};
+        Require(object->SetLocalTransform(pose), "set obstacle owner pose");
+        obstacle = object->AddComponent<FluidObstacleComponent>();
+        // 碰撞器の並び：箱、触发器（飛ばす）、球、無効（飛ばす）、碰撞资产（飛ばす）、カプセル。
+        const auto addCollider = [&](const nlohmann::json& settings) {
+            object->AddComponent<ColliderComponent>()->Deserialize(settings);
+        };
+        addCollider({{"shape", "Box"}, {"center", {0.f, 1.f, 0.f}}, {"size", {1.f, 2.f, 3.f}}});
+        addCollider({{"shape", "Box"}, {"trigger", true}, {"center", {5.f, 5.f, 5.f}}});
+        addCollider({{"shape", "Sphere"}, {"center", {1.f, 0.f, 0.f}}, {"radius", .5f}});
+        addCollider({{"shape", "Sphere"}, {"enabled", false}, {"center", {7.f, 7.f, 7.f}}});
+        addCollider({{"fitMode", "CollisionAsset"},
+                     {"collisionAssetId", "collision-source-model"},
+                     {"center", {9.f, 9.f, 9.f}}});
+        addCollider({{"shape", "Capsule"},
+                     {"center", {0.f, -1.f, 0.f}},
+                     {"rotation", {0.f, 0.f, 90.f}},
+                     {"radius", .3f},
+                     {"height", 1.2f}});
+        Require(object->GetComponents().size() == 7u, "obstacle owner has the obstacle and six colliders");
+    }
+
+    // 作者の形：球、高さが半径の 2 倍に足りないカプセル、挂点の解けない形（飛ばす）、カプセル、箱。
+    void Author(bool useColliders, bool enabled = true) {
+        const nlohmann::json shapes =
+            nlohmann::json::array({{{"shape", "Sphere"}, {"center", {1.f, 2.f, 3.f}}, {"radius", .5f}},
+                                   {{"shape", "Capsule"},
+                                    {"center", {0.f, .5f, 0.f}},
+                                    {"rotation", {90.f, 0.f, 0.f}},
+                                    {"radius", .4f},
+                                    {"height", .5f}},
+                                   {{"socket", "NoSuchBone"}, {"shape", "Capsule"}, {"radius", .2f}, {"height", 1.f}},
+                                   {{"shape", "Capsule"}, {"radius", .25f}, {"height", 1.5f}},
+                                   {{"shape", "Box"},
+                                    {"center", {-1.f, 0.f, 2.f}},
+                                    {"rotation", {0.f, 0.f, 90.f}},
+                                    {"size", {.2f, .4f, .6f}}}});
+        obstacle->Deserialize(
+            {{"enabled", enabled}, {"useColliders", useColliders}, {"channel", "Channel3"}, {"shapes", shapes}});
+    }
+
+    std::vector<FluidObstacleInstance> Resolve() const {
+        std::vector<FluidObstacleInstance> out;
+        ResolveFluidObstacles(world, *object, *obstacle, out);
+        return out;
+    }
+};
+
+std::vector<ExpectedObstacle> AuthoredObstacles() {
+    using Shape = FluidInteractionShape;
+    return {
+        {1u, Shape::Sphere, {11.5f, 26.f, 28.f}, {1.5f, 1.5f, 1.5f}, {0, 0, -1}, {0, 1, 0}, {1, 0, 0}},
+        {2u, Shape::Capsule, {10.f, 21.5f, 30.f}, {.8f, .4f, .8f}, {0, 0, -1}, {1, 0, 0}, {0, -1, 0}},
+        {4u, Shape::Capsule, {10.f, 20.f, 30.f}, {.5f, 1.75f, .5f}, {0, 0, -1}, {0, 1, 0}, {1, 0, 0}},
+        {5u, Shape::Box, {11.f, 20.f, 32.f}, {.2f, .6f, .15f}, {0, 1, 0}, {0, 0, 1}, {1, 0, 0}},
+    };
+}
+
+std::vector<ExpectedObstacle> ColliderObstacles() {
+    using Shape = FluidInteractionShape;
+    return {
+        {0x10000u, Shape::Box, {10.f, 23.f, 30.f}, {1.f, 3.f, .75f}, {0, 0, -1}, {0, 1, 0}, {1, 0, 0}},
+        {0x10001u, Shape::Sphere, {10.f, 20.f, 28.f}, {1.5f, 1.5f, 1.5f}, {0, 0, -1}, {0, 1, 0}, {1, 0, 0}},
+        {0x10002u, Shape::Capsule, {10.f, 17.f, 30.f}, {.6f, 1.2f, .6f}, {0, 1, 0}, {0, 0, 1}, {1, 0, 0}},
+    };
+}
+
+void CheckFluidObstacles() {
+    FluidObstacleFixture fixture;
+    const std::vector<ExpectedObstacle> authored = AuthoredObstacles();
+    const std::vector<ExpectedObstacle> colliders = ColliderObstacles();
+    Require(fixture.object->GetComponent<ColliderComponent>() != nullptr, "owner has colliders");
+
+    // 碰撞器を使わない：作者の形だけ。挂点の解けない形は飛ばすが、番号は並びのまま（3 が抜ける）。
+    fixture.Author(false);
+    std::vector<FluidObstacleInstance> out = fixture.Resolve();
+    Require(out.size() == authored.size(), "useColliders off yields only the authored shapes");
+    for (size_t index = 0; index < authored.size(); ++index)
+        RequireObstacle(out, index, authored[index], kFluidTestChannelMask, "authored only");
+
+    // 碰撞器を使う：作者の形の後ろに、有効で触发器でなく碰撞资产でもない碰撞器の形が 0x10000 から並ぶ。
+    fixture.Author(true);
+    out = fixture.Resolve();
+    Require(out.size() == authored.size() + colliders.size(), "useColliders appends enabled non-trigger colliders");
+    for (size_t index = 0; index < authored.size(); ++index)
+        RequireObstacle(out, index, authored[index], kFluidTestChannelMask, "authored");
+    for (size_t index = 0; index < colliders.size(); ++index)
+        RequireObstacle(out, authored.size() + index, colliders[index], kFluidTestChannelMask, "collider");
+
+    // 無効な障碍物は何も出さず、出力先の既存の条目と通道には触らない。
+    fixture.Author(true, false);
+    out = fixture.Resolve();
+    Require(out.empty(), "disabled obstacle component yields nothing");
+    fixture.Author(true);
+    std::vector<FluidObstacleInstance> existing(1);
+    existing[0].instance = 77u;
+    ResolveFluidObstacles(fixture.world, *fixture.object, *fixture.obstacle, existing);
+    Require(existing.size() == 1u + authored.size() + colliders.size(), "existing entries are kept");
+    Require(existing[0].instance == 77u &&
+                existing[0].interaction.channels == RENDER3D::FLUID::kFluidDefaultChannelMask,
+            "existing entries keep their instance id and channels");
+    RequireObstacle(existing, 1u, authored[0], kFluidTestChannelMask, "after existing");
+    RequireObstacle(existing, existing.size() - 1u, colliders.back(), kFluidTestChannelMask, "after existing");
+
+    // 拡縮が不均一でカプセルの線分が潰れる時：半径は XZ の大きい方、高さは Y で、線分の半分は 0 に丸める。
+    GameObject* squashed = fixture.world.CreateObject("SquashedObstacleOwner");
+    Transform3D squashedPose{};
+    squashedPose.scale = {4.f, .5f, 1.f};
+    Require(squashed->SetLocalTransform(squashedPose), "set squashed owner pose");
+    auto* squashedObstacle = squashed->AddComponent<FluidObstacleComponent>();
+    squashedObstacle->Deserialize(
+        {{"shapes", nlohmann::json::array({{{"shape", "Capsule"}, {"radius", .5f}, {"height", 1.f}}})}});
+    std::vector<FluidObstacleInstance> squashedOut;
+    ResolveFluidObstacles(fixture.world, *squashed, *squashedObstacle, squashedOut);
+    Require(squashedOut.size() == 1u, "squashed owner yields its one authored shape");
+    RequireObstacle(
+        squashedOut, 0u,
+        {1u, FluidInteractionShape::Capsule, {0.f, 0.f, 0.f}, {2.f, 0.f, 2.f}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}},
+        RENDER3D::FLUID::kFluidDefaultChannelMask, "squashed");
+}
 } // namespace
 
 bool RunKinematicMotionContracts() {
@@ -209,6 +391,14 @@ bool RunKinematicMotionContracts() {
             std::cerr << "FAIL: kinematic support case " << static_cast<int>(test) << ": " << error.what() << '\n';
             passed = false;
         }
+    }
+    try {
+        CheckFluidObstacles();
+        std::cout << "Fluid obstacles: authored shapes, collider shapes, skipped colliders, instance ids and "
+                     "channels passed.\n";
+    } catch (const std::exception& error) {
+        std::cerr << "FAIL: fluid obstacles: " << error.what() << '\n';
+        passed = false;
     }
     return passed;
 }

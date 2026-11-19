@@ -194,6 +194,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Physics/HIKARI_PhysicsSystemKinematicMotion.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Physics/HIKARI_PhysicsSystemKinematicSolver.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Physics/HIKARI_PhysicsSystemSynchronization.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Physics/Fluid/HIKARI_ColliderFluidObstacleSource.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Core/Private/Core/IO/HIKARI_FileReplacementTransaction.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Core/Private/Core/IO/HIKARI_PathNormalization.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Core/Private/Core/Hashing/HIKARI_Sha256.cpp"

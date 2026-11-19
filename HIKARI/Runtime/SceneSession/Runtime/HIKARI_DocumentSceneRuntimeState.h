@@ -16,6 +16,7 @@
 #include "Gameplay/Motion/HIKARI_CharacterMotionStateService.h"
 #include "Gameplay/Motion/HIKARI_MotionIntentService.h"
 #include "Gameplay/Dialogue/HIKARI_DialogueSessionService.h"
+#include "Physics/Fluid/HIKARI_ColliderFluidObstacleSource.h"
 #include "Physics/HIKARI_KinematicMotionService.h"
 #include "Physics/HIKARI_PhysicsCollisionGeometryStore.h"
 #include "Physics/HIKARI_PhysicsProjectSettings.h"
@@ -72,6 +73,7 @@ struct DocumentSceneRuntimeState {
     PHYSICS::PhysicsCollisionGeometryStore collisionGeometryStore{};
     PHYSICS::PhysicsRuntimeStatusService physicsStatusService{};
     PHYSICS::PhysicsProjectSettings physicsSettings{};
+    PHYSICS::ColliderFluidObstacleSource colliderFluidObstacleSource{};
     NAVIGATION::NavigationWorldService navigationWorldService{};
     BINDING::RuntimeBindingStore bindingStore{};
     std::shared_ptr<const BINDING::Snapshot> materialProjectionSourceSnapshot{};

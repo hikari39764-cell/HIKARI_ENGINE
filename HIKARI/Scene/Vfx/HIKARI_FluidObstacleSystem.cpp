@@ -4,10 +4,11 @@
 
 #include "Core/HIKARI_MathConfig.h"
 #include "HIKARI/Project/FrameContext.h"
-#include "Physics/Components/HIKARI_ColliderComponent.h"
 #include "Scene/Components/Rendering/Vfx/HIKARI_FluidObstacleComponent.h"
+#include "Scene/Geometry/HIKARI_PrimitiveShapeScale.h"
 #include "Scene/HIKARI_World.h"
 #include "Scene/Vfx/HIKARI_FluidInteractionService.h"
+#include "Scene/Vfx/HIKARI_FluidObstaclePrimitive.h"
 #include "Scene/Vfx/HIKARI_VfxAttachmentResolver.h"
 
 namespace HIKARI {
@@ -16,42 +17,42 @@ using RENDER3D::FLUID::FluidInteraction;
 using RENDER3D::FLUID::FluidInteractionKind;
 using RENDER3D::FLUID::FluidInteractionShape;
 
-ResolvedColliderShape ToColliderShape(const FluidObstacleShape& authored) {
-    ResolvedColliderShape shape{};
-    shape.type = authored.shape == FluidObstacleShapeType::Sphere    ? PHYSICS::PhysicsShapeType::Sphere
-                 : authored.shape == FluidObstacleShapeType::Capsule ? PHYSICS::PhysicsShapeType::Capsule
-                                                                     : PHYSICS::PhysicsShapeType::Box;
-    shape.center = authored.center;
-    shape.rotationEulerDegrees = authored.rotation;
-    shape.size = authored.size;
-    shape.radius = authored.radius;
-    shape.height = (std::max)(authored.height, 2.0f * authored.radius);
-    return shape;
+FluidObstaclePrimitive ToPrimitive(const FluidObstacleShape& authored) {
+    FluidObstaclePrimitive primitive{};
+    primitive.shape = authored.shape;
+    primitive.center = authored.center;
+    primitive.rotationEulerDegrees = authored.rotation;
+    primitive.size = authored.size;
+    primitive.radius = authored.radius;
+    primitive.height = (std::max)(authored.height, 2.0f * authored.radius);
+    return primitive;
 }
 
 // 付け先の局所の形を、付け先の拡縮を掛けて世界へ置く。
-FluidInteraction Place(const ResolvedColliderShape& local, const VFX::VfxWorldTransform& anchor) {
-    const ResolvedColliderShape shape = ScaleColliderShape(local, anchor.scale);
-    const MATH::Vec3& degrees = shape.rotationEulerDegrees;
+FluidInteraction Place(const FluidObstaclePrimitive& local, const VFX::VfxWorldTransform& anchor) {
+    const PrimitiveShapeExtent scaled =
+        ScalePrimitiveShape({local.center, local.size, local.radius, local.height},
+                            local.shape == FluidObstacleShapeType::Sphere, anchor.scale);
+    const MATH::Vec3& degrees = local.rotationEulerDegrees;
     FluidInteraction interaction{};
     interaction.kind = FluidInteractionKind::Obstacle;
-    interaction.worldPosition = anchor.position + MATH::RotateVector(anchor.rotation, shape.center);
+    interaction.worldPosition = anchor.position + MATH::RotateVector(anchor.rotation, scaled.center);
     interaction.worldRotation =
         MATH::MultiplyQ(anchor.rotation, MATH::Quat::FromEulerXYZ(degrees.x * MATH::kDegreesToRadians,
                                                                   degrees.y * MATH::kDegreesToRadians,
                                                                   degrees.z * MATH::kDegreesToRadians));
-    switch (shape.type) {
-    case PHYSICS::PhysicsShapeType::Sphere:
+    switch (local.shape) {
+    case FluidObstacleShapeType::Sphere:
         interaction.shape = FluidInteractionShape::Sphere;
-        interaction.extents = {shape.radius, shape.radius, shape.radius};
+        interaction.extents = {scaled.radius, scaled.radius, scaled.radius};
         break;
-    case PHYSICS::PhysicsShapeType::Capsule:
+    case FluidObstacleShapeType::Capsule:
         interaction.shape = FluidInteractionShape::Capsule;
-        interaction.extents = {shape.radius, (std::max)(0.5f * shape.height - shape.radius, 0.0f), shape.radius};
+        interaction.extents = {scaled.radius, (std::max)(0.5f * scaled.height - scaled.radius, 0.0f), scaled.radius};
         break;
     default:
         interaction.shape = FluidInteractionShape::Box;
-        interaction.extents = shape.size * 0.5f;
+        interaction.extents = scaled.size * 0.5f;
         break;
     }
     return interaction;
@@ -73,7 +74,7 @@ void ResolveFluidObstacles(const World& world, const GameObject& object, const F
         const FluidObstacleShape& authored = settings.shapes[index];
         VFX::VfxWorldTransform anchor{};
         if (VFX::ResolveVfxAnimationAttachment(world, handle, authored.socket, anchor))
-            out.push_back({index + 1u, Place(ToColliderShape(authored), anchor)});
+            out.push_back({index + 1u, Place(ToPrimitive(authored), anchor)});
     }
     setChannels();
     if (!settings.useColliders)
@@ -81,14 +82,17 @@ void ResolveFluidObstacles(const World& world, const GameObject& object, const F
     VFX::VfxWorldTransform anchor{};
     if (!VFX::ResolveVfxAnimationAttachment(world, handle, {}, anchor))
         return;
-    // 触发器は烟を通し、碰撞资产の形は物理の実行時にしか展開されないので使わない。
+    // 碰撞器の形は碰撞器を知る層の来源から受ける（触发器と碰撞资产の形は来源が含めない）。来源の無い世界では使わない。
+    const IFluidObstacleColliderSource* source = world.Services().Find<IFluidObstacleColliderSource>();
+    if (source == nullptr)
+        return;
+    // 毎フレーム物体ごとに呼ばれるので、作業用の列は使い回す。
+    static thread_local std::vector<FluidObstaclePrimitive> primitives;
+    primitives.clear();
+    source->CollectColliderPrimitives(object, primitives);
     uint64_t instance = kFluidObstacleColliderInstanceBase;
-    object.ForEachComponent<ColliderComponent>([&](const ColliderComponent& collider) {
-        if (!collider.IsEnabled() || collider.IsTrigger() || collider.UsesCollisionGeometryAsset())
-            return;
-        for (const ResolvedColliderShape& shape : collider.ResolveShapes())
-            out.push_back({instance++, Place(shape, anchor)});
-    });
+    for (const FluidObstaclePrimitive& primitive : primitives)
+        out.push_back({instance++, Place(primitive, anchor)});
     setChannels();
 }
 

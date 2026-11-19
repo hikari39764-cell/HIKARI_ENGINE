@@ -21,7 +21,8 @@ struct FluidObstacleInstance {
 inline constexpr uint64_t kFluidObstacleColliderInstanceBase = 0x10000u;
 
 // 物体の障碍物の形を世界へ解く（障碍物の系と編集器の枠が共用）。形は付け先（物体か模型の节点）に付き、付け先の拡縮を
-// 碰撞器と同じ規則で受ける。付け先の解けない形は飛ばす。
+// 碰撞器と同じ規則（ScalePrimitiveShape）で受ける。付け先の解けない形は飛ばす。碰撞器の形は世界の
+// IFluidObstacleColliderSource から受け、登録の無い世界では使わない。
 void ResolveFluidObstacles(const World& world, const GameObject& object, const FluidObstacleComponent& component,
                            std::vector<FluidObstacleInstance>& out);
 
