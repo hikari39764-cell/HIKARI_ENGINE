@@ -92,6 +92,21 @@ if ($sourceDifference.Count -ne 0) {
         "Unexpected: [$($unexpectedInManifest -join ', ')].")
 }
 
+# A source file that .gitignore swallows builds on this machine and is missing from every checkout: a source
+# directory named like a build output (Debug, Obj) needs its own exception in .gitignore.
+if (Test-Path -LiteralPath (Join-Path $repoRoot '.git')) {
+    $ignoredSources = @(
+        & git -C $repoRoot ls-files --others --ignored --exclude-standard -- HIKARI include |
+            Where-Object { $_ -match '\.(h|hpp|inl|cpp|hlsl|hlsli)$' }
+    )
+    if ($LASTEXITCODE -ne 0) {
+        throw 'git ls-files failed while looking for ignored source files.'
+    }
+    if ($ignoredSources.Count -ne 0) {
+        throw "Source files are ignored by .gitignore: $($ignoredSources -join ', ')"
+    }
+}
+
 Write-Host (
     "CMake source manifest checks passed: " +
     "$($listedSources.Count) compile source(s).")
