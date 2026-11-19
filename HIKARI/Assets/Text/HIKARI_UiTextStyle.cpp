@@ -1,4 +1,4 @@
-#include "Scene/Ui/HIKARI_UiTextStyle.h"
+#include "Assets/Text/HIKARI_UiTextStyle.h"
 #include "Authoring/HIKARI_IInspectorBuilder.h"
 #include "Core/HIKARI_JsonRead.h"
 #include "Core/Text/HIKARI_Localization.h"

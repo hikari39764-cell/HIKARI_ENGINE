@@ -185,7 +185,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Vfx/HIKARI_AfterimageSnapshot.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Vfx/HIKARI_ActionPostReactionService.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Ui/HIKARI_GameUiPresentationService.cpp"
-    "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Ui/HIKARI_UiTextStyle.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Assets/Text/HIKARI_UiTextStyle.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Physics/HIKARI_PhysicsSystem.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Physics/HIKARI_PhysicsSystemBodyLifecycle.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Physics/HIKARI_PhysicsDefinitionScale.cpp"

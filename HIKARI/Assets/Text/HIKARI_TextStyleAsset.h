@@ -1,7 +1,7 @@
 #pragma once
 #include "Core/HIKARI_AssetGuid.h"
 #include "Assets/HIKARI_AssetArtifactManifest.h"
-#include "Scene/Ui/HIKARI_UiTextStyle.h"
+#include "Assets/Text/HIKARI_UiTextStyle.h"
 #include <filesystem>
 #include <memory>
 #include <unordered_map>

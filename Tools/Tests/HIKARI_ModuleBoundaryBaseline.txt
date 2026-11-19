@@ -1,2 +1,1 @@
-Assets/Text/HIKARI_TextStyleAsset.h -> Scene/Ui/HIKARI_UiTextStyle.h
 Scene/Vfx/HIKARI_FluidObstacleSystem.cpp -> Physics/Components/HIKARI_ColliderComponent.h
