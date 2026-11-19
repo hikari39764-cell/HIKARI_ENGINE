@@ -7,7 +7,7 @@
 #if defined(HIKARI_WITH_EDITOR)
 #include <memory>
 
-#include "Assets/HIKARI_DocumentAssetStores.h"
+#include "Scene/Sequencer/Assets/HIKARI_SequenceAssetStore.h"
 #include "Authoring/HIKARI_FieldInspector.h"
 #endif
 

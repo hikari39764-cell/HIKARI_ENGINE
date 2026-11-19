@@ -1,4 +1,4 @@
-#include "Assets/Dialogue/HIKARI_DialogueAsset.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueAsset.h"
 #include "Core/Text/HIKARI_OutMessage.h"
 
 #include <algorithm>

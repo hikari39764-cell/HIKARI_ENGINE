@@ -9,7 +9,7 @@
 #include "Scene/Sequencer/Drivers/HIKARI_PresentationCueDriver.h"
 #include "Project/HIKARI_ProjectContext.h"
 #include "Editor/HIKARI_EditorContext.h"
-#include "Assets/Camera/HIKARI_GameplayCameraAsset.h"
+#include "Scene/Camera/HIKARI_GameplayCameraAsset.h"
 #include "Editor/Widgets/HIKARI_NumberField.h"
 #include "Scene/Camera/HIKARI_CameraVolume.h"
 #include "Scene/Components/HIKARI_CameraFlowComponent.h"

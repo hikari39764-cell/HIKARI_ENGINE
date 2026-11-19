@@ -3,7 +3,7 @@
 #include <string_view>
 #include <vector>
 
-#include "Assets/Sequence/HIKARI_SequenceAsset.h"
+#include "Scene/Sequencer/Assets/HIKARI_SequenceAsset.h"
 #include "Scene/Sequencer/Runtime/HIKARI_SequencePlaybackTypes.h"
 
 namespace HIKARI::SEQUENCER {

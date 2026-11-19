@@ -1,5 +1,5 @@
 #include "Core/Serialization/Json/HIKARI_ScalarCurveJson.h"
-#include "Assets/Sequence/HIKARI_SequenceAsset.h"
+#include "Scene/Sequencer/Assets/HIKARI_SequenceAsset.h"
 #include <fstream>
 #include <iostream>
 #include <cstdlib>

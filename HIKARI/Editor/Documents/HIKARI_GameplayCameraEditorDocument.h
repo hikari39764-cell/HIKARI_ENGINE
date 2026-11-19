@@ -1,5 +1,5 @@
 #pragma once
-#include "Assets/Camera/HIKARI_GameplayCameraAsset.h"
+#include "Scene/Camera/HIKARI_GameplayCameraAsset.h"
 #include "Editor/Documents/HIKARI_ValidatedAssetDocument.h"
 
 namespace HIKARI::EDITOR {

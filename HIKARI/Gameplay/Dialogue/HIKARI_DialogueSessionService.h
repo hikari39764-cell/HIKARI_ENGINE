@@ -9,7 +9,7 @@
 #include <utility>
 
 #include "HIKARI/Project/GameFlowTypes.h"
-#include "Assets/Dialogue/HIKARI_DialogueAsset.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueAsset.h"
 #include "Gameplay/Dialogue/HIKARI_DialogueProjectStyle.h"
 #include "Scene/HIKARI_RuntimeObjectHandle.h"
 

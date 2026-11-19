@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <utility>
 
-#include "Assets/HIKARI_DocumentAssetStores.h"
+#include "Animation/StateMachine/HIKARI_AnimationStateMachineAssetStore.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {

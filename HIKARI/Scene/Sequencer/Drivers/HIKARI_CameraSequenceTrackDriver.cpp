@@ -1,5 +1,5 @@
 #include "Scene/Components/HIKARI_CameraFollowComponent.h"
-#include "Assets/Camera/HIKARI_GameplayCameraAsset.h"
+#include "Scene/Camera/HIKARI_GameplayCameraAsset.h"
 #include "Scene/Sequencer/Drivers/HIKARI_CameraSequenceTrackDriver.h"
 
 #include <algorithm>

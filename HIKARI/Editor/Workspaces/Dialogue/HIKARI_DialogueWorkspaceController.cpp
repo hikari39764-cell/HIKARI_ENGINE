@@ -5,7 +5,7 @@
 #include <iterator>
 #include <utility>
 
-#include "Assets/HIKARI_DocumentAssetStores.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueAssetStore.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Workspaces/Dialogue/HIKARI_DialoguePreviewRenderer.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"

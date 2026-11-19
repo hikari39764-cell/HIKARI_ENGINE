@@ -6,7 +6,7 @@
 #include <cmath>
 #include <string_view>
 
-#include "Assets/HIKARI_DocumentAssetStores.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueAssetStore.h"
 #include "Input/Runtime/HIKARI_InputService.h"
 #include "Runtime/Services/HIKARI_ActionTimeDilationService.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"

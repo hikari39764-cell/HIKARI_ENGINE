@@ -5,7 +5,7 @@
 #include <string_view>
 #include <unordered_map>
 
-#include "Assets/Animation/HIKARI_AnimationStateMachineAsset.h"
+#include "Animation/StateMachine/HIKARI_AnimationStateMachineAsset.h"
 #include "Animation/StateMachine/HIKARI_AnimationStateMotionEvaluator.h"
 
 namespace HIKARI::ANIMATION {

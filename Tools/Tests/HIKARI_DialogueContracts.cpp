@@ -9,6 +9,7 @@
 #include <json.hpp>
 
 #include "Editor/Workspaces/Dialogue/HIKARI_DialogueWorkspaceController.h"
+#include "Runtime/Assets/HIKARI_BuiltInAssetImporters.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Internal/HIKARI_ContractAssert.h"
 #include "Core/Text/HIKARI_UtfPath.h"
@@ -95,6 +96,7 @@ DialogueDefinition MakeValidDialogue() {
 } // namespace
 
 int main(int, char** argv) {
+    HIKARI::RUNTIME::InstallBuiltInAssetImporterProviders();
     using namespace HIKARI::DIALOGUE;
 
     {

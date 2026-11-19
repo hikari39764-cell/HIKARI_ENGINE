@@ -1,4 +1,4 @@
-#include "Assets/Camera/HIKARI_GameplayCameraAsset.h"
+#include "Scene/Camera/HIKARI_GameplayCameraAsset.h"
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 
 namespace HIKARI {

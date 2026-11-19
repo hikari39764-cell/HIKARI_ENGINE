@@ -1,34 +1,25 @@
 #include "Assets/Environment/HIKARI_EnvironmentAsset.h"
 #include "Assets/Importers/HIKARI_StructuredAssetImporters.h"
 #include "Assets/Importers/HIKARI_AssetImporterRegistry.h"
-#include "Assets/Animation/HIKARI_AnimationStateMachineAsset.h"
-#include "Assets/Camera/HIKARI_GameplayCameraAsset.h"
 #include "RenderContracts/Color/HIKARI_ColorLutAsset.h"
 #include "Assets/Lighting/HIKARI_IesProfileAsset.h"
-#include "Assets/Dialogue/HIKARI_DialogueAsset.h"
-#include "Assets/Sequence/HIKARI_SequenceAsset.h"
 #include "Assets/Post/HIKARI_PostAsset.h"
 #include "Assets/RenderStyle/HIKARI_RenderStyleAsset.h"
-#include "Scene/HIKARI_SceneDocument.h"
-#include "Scene/Serialization/HIKARI_SceneSerializer.h"
-#include "Scene/Serialization/HIKARI_WorldInstanceFile.h"
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Project/Paths/HIKARI_ProjectPath.h"
 #include <array>
 #include <cstring>
 #include <fstream>
-#include <set>
 #include <unordered_set>
 
 namespace HIKARI {
 namespace {
 using ImporterKind = ASSETS::SEMANTICS::AssetImporterKind;
-using ImportSource = AssetImportResult (*)(const std::filesystem::path&, const AssetGuid&);
 
 class StructuredAssetImporter final : public IAssetImporter {
 public:
-    StructuredAssetImporter(ImporterKind kind, const char* loader, ImportSource import)
+    StructuredAssetImporter(ImporterKind kind, const char* loader, StructuredAssetImportFunction import)
         : kind_(kind), loader_(loader), import_(import) {}
     ImporterKind GetImporterKind() const noexcept override { return kind_; }
     AssetMeta CreateDefaultMeta(const std::filesystem::path& path, const AssetGuid& guid) const override {
@@ -61,60 +52,8 @@ public:
 private:
     ImporterKind kind_;
     const char* loader_;
-    ImportSource import_;
+    StructuredAssetImportFunction import_;
 };
-
-AssetImportResult ImportScene(const std::filesystem::path& path, const AssetGuid&) {
-    SceneDocument document;
-    SceneCellFileState cells;
-    AssetImportResult result;
-    const bool loaded = SceneSerializer{}.LoadFromFile(path.string(), document, &cells);
-    result.success = loaded && cells.unreadableCells.empty();
-    // 分区場景の格子ファイルも入力：一つの格子だけが書き直されても取り込みは古くなる。
-    std::set<WorldCellCoord> cellFiles = cells.unreadableCells;
-    for (const auto& [cell, checksum] : cells.cellChecksums)
-        cellFiles.insert(cell);
-    for (WorldCellCoord cell : cellFiles)
-        result.dependencies.push_back(
-            {AssetGuid{}, TEXT::PathToUtf8(MakeSceneCellObjectsPath(path, cell)), "SourceCompanion"});
-    // モジュールが場面に添えた内容（地形の瓦片など）。物体の格子ファイル以外は全部入力にする。
-    std::error_code cellError{};
-    for (const auto& entry :
-         std::filesystem::directory_iterator(ASSETS::SEMANTICS::MakeSceneCellDirectoryPath(path), cellError)) {
-        const std::string name = TEXT::PathToUtf8(entry.path().filename());
-        if (entry.is_regular_file(cellError) && !name.ends_with(kSceneCellObjectsSuffix)) {
-            result.dependencies.push_back({AssetGuid{}, TEXT::PathToUtf8(entry.path()), "SourceCompanion"});
-        }
-    }
-    // 実例集の模型は場面の物体から辿れない。依存に書いておけば、書き出しがここから模型を拾う。
-    std::vector<GameProjectWorldInstanceSetDesc> instanceSets;
-    std::string instanceError;
-    std::unordered_set<std::string> instanceModels;
-    const std::filesystem::path instanceSetsPath =
-        ASSETS::SEMANTICS::MakeSceneCellDirectoryPath(path) / kWorldInstanceSetsFileName;
-    std::error_code instanceSetsError;
-    if (std::filesystem::is_regular_file(instanceSetsPath, instanceSetsError) &&
-        ReadWorldInstanceSetsFile(instanceSetsPath, instanceSets, instanceError)) {
-        for (const GameProjectWorldInstanceSetDesc& set : instanceSets) {
-            for (const char* model : {set.modelAssetGuid, set.farModelAssetGuid}) {
-                if (IsValidAssetGuid(model) && instanceModels.insert(model).second) {
-                    result.dependencies.push_back({AssetGuid{model}, {}, "Scene.WorldInstanceModel"});
-                }
-            }
-        }
-    }
-    result.message = result.success ? "Scene asset validated"
-                     : loaded       ? "Scene has " + std::to_string(cells.unreadableCells.size()) +
-                                    " unreadable cell file(s): " + path.generic_string()
-                              : "Scene asset validation failed: " + path.generic_string();
-    result.diagnosticsJson = nlohmann::json{
-        {"kind", "Scene"},
-        {"valid", result.success},
-        {"objectCount", document.objects.size()},
-        {"cellCount",
-         cellFiles.size()}}.dump();
-    return result;
-}
 
 // モジュールの資産：JSON として読めることを確かめ、値の中の GUID を依存として集める。
 void CollectJsonGuids(const nlohmann::json& node, std::unordered_set<std::string>& outGuids) {
@@ -147,115 +86,6 @@ AssetImportResult ImportModuleAsset(const std::filesystem::path& path, const Ass
     const auto* type = ASSETS::SEMANTICS::FindModuleAssetTypeForPath(path);
     result.diagnosticsJson =
         nlohmann::json{{"kind", "ModuleAsset"}, {"typeId", type != nullptr ? type->typeId : std::string{}}}.dump();
-    return result;
-}
-
-AssetImportResult ImportSequence(const std::filesystem::path& sourcePath, const AssetGuid& guid) {
-    AssetImportResult result{};
-    SequenceAsset asset{};
-    std::string error{};
-
-    result.success = LoadSequenceAsset(sourcePath, guid, asset, &error);
-    if (result.success)
-        result.dependencies = CollectSequenceDependencies(asset.sequence);
-    result.message = result.success ? "Sequence asset validated" : "Sequence asset validation failed: " + error;
-    result.diagnosticsJson = nlohmann::json{
-        {"kind", "Sequence"},
-        {"durationSeconds", asset.sequence.durationSeconds},
-        {"bindingCount", asset.sequence.bindings.size()},
-        {"valid",
-         result.success}}.dump(2);
-    return result;
-}
-
-AssetImportResult ImportAnimationStateMachine(const std::filesystem::path& sourcePath, const AssetGuid& guid) {
-    AssetImportResult result{};
-    AnimationStateMachineAsset asset{};
-    std::string error{};
-
-    result.success = LoadAnimationStateMachineAsset(sourcePath, guid, asset, &error);
-    const auto issues = result.success ? ANIMATION::ValidateAnimationStateMachine(asset.definition)
-                                       : std::vector<ANIMATION::AnimationStateMachineValidationIssue>{};
-    size_t errorCount = 0u;
-    for (const auto& issue : issues) {
-        if (!issue.error)
-            continue;
-        ++errorCount;
-        if (error.empty())
-            error = issue.message;
-    }
-
-    std::unordered_set<std::string> dependencyGuids{};
-    const auto addModelDependency = [&result, &dependencyGuids](const AssetGuid& modelAssetId, const char* role) {
-        if (modelAssetId.value.empty() || !dependencyGuids.insert(modelAssetId.value).second) {
-            return;
-        }
-        result.dependencies.push_back(AssetDependencyDesc{modelAssetId, {}, role});
-    };
-    addModelDependency(asset.definition.previewModelAssetId, "Animation Preview Model");
-    for (const ANIMATION::AnimationState& state : asset.definition.states) {
-        if (const auto* clip = std::get_if<ANIMATION::AnimationClipMotion>(&state.motion)) {
-            addModelDependency(clip->clip.modelAssetId, "Animation Clip Model");
-            continue;
-        }
-        const auto& blendTree = std::get<ANIMATION::AnimationBlendTree1DMotion>(state.motion);
-        for (const auto& sample : blendTree.samples) {
-            addModelDependency(sample.clip.modelAssetId, "Animation Blend Sample Model");
-        }
-    }
-    result.success = result.success && errorCount == 0u;
-    result.message = result.success ? "Animation state machine asset validated"
-                                    : "Animation state machine validation failed: " + error;
-    result.diagnosticsJson = nlohmann::json{
-        {"kind", "AnimationStateMachine"},
-        {"stateCount", asset.definition.states.size()},
-        {"parameterCount", asset.definition.parameters.size()},
-        {"transitionCount", asset.definition.transitions.size()},
-        {"validationIssueCount", issues.size()},
-        {"validationErrorCount", errorCount},
-        {"valid",
-         result.success}}.dump(2);
-    return result;
-}
-
-AssetImportResult ImportDialogue(const std::filesystem::path& sourcePath, const AssetGuid& guid) {
-    AssetImportResult result{};
-    DialogueAsset asset{};
-    std::string error{};
-
-    result.success = LoadDialogueAsset(sourcePath, guid, asset, &error);
-    const auto issues = result.success ? DIALOGUE::ValidateDialogue(asset.definition)
-                                       : std::vector<DIALOGUE::DialogueValidationIssue>{};
-    size_t errorCount = 0u;
-    for (const auto& issue : issues) {
-        if (issue.error) {
-            ++errorCount;
-            if (error.empty())
-                error = issue.message;
-        }
-    }
-    result.success = result.success && errorCount == 0u;
-    result.message = result.success ? "Dialogue asset validated" : "Dialogue asset validation failed: " + error;
-    result.diagnosticsJson =
-        nlohmann::json{
-            {"kind", "Dialogue"},
-            {"nodeCount", asset.definition.nodes.size()},
-            {"validationIssueCount", issues.size()},
-            {"validationErrorCount", errorCount},
-            {"valid", result.success},
-        }
-            .dump(2);
-    return result;
-}
-
-AssetImportResult ImportGameplayCamera(const std::filesystem::path& sourcePath, const AssetGuid&) {
-    AssetImportResult result;
-    CAMERA::GameplayCameraProfile profile;
-
-    result.success = LoadGameplayCameraAsset(sourcePath, profile, result.message);
-    if (result.success)
-        result.message = "Gameplay camera profile validated";
-    result.diagnosticsJson = nlohmann::json{{"valid", result.success}, {"modeCount", profile.modes.size()}}.dump();
     return result;
 }
 
@@ -385,15 +215,15 @@ AssetImportResult ImportAudio(const std::filesystem::path& sourcePath, const Ass
 }
 } // namespace
 
+void RegisterStructuredAssetImporter(AssetImporterRegistry& registry, ImporterKind kind, const char* runtimeLoader,
+                                     StructuredAssetImportFunction import) {
+    registry.Register(std::make_unique<StructuredAssetImporter>(kind, runtimeLoader, import));
+}
+
 void RegisterStructuredAssetImporters(AssetImporterRegistry& registry) {
-    const auto add = [&](ImporterKind kind, const char* loader, ImportSource import) {
-        registry.Register(std::make_unique<StructuredAssetImporter>(kind, loader, import));
+    const auto add = [&](ImporterKind kind, const char* loader, StructuredAssetImportFunction import) {
+        RegisterStructuredAssetImporter(registry, kind, loader, import);
     };
-    add(ImporterKind::Scene, "SceneSerializer", ImportScene);
-    add(ImporterKind::Sequence, "SequenceAssetStore", ImportSequence);
-    add(ImporterKind::AnimationStateMachine, "AnimationStateMachineAssetStore", ImportAnimationStateMachine);
-    add(ImporterKind::Dialogue, "DialogueAssetStore", ImportDialogue);
-    add(ImporterKind::GameplayCamera, nullptr, ImportGameplayCamera);
     add(ImporterKind::PostEffect, nullptr, ImportPostEffect);
     add(ImporterKind::PostProfile, nullptr, ImportPostProfile);
     add(ImporterKind::Environment, nullptr, ImportEnvironment);

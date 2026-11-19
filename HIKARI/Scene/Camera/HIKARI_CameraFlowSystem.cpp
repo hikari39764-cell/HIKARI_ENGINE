@@ -1,5 +1,5 @@
 #include "Scene/Camera/HIKARI_CameraFlowSystem.h"
-#include "Assets/Camera/HIKARI_GameplayCameraAsset.h"
+#include "Scene/Camera/HIKARI_GameplayCameraAsset.h"
 #include "HIKARI/Project/FrameContext.h"
 #include "Core/HIKARI_Logger.h"
 #include "Scene/Camera/HIKARI_CameraVolume.h"

@@ -25,6 +25,7 @@
 #if defined(HIKARI_REFERENCE_PROJECT)
 #include "RenderReference/HIKARI_RenderValidationProject.h"
 #include "Assets/Material/Serialization/HIKARI_MaterialSourceJson.h"
+#include "Runtime/Assets/HIKARI_BuiltInAssetImporters.h"
 #endif
 
 namespace {
@@ -347,6 +348,7 @@ void Generate(const std::filesystem::path& root, unsigned count, Workload worklo
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    HIKARI::RUNTIME::InstallBuiltInAssetImporterProviders();
     try {
         if (argc == 3 && std::wstring_view(argv[1]) == L"--painterly") {
             Generate(std::filesystem::absolute(argv[2]), 12, Workload::Painterly);

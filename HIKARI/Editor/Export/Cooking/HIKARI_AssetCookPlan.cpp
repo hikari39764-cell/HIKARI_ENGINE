@@ -11,7 +11,7 @@
 #include "Assets/Post/HIKARI_PostAsset.h"
 #include "Assets/RenderStyle/HIKARI_RenderStyleAsset.h"
 #include "Assets/Text/HIKARI_TextStyleAsset.h"
-#include "Assets/Sequence/HIKARI_SequenceAsset.h"
+#include "Scene/Sequencer/Assets/HIKARI_SequenceAsset.h"
 #include "RenderContracts/Model/HIKARI_ModelMaterialBindingAsset.h"
 #include "Assets/Sprite/HIKARI_SpriteMaterialSerialization.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"

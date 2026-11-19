@@ -25,6 +25,7 @@
 #include "Render3D/Settings/HIKARI_RenderQualitySettings.h"
 #include "Render3D/Upscaling/HIKARI_StreamlineReflex.h"
 #include "Runtime/App/HIKARI_IHostApplication.h"
+#include "Runtime/Assets/HIKARI_BuiltInAssetImporters.h"
 #include "Runtime/Diagnostics/HIKARI_PerformanceCapture.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Runtime/Host/HIKARI_HostBootstrapConfig.h"
@@ -133,6 +134,9 @@ int RunEngineHost(IHostApplication& application, const EngineHostRunOptions& opt
         loadingScreen.Stop();
         return ReportLaunchFailure(message, !headless);
     };
+
+    // 最初の AssetDatabase を開く前に、各機能の資産取り込み器を登録口へ足しておく。
+    InstallBuiltInAssetImporterProviders();
 
     std::string engineContentMessage{};
     if (!CONTENT::OpenEngineContentForLaunch(&engineContentMessage)) {

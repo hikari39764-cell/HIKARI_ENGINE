@@ -1,4 +1,4 @@
-#include "Assets/Sequence/HIKARI_SequenceAsset.h"
+#include "Scene/Sequencer/Assets/HIKARI_SequenceAsset.h"
 #include "Core/Text/HIKARI_OutMessage.h"
 
 #include <utility>

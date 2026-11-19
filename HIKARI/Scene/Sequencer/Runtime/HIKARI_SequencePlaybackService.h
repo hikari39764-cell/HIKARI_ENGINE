@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-#include "Assets/HIKARI_DocumentAssetStores.h"
+#include "Scene/Sequencer/Assets/HIKARI_SequenceAssetStore.h"
 #include "Scene/Sequencer/Runtime/HIKARI_SequenceTrackDriver.h"
 
 namespace HIKARI::SEQUENCER {

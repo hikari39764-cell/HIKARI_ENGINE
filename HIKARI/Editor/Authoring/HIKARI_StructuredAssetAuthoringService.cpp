@@ -1,7 +1,7 @@
 #include "Editor/Authoring/HIKARI_StructuredAssetAuthoringService.h"
-#include "Assets/Animation/HIKARI_AnimationStateMachineAsset.h"
-#include "Assets/Dialogue/HIKARI_DialogueAsset.h"
-#include "Assets/Sequence/HIKARI_SequenceAsset.h"
+#include "Animation/StateMachine/HIKARI_AnimationStateMachineAsset.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueAsset.h"
+#include "Scene/Sequencer/Assets/HIKARI_SequenceAsset.h"
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
 

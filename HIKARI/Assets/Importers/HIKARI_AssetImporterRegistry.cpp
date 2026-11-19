@@ -2,7 +2,16 @@
 
 #include "Core/HIKARI_Logger.h"
 
+#include <algorithm>
+
 namespace HIKARI {
+
+namespace {
+std::vector<AssetImporterProvider>& ImporterProviders() {
+    static std::vector<AssetImporterProvider> providers{};
+    return providers;
+}
+} // namespace
 
 void AssetImporterRegistry::Register(std::unique_ptr<IAssetImporter> importer) {
     if (!importer || importer->GetSemantics().importerId.empty()) {
@@ -47,6 +56,21 @@ IAssetImporter* AssetImporterRegistry::FindForSource(const std::filesystem::path
     const ASSETS::SEMANTICS::AssetImporterSemantics* semantics =
         ASSETS::SEMANTICS::ResolveAssetSourceSemantics(sourcePath);
     return semantics != nullptr ? FindById(semantics->importerId) : nullptr;
+}
+
+void AddAssetImporterProvider(AssetImporterProvider provider) {
+    std::vector<AssetImporterProvider>& providers = ImporterProviders();
+    if (provider == nullptr || std::find(providers.begin(), providers.end(), provider) != providers.end()) {
+        return;
+    }
+    providers.push_back(provider);
+}
+
+bool RegisterProvidedAssetImporters(AssetImporterRegistry& registry) {
+    for (const AssetImporterProvider provider : ImporterProviders()) {
+        provider(registry);
+    }
+    return !ImporterProviders().empty();
 }
 
 } // namespace HIKARI

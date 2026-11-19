@@ -43,6 +43,7 @@
 #include <DirectXTex.h>
 #include "Internal/HIKARI_ContractAssert.h"
 #include "Assets/Material/Serialization/HIKARI_MaterialSourceJson.h"
+#include "Runtime/Assets/HIKARI_BuiltInAssetImporters.h"
 
 namespace {
 namespace fs = std::filesystem;
@@ -1327,6 +1328,7 @@ void CheckModuleAssetTypes(const fs::path& root) {
 void CheckProjectPostContracts(const std::filesystem::path& testRoot);
 
 int main(int argc, char** argv) {
+    HIKARI::RUNTIME::InstallBuiltInAssetImporterProviders();
     using namespace HIKARI;
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     assert(SUCCEEDED(com));

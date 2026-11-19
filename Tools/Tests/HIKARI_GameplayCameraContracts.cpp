@@ -8,6 +8,7 @@
 #include <thread>
 #include "Scene/Camera/HIKARI_CameraCollision.h"
 #include "HIKARI/Project/ActionViews.h"
+#include "Runtime/Assets/HIKARI_BuiltInAssetImporters.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Scene/Sequencer/Serialization/HIKARI_ShotPresentationJson.h"
 #include <limits>
@@ -24,7 +25,7 @@
 #include "HIKARI/Project/FrameContext.h"
 #include "Input/Runtime/HIKARI_InputTypes.h"
 #include <filesystem>
-#include "Assets/Camera/HIKARI_GameplayCameraAsset.h"
+#include "Scene/Camera/HIKARI_GameplayCameraAsset.h"
 #include "Editor/Documents/HIKARI_GameplayCameraEditorDocument.h"
 #include "Physics/Backends/Jolt/HIKARI_JoltPhysicsBackend.h"
 #include "Physics/HIKARI_PhysicsWorldService.h"
@@ -40,7 +41,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "Core/Text/HIKARI_UtfPath.h"
-#include "Assets/Sequence/HIKARI_SequenceAsset.h"
+#include "Scene/Sequencer/Assets/HIKARI_SequenceAsset.h"
 #include "Scene/Sequencer/Drivers/HIKARI_CameraSequenceTrackDriver.h"
 #include <cmath>
 #include <iostream>
@@ -1550,6 +1551,7 @@ static void ManualSequenceClock() {
 }
 
 int main(int argc, char** argv) {
+    HIKARI::RUNTIME::InstallBuiltInAssetImporterProviders();
     try {
         ManualSequenceClock();
         CameraSourceContinuity();

@@ -22,7 +22,6 @@
 #include "Importers/HIKARI_MaterialImporter.h"
 #include "Importers/HIKARI_ModelMaterialBindingImporter.h"
 #include "Importers/HIKARI_ModelImporter.h"
-#include "Importers/HIKARI_PrefabAssetImporter.h"
 #include "Importers/HIKARI_SpriteAssetImporter.h"
 #include "Importers/HIKARI_SpriteMaterialImporter.h"
 #include "Importers/HIKARI_TextAssetImporter.h"
@@ -602,12 +601,15 @@ void AssetDatabase::RegisterDefaultImporters() {
     importerRegistry_.Register(std::make_unique<SpriteMaterialImporter>());
     importerRegistry_.Register(std::make_unique<ShaderImporter>());
     importerRegistry_.Register(std::make_unique<ModelImporter>());
-    importerRegistry_.Register(std::make_unique<PrefabAssetImporter>());
     importerRegistry_.Register(std::make_unique<TextAssetImporter>(false));
     importerRegistry_.Register(std::make_unique<TextAssetImporter>(true));
     importerRegistry_.Register(std::make_unique<MaterialImporter>());
     importerRegistry_.Register(std::make_unique<ModelMaterialBindingImporter>());
     importerRegistry_.Register(std::make_unique<VfxAssetImporter>());
+    if (!RegisterProvidedAssetImporters(importerRegistry_)) {
+        HIKARI_LOG_WARN("[AssetDatabase] no feature asset importers are installed in this process; assets owned by "
+                        "engine features (scenes, prefabs and others) cannot be imported here.");
+    }
 }
 
 void AssetDatabase::EnsureProjectDirectories() const {

@@ -8,7 +8,7 @@
 #include "Scene/Animation/HIKARI_AnimationClipSampler.h"
 #include "Animation/StateMachine/HIKARI_AnimationStateMachineRuntimeService.h"
 #include "Animation/StateMachine/HIKARI_CharacterMotionAnimationBridge.h"
-#include "Assets/HIKARI_DocumentAssetStores.h"
+#include "Animation/StateMachine/HIKARI_AnimationStateMachineAssetStore.h"
 #include "Gameplay/Motion/HIKARI_CharacterMotionStateService.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "Animation/Components/HIKARI_AnimationStateMachineComponent.h"

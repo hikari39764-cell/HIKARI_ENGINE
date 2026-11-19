@@ -1,5 +1,5 @@
 #include "Scene/Camera/HIKARI_GameplayCameraEvaluation.h"
-#include "Assets/Camera/HIKARI_GameplayCameraAsset.h"
+#include "Scene/Camera/HIKARI_GameplayCameraAsset.h"
 #include "Input/Runtime/HIKARI_InputTypes.h"
 #include "Scene/Camera/HIKARI_CameraRigService.h"
 #include "Scene/Components/HIKARI_CameraFollowComponent.h"

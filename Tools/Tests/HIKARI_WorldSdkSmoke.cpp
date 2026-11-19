@@ -45,6 +45,7 @@
 #include "Assets/Sprite/HIKARI_SpriteMaterialStore.h"
 #include "RenderContracts/Shader/HIKARI_ProjectSpriteShaderContract.h"
 #include "Core/Text/HIKARI_UtfPath.h"
+#include "Runtime/Assets/HIKARI_BuiltInAssetImporters.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Render3D/Core/HIKARI_Material.h"
 #include "Assets/Models/HIKARI_ModelManager.h"
@@ -1142,6 +1143,7 @@ void VerifyPropertyFieldChoice() {
 }
 
 int main() {
+    HIKARI::RUNTIME::InstallBuiltInAssetImporterProviders();
     // 保護だけなら従来の後貼り、時系列解決の保持を加えると保護の印を残したまま後貼りだけを外す。
     {
         using Flag = HIKARI::GameProjectSceneCaptureMaterialBindingFlag;

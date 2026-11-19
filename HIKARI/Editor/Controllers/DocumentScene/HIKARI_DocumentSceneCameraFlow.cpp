@@ -1,4 +1,4 @@
-#include "Assets/Camera/HIKARI_GameplayCameraAsset.h"
+#include "Scene/Camera/HIKARI_GameplayCameraAsset.h"
 #include "Core/HIKARI_JsonRead.h"
 #include "Core/Math/HIKARI_MathValidation.h"
 #include "Editor/Controllers/DocumentScene/HIKARI_DocumentSceneEditorController.h"
