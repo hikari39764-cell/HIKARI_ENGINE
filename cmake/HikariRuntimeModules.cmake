@@ -21,19 +21,17 @@ include_guard(GLOBAL)
 #   Public and Private, both libraries see both Private directories, and every other target sees the two Public
 #   directories through the INTERFACE target hikari_render3d_public. They do not see the shared HIKARI include root.
 # - Assets is a moved module (hikari_assets). Authoring (inspector interfaces, headers only) is the INTERFACE target
-#   hikari_authoring, laid out as HIKARI/Authoring/Public/Authoring; only Assets links it, privately.
+#   hikari_authoring, laid out as HIKARI/Authoring/Public/Authoring; Assets links it privately, Scene publicly.
+# - Scene is a moved module (hikari_scene): world, components, rendering components, UI, sequencer, camera and
+#   navigation are one library. Recast is linked privately by CMakeLists.txt.
 # - The other groups in HIKARI_RUNTIME_MODULE_SPECS: modules not moved yet. They share the old include roots and
 #   link every moved module to see its Public.
 
 set(
     HIKARI_RUNTIME_MODULE_SPECS
     "hikari_runtime_game_project_sdk|HIKARI_RUNTIME_GAME_PROJECT_SDK_SOURCES"
-    "hikari_runtime_navigation|HIKARI_RUNTIME_NAVIGATION_SOURCES"
     "hikari_runtime_animation|HIKARI_RUNTIME_ANIMATION_SOURCES"
     "hikari_runtime_gameplay|HIKARI_RUNTIME_GAMEPLAY_SOURCES"
-    "hikari_runtime_scene|HIKARI_RUNTIME_SCENE_SOURCES"
-    "hikari_runtime_presentation|HIKARI_RUNTIME_PRESENTATION_SOURCES"
-    "hikari_runtime_scene_rendering|HIKARI_RUNTIME_SCENE_RENDERING_SOURCES"
     "hikari_runtime_physics|HIKARI_RUNTIME_PHYSICS_SOURCES"
     "hikari_runtime_render3d|HIKARI_RUNTIME_RENDER3D_SOURCES"
     "hikari_runtime_render3d_features|HIKARI_RUNTIME_RENDER3D_FEATURE_SOURCES"
@@ -80,19 +78,10 @@ foreach(runtime_source IN LISTS HIKARI_RUNTIME_SOURCES)
             APPEND
             HIKARI_RUNTIME_GAME_PROJECT_SDK_SOURCES
             "${runtime_source}")
-    elseif(runtime_relative_path MATCHES "^HIKARI/Scene/Navigation/")
-        list(APPEND HIKARI_RUNTIME_NAVIGATION_SOURCES "${runtime_source}")
     elseif(runtime_relative_path MATCHES "^HIKARI/Animation/")
         list(APPEND HIKARI_RUNTIME_ANIMATION_SOURCES "${runtime_source}")
     elseif(runtime_relative_path MATCHES "^HIKARI/Gameplay/")
         list(APPEND HIKARI_RUNTIME_GAMEPLAY_SOURCES "${runtime_source}")
-    elseif(runtime_relative_path MATCHES "^HIKARI/Scene/Components/Rendering/")
-        list(APPEND HIKARI_RUNTIME_SCENE_RENDERING_SOURCES "${runtime_source}")
-    elseif(runtime_relative_path MATCHES "^HIKARI/Scene/(Ui|Sequencer|Camera)/")
-        # UI projection and camera/sequence presentation; Scene owns world/ECS lifetime.
-        list(APPEND HIKARI_RUNTIME_PRESENTATION_SOURCES "${runtime_source}")
-    elseif(runtime_relative_path MATCHES "^HIKARI/Scene/")
-        list(APPEND HIKARI_RUNTIME_SCENE_SOURCES "${runtime_source}")
     elseif(runtime_relative_path MATCHES "^HIKARI/Physics/")
         list(APPEND HIKARI_RUNTIME_PHYSICS_SOURCES "${runtime_source}")
     elseif(runtime_group_path MATCHES
@@ -315,6 +304,11 @@ function(hikari_define_runtime_modules output_variable)
         DEPENDS core project gfx render_contracts
         LINKS hikari_render3d_public
         PRIVATE_LINKS hikari_authoring)
+    # Scene includes Render3D and Vfx headers (hikari_render3d_public) and, in seven Public headers, Authoring.
+    hikari_add_module(
+        scene
+        DEPENDS core diagnostics gfx input audio project render_contracts render_core assets
+        LINKS hikari_render3d_public hikari_authoring)
     foreach(module_key IN LISTS HIKARI_MODULE_KEYS)
         if(NOT TARGET "hikari_${module_key}")
             message(

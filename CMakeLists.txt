@@ -158,8 +158,9 @@ target_link_libraries(
         HIKARI::Meshoptimizer
         HIKARI::DirectXTex
         HIKARI::CoACD)
+# Scene のナビゲーション（Navigation/）の .cpp が使う Recast（モジュールの Public ヘッダーには出ない）。
 target_link_libraries(
-    hikari_runtime_navigation
+    hikari_scene
     PRIVATE
         HIKARI::RecastNavigation)
 if(HIKARI_WITH_EDITOR_BUILD)

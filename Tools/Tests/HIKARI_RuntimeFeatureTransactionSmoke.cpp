@@ -25,7 +25,7 @@
 #include "HIKARI/Project/GameComponent.h"
 #include "HIKARI/Project/GameSystem.h"
 #include "HIKARI/Project/RuntimeFeature.h"
-#include "HIKARI/Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
+#include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
 #include "Runtime/SceneSession/HIKARI_BuiltInRuntimeFeatures.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureIds.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureCatalog.h"
