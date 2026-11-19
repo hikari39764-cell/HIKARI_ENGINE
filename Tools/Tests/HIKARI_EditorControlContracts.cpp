@@ -699,9 +699,16 @@ void ToolReopenContracts() {
     EDITOR_PROJECT::IEditorWorkspace* probeWorkspaces[] = {&operationProbe};
     std::string registrationError;
     CHECK(projectHost.Registry().RegisterModule("contract", probeWorkspaces, 1, registrationError));
-    projectHost.Registry().SetOperationRegistry(&registry);
     CHECK(projectHost.Registry().RequestActivateWorkspace("contract.preview"));
     EditorWorkspaceHost nativeHost;
+    // 項目の工作区の画面が前に出ていない時は、1 つ目のフレームで画面を前へ出す要求だけが出る。宿主が適用した次の
+    // フレームで工作区が有効になり OnActivate が走る。操作の登録先はフレームの終わりで外れるので、毎フレーム渡す
+    // （実機は DocumentSceneEditorController が UpdateNavigation の前に毎フレーム渡す）。
+    projectHost.Registry().SetOperationRegistry(&registry);
+    projectHost.UpdateNavigation(nativeHost, 0);
+    CHECK(nativeHost.PeekPending() != nullptr && nativeHost.PeekPending()->workspaceId == EditorWorkspaceId::Project);
+    CHECK(nativeHost.ApplyPending().has_value() && nativeHost.IsActive(EditorWorkspaceId::Project));
+    projectHost.Registry().SetOperationRegistry(&registry);
     projectHost.UpdateNavigation(nativeHost, 0);
     CHECK(operationProbe.previewCode == "NO_SCENE");
     CHECK(operationProbe.missingCode == "OPERATION_NOT_FOUND");

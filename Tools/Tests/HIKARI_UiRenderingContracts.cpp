@@ -194,7 +194,8 @@ void RuntimeLogicalToPhysicalScissor(TESTS::INTERNAL::GpuContractDevice& gpu, GF
 
     RenderTarget2D target;
     target.UpdateContext(graphics);
-    assert(target.Init(physicalWidth, physicalHeight, DXGI_FORMAT_R8G8B8A8_UNORM, false, {0, 0, 0, 0}));
+    assert(target.Init(GFX::VIDEO_MEMORY::Owner::Ui, physicalWidth, physicalHeight, DXGI_FORMAT_R8G8B8A8_UNORM, false,
+                       {0, 0, 0, 0}));
 
     GAME_UI::GameUiFrameSource source;
     source.frameIndex = 17u;

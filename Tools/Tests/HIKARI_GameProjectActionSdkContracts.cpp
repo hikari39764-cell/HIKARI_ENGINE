@@ -238,7 +238,7 @@ static_assert(offsetof(HIKARI::GameProjectModelMaterialColor, emissiveRelativeTo
 static_assert(offsetof(HIKARI::GameProjectPresentationModelRequest, model) == 16u);
 static_assert(offsetof(HIKARI::GameProjectPresentationModelRequest, worldTransform) == 624u);
 static_assert(offsetof(HIKARI::GameProjectPresentationModelRequest, visible) == 664u);
-static_assert(offsetof(HIKARI::GameProjectPresentationModelRequest, reserved) == 667u);
+static_assert(offsetof(HIKARI::GameProjectPresentationModelRequest, retain) == 667u);
 static_assert(offsetof(HIKARI::GameProjectPresentationModelRequest, materialSetAssetGuid) == 668u);
 static_assert(offsetof(HIKARI::GameProjectPresentationModelRequest, attachment) == 764u);
 static_assert(sizeof(HIKARI::GameProjectUiColor) == 16u);
@@ -255,7 +255,7 @@ static_assert(static_cast<uint8_t>(HIKARI::GameProjectUiEffect::Count) == 28u);
 static_assert(sizeof(HIKARI::GameProjectUiCanvasFit) == 20u);
 static_assert(sizeof(HIKARI::GameProjectSceneCaptureHandle) == 16u);
 static_assert(sizeof(HIKARI::GameProjectSceneCaptureDesc) == 48u);
-static_assert(sizeof(HIKARI::GameProjectSceneCaptureStyleDesc) == 140u);
+static_assert(sizeof(HIKARI::GameProjectSceneCaptureStyleDesc) == 176u);
 static_assert(offsetof(HIKARI::GameProjectSceneCaptureStyleDesc, depthFocus) == 80u);
 static_assert(offsetof(HIKARI::GameProjectSceneCaptureStyleDesc, lineColor) == 40u);
 static_assert(sizeof(HIKARI::GameProjectSceneCaptureMaterialBindingDesc) == 152u);

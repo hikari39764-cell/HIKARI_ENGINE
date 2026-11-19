@@ -661,7 +661,8 @@ void CheckMaterialFactorProjection() {
     Near(runtimeProjection.surfaceLayers.z, 0.5f);
     assert((runtimeProjection.materialFlags & MATERIAL_FEATURES::AlphaMask) != 0);
     assert((runtimeProjection.materialFlags & MATERIAL_FEATURES::Unlit) != 0);
-    assert(RENDER3D::RUNTIME::ResolveSurfaceDrawShaderRoute(&runtime, &model, {}).alphaMode == AlphaMode::Mask);
+    assert(RENDER3D::RUNTIME::ResolveSurfaceDrawShaderRoute(&runtime, &model, nullptr, {}).alphaMode ==
+           AlphaMode::Mask);
     MESHRENDERER::FillMaterialFactorValues(object, &model, &runtime);
     assert(object.materialFlags == runtimeProjection.materialFlags);
     Near(object.emissiveFactor.w, runtimeProjection.emissiveFactor.w);

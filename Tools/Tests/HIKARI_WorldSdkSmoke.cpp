@@ -2120,9 +2120,9 @@ int main() {
         const auto next = fluid.PrepareFrame(fluidWorld, frameIndex + 1, 0.5f);
         assert(next.size() == 2 && std::abs(next[0].velocity.x - 2.0f) < 1e-5f && next[0].velocity.y == 0.0f &&
                next[1].velocity.x == 0.0f);
-        obstacle.reserved = 1u;
+        obstacle.channels = HIKARI::kGameProjectFluidAllChannels + 1u;
         assert(fluidView.Submit(ownerHandle, 2, obstacle).code == Code::InvalidRequest);
-        obstacle.reserved = 0u;
+        obstacle.channels = 0u;
         obstacle.extents.x = 0.0f;
         assert(fluidView.Submit(ownerHandle, 2, obstacle).code == Code::InvalidRequest);
         obstacle.extents.x = 0.2f;
