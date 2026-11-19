@@ -7,7 +7,7 @@
 #include "Editor/Widgets/HIKARI_NumberField.h"
 #include "Editor/Workspaces/GameplayCamera/HIKARI_GameplayCameraWorkspaceController.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "imgui.h"
 #include "imgui_internal.h"

@@ -9,7 +9,7 @@
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
 #include "Scene/Sequencer/Drivers/HIKARI_PresentationCueDriver.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

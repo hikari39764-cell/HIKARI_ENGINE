@@ -2,7 +2,7 @@
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Commands/HIKARI_EditorCommandRouter.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include <algorithm>
 
 namespace HIKARI::EDITOR {

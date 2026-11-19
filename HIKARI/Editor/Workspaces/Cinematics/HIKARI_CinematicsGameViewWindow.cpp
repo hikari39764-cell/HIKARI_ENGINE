@@ -7,7 +7,7 @@
 #include "Editor/Views/HIKARI_EditorViewGuides.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
 #include "Runtime/Presentation/HIKARI_FramePresentationService.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Vfx/Post/HIKARI_PostSystem.h"
 #include <algorithm>
 #include <cmath>

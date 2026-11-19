@@ -1,5 +1,5 @@
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
-#include "Scene/Document/Internal/HIKARI_DocumentSceneState.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
 
 #include <string>
 #include <string_view>
@@ -9,7 +9,7 @@
 #include "Input/Runtime/HIKARI_InputService.h"
 #include "Scene/HIKARI_RuntimeSceneContext.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
-#include "Scene/HIKARI_SceneTransitionBus.h"
+#include "Runtime/SceneSession/HIKARI_SceneTransitionBus.h"
 
 // 場面が持つ開発コマンド。相机・文書・場面の入れ替えは場面が持つので、実行時コマンド表へここから登録する。
 // どれも Play 中だけ働き、場面の文書は変えない。自由視点は Play の終わりと World の作り直しで解ける。

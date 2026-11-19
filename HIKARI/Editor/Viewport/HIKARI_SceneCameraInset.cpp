@@ -6,7 +6,7 @@
 
 #include "Editor/Views/HIKARI_EditorViewInstance.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 #include "Vfx/Post/HIKARI_PostSystem.h"

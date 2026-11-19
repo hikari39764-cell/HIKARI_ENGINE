@@ -19,7 +19,7 @@
 #include "Render3D/Settings/HIKARI_RenderQualitySettingsJson.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Runtime/Presentation/HIKARI_FramePresentationService.h"
-#include "Scene/HIKARI_IScene.h"
+#include "Runtime/SceneSession/HIKARI_IScene.h"
 
 namespace HIKARI::RUNTIME::PERFORMANCE_BREAKDOWN {
 namespace CAPTURE = PERFORMANCE_CAPTURE;

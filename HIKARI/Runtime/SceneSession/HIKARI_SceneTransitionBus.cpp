@@ -4,13 +4,13 @@
 #include <cmath>
 #include <limits>
 
-#include "HIKARI_RuntimeSceneContext.h"
+#include "Scene/HIKARI_RuntimeSceneContext.h"
 #include "Core/HIKARI_Logger.h"
 #include "HIKARI_IScene.h"
 #include "HIKARI_SceneManager.h"
 #include "Core/HIKARI_AssetGuid.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_RuntimeWorldServices.h"
 #include "Scene/HIKARI_World.h"
 #include "Vfx/Transition/HIKARI_TransitionProfile.h"

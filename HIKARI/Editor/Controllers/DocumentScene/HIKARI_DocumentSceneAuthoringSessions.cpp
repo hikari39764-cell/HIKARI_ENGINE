@@ -4,7 +4,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationContext.h"
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Runtime/Presentation/HIKARI_FramePresentationService.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_World.h"
 #include "imgui.h"
 

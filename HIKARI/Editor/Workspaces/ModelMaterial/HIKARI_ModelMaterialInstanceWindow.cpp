@@ -6,7 +6,7 @@
 
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/Material/Authoring/HIKARI_MaterialInstanceResolver.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "imgui.h"
 

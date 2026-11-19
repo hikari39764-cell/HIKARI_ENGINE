@@ -8,7 +8,7 @@
 #include "Assets/Post/HIKARI_PostAssetStore.h"
 #include "Assets/RenderStyle/HIKARI_RenderStyleAssetStore.h"
 #include "Core/Text/HIKARI_Localization.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_World.h"
 
 #include "Editor/Documents/HIKARI_ValidatedAssetDocumentUi.h"

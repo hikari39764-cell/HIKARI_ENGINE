@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 
 namespace HIKARI::EDITOR {

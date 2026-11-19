@@ -13,7 +13,7 @@
 #include "Core/Text/HIKARI_Localization.h"
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Editor/Workspaces/HIKARI_EditorWorkspaceHost.h"
 
 namespace HIKARI::EDITOR {

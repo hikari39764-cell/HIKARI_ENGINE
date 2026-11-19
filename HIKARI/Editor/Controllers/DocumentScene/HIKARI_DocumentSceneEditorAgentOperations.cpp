@@ -9,7 +9,7 @@
 #include "Editor/Authoring/HIKARI_SceneObjectObservation.h"
 #include "Editor/Commands/HIKARI_EditorOperationContext.h"
 #include "Editor/Commands/HIKARI_EditorOperationSearch.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include <algorithm>
 #include <filesystem>

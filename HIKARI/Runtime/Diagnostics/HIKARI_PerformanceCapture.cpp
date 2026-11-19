@@ -27,7 +27,7 @@
 #include "Render3D/Upscaling/HIKARI_StreamlineFrameGeneration.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_RenderSubmissionSystem.h"
 #include "Assets/Environment/HIKARI_EnvironmentAsset.h"
 

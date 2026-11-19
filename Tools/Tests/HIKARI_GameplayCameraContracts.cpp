@@ -36,7 +36,7 @@
 #include "Scene/HIKARI_World.h"
 #include "Editor/Workspaces/GameplayCamera/HIKARI_GameplayCameraWalk.h"
 #include "Editor/Workspaces/GameplayCamera/HIKARI_GameplayCameraWorkspaceController.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "Core/Text/HIKARI_UtfPath.h"

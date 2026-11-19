@@ -22,7 +22,7 @@
 #include "Scene/Capture/HIKARI_SceneCaptureReadability.h"
 #include "Scene/Capture/HIKARI_SceneCaptureService.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
-#include "Scene/Document/Internal/HIKARI_DocumentSceneState.h"
+#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
 #include "Scene/HIKARI_GameObject.h"
 
 namespace HIKARI::SCENE_CAPTURE {

@@ -18,7 +18,7 @@
 #include "Editor/History/HIKARI_SceneObjectsHistoryCommand.h"
 #include "Editor/Play/HIKARI_EditorPlaySession.h"
 #include "Project/HIKARI_ProjectSettings.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
 #include "Scene/HIKARI_World.h"
 #include "Scene/Lighting/HIKARI_SceneLightingSet.h"

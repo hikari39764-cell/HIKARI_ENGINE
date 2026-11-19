@@ -12,7 +12,7 @@
 
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 #include "Scene/HIKARI_SceneDocument.h"

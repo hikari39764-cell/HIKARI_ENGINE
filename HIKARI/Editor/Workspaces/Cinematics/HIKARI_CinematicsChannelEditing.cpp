@@ -1,6 +1,6 @@
 #include "Editor/Authoring/HIKARI_SequenceCameraEditing.h"
 #include "Scene/Sequencer/Drivers/HIKARI_CameraSequenceTrackDriver.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsPresentation.h"
 #include "Core/Text/HIKARI_Localization.h"

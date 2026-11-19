@@ -5,7 +5,7 @@
 #include "Editor/HIKARI_DocumentComponentAuthoringService.h"
 #include "Scene/Components/HIKARI_CameraFlowComponent.h"
 #include "Scene/Components/HIKARI_CameraFollowComponent.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
 #include <algorithm>
 namespace HIKARI {

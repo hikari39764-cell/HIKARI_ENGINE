@@ -12,7 +12,7 @@
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Editor/Commands/HIKARI_EditorOperationContext.h"
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
 namespace {

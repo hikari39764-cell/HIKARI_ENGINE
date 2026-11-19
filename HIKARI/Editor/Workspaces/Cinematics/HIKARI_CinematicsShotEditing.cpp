@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #if defined(HIKARI_WITH_EDITOR)
 #include "imgui.h"

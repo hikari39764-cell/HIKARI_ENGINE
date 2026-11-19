@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "Assets/HIKARI_DocumentAssetStores.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
 

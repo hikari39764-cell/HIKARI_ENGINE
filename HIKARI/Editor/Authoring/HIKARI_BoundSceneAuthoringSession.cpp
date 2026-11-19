@@ -1,7 +1,7 @@
 #include "HIKARI_BoundSceneAuthoringSession.h"
 #include "HIKARI_EditorAuthoringPreview.h"
 #include "Editor/Workspaces/HIKARI_EditorWorkspaceHost.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Assets/HIKARI_AssetDatabase.h"
 #include <algorithm>
 

@@ -7,7 +7,7 @@
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
 #include "Editor/Shell/HIKARI_EditorDockLayout.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Core/Text/HIKARI_AsciiCase.h"
 #include "imgui.h"

@@ -3,7 +3,7 @@
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Scene/Components/HIKARI_CameraFlowComponent.h"
 #include "Scene/HIKARI_GameObject.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
 namespace {

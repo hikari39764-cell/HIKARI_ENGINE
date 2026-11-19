@@ -22,7 +22,7 @@
 #include "Render3D/Shadow/HIKARI_LocalLightShadowRenderer.h"
 #include "Vfx/Post/HIKARI_PostSystem.h"
 #include "Scene/Components/Lighting/HIKARI_LightComponent.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/Environment/HIKARI_CelestialModel.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"

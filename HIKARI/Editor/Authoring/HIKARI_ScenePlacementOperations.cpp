@@ -8,7 +8,7 @@
 #include "Editor/Authoring/HIKARI_GroundPlacement.h"
 #include "Editor/Commands/HIKARI_EditorOperationContext.h"
 #include "Editor/HIKARI_EditorContext.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
 #include "Scene/HIKARI_World.h"

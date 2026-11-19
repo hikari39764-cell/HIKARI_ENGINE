@@ -9,7 +9,7 @@
 #include <json.hpp>
 
 #include "Editor/Workspaces/Dialogue/HIKARI_DialogueWorkspaceController.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Internal/HIKARI_ContractAssert.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Gameplay/Dialogue/HIKARI_DialogueDefinition.h"

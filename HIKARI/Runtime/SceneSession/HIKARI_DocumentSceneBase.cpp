@@ -1,8 +1,8 @@
 #include "Audio/HIKARI_Audio.h"
 #include "Diagnostics/HIKARI_CpuFrameProfiler.h"
 #include "Core/HIKARI_StartupTimer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
-#include "Scene/Document/Internal/HIKARI_DocumentSceneState.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
 
 #include <algorithm>
 #include <array>
@@ -50,7 +50,7 @@
 #include "Scene/HIKARI_RuntimeSceneContext.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_RenderSubmissionSystem.h"
-#include "Scene/Capture/HIKARI_DocumentSceneCaptureIntegration.h"
+#include "Runtime/SceneSession/Capture/HIKARI_DocumentSceneCaptureIntegration.h"
 #include "Scene/Vfx/HIKARI_VfxLightOutput.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackService.h"
 #include "Scene/Vfx/HIKARI_VfxScreenOutput.h"

@@ -9,7 +9,7 @@
 #include "Scene/Camera/HIKARI_CameraVolume.h"
 #include "Scene/Components/HIKARI_CameraActivationVolumeComponent.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
 #include "imgui.h"

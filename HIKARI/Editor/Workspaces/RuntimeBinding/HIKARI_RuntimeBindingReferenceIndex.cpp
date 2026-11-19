@@ -4,7 +4,7 @@
 
 #include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
 #include "RenderContracts/Material/HIKARI_MaterialAssetData.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
 namespace {

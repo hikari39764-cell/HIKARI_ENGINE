@@ -8,7 +8,7 @@
 #include "Editor/Workspaces/ModelCollision/HIKARI_ModelCollisionViewportOverlay.h"
 #include "Editor/Workspaces/ModelCollision/HIKARI_ModelCollisionWorkspaceInteraction.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include <algorithm>
 
 #include "imgui.h"

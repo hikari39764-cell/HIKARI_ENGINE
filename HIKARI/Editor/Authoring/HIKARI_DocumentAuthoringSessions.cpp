@@ -14,7 +14,7 @@
 #include "Editor/Workspaces/ModelCollision/HIKARI_ModelCollisionOperations.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsOperations.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Editor/HIKARI_EditorContext.h"
 #include "Editor/Authoring/HIKARI_EditorAuthoringPreview.h"

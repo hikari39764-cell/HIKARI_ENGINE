@@ -5,7 +5,7 @@
 #include "Core/Text/HIKARI_Trim.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Editor/Agent/HIKARI_AgentProjectFiles.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include <algorithm>
 #include <chrono>

@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphUi.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "imgui.h"
 namespace HIKARI::EDITOR {
 using namespace MATERIAL_GRAPH_UI;

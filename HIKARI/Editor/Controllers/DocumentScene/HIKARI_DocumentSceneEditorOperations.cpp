@@ -21,7 +21,7 @@
 #include "Editor/Workspaces/RuntimeBinding/HIKARI_RuntimeBindingOperations.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxOperations.h"
 #include "Editor/Workspaces/Dialogue/HIKARI_DialogueOperations.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Runtime/Diagnostics/HIKARI_RuntimeDebugService.h"
 #include "Scene/HIKARI_World.h"
 

@@ -7,7 +7,7 @@
 #include "Scene/Components/HIKARI_AnimationStateMachineComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "imgui.h"
 

@@ -27,7 +27,7 @@
 #include "Scene/Sequencer/Runtime/HIKARI_SequencePlaybackTypes.h"
 #include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_ComponentSystemPolicy.h"
-#include "Scene/HIKARI_IScene.h"
+#include "Runtime/SceneSession/HIKARI_IScene.h"
 #include "Scene/HIKARI_SceneDocument.h"
 #include "Scene/HIKARI_SceneRuntimeBuilder.h"
 #include "Scene/HIKARI_SystemScheduler.h"

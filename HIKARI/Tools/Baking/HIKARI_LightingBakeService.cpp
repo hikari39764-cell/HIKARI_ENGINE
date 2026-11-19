@@ -8,7 +8,7 @@
 #include "Project/Paths/HIKARI_ProjectPath.h"
 #include "Scene/HIKARI_SceneDocument.h"
 #include "Scene/Lighting/HIKARI_LightingAuthoringModel.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include <algorithm>
 #include <system_error>
 #include <utility>

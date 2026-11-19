@@ -9,7 +9,7 @@
 #include "Animation/StateMachine/HIKARI_AnimationStateMotionEvaluator.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "Assets/Models/HIKARI_ModelManager.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "imgui.h"
 

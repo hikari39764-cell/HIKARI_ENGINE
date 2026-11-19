@@ -1,6 +1,6 @@
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/Sequencer/Serialization/HIKARI_CinematicSequenceJson.h"
 #include <algorithm>
 

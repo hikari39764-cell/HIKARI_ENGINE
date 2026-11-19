@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "RenderContracts/Material/HIKARI_MaterialRampRasterizer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "imgui.h"
 

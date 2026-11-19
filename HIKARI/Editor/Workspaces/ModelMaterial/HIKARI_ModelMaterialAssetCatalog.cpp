@@ -10,7 +10,7 @@
 #include "Assets/Material/Authoring/HIKARI_MaterialAssetAuthoringService.h"
 #include "Assets/Material/Authoring/HIKARI_MaterialTemplateFactory.h"
 #include "RenderContracts/Model/HIKARI_ModelMaterialBindingAsset.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Assets/Models/MaterialBindings/HIKARI_ModelMaterialBindingSource.h"
 #include "Assets/Material/Serialization/HIKARI_MaterialSourceJson.h"
 

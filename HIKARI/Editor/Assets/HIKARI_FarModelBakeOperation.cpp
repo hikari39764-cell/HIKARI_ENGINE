@@ -11,7 +11,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationContext.h"
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
 

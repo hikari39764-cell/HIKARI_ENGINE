@@ -16,7 +16,7 @@
 #include "Physics/HIKARI_PhysicsWorldService.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Scene/Components/HIKARI_ColliderComponent.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 #include "Scene/Navigation/HIKARI_NavigationWorldService.h"

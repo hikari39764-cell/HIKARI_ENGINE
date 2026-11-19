@@ -12,7 +12,7 @@
 #include "Render3D/Core/HIKARI_Material.h"
 #include "Render3D/Material/HIKARI_MaterialRuntimeBuilder.h"
 #include "Render3D/Material/Program/HIKARI_MaterialExpressionProgram.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "Assets/Material/Authoring/HIKARI_MaterialGraphInspection.h"
 #include "Core/Text/HIKARI_Localization.h"

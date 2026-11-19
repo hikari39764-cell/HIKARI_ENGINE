@@ -6,7 +6,7 @@
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include <algorithm>
 #if defined(HIKARI_WITH_EDITOR)
 #include "imgui.h"

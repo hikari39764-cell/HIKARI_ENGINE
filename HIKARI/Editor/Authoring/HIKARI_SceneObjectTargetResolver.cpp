@@ -1,6 +1,6 @@
 #include "Editor/Authoring/HIKARI_SceneObjectTargetResolver.h"
 
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
 

@@ -9,7 +9,7 @@
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Documents/HIKARI_ValidatedAssetDocumentUi.h"
 #include "Editor/Widgets/HIKARI_FxParameterWidget.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_World.h"
 #include "Vfx/Parameters/HIKARI_VfxParameterValues.h"
 

@@ -10,7 +10,7 @@
 #include "Editor/Widgets/HIKARI_AssetFieldWidget.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphUi.h"
 #include "Render3D/Core/HIKARI_MeshRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "imgui.h"
 namespace HIKARI::EDITOR {
 bool ModelMaterialWorkspaceController::DrawMaterialGraphNodeInlineControls(DocumentSceneBase& scene,

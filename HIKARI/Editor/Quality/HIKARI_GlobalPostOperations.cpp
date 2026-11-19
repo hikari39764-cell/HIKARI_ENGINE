@@ -13,7 +13,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationContext.h"
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
 #include "Editor/Quality/HIKARI_GlobalPostEditor.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_World.h"
 #include "Vfx/Parameters/HIKARI_VfxParameterValues.h"
 

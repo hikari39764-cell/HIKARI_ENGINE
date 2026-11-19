@@ -5,7 +5,7 @@
 #include "Editor/Views/Director/HIKARI_DirectorViewInternal.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
 #include "Scene/Components/Lighting/HIKARI_LightComponent.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #include <algorithm>
 #include <array>

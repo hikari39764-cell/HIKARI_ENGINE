@@ -3,7 +3,7 @@
 #include "Runtime/Project/Internal/HIKARI_GameProjectWorldBridgeInternal.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectFixedText.h"
 #include "Scene/HIKARI_RuntimeSceneContext.h"
-#include "Scene/HIKARI_SceneTransitionBus.h"
+#include "Runtime/SceneSession/HIKARI_SceneTransitionBus.h"
 
 namespace HIKARI {
 using PROJECT::DETAIL::CopyStringToReference;

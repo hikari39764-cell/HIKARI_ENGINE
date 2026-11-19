@@ -28,7 +28,7 @@
 #include "Editor/HIKARI_EditorViewportInput.h"
 #include "Editor/Views/Director/HIKARI_DirectorViewPanel.h"
 #include "Editor/Views/HIKARI_EditorViewportGeometry.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Gameplay/Motion/HIKARI_MotionIntentService.h"
 #include "Input/Platform/HIKARI_IInputBackend.h"
 #include "Input/Runtime/HIKARI_InputService.h"

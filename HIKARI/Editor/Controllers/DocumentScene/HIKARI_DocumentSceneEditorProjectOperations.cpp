@@ -11,7 +11,7 @@
 #include "Editor/Project/HIKARI_GameProjectEditorWorkspaceHost.h"
 #include "Editor/Project/HIKARI_ProjectModuleList.h"
 #include "Project/HIKARI_ProjectSettings.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureCatalog.h"
 
 namespace HIKARI {

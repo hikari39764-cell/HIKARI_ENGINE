@@ -1,4 +1,4 @@
-#include "Scene/Document/Baking/Backends/HIKARI_RasterLightingTransportBackend.h"
+#include "Runtime/SceneSession/Baking/Backends/HIKARI_RasterLightingTransportBackend.h"
 
 #include <string>
 
@@ -10,9 +10,9 @@
 #include "Render3D/Reflection/HIKARI_ReflectionProbeRuntime.h"
 #include "Render3D/Render/HIKARI_ModelRenderer.h"
 #include "Render3D/Shadow/HIKARI_ShadowMapRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
-#include "Scene/Document/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
-#include "Scene/Document/Internal/HIKARI_DocumentSceneState.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
+#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
 #include "Scene/HIKARI_RenderSubmissionSystem.h"
 #include "Scene/Lighting/HIKARI_SceneLightingSet.h"
 #include "Tools/Baking/HIKARI_ProbeCubemapCaptureTarget.h"

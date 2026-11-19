@@ -6,7 +6,7 @@
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Core/HIKARI_TimeService.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"

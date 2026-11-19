@@ -6,7 +6,7 @@
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Authoring/HIKARI_SequencePreviewBindingResolver.h"
 #include "Editor/HIKARI_EditorContext.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
 

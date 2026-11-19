@@ -12,7 +12,7 @@
 #include "Core/Text/HIKARI_AsciiId.h"
 #include "Assets/Material/Serialization/HIKARI_MaterialGraphJson.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphUi.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
 

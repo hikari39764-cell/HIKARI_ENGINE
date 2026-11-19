@@ -21,7 +21,7 @@
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Editor/Widgets/HIKARI_AssetFieldWidget.h"
 #include "Editor/Workspaces/Dialogue/HIKARI_DialoguePreviewRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "imgui.h"
 #include "imgui_internal.h"

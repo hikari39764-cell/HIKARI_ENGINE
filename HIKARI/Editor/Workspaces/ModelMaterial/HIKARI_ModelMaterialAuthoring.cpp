@@ -11,7 +11,7 @@
 #include "Assets/Material/Authoring/HIKARI_MaterialTemplateFactory.h"
 #include "Assets/Material/HIKARI_MaterialAssetLookup.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphUi.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
 const MaterialAssetData* ModelMaterialWorkspaceController::LoadInstanceParent(AssetDatabase& database,

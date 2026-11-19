@@ -1,7 +1,7 @@
 #include "Core/HIKARI_StartupTimer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
-#include "Scene/Document/Assets/HIKARI_DocumentSceneAssetBindings.h"
-#include "Scene/Document/Internal/HIKARI_DocumentSceneState.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/Assets/HIKARI_DocumentSceneAssetBindings.h"
+#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
 #include "Core/Text/HIKARI_AsciiCase.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 

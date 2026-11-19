@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "Editor/Workspaces/HIKARI_EditorWorkspaceHost.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "imgui.h"
 #include "imgui_internal.h"

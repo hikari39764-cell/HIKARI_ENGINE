@@ -9,7 +9,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationContext.h"
 #include "Editor/Commands/HIKARI_EditorOperationValue.h"
 #include "Editor/Play/HIKARI_EditorPlaySession.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include <filesystem>
 #include <utility>

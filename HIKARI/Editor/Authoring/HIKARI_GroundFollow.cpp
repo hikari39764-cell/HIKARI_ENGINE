@@ -6,7 +6,7 @@
 #include <utility>
 
 #include "Editor/Authoring/HIKARI_GroundPlacement.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
 #include "Scene/HIKARI_WorldGround.h"
 

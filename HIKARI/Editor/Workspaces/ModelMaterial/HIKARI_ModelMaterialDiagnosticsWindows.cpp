@@ -7,7 +7,7 @@
 #include "Render3D/Features/HIKARI_RenderFeatureSceneAnalysis.h"
 #include "Render3D/Material/Program/HIKARI_MaterialExpressionProgram.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "imgui.h"
 

@@ -8,7 +8,7 @@
 #include "Assets/HIKARI_DocumentAssetStores.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Workspaces/Dialogue/HIKARI_DialoguePreviewRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
 

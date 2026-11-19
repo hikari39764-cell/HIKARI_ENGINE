@@ -13,7 +13,7 @@
 #include "Editor/History/HIKARI_SceneSettingsHistoryCommand.h"
 #include "Project/HIKARI_ProjectContext.h"
 #include "Render3D/Pipeline/HIKARI_RenderFramePipeline.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
 #include "Tools/Baking/HIKARI_LightingBakeReport.h"
 #include "Tools/Baking/HIKARI_LightingBakeService.h"

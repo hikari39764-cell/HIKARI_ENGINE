@@ -1,7 +1,7 @@
 #include "Editor/Controllers/DocumentScene/HIKARI_DocumentSceneEditorController.h"
 #include "Editor/Authoring/HIKARI_SceneFolderAuthoring.h"
 #include "Editor/Authoring/HIKARI_SceneFolderOperations.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI {
 void DocumentSceneEditorController::RegisterSceneFolderOperations() {

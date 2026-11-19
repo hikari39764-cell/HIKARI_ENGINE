@@ -1,7 +1,7 @@
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Gfx/HIKARI_GfxContext.h"
-#include "Scene/Document/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
-#include "Scene/Document/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
+#include "Runtime/SceneSession/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
+#include "Runtime/SceneSession/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
 
 #include <string>
 #include "Core/HIKARI_Logger.h"

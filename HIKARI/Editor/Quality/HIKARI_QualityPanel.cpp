@@ -3,7 +3,7 @@
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Quality/HIKARI_QualityPanelSections.h"
 #include "Scene/HIKARI_RuntimeSceneContext.h"
-#include "Scene/HIKARI_SceneTransitionBus.h"
+#include "Runtime/SceneSession/HIKARI_SceneTransitionBus.h"
 
 #include <string>
 

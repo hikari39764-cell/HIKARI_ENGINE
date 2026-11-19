@@ -8,8 +8,8 @@
 #include "Runtime/Project/HIKARI_GameProjectModuleLibrary.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectSessionRuntimeExtension.h"
 #include "Scene/HIKARI_RuntimeSceneContext.h"
-#include "Scene/HIKARI_SceneManager.h"
-#include "Scene/HIKARI_SceneTransitionBus.h"
+#include "Runtime/SceneSession/HIKARI_SceneManager.h"
+#include "Runtime/SceneSession/HIKARI_SceneTransitionBus.h"
 
 namespace HIKARI {
 class DocumentSceneBase;

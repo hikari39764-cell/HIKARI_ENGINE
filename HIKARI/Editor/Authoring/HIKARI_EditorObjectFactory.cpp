@@ -18,7 +18,7 @@
 #include "Scene/Components/Rendering/WorldSprite/HIKARI_WorldSpriteComponent.h"
 #include "Scene/Components/Rendering/WorldText/HIKARI_WorldTextComponent.h"
 #include "Scene/Lighting/HIKARI_LightingAuthoringModel.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/Water/HIKARI_WaterSurfaceComponent.h"
 
 namespace HIKARI::EDITOR {

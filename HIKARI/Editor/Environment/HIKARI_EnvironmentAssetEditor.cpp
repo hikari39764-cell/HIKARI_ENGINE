@@ -10,7 +10,7 @@
 #include "Assets/Environment/HIKARI_EnvironmentFields.h"
 #include "Assets/HIKARI_AssetRecord.h"
 #include "Core/Text/HIKARI_Localization.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/Environment/HIKARI_CelestialModel.h"
 
 #include "Editor/Documents/HIKARI_ValidatedAssetDocumentUi.h"

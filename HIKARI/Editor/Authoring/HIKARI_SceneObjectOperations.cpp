@@ -11,7 +11,7 @@
 #include "Editor/HIKARI_DocumentComponentAuthoringService.h"
 #include "Editor/HIKARI_EditorContext.h"
 #include "Editor/HIKARI_SelectionSyncService.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
 #include "Core/HIKARI_JsonRead.h"
 #include "Core/Text/HIKARI_AsciiCase.h"

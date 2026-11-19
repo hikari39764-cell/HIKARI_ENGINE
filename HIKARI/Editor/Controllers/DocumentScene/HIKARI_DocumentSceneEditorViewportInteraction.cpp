@@ -11,7 +11,7 @@
 #include "Scene/HIKARI_GameObject.h"
 #include "Editor/Authoring/HIKARI_SceneObjectObservation.h"
 #include "Scene/HIKARI_SceneDocument.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include <algorithm>
 #include <cmath>

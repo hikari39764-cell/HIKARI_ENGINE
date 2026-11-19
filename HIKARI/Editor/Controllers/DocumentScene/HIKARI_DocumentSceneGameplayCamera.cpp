@@ -2,7 +2,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationValue.h"
 #include "Editor/Controllers/DocumentScene/HIKARI_DocumentSceneEditorController.h"
 #include "Editor/HIKARI_DocumentComponentAuthoringService.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
 #include "Core/HIKARI_JsonRead.h"
 #include "Scene/Serialization/Objects/HIKARI_SceneObjectJson.h"

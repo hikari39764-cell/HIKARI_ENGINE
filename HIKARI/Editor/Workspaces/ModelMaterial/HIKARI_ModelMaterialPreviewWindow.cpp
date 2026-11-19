@@ -8,7 +8,7 @@
 #include "Editor/Views/HIKARI_EditorViewInputGate.h"
 #include "Editor/Workspaces/HIKARI_EditorWorkspaceHost.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 namespace HIKARI::EDITOR {

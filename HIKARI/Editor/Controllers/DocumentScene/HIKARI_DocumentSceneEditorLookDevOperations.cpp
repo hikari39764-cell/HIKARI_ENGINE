@@ -9,7 +9,7 @@
 #include "Render3D/Debug/HIKARI_RenderDebugView.h"
 #include "Render3D/Lighting/HIKARI_LightingProviderContract.h"
 #include "Scene/Components/Lighting/HIKARI_LightComponent.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 
 // 布景の操作。画面のボタン（RunLookDevOperation）と智能体が同じ定義を呼ぶ。文書の変更は場面の取り消しに積み、

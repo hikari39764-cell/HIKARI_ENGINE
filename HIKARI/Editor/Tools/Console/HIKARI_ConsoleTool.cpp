@@ -22,7 +22,7 @@
 #include "Editor/Tools/Console/HIKARI_ConsoleCompletion.h"
 #include "Editor/Tools/Console/HIKARI_ConsoleHistory.h"
 #include "Runtime/Diagnostics/HIKARI_RuntimeDebugService.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_World.h"
 
 #include "imgui.h"

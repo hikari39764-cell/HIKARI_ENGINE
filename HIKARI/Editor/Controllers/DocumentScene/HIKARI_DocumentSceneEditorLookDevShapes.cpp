@@ -20,7 +20,7 @@
 #include "Editor/Workspaces/LookDev/HIKARI_LookDevDocument.h"
 #include "Editor/Workspaces/LookDev/HIKARI_LookDevShapeHandles.h"
 #include "Scene/Components/HIKARI_ProceduralMeshComponent.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
 

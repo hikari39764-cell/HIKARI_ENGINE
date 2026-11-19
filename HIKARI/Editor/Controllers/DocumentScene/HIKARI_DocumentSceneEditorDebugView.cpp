@@ -3,7 +3,7 @@
 
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Core/Text/HIKARI_Localization.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "imgui.h"
 

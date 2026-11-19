@@ -12,7 +12,7 @@
 #include "Editor/Workspaces/HIKARI_EditorWorkspaceHost.h"
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "Editor/Widgets/HIKARI_JsonFieldsEditor.h"
 #include "imgui.h"

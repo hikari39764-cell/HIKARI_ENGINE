@@ -1,7 +1,7 @@
-#include "Scene/Document/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
-#include "Scene/Document/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
-#include "Scene/Document/Internal/HIKARI_DocumentSceneState.h"
+#include "Runtime/SceneSession/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
+#include "Runtime/SceneSession/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -13,7 +13,7 @@
 #include "Core/HIKARI_AssetGuid.h"
 #include "Core/HIKARI_TimeService.h"
 #include "Gfx/HIKARI_GfxContext.h"
-#include "Scene/Document/Baking/HIKARI_LightingTransportSceneBuilder.h"
+#include "Runtime/SceneSession/Baking/HIKARI_LightingTransportSceneBuilder.h"
 #include "Scene/HIKARI_RenderSubmissionSystem.h"
 #include "Scene/Lighting/HIKARI_LightingAuthoringModel.h"
 #include "Scene/Lighting/HIKARI_SceneLightingSet.h"

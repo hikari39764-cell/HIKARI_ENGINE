@@ -8,7 +8,7 @@
 
 #include "Core/Text/HIKARI_Localization.h"
 #include "Render3D/Diagnostics/HIKARI_EnvironmentDiagnostics.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "Editor/Documents/HIKARI_ValidatedAssetDocumentUi.h"
 #include "Editor/Environment/HIKARI_RenderFeatureStatus.h"

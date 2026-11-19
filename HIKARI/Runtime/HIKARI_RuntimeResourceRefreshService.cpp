@@ -18,7 +18,7 @@
 #pragma warning(push)
 #pragma warning(disable : 4100)
 #endif
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif

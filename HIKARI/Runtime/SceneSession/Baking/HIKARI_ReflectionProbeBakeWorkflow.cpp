@@ -1,9 +1,9 @@
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Gfx/HIKARI_GfxContext.h"
-#include "Scene/Document/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
-#include "Scene/Document/Baking/Backends/HIKARI_RasterLightingTransportBackend.h"
-#include "Scene/Document/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
-#include "Scene/Document/Internal/HIKARI_DocumentSceneState.h"
+#include "Runtime/SceneSession/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
+#include "Runtime/SceneSession/Baking/Backends/HIKARI_RasterLightingTransportBackend.h"
+#include "Runtime/SceneSession/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
+#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
 
 #include <algorithm>
 #include <string>

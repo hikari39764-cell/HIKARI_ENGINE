@@ -11,7 +11,7 @@
 #include "RenderContracts/Model/HIKARI_ModelMaterialSlot.h"
 #include "Editor/Assets/HIKARI_AssetTrashService.h"
 #include "Editor/Widgets/HIKARI_AssetFieldWidget.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "imgui.h"
 

@@ -11,7 +11,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationValue.h"
 #include "Editor/Documents/HIKARI_SequenceEditorDocument.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_CinematicSequence.h"
 #include "Scene/Sequencer/Serialization/HIKARI_CinematicSequenceJson.h"
 

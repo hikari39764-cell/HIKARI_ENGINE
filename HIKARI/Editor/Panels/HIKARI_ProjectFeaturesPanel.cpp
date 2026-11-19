@@ -9,7 +9,7 @@
 #include <utility>
 
 #include "Scene/Features/HIKARI_RuntimeFeatureCatalog.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "imgui.h"
 

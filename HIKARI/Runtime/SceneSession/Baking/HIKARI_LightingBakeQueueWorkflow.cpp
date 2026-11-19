@@ -1,6 +1,6 @@
-#include "Scene/Document/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
-#include "Scene/Document/Internal/HIKARI_DocumentSceneState.h"
+#include "Runtime/SceneSession/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
 
 #include <utility>
 

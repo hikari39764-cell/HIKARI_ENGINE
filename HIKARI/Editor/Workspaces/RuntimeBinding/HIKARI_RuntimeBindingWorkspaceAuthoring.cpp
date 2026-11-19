@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "Editor/Workspaces/RuntimeBinding/HIKARI_RuntimeBindingEditorValue.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
 namespace {

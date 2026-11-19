@@ -2,7 +2,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
 #include "Editor/Workspaces/HIKARI_EditorWorkspaceHost.h"
 #include "Assets/HIKARI_AssetDatabase.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include <algorithm>
 namespace HIKARI::EDITOR {

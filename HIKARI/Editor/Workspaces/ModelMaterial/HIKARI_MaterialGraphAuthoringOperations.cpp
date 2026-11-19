@@ -3,7 +3,7 @@
 #include "HIKARI_ModelMaterialWorkspaceController.h"
 #include "Editor/Commands/HIKARI_EditorOperationValue.h"
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
-#include "Scene/Document/HIKARI_DocumentSceneBase.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include <cmath>
 namespace HIKARI::EDITOR {
 namespace {
