@@ -39,6 +39,10 @@ set(
     "hikari_runtime_render3d_features|HIKARI_RUNTIME_RENDER3D_FEATURE_SOURCES"
     "hikari_runtime_authoring|HIKARI_RUNTIME_AUTHORING_SOURCES"
     "hikari_runtime_composition|HIKARI_RUNTIME_COMPOSITION_SOURCES")
+if(NOT HIKARI_WITH_EDITOR_BUILD)
+    # HIKARI/Tools holds editor-time tools only (lighting bake), so Shipping has no sources for this module.
+    list(REMOVE_ITEM HIKARI_RUNTIME_MODULE_SPECS "hikari_runtime_authoring|HIKARI_RUNTIME_AUTHORING_SOURCES")
+endif()
 
 set(HIKARI_RUNTIME_MODULE_SOURCE_VARIABLES)
 foreach(module_spec IN LISTS HIKARI_RUNTIME_MODULE_SPECS)

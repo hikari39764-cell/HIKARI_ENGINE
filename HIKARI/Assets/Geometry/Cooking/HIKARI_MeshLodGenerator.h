@@ -5,7 +5,7 @@
 
 #include "RenderContracts/Geometry/HIKARI_ClusteredGeometryAsset.h"
 
-namespace HIKARI::TOOLS::GEOMETRY {
+namespace HIKARI::ASSETS::GEOMETRY::COOKING {
 
 struct MeshLodGeneratorSettings {
     uint32_t lodIndex = 0;
@@ -30,4 +30,4 @@ bool GenerateClusterSurfaceLod(const std::vector<RENDER3D::CLUSTER::ClusterVerte
                                const std::vector<uint32_t>& sourceIndices, const MeshLodGeneratorSettings& settings,
                                MeshLodGeneratorResult& outResult);
 
-} // namespace HIKARI::TOOLS::GEOMETRY
+} // namespace HIKARI::ASSETS::GEOMETRY::COOKING

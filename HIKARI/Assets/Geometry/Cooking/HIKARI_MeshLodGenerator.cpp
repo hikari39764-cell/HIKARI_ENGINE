@@ -1,4 +1,4 @@
-#include "Tools/Geometry/HIKARI_MeshLodGenerator.h"
+#include "Assets/Geometry/Cooking/HIKARI_MeshLodGenerator.h"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +10,7 @@
 
 #include "../../../ThirdParty/meshoptimizer/src/meshoptimizer.h"
 
-namespace HIKARI::TOOLS::GEOMETRY {
+namespace HIKARI::ASSETS::GEOMETRY::COOKING {
 
 namespace {
 using RENDER3D::CLUSTER::ClusterVertex;
@@ -337,4 +337,4 @@ bool GenerateClusterSurfaceLod(const std::vector<ClusterVertex>& sourceVertices,
     return outResult.simplified;
 }
 
-} // namespace HIKARI::TOOLS::GEOMETRY
+} // namespace HIKARI::ASSETS::GEOMETRY::COOKING

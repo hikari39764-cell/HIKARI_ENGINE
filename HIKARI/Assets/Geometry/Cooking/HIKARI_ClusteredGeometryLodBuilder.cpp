@@ -4,7 +4,7 @@
 #include <cmath>
 #include <utility>
 
-#include "Tools/Geometry/HIKARI_MeshLodGenerator.h"
+#include "Assets/Geometry/Cooking/HIKARI_MeshLodGenerator.h"
 
 namespace HIKARI::ASSETS::GEOMETRY::COOKING {
 
@@ -81,7 +81,7 @@ bool BuildReducedSurfaceLod(const SurfaceCookInput& source, uint32_t lodIndex, u
     const uint32_t minimumUsefulReduction =
         (std::max)(1u, static_cast<uint32_t>(std::floor(static_cast<float>(previousTriangleCount) * 0.92f)));
 
-    TOOLS::GEOMETRY::MeshLodGeneratorSettings lodSettings{};
+    MeshLodGeneratorSettings lodSettings{};
     lodSettings.lodIndex = lodIndex;
     lodSettings.targetTriangleRatio = targetRatio;
     lodSettings.targetError = ResolveLodTargetError(source.flags, lodIndex, settings);
@@ -98,8 +98,8 @@ bool BuildReducedSurfaceLod(const SurfaceCookInput& source, uint32_t lodIndex, u
     lodSettings.pruneIsolatedComponents =
         RENDER3D::CLUSTER::HasFlag(source.flags, ClusterSurfaceFlags::AlphaMask) && !lockSectionBorders;
 
-    TOOLS::GEOMETRY::MeshLodGeneratorResult lodResult{};
-    if (!TOOLS::GEOMETRY::GenerateClusterSurfaceLod(source.vertices, source.indices, lodSettings, lodResult)) {
+    MeshLodGeneratorResult lodResult{};
+    if (!GenerateClusterSurfaceLod(source.vertices, source.indices, lodSettings, lodResult)) {
         return false;
     }
 
