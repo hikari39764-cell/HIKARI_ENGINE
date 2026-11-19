@@ -23,6 +23,7 @@
 #include "Physics/HIKARI_PhysicsWorldService.h"
 #include "Project/HIKARI_ProjectModules.h"
 #include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Gameplay/Camera/HIKARI_CameraCollision.h"
 #include "Render3D/Material/Program/HIKARI_MaterialParameterProjection.h"
 #include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_ComponentSystemPolicy.h"
@@ -56,6 +57,7 @@ struct DocumentSceneRuntimeState {
     FixedStepClock fixedStepClock{};
     RuntimePlayStateService playStateService{};
     GameplayCameraService gameplayCameraService{};
+    CAMERA::PhysicsGameplayCameraSafetyService gameplayCameraSafetyService{};
     RuntimeAssetContextService runtimeAssetContextService{};
     SCENE_CAPTURE::SceneCaptureService sceneCaptureService{};
     ANIMATION::AnimationPoseService animationPoseService{};

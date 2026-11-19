@@ -6,7 +6,7 @@
 #include "Scene/Capture/HIKARI_SceneCaptureService.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include <thread>
-#include "Scene/Camera/HIKARI_CameraCollision.h"
+#include "Gameplay/Camera/HIKARI_CameraCollision.h"
 #include "HIKARI/Project/ActionViews.h"
 #include "Runtime/Assets/HIKARI_BuiltInAssetImporters.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
@@ -33,7 +33,7 @@
 #include "Scene/Components/HIKARI_CameraComponent.h"
 #include "Scene/Components/HIKARI_CameraFollowComponent.h"
 #include "Scene/HIKARI_CameraDirector.h"
-#include "Scene/HIKARI_CameraFollowSystem.h"
+#include "Gameplay/Camera/HIKARI_CameraFollowSystem.h"
 #include "Scene/HIKARI_World.h"
 #include "Editor/Workspaces/GameplayCamera/HIKARI_GameplayCameraWalk.h"
 #include "Editor/Workspaces/GameplayCamera/HIKARI_GameplayCameraWorkspaceController.h"
@@ -79,6 +79,13 @@ static void FollowStateReset() {
     Camera3D camera;
     GameplayCameraSafetyResult safety;
     CHECK(!ResolveGameplayCameraSafety(detachedWorld, {}, camera, &safety, &component));
+    CHECK(!safety.evaluated);
+    // カメラ導演は接口の型で引く。実装を接口として登録し、同じ型で見つかって、物体の無い世界では補正しない。
+    PhysicsGameplayCameraSafetyService safetyService;
+    CHECK(detachedWorld.Services().Register<IGameplayCameraSafetyService>(safetyService));
+    const auto* registeredSafety = detachedWorld.Services().Find<IGameplayCameraSafetyService>();
+    CHECK(registeredSafety == &safetyService);
+    CHECK(!registeredSafety->Resolve(detachedWorld, {}, camera, &safety));
     CHECK(!safety.evaluated);
 }
 static void Documents() {

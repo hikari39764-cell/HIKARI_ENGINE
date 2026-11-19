@@ -1,5 +1,5 @@
 #include "Editor/Views/HIKARI_EditorViewGuides.h"
-#include "Scene/Camera/HIKARI_CameraCollision.h"
+#include "Gameplay/Camera/HIKARI_CameraCollision.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/HIKARI_EditorViewportInput.h"
 #include "Editor/Style/HIKARI_EditorGlyphs.h"

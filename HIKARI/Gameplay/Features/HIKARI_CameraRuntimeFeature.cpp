@@ -1,4 +1,4 @@
-#include "Scene/Features/HIKARI_SceneRuntimeFeatures.h"
+#include "Gameplay/Features/HIKARI_GameplayRuntimeFeature.h"
 
 #include <array>
 #include <memory>
@@ -9,7 +9,7 @@
 #include "HIKARI/Project/RuntimeFeature.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureIds.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
-#include "Scene/HIKARI_CameraFollowSystem.h"
+#include "Gameplay/Camera/HIKARI_CameraFollowSystem.h"
 #include "Scene/HIKARI_CameraActivationVolumeSystem.h"
 #include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_ComponentSystemPolicy.h"

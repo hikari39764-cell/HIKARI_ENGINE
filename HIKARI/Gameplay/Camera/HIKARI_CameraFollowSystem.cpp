@@ -13,7 +13,7 @@
 #include "Physics/HIKARI_PhysicsWorldService.h"
 #include "Scene/Camera/HIKARI_CameraRigService.h"
 #include "Scene/Camera/HIKARI_CameraFollowMath.h"
-#include "Scene/Camera/HIKARI_CameraCollision.h"
+#include "Gameplay/Camera/HIKARI_CameraCollision.h"
 #include "Scene/Camera/HIKARI_CameraScreenComposition.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
 #include "Scene/Components/HIKARI_CameraFollowComponent.h"

@@ -2,7 +2,7 @@
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Runtime/Presentation/HIKARI_FramePresentationService.h"
 #include "Runtime/Presentation/HIKARI_GamePresentationService.h"
-#include "Runtime/Services/Internal/HIKARI_RuntimeServiceState.h"
+#include "Runtime/Services/HIKARI_RuntimeServiceState.h"
 
 #include <algorithm>
 #include <filesystem>

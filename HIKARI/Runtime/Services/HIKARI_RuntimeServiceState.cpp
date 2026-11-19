@@ -1,4 +1,4 @@
-#include "Runtime/Services/Internal/HIKARI_RuntimeServiceState.h"
+#include "Runtime/Services/HIKARI_RuntimeServiceState.h"
 
 namespace HIKARI::SERVICES::INTERNAL {
 RuntimeServiceState& GetRuntimeServiceState() {

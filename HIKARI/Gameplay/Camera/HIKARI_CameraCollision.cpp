@@ -181,6 +181,11 @@ bool ResolveGameplayCameraSafety(const World& world, SceneObjectId cameraObjectI
     return true;
 }
 
+bool PhysicsGameplayCameraSafetyService::Resolve(const World& world, SceneObjectId cameraObjectId, Camera3D& camera,
+                                                 GameplayCameraSafetyResult* outResult) const {
+    return ResolveGameplayCameraSafety(world, cameraObjectId, camera, outResult);
+}
+
 } // namespace CAMERA
 
 } // namespace HIKARI

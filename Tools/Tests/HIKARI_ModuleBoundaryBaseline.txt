@@ -4,9 +4,4 @@ Assets/Text/HIKARI_TextStyleAsset.h -> Scene/Ui/HIKARI_UiTextStyle.h
 Gameplay/Dialogue/HIKARI_DialogueRuntimeSystem.cpp -> Runtime/Services/HIKARI_RuntimeServices.h
 Gameplay/Dialogue/HIKARI_DialogueSessionService.cpp -> Runtime/Services/HIKARI_ActionTimeDilationService.h
 Gameplay/Dialogue/HIKARI_DialogueSessionService.cpp -> Runtime/Services/HIKARI_RuntimeServices.h
-Runtime/Presentation/HIKARI_FramePresentationService.cpp -> Runtime/Services/Internal/HIKARI_RuntimeServiceState.h
-Runtime/Presentation/HIKARI_GamePresentationService.cpp -> Runtime/Services/Internal/HIKARI_RuntimeServiceState.h
-Scene/Camera/HIKARI_CameraCollision.cpp -> Physics/HIKARI_PhysicsWorldService.h
-Scene/HIKARI_CameraFollowSystem.cpp -> Gameplay/Motion/HIKARI_MotionIntentService.h
-Scene/HIKARI_CameraFollowSystem.cpp -> Physics/HIKARI_PhysicsWorldService.h
 Scene/Vfx/HIKARI_FluidObstacleSystem.cpp -> Physics/Components/HIKARI_ColliderComponent.h

@@ -5,7 +5,7 @@
 #include "Editor/Workspaces/GameplayCamera/HIKARI_GameplayCameraWalk.h"
 #include "Editor/Workspaces/HIKARI_EditorWorkspaceHost.h"
 #include "Scene/Components/HIKARI_CameraFollowComponent.h"
-#include "Scene/HIKARI_CameraFollowSystem.h"
+#include "Gameplay/Camera/HIKARI_CameraFollowSystem.h"
 #include "Input/Runtime/HIKARI_InputTypes.h"
 #include <functional>
 #include <optional>

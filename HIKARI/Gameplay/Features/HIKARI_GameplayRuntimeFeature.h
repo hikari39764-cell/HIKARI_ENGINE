@@ -7,6 +7,7 @@ namespace HIKARI {
 class IRuntimeFeature;
 
 // 組み込み Feature の生成関数。カタログ構築と単体テストが個別に使う。
+std::unique_ptr<IRuntimeFeature> CreateCameraRuntimeFeature();
 std::unique_ptr<IRuntimeFeature> CreateGameplayRuntimeFeature();
 
 } // namespace HIKARI

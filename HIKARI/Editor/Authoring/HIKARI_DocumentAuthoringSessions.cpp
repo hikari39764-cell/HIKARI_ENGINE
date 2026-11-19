@@ -1,4 +1,4 @@
-#include "Scene/Camera/HIKARI_CameraCollision.h"
+#include "Gameplay/Camera/HIKARI_CameraCollision.h"
 #include "Editor/Workspaces/GameplayCamera/HIKARI_GameplayCameraWorkspaceController.h"
 #include "HIKARI_EditorAuthoringSessionHost.h"
 #include "HIKARI_EditorWorkspaceSessionProviders.h"

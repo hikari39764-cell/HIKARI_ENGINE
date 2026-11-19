@@ -1,4 +1,4 @@
-#include "Scene/Camera/HIKARI_CameraCollision.h"
+#include "Scene/Camera/HIKARI_GameplayCameraSafety.h"
 #include "Core/Math/HIKARI_ScalarMath.h"
 #include "Core/Numeric/HIKARI_NonZero.h"
 #include "HIKARI_CameraDirector.h"
@@ -9,7 +9,6 @@
 #include "Core/Math/HIKARI_MathValidation.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
 #include "Scene/Camera/HIKARI_CameraRigService.h"
-#include "Scene/HIKARI_CameraFollowSystem.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 
@@ -382,7 +381,8 @@ const RENDER3D::ResolvedCameraFrame& CameraDirector::Resolve(const World& world,
     if (winningOverride == nullptr && resolvedSource.value != 0u) {
         const Camera3D unsafeResolvedCamera = resolvedFrame_.camera;
         CAMERA::GameplayCameraSafetyResult safety{};
-        if (CAMERA::ResolveGameplayCameraSafety(world, resolvedSource, resolvedFrame_.camera, &safety)) {
+        const auto* safetyService = world.Services().Find<CAMERA::IGameplayCameraSafetyService>();
+        if (safetyService != nullptr && safetyService->Resolve(world, resolvedSource, resolvedFrame_.camera, &safety)) {
             resolvedFrame_.projectionChanged =
                 resolvedFrame_.projectionChanged || ProjectionJumps(unsafeResolvedCamera, resolvedFrame_.camera);
         }
