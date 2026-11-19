@@ -21,7 +21,7 @@
 #include "Project/HIKARI_ProjectLaunch.h"
 #include "Core/Paths/HIKARI_ExecutablePath.h"
 #include "Project/HIKARI_ProjectSettings.h"
-#include "Runtime/Assets/HIKARI_BuiltInAssetImporters.h"
+#include "Runtime/Assets/HIKARI_BuiltInAssetProviders.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Runtime/Host/HIKARI_EngineHostRunner.h"
 
@@ -252,7 +252,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         HIKARI::ReadRuntimeCommandLinePath(L"--export-request") ||
         HIKARI::ReadRuntimeCommandLinePath(L"--shader-playground")) {
         // この枝は RunEngineHost を通らずに AssetDatabase を開くので、ここでも取り込み器を足す。
-        HIKARI::RUNTIME::InstallBuiltInAssetImporterProviders();
+        HIKARI::RUNTIME::InstallBuiltInAssetProviders();
         std::string message;
         if (!HIKARI::CONTENT::OpenEngineContentForLaunch(&message)) {
             HIKARI_LOG_ERROR(message);

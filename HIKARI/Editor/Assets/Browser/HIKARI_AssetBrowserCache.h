@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "Assets/HIKARI_AssetUsageAnalyzer.h"
+#include "Scene/Assets/HIKARI_AssetUsageAnalyzer.h"
 #include "RenderContracts/Asset/HIKARI_AssetTypes.h"
 
 namespace HIKARI {

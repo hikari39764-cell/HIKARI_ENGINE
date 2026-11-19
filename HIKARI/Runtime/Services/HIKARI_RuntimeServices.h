@@ -3,7 +3,7 @@
 #include "Input/Runtime/HIKARI_InputService.h"
 #include "Runtime/HIKARI_RuntimeHost.h"
 #include "Runtime/Host/HIKARI_HostBootstrapConfig.h"
-#include "Runtime/Services/HIKARI_ActionTimeDilationService.h"
+#include "Scene/Time/HIKARI_ActionTimeDilationService.h"
 #include "Runtime/Services/HIKARI_GameProjectSaveStorageService.h"
 
 #include <string>

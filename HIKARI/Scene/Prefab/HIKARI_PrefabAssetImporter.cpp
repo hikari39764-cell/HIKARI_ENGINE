@@ -5,7 +5,7 @@
 #include <json.hpp>
 
 #include "Assets/HIKARI_AssetDatabase.h"
-#include "Assets/HIKARI_AssetUsageAnalyzer.h"
+#include "Scene/Assets/HIKARI_AssetUsageAnalyzer.h"
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
 #include "Project/Paths/HIKARI_ProjectPath.h"
 #include "Scene/Prefab/HIKARI_PrefabDocument.h"

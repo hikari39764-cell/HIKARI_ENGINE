@@ -10,7 +10,7 @@
 
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetImportState.h"
-#include "Assets/HIKARI_AssetUsageAnalyzer.h"
+#include "Scene/Assets/HIKARI_AssetUsageAnalyzer.h"
 #include "Editor/Assets/Workspace/HIKARI_ResourceWorkspaceSections.h"
 #include "Editor/HIKARI_EditorContext.h"
 #include "Editor/Style/HIKARI_EditorGlyphs.h"

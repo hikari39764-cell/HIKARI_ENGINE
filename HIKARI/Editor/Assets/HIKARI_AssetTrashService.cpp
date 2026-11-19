@@ -8,7 +8,7 @@
 
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetRecord.h"
-#include "Assets/HIKARI_AssetUsageAnalyzer.h"
+#include "Scene/Assets/HIKARI_AssetUsageAnalyzer.h"
 #include "RenderContracts/Material/HIKARI_MaterialAssetData.h"
 #include "Assets/Material/HIKARI_MaterialDependencies.h"
 #include "RenderContracts/Model/HIKARI_ModelMaterialBindingAsset.h"

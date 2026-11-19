@@ -5,7 +5,7 @@
 #include "Runtime/Project/Internal/HIKARI_GameProjectActionValidation.h"
 #include "Scene/HIKARI_RuntimeWorldServices.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
-#include "Runtime/Services/HIKARI_ActionTimeDilationService.h"
+#include "Scene/Time/HIKARI_ActionTimeDilationService.h"
 #include <algorithm>
 #include <array>
 #include <string>

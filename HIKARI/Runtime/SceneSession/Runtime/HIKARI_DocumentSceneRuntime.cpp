@@ -484,6 +484,7 @@ bool DocumentSceneBase::ConfigureRuntimeWorldServices() {
         waterEnabled ? state_->runtime.waterBathymetryProvider.get() : nullptr);
 
     bool success = services.Register(SERVICES::GetInputService());
+    success = services.Register(SERVICES::GetActionTimeDilationService()) && success;
     success = services.Register(state_->runtime.debugService) && success;
     success = services.Register(state_->runtime.systemScheduler) && success;
     success = services.Register(state_->runtime.bindingStore) && success;

@@ -20,7 +20,7 @@
 
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetImportState.h"
-#include "Assets/HIKARI_AssetUsageAnalyzer.h"
+#include "Scene/Assets/HIKARI_AssetUsageAnalyzer.h"
 #include "RenderContracts/Material/HIKARI_MaterialAssetData.h"
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"

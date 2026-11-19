@@ -29,7 +29,7 @@
 #include "Editor/HIKARI_EditorViewportInput.h"
 #include "Editor/Views/Director/HIKARI_DirectorViewPanel.h"
 #include "Editor/Views/HIKARI_EditorViewportGeometry.h"
-#include "Runtime/Assets/HIKARI_BuiltInAssetImporters.h"
+#include "Runtime/Assets/HIKARI_BuiltInAssetProviders.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Gameplay/Motion/HIKARI_MotionIntentService.h"
 #include "Input/Platform/HIKARI_IInputBackend.h"
@@ -1024,7 +1024,7 @@ void VerifySceneObjectMenuLifetime();
 void SequenceCameraEditingContracts();
 
 int main(int argc, char** argv) {
-    HIKARI::RUNTIME::InstallBuiltInAssetImporterProviders();
+    HIKARI::RUNTIME::InstallBuiltInAssetProviders();
     try {
         SequenceCameraEditingContracts();
         if (argc == 2 && std::string(argv[1]) == "--sequence-camera")

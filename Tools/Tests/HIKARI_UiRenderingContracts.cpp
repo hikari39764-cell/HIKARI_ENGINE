@@ -11,7 +11,7 @@
 #include "RenderCore/Text/HIKARI_SdfTextLayout.h"
 #include "Render3D/Ui/HIKARI_GameUiTextLayout.h"
 #include "HIKARI/Project/RuntimeFeature.h"
-#include "Runtime/Assets/HIKARI_BuiltInAssetImporters.h"
+#include "Runtime/Assets/HIKARI_BuiltInAssetProviders.h"
 #include "Runtime/SceneSession/HIKARI_BuiltInRuntimeFeatures.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
 #include "Scene/HIKARI_ComponentRegistry.h"
@@ -348,7 +348,7 @@ std::string ResolveTestFont() {
 }
 } // namespace
 int main(int, char** argv) {
-    HIKARI::RUNTIME::InstallBuiltInAssetImporterProviders();
+    HIKARI::RUNTIME::InstallBuiltInAssetProviders();
     const std::string font = ResolveTestFont();
     if (font.empty())
         return 77;

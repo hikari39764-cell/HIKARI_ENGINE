@@ -8,8 +8,7 @@
 
 #include "Gameplay/Dialogue/HIKARI_DialogueAssetStore.h"
 #include "Input/Runtime/HIKARI_InputService.h"
-#include "Runtime/Services/HIKARI_ActionTimeDilationService.h"
-#include "Runtime/Services/HIKARI_RuntimeServices.h"
+#include "Scene/Time/HIKARI_ActionTimeDilationService.h"
 #include "HIKARI/Project/FrameContext.h"
 #include "Core/HIKARI_Logger.h"
 #include "Scene/HIKARI_World.h"
@@ -38,6 +37,12 @@ uint64_t PresentationSource(RuntimeObjectHandle trigger, uint64_t salt) noexcept
     return (trigger.ToValue() ^ salt) | 1u;
 }
 
+// 入力サービスが無いときは、何も押されていない状態として読む。
+const INPUT::InputSnapshot& SnapshotOrEmpty(const INPUT::InputService* input) {
+    static const INPUT::InputSnapshot empty{};
+    return input != nullptr ? input->GetSnapshot() : empty;
+}
+
 } // namespace
 
 bool DialogueSessionService::Start(World& world, const AssetGuid& assetGuid, std::string locale,
@@ -60,6 +65,12 @@ bool DialogueSessionService::Start(World& world, const AssetGuid& assetGuid, std
         CORE::LogMessage(CORE::LogLevel::Warn, "Dialogue", error, assetGuid.value);
         return false;
     }
+    input_ = world.Services().Find<INPUT::InputService>();
+    timeDilation_ = world.Services().Find<SERVICES::ActionTimeDilationService>();
+    if (input_ == nullptr) {
+        ReleaseOwnership(&world);
+        return false;
+    }
 
     asset_ = std::move(asset);
     style_ = std::move(style);
@@ -78,13 +89,13 @@ bool DialogueSessionService::Start(World& world, const AssetGuid& assetGuid, std
     inputArmed_ = false;
     active_ = true;
 
-    INPUT::InputService& input = SERVICES::GetInputService();
-    if (!input.Contexts().IsActive(kDialogueContext)) {
-        pushedInputContext_ = input.Contexts().Push(std::string(kDialogueContext));
+    if (!input_->Contexts().IsActive(kDialogueContext)) {
+        pushedInputContext_ = input_->Contexts().Push(std::string(kDialogueContext));
     }
     if (pauseWorld) {
-        timeDilationToken_ = SERVICES::GetActionTimeDilationService().Request(&world, kDialogueTimeSource,
-                                                                              kDialogueTimePriority, 0.0f, 0.0f);
+        timeDilationToken_ = timeDilation_ != nullptr ? timeDilation_->Request(&world, kDialogueTimeSource,
+                                                                               kDialogueTimePriority, 0.0f, 0.0f)
+                                                      : 0u;
         if (timeDilationToken_ == 0u) {
             ReleaseOwnership(&world);
             asset_.reset();
@@ -325,7 +336,7 @@ void DialogueSessionService::Update(World& world, const FrameContext& frame) {
     nodeElapsed_ += dt;
     UpdatePortraits(dt);
 
-    const INPUT::InputSnapshot& snapshot = SERVICES::GetInputService().GetSnapshot();
+    const INPUT::InputSnapshot& snapshot = SnapshotOrEmpty(input_);
     const bool anyDown = snapshot.IsDown(kAdvanceAction) || snapshot.IsDown(kUpAction) ||
                          snapshot.IsDown(kDownAction) || snapshot.IsDown(kCancelAction);
     if (!inputArmed_) {
@@ -397,8 +408,7 @@ void DialogueSessionService::SubmitPresentation(World& world, const FrameContext
     state.selectedChoice = selectedChoice_;
     state.sessionElapsed = sessionElapsed_;
     state.revealAmount = CurrentRevealAmount();
-    state.useGamepadAdvancePrompt =
-        SERVICES::GetInputService().GetSnapshot().GetLastActiveDevice() == INPUT::InputDeviceKind::Gamepad;
+    state.useGamepadAdvancePrompt = SnapshotOrEmpty(input_).GetLastActiveDevice() == INPUT::InputDeviceKind::Gamepad;
     state.leftPortrait =
         DialoguePortraitPresentationState{leftPortrait_.speakerId, leftPortrait_.presence, leftPortrait_.focus};
     state.rightPortrait =
@@ -406,18 +416,21 @@ void DialogueSessionService::SubmitPresentation(World& world, const FrameContext
     (void)SubmitDialoguePresentation(*ui, state);
 }
 void DialogueSessionService::ReleaseOwnership(World* world) noexcept {
+    // 令牌と入力コンテキストは Start が取ったサービスの上にしか無いので、持っている間はポインタも空でない。
     if (timeDilationToken_ != 0u) {
         if (world != nullptr) {
-            (void)SERVICES::GetActionTimeDilationService().Release(world, timeDilationToken_);
+            (void)timeDilation_->Release(world, timeDilationToken_);
         } else {
-            (void)SERVICES::GetActionTimeDilationService().Release(timeDilationToken_);
+            (void)timeDilation_->Release(timeDilationToken_);
         }
         timeDilationToken_ = 0u;
     }
     if (pushedInputContext_) {
-        (void)SERVICES::GetInputService().Contexts().Pop(kDialogueContext);
+        (void)input_->Contexts().Pop(kDialogueContext);
         pushedInputContext_ = false;
     }
+    input_ = nullptr;
+    timeDilation_ = nullptr;
 }
 
 void DialogueSessionService::Stop(World& world, std::string reason) {

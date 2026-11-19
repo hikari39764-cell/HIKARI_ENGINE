@@ -16,6 +16,12 @@
 namespace HIKARI {
 struct FrameContext;
 class World;
+namespace INPUT {
+class InputService;
+}
+namespace SERVICES {
+class ActionTimeDilationService;
+}
 } // namespace HIKARI
 
 namespace HIKARI::DIALOGUE {
@@ -139,6 +145,9 @@ private:
     std::string currentNodeId_{};
     RuntimeObjectHandle trigger_{};
     RuntimeObjectHandle interactor_{};
+    // 世界のサービス表から Start で取り、ReleaseOwnership まで持つ（Start 失敗や終了後は空）。
+    INPUT::InputService* input_ = nullptr;
+    SERVICES::ActionTimeDilationService* timeDilation_ = nullptr;
     uint64_t timeDilationToken_ = 0u;
     float sessionElapsed_ = 0.0f;
     float nodeElapsed_ = 0.0f;

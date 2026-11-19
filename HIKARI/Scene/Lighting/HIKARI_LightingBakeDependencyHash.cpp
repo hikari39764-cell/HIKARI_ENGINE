@@ -12,7 +12,7 @@
 #include <json.hpp>
 
 #include "Assets/HIKARI_AssetDatabase.h"
-#include "Assets/HIKARI_AssetUsageAnalyzer.h"
+#include "Scene/Assets/HIKARI_AssetUsageAnalyzer.h"
 #include "RenderContracts/Lighting/HIKARI_LightingBakeManifest.h"
 #include "RenderContracts/Lighting/HIKARI_LightingBakePolicy.h"
 #include "Core/Serialization/Json/HIKARI_JsonMath.h"

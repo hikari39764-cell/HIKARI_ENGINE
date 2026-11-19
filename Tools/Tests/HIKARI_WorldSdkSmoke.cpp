@@ -33,7 +33,7 @@
 #include "HIKARI/Project/PropertyFields.h"
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
-#include "Assets/HIKARI_AssetUsageAnalyzer.h"
+#include "Scene/Assets/HIKARI_AssetUsageAnalyzer.h"
 #include "Assets/Cooking/HIKARI_CookedContentManifest.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "Scene/Prefab/HIKARI_PrefabAssetStore.h"
@@ -45,7 +45,7 @@
 #include "Assets/Sprite/HIKARI_SpriteMaterialStore.h"
 #include "RenderContracts/Shader/HIKARI_ProjectSpriteShaderContract.h"
 #include "Core/Text/HIKARI_UtfPath.h"
-#include "Runtime/Assets/HIKARI_BuiltInAssetImporters.h"
+#include "Runtime/Assets/HIKARI_BuiltInAssetProviders.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Render3D/Core/HIKARI_Material.h"
 #include "Assets/Models/HIKARI_ModelManager.h"
@@ -1143,7 +1143,7 @@ void VerifyPropertyFieldChoice() {
 }
 
 int main() {
-    HIKARI::RUNTIME::InstallBuiltInAssetImporterProviders();
+    HIKARI::RUNTIME::InstallBuiltInAssetProviders();
     // 保護だけなら従来の後貼り、時系列解決の保持を加えると保護の印を残したまま後貼りだけを外す。
     {
         using Flag = HIKARI::GameProjectSceneCaptureMaterialBindingFlag;

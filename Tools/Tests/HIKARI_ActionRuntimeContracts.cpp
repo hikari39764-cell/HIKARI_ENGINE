@@ -19,7 +19,7 @@
 #include "Render3D/Core/HIKARI_Camera3D.h"
 #include "Render3D/Shadow/HIKARI_ShadowCachePolicy.h"
 #include "Render3D/Shadow/HIKARI_ShadowMapRenderer.h"
-#include "Runtime/Services/HIKARI_ActionTimeDilationService.h"
+#include "Scene/Time/HIKARI_ActionTimeDilationService.h"
 #include "Scene/Camera/HIKARI_CameraRigService.h"
 #include "Animation/Components/HIKARI_AnimatorComponent.h"
 

@@ -6,7 +6,7 @@
 #include "Platform/HIKARI_Win32Window.h"
 #include "Runtime/HIKARI_GamePresentationController.h"
 #include "Runtime/HIKARI_RuntimeHost.h"
-#include "Runtime/Services/HIKARI_ActionTimeDilationService.h"
+#include "Scene/Time/HIKARI_ActionTimeDilationService.h"
 #include "Runtime/Services/HIKARI_GameProjectSaveStorageService.h"
 #include "Render3D/Settings/HIKARI_RenderQualitySettings.h"
 

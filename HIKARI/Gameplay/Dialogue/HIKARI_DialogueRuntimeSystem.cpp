@@ -6,7 +6,6 @@
 #include "Gameplay/Dialogue/HIKARI_DialogueSessionService.h"
 #include "Input/Runtime/HIKARI_InputService.h"
 #include "Physics/HIKARI_PhysicsTypes.h"
-#include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Gameplay/Dialogue/HIKARI_DialogueInteractorComponent.h"
 #include "Gameplay/Dialogue/HIKARI_DialogueTriggerComponent.h"
 #include "Scene/HIKARI_GameObject.h"
@@ -115,7 +114,10 @@ void DialogueRuntimeSystem::PreUpdate(World& world, const FrameContext& frame) {
             return;
         }
     }
-    const INPUT::InputSnapshot& input = SERVICES::GetInputService().GetSnapshot();
+    const INPUT::InputService* inputService = world.Services().Find<INPUT::InputService>();
+    if (inputService == nullptr)
+        return;
+    const INPUT::InputSnapshot& input = inputService->GetSnapshot();
     for (Candidate& candidate : candidates_) {
         GameObject* object = world.FindObject(candidate.trigger);
         const DialogueTriggerComponent* trigger =

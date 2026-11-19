@@ -21,11 +21,12 @@
 #include "Assets/HIKARI_AssetImportState.h"
 #include "Editor/Assets/HIKARI_AssetImportSettingsService.h"
 #include "Assets/HIKARI_AssetRegistryBuilder.h"
-#include "Assets/HIKARI_AssetUsageAnalyzer.h"
+#include "Scene/Assets/HIKARI_AssetUsageAnalyzer.h"
 #include "Assets/Material/Authoring/HIKARI_MaterialTemplateFactory.h"
 #include "Assets/Material/HIKARI_MaterialBuiltInAssets.h"
 #include "Core/Content/HIKARI_EngineContentContext.h"
 #include "Editor/Export/Cooking/HIKARI_AssetCooker.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueProjectStyle.h"
 #include "RenderContracts/Texture/HIKARI_HtexFormat.h"
 #include "Assets/Post/HIKARI_PostAssetStore.h"
 #include "Assets/Sprite/HIKARI_SpriteAssetStore.h"
@@ -43,7 +44,7 @@
 #include <DirectXTex.h>
 #include "Internal/HIKARI_ContractAssert.h"
 #include "Assets/Material/Serialization/HIKARI_MaterialSourceJson.h"
-#include "Runtime/Assets/HIKARI_BuiltInAssetImporters.h"
+#include "Runtime/Assets/HIKARI_BuiltInAssetProviders.h"
 
 namespace {
 namespace fs = std::filesystem;
@@ -1003,6 +1004,27 @@ void CheckPainterlyEngineDependencies(const fs::path& root) {
                                   missing.role == "Test.Anything.layers[0].textureAssetGuid";
                        }));
 
+    // 項目全体の対話 UI スタイルの参照は登録済みの提供者が足し、場面範囲だけで、場面の中身より先に数える。
+    {
+        DIALOGUE::DialogueProjectStyle style = DIALOGUE::MakeDefaultDialogueProjectStyle();
+        style.theme.speakerTextStyle = AssetGuid{std::string(32, 'b')};
+        style.theme.bodyTextStyle = AssetGuid{std::string(32, 'c')};
+        style.theme.choiceTextStyle = AssetGuid{std::string(32, 'd')};
+        assert(DIALOGUE::SaveDialogueProjectStyle(project, style, &error));
+        const auto withStyle = AnalyzeAssetUsage(scene, database);
+        assert(withStyle.missingReferences.size() >= 3u);
+        const std::string styleIds[] = {style.theme.speakerTextStyle.value, style.theme.bodyTextStyle.value,
+                                        style.theme.choiceTextStyle.value};
+        for (size_t index = 0u; index < 3u; ++index) {
+            assert(withStyle.missingReferences[index].owner == "Dialogue UI" &&
+                   withStyle.missingReferences[index].role == "TextStyle" &&
+                   withStyle.missingReferences[index].assetId == styleIds[index]);
+        }
+        const auto objectsOnly = AnalyzeAssetUsage(scene, database, AssetUsageScope::ObjectComponents);
+        assert(std::none_of(objectsOnly.missingReferences.begin(), objectsOnly.missingReferences.end(),
+                            [](const AssetMissingReference& missing) { return missing.owner == "Dialogue UI"; }));
+    }
+
     // 中身を読めない資産は使用中のまま、理由つきで残す（削除保護・書き出し・焼き込みの依存ハッシュが判断に使う）。
     {
         std::ofstream broken(materialPath, std::ios::trunc);
@@ -1328,7 +1350,7 @@ void CheckModuleAssetTypes(const fs::path& root) {
 void CheckProjectPostContracts(const std::filesystem::path& testRoot);
 
 int main(int argc, char** argv) {
-    HIKARI::RUNTIME::InstallBuiltInAssetImporterProviders();
+    HIKARI::RUNTIME::InstallBuiltInAssetProviders();
     using namespace HIKARI;
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     assert(SUCCEEDED(com));

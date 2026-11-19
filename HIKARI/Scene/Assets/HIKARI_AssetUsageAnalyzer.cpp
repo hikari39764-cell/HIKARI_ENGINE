@@ -1,13 +1,15 @@
 #include "HIKARI_AssetUsageAnalyzer.h"
 
-#include "HIKARI_AssetDatabase.h"
+#include <algorithm>
+#include <vector>
+
+#include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetRegistryBuilder.h"
 #include "Core/Content/HIKARI_EngineContentContext.h"
 #include "Assets/Environment/HIKARI_EnvironmentAsset.h"
 #include "Assets/Post/HIKARI_PostAsset.h"
 #include "Assets/RenderStyle/HIKARI_RenderStyleAsset.h"
 #include "Assets/Text/HIKARI_TextStyleAsset.h"
-#include "Gameplay/Dialogue/HIKARI_DialogueProjectStyle.h"
 #include "RenderContracts/Material/HIKARI_MaterialAssetData.h"
 #include "Assets/Material/HIKARI_MaterialDependencies.h"
 #include "RenderContracts/Model/HIKARI_ModelMaterialBindingAsset.h"
@@ -18,8 +20,13 @@
 namespace HIKARI {
 
 namespace {
+std::vector<ProjectAssetUsageContributor>& ProjectContributors() {
+    static std::vector<ProjectAssetUsageContributor> contributors{};
+    return contributors;
+}
+
 // 参照された資産と、その中身から辿れる資産を summary に集める。
-class UsageCollector {
+class UsageCollector final : public AssetUsageSink {
 public:
     UsageCollector(const AssetDatabase& assetDatabase, AssetUsageSummary& summary)
         : assetDatabase_(assetDatabase), summary_(summary) {
@@ -27,7 +34,7 @@ public:
     }
 
     // 資産 ID を参照として数える。データベースにもエンジン内蔵のテクスチャにも無ければ欠落として残す。
-    void AddReference(const std::string& assetId, const std::string& owner, const std::string& role) {
+    void AddReference(const std::string& assetId, const std::string& owner, const std::string& role) override {
         if (assetId.empty()) {
             return;
         }
@@ -182,22 +189,22 @@ private:
 };
 } // namespace
 
+void AddProjectAssetUsageContributor(ProjectAssetUsageContributor contributor) {
+    std::vector<ProjectAssetUsageContributor>& contributors = ProjectContributors();
+    if (contributor == nullptr ||
+        std::find(contributors.begin(), contributors.end(), contributor) != contributors.end()) {
+        return;
+    }
+    contributors.push_back(contributor);
+}
+
 AssetUsageSummary AnalyzeAssetUsage(const SceneDocument& document, const AssetDatabase& assetDatabase,
                                     AssetUsageScope scope) {
     AssetUsageSummary summary{};
     UsageCollector usage(assetDatabase, summary);
     if (scope == AssetUsageScope::Scene) {
-        std::error_code styleError;
-        if (std::filesystem::is_regular_file(assetDatabase.GetProjectRoot() / DIALOGUE::kDialogueProjectStylePath,
-                                             styleError)) {
-            DIALOGUE::DialogueProjectStyle style;
-            if (DIALOGUE::LoadDialogueProjectStyle(assetDatabase.GetProjectRoot(), style)) {
-                for (const auto& guid :
-                     {style.theme.speakerTextStyle, style.theme.bodyTextStyle, style.theme.choiceTextStyle})
-                    usage.AddReference(guid.value, "Dialogue UI", "TextStyle");
-                for (const auto& speaker : style.speakers)
-                    usage.AddReference(speaker.portraitAssetGuid, "Dialogue UI", "Portrait");
-            }
+        for (const ProjectAssetUsageContributor contributor : ProjectContributors()) {
+            contributor(assetDatabase, usage);
         }
 
         // エンジン内蔵の環境と天気はエンジンの内容として出力されるので、プロジェクト資産だけを数える。
