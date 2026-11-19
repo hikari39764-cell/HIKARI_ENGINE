@@ -20,13 +20,13 @@ include_guard(GLOBAL)
 #   hikari_runtime_render3d and hikari_runtime_render3d_features: HIKARI/Render3D and HIKARI/Vfx keep their own
 #   Public and Private, both libraries see both Private directories, and every other target sees the two Public
 #   directories through the INTERFACE target hikari_render3d_public. They do not see the shared HIKARI include root.
+# - Assets is a moved module (hikari_assets). Authoring (inspector interfaces, headers only) is the INTERFACE target
+#   hikari_authoring, laid out as HIKARI/Authoring/Public/Authoring; only Assets links it, privately.
 # - The other groups in HIKARI_RUNTIME_MODULE_SPECS: modules not moved yet. They share the old include roots and
 #   link every moved module to see its Public.
 
 set(
     HIKARI_RUNTIME_MODULE_SPECS
-    "hikari_runtime_assets|HIKARI_RUNTIME_ASSET_SOURCES"
-    "hikari_runtime_asset_pipeline|HIKARI_RUNTIME_ASSET_PIPELINE_SOURCES"
     "hikari_runtime_game_project_sdk|HIKARI_RUNTIME_GAME_PROJECT_SDK_SOURCES"
     "hikari_runtime_navigation|HIKARI_RUNTIME_NAVIGATION_SOURCES"
     "hikari_runtime_animation|HIKARI_RUNTIME_ANIMATION_SOURCES"
@@ -80,11 +80,6 @@ foreach(runtime_source IN LISTS HIKARI_RUNTIME_SOURCES)
             APPEND
             HIKARI_RUNTIME_GAME_PROJECT_SDK_SOURCES
             "${runtime_source}")
-    elseif(runtime_relative_path MATCHES "^HIKARI/Assets/(Importers|Cooking|Geometry|Lighting)/")
-        # Source conversion, validation and packaging; records/readers remain asset-owned.
-        list(APPEND HIKARI_RUNTIME_ASSET_PIPELINE_SOURCES "${runtime_source}")
-    elseif(runtime_relative_path MATCHES "^HIKARI/Assets/")
-        list(APPEND HIKARI_RUNTIME_ASSET_SOURCES "${runtime_source}")
     elseif(runtime_relative_path MATCHES "^HIKARI/Scene/Navigation/")
         list(APPEND HIKARI_RUNTIME_NAVIGATION_SOURCES "${runtime_source}")
     elseif(runtime_relative_path MATCHES "^HIKARI/Animation/")
@@ -158,12 +153,14 @@ function(hikari_module_key name output_variable)
     set("${output_variable}" "${module_key}" PARENT_SCOPE)
 endfunction()
 
-# hikari_add_module(<name> [DEPENDS <lower module>...])
+# hikari_add_module(<name> [DEPENDS <lower module>...] [LINKS <target>...] [PRIVATE_LINKS <target>...])
 # PUBLIC include directories are the module's Public and the SDK headers (the stable contract below every
 # module); Private is a PRIVATE include directory. DEPENDS modules and their Public pass down through
-# target_link_libraries. Third-party and system libraries are linked by the caller.
+# target_link_libraries. LINKS (PUBLIC) and PRIVATE_LINKS name targets that hikari_add_module did not create, such as
+# the INTERFACE targets hikari_render3d_public and hikari_authoring. Third-party and system libraries are linked by
+# the caller.
 function(hikari_add_module name)
-    cmake_parse_arguments(PARSE_ARGV 1 module "" "" "DEPENDS")
+    cmake_parse_arguments(PARSE_ARGV 1 module "" "" "DEPENDS;LINKS;PRIVATE_LINKS")
     hikari_module_key("${name}" module_key)
     if(NOT HIKARI_MODULE_SOURCES_${module_key})
         message(
@@ -190,6 +187,22 @@ function(hikari_add_module name)
         endif()
         target_link_libraries("${target_name}" PUBLIC "hikari_${dependency_key}")
     endforeach()
+    foreach(link_target IN LISTS module_LINKS)
+        if(NOT TARGET "${link_target}")
+            message(
+                FATAL_ERROR
+                "Module '${name}' links '${link_target}', which is not defined before it.")
+        endif()
+        target_link_libraries("${target_name}" PUBLIC "${link_target}")
+    endforeach()
+    foreach(link_target IN LISTS module_PRIVATE_LINKS)
+        if(NOT TARGET "${link_target}")
+            message(
+                FATAL_ERROR
+                "Module '${name}' links '${link_target}', which is not defined before it.")
+        endif()
+        target_link_libraries("${target_name}" PRIVATE "${link_target}")
+    endforeach()
     hikari_configure_engine_target("${target_name}")
     set_target_properties(
         "${target_name}"
@@ -202,14 +215,15 @@ function(hikari_add_module name)
     set_property(GLOBAL APPEND PROPERTY HIKARI_MODULE_TARGETS "${target_name}")
 endfunction()
 
-# hikari_add_runtime_module(<target> <source variable> [RENDER3D_LAYOUT])
+# hikari_add_runtime_module(<target> <source variable> [RENDER3D_LAYOUT] [MODULES <moved module target>...])
 # RENDER3D_LAYOUT: the sources are Render3D / Vfx (Public/Private layout); the target sees the Private of both and
 # the Public headers of the moved modules, not the shared HIKARI include root.
+# MODULES: the moved modules the target links; every moved module defined so far when omitted.
 function(
     hikari_add_runtime_module
     target_name
     source_variable)
-    cmake_parse_arguments(PARSE_ARGV 2 module "RENDER3D_LAYOUT" "" "")
+    cmake_parse_arguments(PARSE_ARGV 2 module "RENDER3D_LAYOUT" "" "MODULES")
     add_library("${target_name}" STATIC)
     target_sources(
         "${target_name}"
@@ -230,7 +244,10 @@ function(
                 "${HIKARI_SOURCE_ROOT}/include"
                 "${HIKARI_SOURCE_ROOT}/HIKARI")
     endif()
-    get_property(moved_modules GLOBAL PROPERTY HIKARI_MODULE_TARGETS)
+    set(moved_modules ${module_MODULES})
+    if(NOT module_MODULES)
+        get_property(moved_modules GLOBAL PROPERTY HIKARI_MODULE_TARGETS)
+    endif()
     target_link_libraries(
         "${target_name}"
         PRIVATE
@@ -278,6 +295,26 @@ function(hikari_define_runtime_modules output_variable)
             hikari_rendercore
             hikari_render2d)
     set_property(GLOBAL APPEND PROPERTY HIKARI_MODULE_TARGETS hikari_render3d_public)
+    # The modules at or below Render3D: the two Render3D libraries link only these, so they cannot see Assets.
+    get_property(render3d_modules GLOBAL PROPERTY HIKARI_MODULE_TARGETS)
+    # Authoring (inspector interfaces) is headers only, so it is an INTERFACE target, not a module with sources.
+    add_library(hikari_authoring INTERFACE)
+    target_include_directories(
+        hikari_authoring
+        INTERFACE
+            "${HIKARI_SOURCE_ROOT}/HIKARI/Authoring/Public")
+    target_link_libraries(
+        hikari_authoring
+        INTERFACE
+            hikari_core
+            hikari_rendercontracts)
+    set_property(GLOBAL APPEND PROPERTY HIKARI_MODULE_TARGETS hikari_authoring)
+    # Assets includes Render3D and Vfx headers (hikari_render3d_public) and, in three .cpp files, Authoring.
+    hikari_add_module(
+        assets
+        DEPENDS core project gfx render_contracts
+        LINKS hikari_render3d_public
+        PRIVATE_LINKS hikari_authoring)
     foreach(module_key IN LISTS HIKARI_MODULE_KEYS)
         if(NOT TARGET "hikari_${module_key}")
             message(
@@ -294,7 +331,7 @@ function(hikari_define_runtime_modules output_variable)
         list(GET module_parts 1 module_sources)
         set(module_options)
         if(module_target MATCHES "^hikari_runtime_render3d")
-            set(module_options RENDER3D_LAYOUT)
+            set(module_options RENDER3D_LAYOUT MODULES ${render3d_modules})
         endif()
         hikari_add_runtime_module(
             "${module_target}"

@@ -48,8 +48,8 @@ bld/
 !HIKARI/Scene/Debug/**
 
 # OBJ model-loader source code lives in a semantic Obj directory.
-!HIKARI/Assets/Models/Loading/Obj/
-!HIKARI/Assets/Models/Loading/Obj/**
+!HIKARI/Assets/Private/Assets/Models/Loading/Obj/
+!HIKARI/Assets/Private/Assets/Models/Loading/Obj/**
 
 # IDE / Editor config (local only)
 .vscode/settings.json

@@ -151,13 +151,20 @@ target_link_libraries(
     hikari_render2d
     PUBLIC
         HIKARI::Spine)
+# Assets の .cpp が使うサードパーティ（モジュールの Public ヘッダーには出ない）。
+target_link_libraries(
+    hikari_assets
+    PRIVATE
+        HIKARI::Meshoptimizer
+        HIKARI::DirectXTex
+        HIKARI::CoACD)
 target_link_libraries(
     hikari_runtime_navigation
     PRIVATE
         HIKARI::RecastNavigation)
 if(HIKARI_WITH_EDITOR_BUILD)
     target_link_libraries(
-        hikari_runtime_asset_pipeline
+        hikari_assets
         PRIVATE
             HIKARI::Xatlas)
     target_link_libraries(
@@ -305,11 +312,13 @@ if(HIKARI_WITH_EDITOR_BUILD)
     target_link_libraries(HIKARI_Editor PUBLIC
         HIKARI::Runtime HIKARI::ImGui HIKARI::ImGuizmo HIKARI::Assimp HIKARI::WinPix
         PRIVATE Bcrypt)
-    # 編集専用の Render3D ビュー（Render3D/Views の EditorInteractive*、Core/MeshRenderer/Editor）はこのライブラリでコンパイルするため、
-    # Render3D のモジュール内部ヘッダーを見る。Runtime 側のターゲットには編集専用コードを入れない。
+    # 編集専用の Render3D ビュー（Render3D/Views の EditorInteractive*、Core/MeshRenderer/Editor）と、Assets の
+    # モデルローダー（Assimp / glTF / Obj）・FarModelBake / FarModelCard はこのライブラリでコンパイルするため、
+    # それぞれのモジュール内部ヘッダーを見る（暫定の例外）。Runtime 側のターゲットには編集専用コードを入れない。
     target_include_directories(HIKARI_Editor PRIVATE
         "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private"
-        "${HIKARI_SOURCE_ROOT}/HIKARI/Vfx/Private")
+        "${HIKARI_SOURCE_ROOT}/HIKARI/Vfx/Private"
+        "${HIKARI_SOURCE_ROOT}/HIKARI/Assets/Private")
     hikari_configure_engine_target(HIKARI_Editor)
     # 編集 UI はゲームの毎フレーム経路ではないため、全体最適化の中間物と再リンク時間を持たない。
     set_target_properties(HIKARI_Editor PROPERTIES HIKARI_WHOLE_PROGRAM_OPTIMIZATION OFF)
