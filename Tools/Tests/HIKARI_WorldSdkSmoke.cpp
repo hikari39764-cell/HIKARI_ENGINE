@@ -36,7 +36,7 @@
 #include "Assets/HIKARI_AssetUsageAnalyzer.h"
 #include "Assets/Cooking/HIKARI_CookedContentManifest.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
-#include "Assets/Prefab/HIKARI_PrefabAssetStore.h"
+#include "Scene/Prefab/HIKARI_PrefabAssetStore.h"
 #include "Assets/RenderStyle/HIKARI_RenderStyleAssetStore.h"
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
 #include "Assets/Sprite/HIKARI_SpriteAssetStore.h"

@@ -13,7 +13,7 @@
 #include "Assets/Collision/HIKARI_ModelCollisionArtifact.h"
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetImportInputs.h"
-#include "Assets/Geometry/HIKARI_ClusteredGeometryCooker.h"
+#include "Assets/Geometry/Cooking/HIKARI_ClusteredGeometryCooker.h"
 #include "Assets/Geometry/HIKARI_ClusteredGeometryValidator.h"
 #include "RenderContracts/Geometry/HIKARI_HcmeshFormat.h"
 #include "Assets/Formats/HIKARI_HmodelFormat.h"

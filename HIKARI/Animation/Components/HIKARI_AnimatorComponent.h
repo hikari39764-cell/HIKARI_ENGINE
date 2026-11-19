@@ -3,7 +3,7 @@
 #include <string>
 #include <string_view>
 
-#include "Animation/Runtime/HIKARI_AnimationClipSampler.h"
+#include "Scene/Animation/HIKARI_AnimationClipSampler.h"
 #include "Core/Serialization/Json/HIKARI_JsonFields.h"
 #include "Scene/Components/HIKARI_IComponent.h"
 

@@ -9,7 +9,7 @@
 #include <utility>
 
 #include "RenderContracts/Lighting/HIKARI_LightingBakeManifest.h"
-#include "Assets/Lighting/HIKARI_LightingBakeDependencyHash.h"
+#include "Scene/Lighting/HIKARI_LightingBakeDependencyHash.h"
 #include "Core/HIKARI_Logger.h"
 #include "Gfx/HIKARI_GfxContext.h"
 #include "Scene/Lighting/HIKARI_LightingAuthoringModel.h"

@@ -13,7 +13,7 @@
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetRegistryBuilder.h"
 #include "Assets/HIKARI_AssetUsageAnalyzer.h"
-#include "Assets/Cooking/HIKARI_AssetCooker.h"
+#include "Editor/Export/Cooking/HIKARI_AssetCooker.h"
 #include "Assets/Post/HIKARI_PostAssetStore.h"
 #include "Assets/RenderStyle/HIKARI_RenderStyleAsset.h"
 #include "RenderContracts/Shader/HIKARI_PostEffectShaderContract.h"

@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <utility>
 
-#include "Runtime/Binding/HIKARI_RuntimeBindingCatalogJson.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingCatalogJson.h"
 
 namespace HIKARI::EDITOR {
 namespace {

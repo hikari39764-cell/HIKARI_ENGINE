@@ -9,7 +9,7 @@
 #include "HIKARI/Project/GameProjectEditorModuleApi.h"
 #include "HIKARI/Project/GameProjectModuleApi.h"
 
-#include "Assets/Cooking/HIKARI_AssetCooker.h"
+#include "Editor/Export/Cooking/HIKARI_AssetCooker.h"
 #include "Core/IO/HIKARI_PathNormalization.h"
 #include "Core/Text/HIKARI_AsciiCase.h"
 #include "Core/Text/HIKARI_UtfPath.h"

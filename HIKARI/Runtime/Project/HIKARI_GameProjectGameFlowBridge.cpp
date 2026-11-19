@@ -14,7 +14,7 @@
 #include "Core/HIKARI_Logger.h"
 #include "Gameplay/Dialogue/HIKARI_DialogueSessionService.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
-#include "Runtime/Project/Internal/HIKARI_GameProjectSessionRuntimeExtension.h"
+#include "Runtime/Project/HIKARI_GameProjectSessionRuntimeExtension.h"
 #include "Runtime/Services/HIKARI_GameProjectSaveStorageService.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Scene/HIKARI_RuntimeSceneContext.h"

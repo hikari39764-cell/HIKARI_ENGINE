@@ -4,7 +4,7 @@
 #include <string_view>
 #include <vector>
 
-#include "Runtime/Binding/HIKARI_RuntimeBindingTypes.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingTypes.h"
 
 namespace HIKARI::BINDING {
 

@@ -1,7 +1,7 @@
 #include "HIKARI_LightingBakeService.h"
 
 #include "Assets/HIKARI_AssetDatabase.h"
-#include "Assets/Lighting/HIKARI_LightingBakeDependencyHash.h"
+#include "Scene/Lighting/HIKARI_LightingBakeDependencyHash.h"
 #include "Core/IO/HIKARI_PathNormalization.h"
 #include "Core/HIKARI_Logger.h"
 #include "Core/Text/HIKARI_AsciiCase.h"

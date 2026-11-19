@@ -7,7 +7,7 @@
 
 #include "Editor/Widgets/HIKARI_TypedValueEditor.h"
 
-#include "Runtime/Binding/HIKARI_RuntimeBindingCatalog.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingCatalog.h"
 
 namespace HIKARI::EDITOR {
 

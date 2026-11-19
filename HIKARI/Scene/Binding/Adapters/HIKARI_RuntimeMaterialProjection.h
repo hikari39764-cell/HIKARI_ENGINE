@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <memory>
 
-#include "Runtime/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 
 namespace HIKARI::RENDER3D::MATERIAL {
 struct MaterialExternalValueSnapshot;

@@ -2,7 +2,7 @@
 
 #include <vector>
 
-#include "Assets/Geometry/HIKARI_ClusteredGeometryCooker.h"
+#include "Assets/Geometry/Cooking/HIKARI_ClusteredGeometryCooker.h"
 
 namespace HIKARI::ASSETS::GEOMETRY::COOKING {
 

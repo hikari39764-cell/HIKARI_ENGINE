@@ -1,4 +1,4 @@
-#include "Assets/Prefab/HIKARI_PrefabAssetStore.h"
+#include "Scene/Prefab/HIKARI_PrefabAssetStore.h"
 
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
 #include "Core/Text/HIKARI_UtfPath.h"

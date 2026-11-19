@@ -34,7 +34,7 @@
 #include "Render3D/Upscaling/HIKARI_StreamlineRuntime.h"
 #include "Runtime/Host/HIKARI_HostBootstrapConfig.h"
 #include "Runtime/Host/HIKARI_IEditorUiServices.h"
-#include "Runtime/Project/Internal/HIKARI_GameProjectCameraLensConversion.h"
+#include "Runtime/Project/HIKARI_GameProjectCameraLensConversion.h"
 #include "Vfx/Post/HIKARI_PostSystem.h"
 
 namespace HIKARI {

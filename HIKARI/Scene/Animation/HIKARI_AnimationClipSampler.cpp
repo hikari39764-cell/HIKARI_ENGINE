@@ -1,4 +1,4 @@
-#include "Animation/Runtime/HIKARI_AnimationClipSampler.h"
+#include "Scene/Animation/HIKARI_AnimationClipSampler.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,7 +6,7 @@
 
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "Core/Math/HIKARI_MathValidation.h"
-#include "Animation/Runtime/HIKARI_AnimationPoseEvaluation.h"
+#include "Scene/Animation/HIKARI_AnimationPoseEvaluation.h"
 
 namespace HIKARI::ANIMATION {
 namespace {

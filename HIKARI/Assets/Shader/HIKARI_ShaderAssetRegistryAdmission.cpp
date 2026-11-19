@@ -1,4 +1,4 @@
-#include "Assets/Shader/Internal/HIKARI_ShaderAssetRegistryAdmission.h"
+#include "Assets/Shader/HIKARI_ShaderAssetRegistryAdmission.h"
 
 #include <filesystem>
 #include <memory>
@@ -11,7 +11,7 @@
 #include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
 #include "RenderContracts/Asset/HIKARI_AssetTypes.h"
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
-#include "Assets/Shader/Internal/HIKARI_ShaderArtifactValidation.h"
+#include "Assets/Shader/HIKARI_ShaderArtifactValidation.h"
 #include "Core/HIKARI_Logger.h"
 #include "Core/Text/HIKARI_AsciiCase.h"
 

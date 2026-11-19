@@ -9,7 +9,7 @@
 #include "Runtime/Presentation/HIKARI_FramePresentationService.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectActionValidation.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
-#include "Runtime/Project/Internal/HIKARI_GameProjectCameraLensConversion.h"
+#include "Runtime/Project/HIKARI_GameProjectCameraLensConversion.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectWorldBridgeInternal.h"
 #include "Scene/Camera/HIKARI_CameraRigService.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"

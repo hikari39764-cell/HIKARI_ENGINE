@@ -26,7 +26,7 @@
 #include "Assets/Vfx/HIKARI_VfxProgram.h"
 #include "RenderContracts/Model/HIKARI_ModelMaterialBindingAsset.h"
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
-#include "Assets/Shader/Internal/HIKARI_ShaderAssetRegistryAdmission.h"
+#include "Assets/Shader/HIKARI_ShaderAssetRegistryAdmission.h"
 #include "Assets/Sprite/HIKARI_SpriteAssetSerialization.h"
 #include "Assets/Sprite/HIKARI_SpriteMaterialSerialization.h"
 #include "Core/Content/HIKARI_EngineContentContext.h"

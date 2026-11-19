@@ -5,7 +5,7 @@
 #include <string_view>
 
 #include "Authoring/HIKARI_ComponentAuthoringTypes.h"
-#include "Runtime/Binding/HIKARI_RuntimeBindingCatalog.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingCatalog.h"
 
 namespace HIKARI::EDITOR {
 

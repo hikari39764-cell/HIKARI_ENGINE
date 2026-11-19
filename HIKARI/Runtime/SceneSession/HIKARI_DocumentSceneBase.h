@@ -18,7 +18,7 @@
 #include "Render3D/Debug/HIKARI_DebugCameraController3D.h"
 #include "Render3D/Lighting/HIKARI_SceneEnvironment.h"
 #include "Render3D/Lighting/HIKARI_SkyManager.h"
-#include "Runtime/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Scene/Debug/HIKARI_ComponentGizmoRenderer.h"
 #include "Scene/Debug/HIKARI_ViewportDebugState.h"
 #include "Scene/Environment/HIKARI_EnvironmentRuntime.h"

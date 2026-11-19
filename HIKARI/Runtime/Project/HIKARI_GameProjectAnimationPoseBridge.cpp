@@ -9,9 +9,9 @@
 #include "Animation/Components/HIKARI_AnimatorComponent.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include "Animation/Runtime/HIKARI_AnimationNodeOverrideService.h"
-#include "Animation/Runtime/HIKARI_AnimationPoseService.h"
+#include "Scene/Animation/HIKARI_AnimationPoseService.h"
 #include "Animation/Runtime/HIKARI_AnimationRootMotionService.h"
-#include "Animation/Runtime/HIKARI_AnimationSocketService.h"
+#include "Scene/Animation/HIKARI_AnimationSocketService.h"
 #include "Scene/HIKARI_PresentationTransformService.h"
 #include <algorithm>
 #include <array>

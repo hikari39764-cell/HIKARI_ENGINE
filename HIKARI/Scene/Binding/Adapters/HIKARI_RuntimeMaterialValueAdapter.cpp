@@ -1,4 +1,4 @@
-#include "Runtime/Binding/Adapters/HIKARI_RuntimeMaterialValueAdapter.h"
+#include "Scene/Binding/Adapters/HIKARI_RuntimeMaterialValueAdapter.h"
 
 namespace HIKARI::BINDING::MATERIAL_ADAPTER {
 

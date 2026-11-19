@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include "Runtime/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectWorldBridgeInternal.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectBindingConversion.h"

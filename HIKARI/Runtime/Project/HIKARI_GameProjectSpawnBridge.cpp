@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
-#include "Runtime/Project/Internal/HIKARI_GameProjectTransformBridgeInternal.h"
+#include "Scene/HIKARI_ProjectTransformConversion.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectWorldBridgeInternal.h"
 #include "Scene/HIKARI_World.h"
 

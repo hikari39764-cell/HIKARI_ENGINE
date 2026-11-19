@@ -5,7 +5,7 @@
 
 #include "Assets/Vfx/HIKARI_VfxProgram.h"
 #include "Authoring/HIKARI_ComponentAuthoringTypes.h"
-#include "Runtime/Binding/HIKARI_RuntimeBindingTypes.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingTypes.h"
 #include "Scene/Components/Rendering/Vfx/HIKARI_VfxPlayerComponent.h"
 
 namespace HIKARI {

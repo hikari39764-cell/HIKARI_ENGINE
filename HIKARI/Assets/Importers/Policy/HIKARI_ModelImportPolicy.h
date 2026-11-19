@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-#include "Assets/Geometry/HIKARI_ClusteredGeometryCooker.h"
+#include "Assets/Geometry/Cooking/HIKARI_ClusteredGeometryCooker.h"
 #include "RenderContracts/Asset/HIKARI_AssetTypes.h"
 #include "Assets/Lighting/HIKARI_LightmapUvGeneration.h"
 

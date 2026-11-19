@@ -11,7 +11,7 @@
 
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
-#include "Runtime/Binding/HIKARI_RuntimeBindingCatalogJson.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingCatalogJson.h"
 #include "Core/HIKARI_Logger.h"
 #include "Core/Math/HIKARI_MathValidation.h"
 #include "Render3D/Core/HIKARI_MeshRenderer.h"
@@ -21,7 +21,7 @@
 #include "Physics/Backends/Jolt/HIKARI_JoltPhysicsBackend.h"
 #include "Project/HIKARI_ProjectSettings.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
-#include "Runtime/Project/Internal/HIKARI_GameProjectSessionRuntimeExtension.h"
+#include "Runtime/Project/HIKARI_GameProjectSessionRuntimeExtension.h"
 #include "Runtime/SceneSession/HIKARI_BuiltInRuntimeFeatures.h"
 #include "HIKARI/Project/RuntimeFeature.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureIds.h"

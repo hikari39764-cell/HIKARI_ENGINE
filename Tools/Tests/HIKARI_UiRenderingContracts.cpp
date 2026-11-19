@@ -1,5 +1,5 @@
 #include "Assets/HIKARI_AssetDatabase.h"
-#include "Assets/Cooking/HIKARI_AssetCooker.h"
+#include "Editor/Export/Cooking/HIKARI_AssetCooker.h"
 #include "Assets/Text/HIKARI_TextStyleAsset.h"
 #include "Core/Content/HIKARI_EngineContentContext.h"
 #include "HIKARI/Project/FrameContext.h"

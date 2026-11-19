@@ -1,7 +1,7 @@
 #pragma once
 
 #include "HIKARI/Project/ValueTypes.h"
-#include "Runtime/Binding/HIKARI_RuntimeBindingTypes.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingTypes.h"
 
 // SDK 値と実行時値の変換は Inspector と WorldView で共有する。
 namespace HIKARI::PROJECT::DETAIL {

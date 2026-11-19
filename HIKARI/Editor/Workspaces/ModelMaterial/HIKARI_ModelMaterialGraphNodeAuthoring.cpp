@@ -15,7 +15,7 @@
 #include "Editor/NodeGraph/HIKARI_NodeGraphCanvas.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphUi.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialNodeQuery.h"
-#include "Runtime/Binding/Adapters/HIKARI_RuntimeMaterialValueAdapter.h"
+#include "Scene/Binding/Adapters/HIKARI_RuntimeMaterialValueAdapter.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {

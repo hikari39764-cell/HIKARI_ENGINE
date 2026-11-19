@@ -1,4 +1,4 @@
-#include "Runtime/Binding/Adapters/HIKARI_RuntimeMaterialProjection.h"
+#include "Scene/Binding/Adapters/HIKARI_RuntimeMaterialProjection.h"
 
 #include <string>
 #include <unordered_set>
@@ -6,7 +6,7 @@
 #include "Core/HIKARI_Logger.h"
 #include "Render3D/Core/HIKARI_Material.h"
 #include "Render3D/Material/Program/HIKARI_MaterialParameterProjection.h"
-#include "Runtime/Binding/Adapters/HIKARI_RuntimeMaterialValueAdapter.h"
+#include "Scene/Binding/Adapters/HIKARI_RuntimeMaterialValueAdapter.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include "Scene/HIKARI_World.h"
 

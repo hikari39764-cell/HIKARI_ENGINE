@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "Runtime/Binding/HIKARI_RuntimeBindingCatalog.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingCatalog.h"
 #include "Scene/HIKARI_RuntimeObjectHandle.h"
 
 namespace HIKARI::BINDING {

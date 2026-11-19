@@ -20,7 +20,7 @@
 #include "RenderContracts/Material/HIKARI_MaterialAssetData.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "RenderContracts/Model/HIKARI_ModelMaterialSlot.h"
-#include "Assets/Prefab/HIKARI_PrefabAssetStore.h"
+#include "Scene/Prefab/HIKARI_PrefabAssetStore.h"
 #include "Assets/Models/MaterialBindings/HIKARI_ModelMaterialBindingResolver.h"
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"

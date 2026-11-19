@@ -1,4 +1,4 @@
-#include "Runtime/Binding/HIKARI_RuntimeBindingCatalogJson.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingCatalogJson.h"
 
 #include <json.hpp>
 

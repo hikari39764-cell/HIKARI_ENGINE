@@ -11,7 +11,7 @@
 
 #include "Assets/HIKARI_AssetArtifactManifest.h"
 #include "Render3D/Lighting/HIKARI_SceneEnvironment.h"
-#include "Scene/Environment/HIKARI_WeatherModel.h"
+#include "Assets/Environment/HIKARI_WeatherModel.h"
 
 // 環境の資産。環境プロファイル（.henvironment）は空・大気・天体・霧・露出などの設定、
 // 天気（.hweather）は雲量や降水などの天気の値を持つ。シーンはプロファイルを参照し、

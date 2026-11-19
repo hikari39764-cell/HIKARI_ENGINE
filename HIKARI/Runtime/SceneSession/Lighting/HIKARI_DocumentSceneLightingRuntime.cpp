@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <string>
 
-#include "Assets/Lighting/HIKARI_LightingBakeDependencyHash.h"
+#include "Scene/Lighting/HIKARI_LightingBakeDependencyHash.h"
 #include "Core/HIKARI_Logger.h"
 #include "RenderContracts/Lighting/HIKARI_LightingBakeManifest.h"
 #include "Render3D/Lighting/HIKARI_SkyRenderer.h"

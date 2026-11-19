@@ -6,10 +6,10 @@
 
 #include <algorithm>
 
-#include "Animation/Runtime/HIKARI_AnimationClipSampler.h"
+#include "Scene/Animation/HIKARI_AnimationClipSampler.h"
 #include "Animation/Runtime/HIKARI_AnimationNodeOverrideService.h"
-#include "Animation/Runtime/HIKARI_AnimationPoseEvaluation.h"
-#include "Animation/Runtime/HIKARI_AnimationPoseService.h"
+#include "Scene/Animation/HIKARI_AnimationPoseEvaluation.h"
+#include "Scene/Animation/HIKARI_AnimationPoseService.h"
 #include "Animation/Runtime/HIKARI_AnimationRootMotionService.h"
 #include "HIKARI/Project/FrameContext.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"

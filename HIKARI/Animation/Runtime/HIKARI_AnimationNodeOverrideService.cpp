@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "Animation/Runtime/HIKARI_AnimationPoseEvaluation.h"
+#include "Scene/Animation/HIKARI_AnimationPoseEvaluation.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "Core/Math/HIKARI_MathValidation.h"
 

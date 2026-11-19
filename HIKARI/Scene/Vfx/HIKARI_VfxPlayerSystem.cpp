@@ -5,7 +5,7 @@
 #include <unordered_set>
 
 #include "HIKARI/Project/FrameContext.h"
-#include "Runtime/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_RuntimeWorldServices.h"
 #include "Scene/HIKARI_World.h"

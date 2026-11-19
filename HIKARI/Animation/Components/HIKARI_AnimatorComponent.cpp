@@ -5,7 +5,7 @@
 #include <string>
 #include <utility>
 
-#include "Animation/Runtime/HIKARI_AnimationClipSampler.h"
+#include "Scene/Animation/HIKARI_AnimationClipSampler.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 
 namespace HIKARI {

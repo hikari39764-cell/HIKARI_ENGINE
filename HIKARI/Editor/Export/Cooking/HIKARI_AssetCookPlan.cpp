@@ -1,4 +1,4 @@
-#include "Assets/Cooking/HIKARI_AssetCookInternal.h"
+#include "Editor/Export/Cooking/HIKARI_AssetCookInternal.h"
 #include "Core/IO/HIKARI_PathNormalization.h"
 #include "Assets/Cooking/HIKARI_CookedContentManifest.h"
 #include "Assets/HIKARI_AssetDatabase.h"

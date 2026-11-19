@@ -22,7 +22,7 @@
 #include "Scene/HIKARI_SceneDocument.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
 #include "Scene/HIKARI_WorldServiceRegistry.h"
-#include "Runtime/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 
 #include <cmath>
 #include "Editor/Authoring/HIKARI_ComponentPropertyBuilder.h"

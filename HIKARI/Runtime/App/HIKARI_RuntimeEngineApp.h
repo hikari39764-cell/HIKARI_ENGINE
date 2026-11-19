@@ -6,7 +6,7 @@
 #include "Project/HIKARI_ProjectModules.h"
 #include "Runtime/App/HIKARI_IHostApplication.h"
 #include "Runtime/Project/HIKARI_GameProjectModuleLibrary.h"
-#include "Runtime/Project/Internal/HIKARI_GameProjectSessionRuntimeExtension.h"
+#include "Runtime/Project/HIKARI_GameProjectSessionRuntimeExtension.h"
 #include "Scene/HIKARI_RuntimeSceneContext.h"
 #include "Runtime/SceneSession/HIKARI_SceneManager.h"
 #include "Runtime/SceneSession/HIKARI_SceneTransitionBus.h"

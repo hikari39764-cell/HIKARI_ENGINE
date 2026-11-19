@@ -4,7 +4,7 @@
 #include <memory>
 #include <vector>
 
-#include "Runtime/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Scene/Components/Rendering/Vfx/HIKARI_VfxPlayerComponent.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackTypes.h"
 

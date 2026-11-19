@@ -2,13 +2,13 @@
 
 #include <memory>
 
-#include "Animation/Runtime/HIKARI_AnimationPoseService.h"
+#include "Scene/Animation/HIKARI_AnimationPoseService.h"
 #include "Animation/Runtime/HIKARI_AnimationNodeOverrideService.h"
 #include "Animation/Runtime/HIKARI_AnimationRootMotionService.h"
-#include "Animation/Runtime/HIKARI_AnimationSocketService.h"
+#include "Scene/Animation/HIKARI_AnimationSocketService.h"
 #include "Animation/StateMachine/HIKARI_AnimationStateMachineRuntimeService.h"
 #include "Assets/HIKARI_DocumentAssetStores.h"
-#include "Assets/Prefab/HIKARI_PrefabAssetStore.h"
+#include "Scene/Prefab/HIKARI_PrefabAssetStore.h"
 #include "Core/HIKARI_FixedStepClock.h"
 #include "Runtime/Diagnostics/HIKARI_RuntimeDebugService.h"
 #include "Gameplay/Motion/HIKARI_CharacterMotionStateService.h"
@@ -20,7 +20,7 @@
 #include "Physics/HIKARI_PhysicsRuntimeStatusService.h"
 #include "Physics/HIKARI_PhysicsWorldService.h"
 #include "Project/HIKARI_ProjectModules.h"
-#include "Runtime/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Render3D/Material/Program/HIKARI_MaterialParameterProjection.h"
 #include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_ComponentSystemPolicy.h"

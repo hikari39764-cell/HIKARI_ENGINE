@@ -14,7 +14,7 @@
 
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
 #include "Core/HIKARI_Logger.h"
-#include "Runtime/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectBindingConversion.h"

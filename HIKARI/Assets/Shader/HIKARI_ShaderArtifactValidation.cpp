@@ -1,4 +1,4 @@
-#include "Assets/Shader/Internal/HIKARI_ShaderArtifactValidation.h"
+#include "Assets/Shader/HIKARI_ShaderArtifactValidation.h"
 #include "Core/IO/HIKARI_PathNormalization.h"
 
 #include <algorithm>

@@ -15,7 +15,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "Assets/Geometry/HIKARI_ClusteredGeometryCooker.h"
+#include "Assets/Geometry/Cooking/HIKARI_ClusteredGeometryCooker.h"
 #include "RenderContracts/Geometry/HIKARI_HcmeshFormat.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"

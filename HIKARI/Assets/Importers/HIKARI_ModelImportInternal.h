@@ -1,6 +1,6 @@
 #pragma once
 #include "Assets/Importers/HIKARI_ModelImporter.h"
-#include "Assets/Geometry/HIKARI_ClusteredGeometryCooker.h"
+#include "Assets/Geometry/Cooking/HIKARI_ClusteredGeometryCooker.h"
 #include "Assets/Geometry/HIKARI_ClusteredGeometryValidator.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include <json.hpp>

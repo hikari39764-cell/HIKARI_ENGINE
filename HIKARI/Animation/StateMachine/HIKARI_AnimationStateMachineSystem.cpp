@@ -5,7 +5,7 @@
 #include <unordered_set>
 #include <utility>
 
-#include "Animation/Runtime/HIKARI_AnimationClipSampler.h"
+#include "Scene/Animation/HIKARI_AnimationClipSampler.h"
 #include "Animation/StateMachine/HIKARI_AnimationStateMachineRuntimeService.h"
 #include "Animation/StateMachine/HIKARI_CharacterMotionAnimationBridge.h"
 #include "Assets/HIKARI_DocumentAssetStores.h"

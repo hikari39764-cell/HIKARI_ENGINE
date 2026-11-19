@@ -14,11 +14,11 @@
 #include <json.hpp>
 
 #include "Core/HIKARI_AssetGuid.h"
-#include "Assets/Prefab/HIKARI_PrefabAssetStore.h"
+#include "Scene/Prefab/HIKARI_PrefabAssetStore.h"
 #include "Core/HIKARI_Logger.h"
 #include "Core/Math/HIKARI_MathValidation.h"
-#include "Runtime/Project/Internal/HIKARI_GameProjectTransformBridgeInternal.h"
-#include "Runtime/Project/Internal/HIKARI_GameProjectWorldBridgeInternal.h"
+#include "Scene/HIKARI_ProjectObjectHandle.h"
+#include "Scene/HIKARI_ProjectTransformConversion.h"
 #include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_RuntimeWorldServices.h"

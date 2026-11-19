@@ -27,7 +27,7 @@
 #include "Scene/Environment/HIKARI_EnvironmentRuntime.h"
 #include "Scene/Environment/HIKARI_EnvironmentSimulation.h"
 #include "Scene/Environment/HIKARI_SceneEnvironmentBinding.h"
-#include "Scene/Environment/HIKARI_WeatherModel.h"
+#include "Assets/Environment/HIKARI_WeatherModel.h"
 
 // 環境システム（天体・時刻・天気・環境資産・ランタイム状態）と、局所の記録（光源の配光・クッキー、デカール）の振る舞い契約。
 namespace {

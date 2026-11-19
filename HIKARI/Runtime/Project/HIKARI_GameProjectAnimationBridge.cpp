@@ -1,4 +1,4 @@
-#include "Animation/Runtime/HIKARI_AnimationPoseService.h"
+#include "Scene/Animation/HIKARI_AnimationPoseService.h"
 #include "HIKARI/Project/ActionViews.h"
 #include "HIKARI/Project/WorldView.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
@@ -9,7 +9,7 @@
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "Animation/Components/HIKARI_AnimatorComponent.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
-#include "Animation/Runtime/HIKARI_AnimationClipSampler.h"
+#include "Scene/Animation/HIKARI_AnimationClipSampler.h"
 #include "Core/Hashing/HIKARI_FnvHash.h"
 #include <algorithm>
 #include <array>

@@ -2,8 +2,8 @@
 
 #include <memory>
 
-#include "Animation/Runtime/HIKARI_AnimationPoseService.h"
-#include "Animation/Runtime/HIKARI_AnimationSocketService.h"
+#include "Scene/Animation/HIKARI_AnimationPoseService.h"
+#include "Scene/Animation/HIKARI_AnimationSocketService.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"

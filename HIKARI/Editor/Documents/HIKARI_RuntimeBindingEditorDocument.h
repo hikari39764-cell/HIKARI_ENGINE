@@ -6,7 +6,7 @@
 #include <filesystem>
 #include <string>
 
-#include "Runtime/Binding/HIKARI_RuntimeBindingCatalog.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingCatalog.h"
 
 namespace HIKARI::EDITOR {
 

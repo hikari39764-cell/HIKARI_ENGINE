@@ -30,7 +30,7 @@
 #include "Render3D/Runtime/HIKARI_RenderModelCache.h"
 #include "Assets/Models/HIKARI_ModelManager.h"
 #include "Scene/Vfx/HIKARI_VfxMeshOutput.h"
-#include "Runtime/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Scene/Components/Rendering/Vfx/HIKARI_VfxPlayerComponent.h"
 #include "Scene/Components/Rendering/Vfx/HIKARI_VfxPlayerComponentAuthoring.h"
 #include "Scene/HIKARI_SceneDocument.h"

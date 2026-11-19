@@ -1,5 +1,5 @@
 #pragma once
-#include "Assets/Cooking/HIKARI_AssetCooker.h"
+#include "Editor/Export/Cooking/HIKARI_AssetCooker.h"
 #include "Assets/HIKARI_AssetRecord.h"
 #include <unordered_map>
 #include <unordered_set>

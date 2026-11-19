@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "HIKARI/Project/WorldTypes.h"
+#include "Scene/HIKARI_ProjectObjectHandle.h"
 #include "Scene/HIKARI_RuntimeObjectHandle.h"
 #include "Scene/HIKARI_World.h"
 #include "Scene/HIKARI_RuntimeSceneContext.h"
@@ -21,16 +22,6 @@ template <class WorldType>
 auto* FindObject(WorldType* world, uint64_t value) noexcept {
     const auto handle = RuntimeObjectHandle::FromValue(value);
     return world != nullptr && handle.IsValid() ? world->FindObject(handle) : nullptr;
-}
-
-inline RuntimeObjectHandle DecodeRuntimeHandle(GameProjectObjectHandle handle) noexcept {
-    return handle.IsValid() ? RuntimeObjectHandle::FromValue(handle.value) : RuntimeObjectHandle{};
-}
-
-inline GameProjectObjectHandle EncodeRuntimeHandle(const World& world, RuntimeObjectHandle handle) noexcept {
-    return handle.IsValid()
-               ? GameProjectObjectHandle{GameProjectWorldHandle{world.GetRuntimeIdentity()}, handle.ToValue()}
-               : GameProjectObjectHandle{};
 }
 
 inline GameProjectWorldResult MakeWorldResult(GameProjectWorldResultCode code,
@@ -94,11 +85,6 @@ inline GameProjectWorldResult MakeWorldAccessFailure(RuntimeWorldAccessResult ac
 // span の要素数を検査用の 32bit 値へ。上限を超える値は各 API の件数上限で拒否される。
 inline uint32_t SpanCount(size_t value) noexcept {
     return value > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(value);
-}
-
-inline bool IsObjectHandleForWorld(GameProjectObjectHandle handle, const World& world) noexcept {
-    return handle.IsValid() && handle.world.value == world.GetRuntimeIdentity() &&
-           DecodeRuntimeHandle(handle).IsValid();
 }
 
 } // namespace HIKARI::PROJECT::INTERNAL

@@ -3,8 +3,8 @@
 #include <string_view>
 #include <vector>
 
-#include "Animation/Runtime/HIKARI_AnimationClipSampler.h"
-#include "Animation/Runtime/HIKARI_AnimationPoseEvaluation.h"
+#include "Scene/Animation/HIKARI_AnimationClipSampler.h"
+#include "Scene/Animation/HIKARI_AnimationPoseEvaluation.h"
 #include "Scene/HIKARI_GameObject.h"
 
 namespace HIKARI::ANIMATION {

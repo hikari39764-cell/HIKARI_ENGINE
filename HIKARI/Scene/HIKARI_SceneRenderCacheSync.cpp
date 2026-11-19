@@ -14,7 +14,7 @@
 #include <unordered_set>
 #include <utility>
 
-#include "Animation/Runtime/HIKARI_AnimationPoseService.h"
+#include "Scene/Animation/HIKARI_AnimationPoseService.h"
 #include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
 #include "RenderContracts/Asset/HIKARI_AssetTypes.h"
 #include "Core/HIKARI_Logger.h"

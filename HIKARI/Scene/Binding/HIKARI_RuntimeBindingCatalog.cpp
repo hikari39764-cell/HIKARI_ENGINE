@@ -1,4 +1,4 @@
-#include "Runtime/Binding/HIKARI_RuntimeBindingCatalog.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingCatalog.h"
 
 #include <algorithm>
 #include <cmath>

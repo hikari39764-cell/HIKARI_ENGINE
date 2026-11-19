@@ -19,7 +19,7 @@
 #include "Editor/Widgets/HIKARI_RuntimeBindingFieldWidget.h"
 #include "Editor/Widgets/HIKARI_TypedValueEditor.h"
 #include "Input/Runtime/HIKARI_InputService.h"
-#include "Runtime/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Scene/HIKARI_WorldServiceRegistry.h"
 #include "Scene/HIKARI_SceneDocument.h"
 

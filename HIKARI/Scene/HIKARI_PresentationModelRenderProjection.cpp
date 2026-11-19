@@ -5,8 +5,8 @@
 #include <cmath>
 #include <string_view>
 
-#include "Animation/Runtime/HIKARI_AnimationPoseService.h"
-#include "Animation/Runtime/HIKARI_AnimationSocketService.h"
+#include "Scene/Animation/HIKARI_AnimationPoseService.h"
+#include "Scene/Animation/HIKARI_AnimationSocketService.h"
 #include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
 #include "RenderContracts/Asset/HIKARI_AssetTypes.h"
 #include "Assets/Models/MaterialBindings/HIKARI_ModelMaterialBindingResolver.h"

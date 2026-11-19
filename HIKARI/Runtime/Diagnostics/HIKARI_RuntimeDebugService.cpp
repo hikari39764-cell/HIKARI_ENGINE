@@ -10,7 +10,7 @@
 #include "Diagnostics/HIKARI_MetricRegistry.h"
 #include "Render3D/Core/HIKARI_MeshRenderer.h"
 #include "Render3D/WorldSprite/HIKARI_WorldSpritePass.h"
-#include "Runtime/Binding/HIKARI_RuntimeBindingStore.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Scene/HIKARI_RuntimeWorldServices.h"
 #include "Scene/HIKARI_World.h"

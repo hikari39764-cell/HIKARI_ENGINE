@@ -14,7 +14,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
 #include "Assets/Material/Authoring/HIKARI_MaterialGraphReuse.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphUi.h"
-#include "Runtime/Binding/Adapters/HIKARI_RuntimeMaterialValueAdapter.h"
+#include "Scene/Binding/Adapters/HIKARI_RuntimeMaterialValueAdapter.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "imgui.h"

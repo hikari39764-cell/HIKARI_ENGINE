@@ -8,7 +8,7 @@
 #include <memory>
 #include <utility>
 
-#include "Assets/Lighting/HIKARI_LightingBakeDependencyHash.h"
+#include "Scene/Lighting/HIKARI_LightingBakeDependencyHash.h"
 #include "RenderContracts/Lighting/HIKARI_LightingBakeManifest.h"
 #include "Core/HIKARI_AssetGuid.h"
 #include "Core/HIKARI_TimeService.h"

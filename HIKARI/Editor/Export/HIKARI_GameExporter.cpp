@@ -15,7 +15,7 @@
 
 #include <json.hpp>
 
-#include "Assets/Cooking/HIKARI_AssetCooker.h"
+#include "Editor/Export/Cooking/HIKARI_AssetCooker.h"
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetRecord.h"
 #include "RenderContracts/Asset/HIKARI_AssetTypes.h"

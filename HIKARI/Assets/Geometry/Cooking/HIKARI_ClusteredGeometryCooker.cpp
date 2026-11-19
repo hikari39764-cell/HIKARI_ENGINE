@@ -1,4 +1,4 @@
-#include "Assets/Geometry/HIKARI_ClusteredGeometryCooker.h"
+#include "Assets/Geometry/Cooking/HIKARI_ClusteredGeometryCooker.h"
 
 #include <algorithm>
 #include <string>

@@ -6,7 +6,7 @@
 #include <utility>
 
 #include "Editor/Widgets/HIKARI_RuntimeBindingFieldWidget.h"
-#include "Runtime/Binding/Adapters/HIKARI_RuntimeMaterialValueAdapter.h"
+#include "Scene/Binding/Adapters/HIKARI_RuntimeMaterialValueAdapter.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 #include "imgui.h"

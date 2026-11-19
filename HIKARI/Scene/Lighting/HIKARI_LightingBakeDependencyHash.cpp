@@ -1,4 +1,4 @@
-#include "Assets/Lighting/HIKARI_LightingBakeDependencyHash.h"
+#include "Scene/Lighting/HIKARI_LightingBakeDependencyHash.h"
 
 #include <algorithm>
 #include <filesystem>

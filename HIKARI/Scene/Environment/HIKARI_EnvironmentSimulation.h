@@ -3,7 +3,7 @@
 #include <cstdint>
 
 #include "Scene/Environment/HIKARI_CelestialModel.h"
-#include "Scene/Environment/HIKARI_WeatherModel.h"
+#include "Assets/Environment/HIKARI_WeatherModel.h"
 
 // 時刻と天気の決定的なシミュレーション。資産・描画・World を持たず、
 // 同じ入力列からは同じ状態を返す（存档はスナップショットの保存と復元）。

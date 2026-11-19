@@ -1,4 +1,4 @@
-#include "Runtime/Project/Internal/HIKARI_GameProjectSessionRuntimeExtension.h"
+#include "Runtime/Project/HIKARI_GameProjectSessionRuntimeExtension.h"
 
 #include <exception>
 #include <string>
