@@ -456,17 +456,9 @@ void DocumentSceneBase::Render() {
         state_->camera.resolvedFrame.valid = true;
     }
 
-#if defined(HIKARI_WITH_EDITOR)
-    if (state_->baking.ProcessReflectionProbeBakeJob(*this)) {
+    if (state_->runtime.renderHook != nullptr && state_->runtime.renderHook->OnBeforeSceneRender(*this)) {
         return;
     }
-    if (state_->baking.ProcessLightProbeBakeJob(*this)) {
-        return;
-    }
-    if (state_->baking.ProcessLightmapBakeJob(*this)) {
-        return;
-    }
-#endif
 
     RENDERER3D::DEBUG::Reset();
     MODELRENDERER::ResetFrame();
@@ -538,12 +530,10 @@ void DocumentSceneBase::Render() {
 
     state_->runtime.world.Render();
     const FrameContext& frame = HIKARI::TIME::GetFrameContext();
-    RenderSubmissionSystem::SetAssetContext(&state_->assets.Registry(), state_->assets.Database().GetProjectRoot(),
-                                            &state_->assets.Models());
     {
         static const auto timer = CPU_PROFILE::RegisterDynamicPass("Scene.SystemsRender");
         const CPU_PROFILE::ScopedDynamicCpuTimer scope(timer);
-        state_->runtime.systemScheduler.PreRender(state_->runtime.world, frame);
+        RunSystemsPreRender();
         state_->runtime.systemScheduler.Render(state_->runtime.world, frame);
         state_->runtime.systemScheduler.PostRender(state_->runtime.world, frame);
     }
@@ -857,19 +847,12 @@ void DocumentSceneBase::SetViewportDebugViewState(const ViewportDebugViewState& 
     state_->editor.viewportDebugViewState = state;
 }
 void DocumentSceneBase::SetSelectedGizmoObjectId(SceneObjectId id) { state_->editor.selectedGizmoObjectId = id; }
-#if defined(HIKARI_WITH_EDITOR)
-bool DocumentSceneBase::RequestLightingBake(bool force, SceneObjectId selectedObjectId) {
-    return state_->baking.RequestLightingBake(*this, force, selectedObjectId);
+void DocumentSceneBase::SetRenderHook(IDocumentSceneRenderHook* hook) noexcept { state_->runtime.renderHook = hook; }
+void DocumentSceneBase::RunSystemsPreRender() {
+    RenderSubmissionSystem::SetAssetContext(&state_->assets.Registry(), state_->assets.Database().GetProjectRoot(),
+                                            &state_->assets.Models());
+    state_->runtime.systemScheduler.PreRender(state_->runtime.world, TIME::GetFrameContext());
 }
-bool DocumentSceneBase::ClearLightingBake() { return state_->baking.ClearLightingBake(*this); }
-TOOLS::BAKING::LightingBakeJobState DocumentSceneBase::GetLightingBakeJobState() const {
-    return state_->baking.GetJobState();
-}
-bool DocumentSceneBase::HasLastLightingBakeReport() const { return state_->baking.HasLastReport(); }
-const TOOLS::BAKING::LightingBakeReport& DocumentSceneBase::GetLastLightingBakeReport() const {
-    return state_->baking.GetLastReport();
-}
-#endif
 bool DocumentSceneBase::UseDebugCamera() const { return !state_->runtime.playActive; }
 
 bool DocumentSceneBase::DrawDebugHelpers() const {

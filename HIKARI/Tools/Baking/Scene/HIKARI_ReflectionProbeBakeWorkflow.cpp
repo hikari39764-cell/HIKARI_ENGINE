@@ -1,9 +1,8 @@
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Gfx/HIKARI_GfxContext.h"
-#include "Runtime/SceneSession/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
-#include "Runtime/SceneSession/Baking/Backends/HIKARI_RasterLightingTransportBackend.h"
-#include "Runtime/SceneSession/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
-#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
+#include "Tools/Baking/Scene/HIKARI_DocumentSceneBakeCoordinator.h"
+#include "Tools/Baking/Scene/Backends/HIKARI_RasterLightingTransportBackend.h"
+#include "Tools/Baking/Scene/Internal/HIKARI_DocumentSceneBakeSupport.h"
 
 #include <algorithm>
 #include <string>
@@ -62,7 +61,7 @@ bool DocumentSceneBakeCoordinator::ProcessReflectionProbeBakeJob(DocumentSceneBa
             return false;
         }
 
-        const SceneEnvironment captureEnvironment = MakeProbeCaptureEnvironment(scene.state_->lighting.environment);
+        const SceneEnvironment captureEnvironment = MakeProbeCaptureEnvironment(scene.GetSceneEnvironment());
 
         const uint32_t face = job.nextFaceIndex;
         const Camera3D faceCamera =

@@ -1,4 +1,4 @@
-#include "Runtime/SceneSession/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
+#include "Tools/Baking/Scene/Internal/HIKARI_DocumentSceneBakeSupport.h"
 
 #include <algorithm>
 #include <chrono>

@@ -1,9 +1,6 @@
 #pragma once
 
 #include "Runtime/SceneSession/Assets/HIKARI_DocumentSceneAssetBindings.h"
-#if defined(HIKARI_WITH_EDITOR)
-#include "Runtime/SceneSession/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
-#endif
 #include "Runtime/SceneSession/Camera/HIKARI_DocumentSceneCameraRuntimeState.h"
 #include "Runtime/SceneSession/Editor/HIKARI_DocumentSceneEditorState.h"
 #include "Runtime/SceneSession/Lighting/HIKARI_DocumentSceneLightingRuntimeState.h"
@@ -19,9 +16,6 @@ struct DocumentSceneState {
     DocumentSceneAssetBindings assets{};
     DocumentSceneLightingRuntimeState lighting{};
     DocumentSceneEditorState editor{};
-#if defined(HIKARI_WITH_EDITOR)
-    DocumentSceneBakeCoordinator baking{};
-#endif
 };
 
 } // namespace HIKARI

@@ -31,6 +31,7 @@
 #include "Editor/HIKARI_EditorViewportInput.h"
 #include "Editor/Performance/HIKARI_FrameStatsOverlay.h"
 #include "Runtime/Presentation/HIKARI_GamePresentationService.h"
+#include "Tools/Baking/Scene/HIKARI_DocumentSceneBakeCoordinator.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Project/HIKARI_ProjectSettings.h"
 #include "Render3D/Core/HIKARI_MeshRenderer.h"
@@ -70,7 +71,8 @@ void KeepWorkspaceDockSpacesAlive() {
 
 } // namespace
 
-DocumentSceneEditorController::DocumentSceneEditorController() {
+DocumentSceneEditorController::DocumentSceneEditorController()
+    : bakeCoordinator_(std::make_unique<DocumentSceneBakeCoordinator>()) {
     // 組み込みワークスペースも同じ起動引数で直接開ける。
     if (const auto requested = ReadRuntimeCommandLinePath(L"--open-workspace")) {
         const auto id = TEXT::PathToUtf8(*requested);
@@ -252,7 +254,20 @@ void DocumentSceneEditorController::Shutdown() {
     agentBridge_.Stop();
     CancelAiSceneCapture();
     authoringSessions_.Reset();
+    // 焼き込みの差し込み口を場面から外し、任務と GPU 資源を場面と GPU より先に手放す。
+    if (bakeHookedScene_ != nullptr) {
+        bakeHookedScene_->SetRenderHook(nullptr);
+        bakeHookedScene_ = nullptr;
+    }
+    bakeCoordinator_->Shutdown();
     aiOperationScene_ = nullptr;
+}
+
+void DocumentSceneEditorController::AttachBakeHook(DocumentSceneBase& scene) {
+    if (bakeHookedScene_ == &scene)
+        return;
+    scene.SetRenderHook(bakeCoordinator_.get());
+    bakeHookedScene_ = &scene;
 }
 
 EDITOR::EditorOperationResult DocumentSceneEditorController::ExecuteAiAssetImport(const nlohmann::json& parameters) {
@@ -447,6 +462,7 @@ bool DocumentSceneEditorController::HasKnownUnsavedProjectChanges(const Document
 void DocumentSceneEditorController::Draw(DocumentSceneBase& scene, EDITOR::EditorPlaySession& playSession,
                                          EDITOR::EditorProjectSessionController& projectSession) {
     aiOperationScene_ = &scene;
+    AttachBakeHook(scene);
     aiPlaySession_ = &playSession;
     aiProjectSession_ = &projectSession;
     // 重载しても人が入れた访问模式と自動模式を保つ（智能体の作業が重载の後も続けられるように）。
@@ -632,6 +648,7 @@ void DocumentSceneEditorController::Draw(DocumentSceneBase& scene, EDITOR::Edito
     if (auto history = sceneObjectCommands_.ConsumeHistoryRequest())
         CommitSceneObjectAuthoringHistory(scene, std::move(*history));
     EDITOR::EditorToolContext toolContext{scene, context_, operationRegistry_};
+    toolContext.lightingBake = bakeCoordinator_.get();
     toolHost_.Draw(toolContext);
     if (projectWorkspaceHost_ && workspaceHost_.IsActive(EDITOR::EditorWorkspaceId::Scene)) {
         projectWorkspaceHost_->DrawModulePanels(scene.GetAssetDatabase(), scene.GetAssetRegistry());
@@ -675,8 +692,10 @@ void DocumentSceneEditorController::DrawPlayWindowOverlay(DocumentSceneBase& sce
     KeepWorkspaceDockSpacesAlive();
     // 操作で変えた表示（view.debug）は通常のフレームと同じく場面へ渡す。
     scene.SetViewportDebugViewState(context_.viewportDebug);
+    AttachBakeHook(scene);
     EDITOR::EditorToolContext toolContext{scene, context_, operationRegistry_};
     toolContext.playWindowOverlay = true;
+    toolContext.lightingBake = bakeCoordinator_.get();
     toolHost_.DrawDetached(EDITOR::kConsoleToolId, toolContext, playWindowConsoleOpen_,
                            std::exchange(playWindowConsoleOpened_, false));
     if (context_.windows.runtime.showFrameStats) {

@@ -1,4 +1,4 @@
-#include "Runtime/SceneSession/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
+#include "Tools/Baking/Scene/HIKARI_DocumentSceneBakeCoordinator.h"
 
 #include <string>
 
@@ -9,7 +9,7 @@
 #include "Project/Paths/HIKARI_ProjectPath.h"
 #include "Render3D/Lighting/HIKARI_LightmapRuntime.h"
 #include "RenderCore/Resources/HIKARI_TextureResourceSystem.h"
-#include "Runtime/SceneSession/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
+#include "Tools/Baking/Scene/Internal/HIKARI_DocumentSceneBakeSupport.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_RenderSubmissionSystem.h"
 

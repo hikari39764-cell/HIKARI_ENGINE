@@ -1,7 +1,6 @@
-#include "Runtime/SceneSession/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
-#include "Runtime/SceneSession/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
+#include "Tools/Baking/Scene/HIKARI_DocumentSceneBakeCoordinator.h"
+#include "Tools/Baking/Scene/Internal/HIKARI_DocumentSceneBakeSupport.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
-#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -11,9 +10,8 @@
 #include "Scene/Lighting/HIKARI_LightingBakeDependencyHash.h"
 #include "RenderContracts/Lighting/HIKARI_LightingBakeManifest.h"
 #include "Core/HIKARI_AssetGuid.h"
-#include "Core/HIKARI_TimeService.h"
 #include "Gfx/HIKARI_GfxContext.h"
-#include "Runtime/SceneSession/Baking/HIKARI_LightingTransportSceneBuilder.h"
+#include "Tools/Baking/Scene/HIKARI_LightingTransportSceneBuilder.h"
 #include "Scene/HIKARI_RenderSubmissionSystem.h"
 #include "Scene/Lighting/HIKARI_LightingAuthoringModel.h"
 #include "Scene/Lighting/HIKARI_SceneLightingSet.h"
@@ -64,13 +62,10 @@ void DescribeSurfacesWithoutLightmap(const RENDER3D::LIGHTING::TRANSPORT::Lighti
 } // namespace
 
 RENDER3D::LIGHTING::TRANSPORT::LightingTransportScene DocumentSceneBakeCoordinator::BuildTransportScene(
-    DocumentSceneBase& scene, const std::filesystem::path& projectRoot,
-    const RENDER3D::LIGHTING::SceneLightingSet& lighting) {
+    DocumentSceneBase& scene, const RENDER3D::LIGHTING::SceneLightingSet& lighting) {
     RenderSubmissionSystem::SetRenderViewPurpose(RENDER3D::RenderViewPurpose::Game);
-    RenderSubmissionSystem::SetAssetContext(&scene.state_->assets.Registry(), projectRoot,
-                                            &scene.state_->assets.Models());
-    scene.state_->runtime.systemScheduler.PreRender(scene.state_->runtime.world, HIKARI::TIME::GetFrameContext());
-    return BuildLightingTransportScene(scene.state_->identity.document, scene.state_->lighting.environment, lighting,
+    scene.RunSystemsPreRender();
+    return BuildLightingTransportScene(scene.GetSceneDocument(), scene.GetSceneEnvironment(), lighting,
                                        RenderSubmissionSystem::GetSceneRenderCache(), &scene.GetSkyManager());
 }
 
@@ -87,14 +82,14 @@ bool DocumentSceneBakeCoordinator::RequestLightmapBake(DocumentSceneBase& scene,
     report.lightingTransportBackend = "DxrPathTracing";
     SetBakeJobState(report, TOOLS::BAKING::LightingBakeJobState::Requested);
 
-    if (scene.state_->assets.Database().GetProjectRoot().empty()) {
-        scene.state_->assets.Database().Initialize({});
+    if (scene.GetAssetDatabase().GetProjectRoot().empty()) {
+        scene.GetAssetDatabase().Initialize({});
     }
-    const std::filesystem::path projectRoot = scene.state_->assets.Database().GetProjectRoot();
+    const std::filesystem::path projectRoot = scene.GetAssetDatabase().GetProjectRoot();
     if (projectRoot.empty()) {
         AddBakeError(report, "Project root is empty.");
     }
-    if (!scene.state_->identity.currentSceneAssetGuid.IsValid()) {
+    if (!scene.GetCurrentSceneAssetGuid().IsValid()) {
         AddBakeError(report, "Current scene has no stable asset GUID. Save scene before baking.");
     }
     if (targetObjectId.value == 0u) {
@@ -102,9 +97,8 @@ bool DocumentSceneBakeCoordinator::RequestLightmapBake(DocumentSceneBase& scene,
     }
 
     const RENDER3D::LIGHTING::SceneLightingSet lighting =
-        LIGHTING_AUTHORING::BuildRuntimeSceneLightingSet(scene.state_->identity.document, scene.state_->runtime.world);
-    RENDER3D::LIGHTING::TRANSPORT::LightingTransportScene transportScene =
-        BuildTransportScene(scene, projectRoot, lighting);
+        LIGHTING_AUTHORING::BuildRuntimeSceneLightingSet(scene.GetSceneDocument(), scene.GetWorld());
+    RENDER3D::LIGHTING::TRANSPORT::LightingTransportScene transportScene = BuildTransportScene(scene, lighting);
     const auto target =
         std::find_if(transportScene.targets.begin(), transportScene.targets.end(),
                      [targetObjectId](const auto& candidate) { return candidate.objectId == targetObjectId.value; });
@@ -125,8 +119,8 @@ bool DocumentSceneBakeCoordinator::RequestLightmapBake(DocumentSceneBase& scene,
         return false;
     }
 
-    const ASSETS::LIGHTING::LightingBakeHashSnapshot hashes = ASSETS::LIGHTING::BuildLightingBakeHashSnapshot(
-        scene.state_->identity.document, scene.state_->assets.Database());
+    const ASSETS::LIGHTING::LightingBakeHashSnapshot hashes =
+        ASSETS::LIGHTING::BuildLightingBakeHashSnapshot(scene.GetSceneDocument(), scene.GetAssetDatabase());
     const std::string recordId = "lightmap_object_" + std::to_string(targetObjectId.value);
     const auto authoringHash = hashes.recordAuthoringHashes.find(recordId);
     ASSETS::LIGHTING::LightmapBakeRecord record{};
@@ -150,8 +144,8 @@ bool DocumentSceneBakeCoordinator::RequestLightmapBake(DocumentSceneBase& scene,
     // 一つの失敗で一括の焼き込み全体を止めない。この物体は焼き込み探針・動的 GI・空の光の順で照らされる。
     if (!target->eligible) {
         std::string message{};
-        if (!CommitLightmapRecord(scene, projectRoot, scene.state_->identity.currentSceneAssetGuid.value, record,
-                                  report, message)) {
+        if (!CommitLightmapRecord(scene, projectRoot, scene.GetCurrentSceneAssetGuid().value, record, report,
+                                  message)) {
             AddBakeError(report, message);
             SetBakeJobState(report, TOOLS::BAKING::LightingBakeJobState::Failed);
             lastReport_ = std::move(report);
@@ -173,10 +167,10 @@ bool DocumentSceneBakeCoordinator::RequestLightmapBake(DocumentSceneBase& scene,
     job->transportScene = std::move(transportScene);
     job->objectId = targetObjectId;
     job->projectRoot = projectRoot;
-    job->sceneGuid = scene.state_->identity.currentSceneAssetGuid.value;
+    job->sceneGuid = scene.GetCurrentSceneAssetGuid().value;
     const auto& resolvedTarget = job->transportScene.targets[job->targetIndex];
-    job->settings.sampleCount = scene.state_->identity.document.lightingBake.sampleCount;
-    job->settings.bounceCount = scene.state_->identity.document.lightingBake.bounceCount;
+    job->settings.sampleCount = scene.GetSceneDocument().lightingBake.sampleCount;
+    job->settings.bounceCount = scene.GetSceneDocument().lightingBake.bounceCount;
     job->settings.outputResolution = resolvedTarget.pages.front().outputResolution;
     job->outputDirectory =
         LightmapOutputDirectory(projectRoot, job->sceneGuid) / (record.id + "_" + GenerateAssetGuid().value);

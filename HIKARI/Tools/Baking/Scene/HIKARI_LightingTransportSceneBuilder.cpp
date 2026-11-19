@@ -1,4 +1,4 @@
-#include "Runtime/SceneSession/Baking/HIKARI_LightingTransportSceneBuilder.h"
+#include "Tools/Baking/Scene/HIKARI_LightingTransportSceneBuilder.h"
 
 #include "Core/HIKARI_MathConfig.h"
 

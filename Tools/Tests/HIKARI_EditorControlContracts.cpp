@@ -6,6 +6,7 @@
 #include "Editor/Performance/HIKARI_PerformanceAuditPanel.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include "Render3D/Views/HIKARI_EditorViewCapture.h"
+#include "Tools/Baking/Scene/HIKARI_DocumentSceneBakeCoordinator.h"
 #include "Tools/Baking/HIKARI_LightingBakeService.h"
 #include <cmath>
 #include <chrono>
@@ -624,8 +625,9 @@ void SceneObservationAndCaptureContracts() {
     auto summary = query.QueryObjects(scene, {{"objectIds", nlohmann::json::array({2})}});
     CHECK(summary.data["objects"][0]["worldPosition"][0] == 12 && !summary.data["objects"][0].contains("model"));
     CHECK(observed.data["objects"][0]["model"]["state"] == "loaded");
-    CHECK(!TOOLS::BAKING::LightingBakeService{}.GetBlockReason(scene).empty());
-    CHECK(!scene.RequestLightingBake(false) && !scene.ClearLightingBake());
+    DocumentSceneBakeCoordinator coordinator;
+    CHECK(!TOOLS::BAKING::LightingBakeService{}.GetBlockReason(scene, coordinator.GetJobState()).empty());
+    CHECK(!coordinator.RequestLightingBake(scene, false, {}) && !coordinator.ClearLightingBake(scene));
     using namespace RENDER3D;
     const auto ticket = EDITORVIEW::RequestViewCapture(kPrimaryRenderViewId, "capture-contract-unused.png");
     CHECK(ticket != 0);

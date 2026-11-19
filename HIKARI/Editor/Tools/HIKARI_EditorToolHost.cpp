@@ -106,8 +106,12 @@ void EditorToolHost::Draw(EditorToolContext& context) {
         if (!entry.open || !EnsureInstance(entry)) {
             continue;
         }
-        EditorToolContext toolContext{context.scene, context.editorContext, context.operations,
-                                      entry.pendingOpenRequest ? &*entry.pendingOpenRequest : nullptr};
+        EditorToolContext toolContext{context.scene,
+                                      context.editorContext,
+                                      context.operations,
+                                      entry.pendingOpenRequest ? &*entry.pendingOpenRequest : nullptr,
+                                      context.playWindowOverlay,
+                                      context.lightingBake};
         entry.instance->Draw(toolContext, entry.open);
         entry.pendingOpenRequest.reset();
     }
@@ -119,8 +123,12 @@ void EditorToolHost::DrawDetached(std::string_view toolId, EditorToolContext& co
         return;
     }
     const EditorToolOpenRequest request{entry->toolId};
-    EditorToolContext toolContext{context.scene, context.editorContext, context.operations, opened ? &request : nullptr,
-                                  context.playWindowOverlay};
+    EditorToolContext toolContext{context.scene,
+                                  context.editorContext,
+                                  context.operations,
+                                  opened ? &request : nullptr,
+                                  context.playWindowOverlay,
+                                  context.lightingBake};
     entry->instance->Draw(toolContext, open);
 }
 

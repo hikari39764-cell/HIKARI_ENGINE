@@ -1,7 +1,6 @@
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
-#include "Runtime/SceneSession/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
-#include "Runtime/SceneSession/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
-#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
+#include "Tools/Baking/Scene/HIKARI_DocumentSceneBakeCoordinator.h"
+#include "Tools/Baking/Scene/Internal/HIKARI_DocumentSceneBakeSupport.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -43,23 +42,23 @@ bool DocumentSceneBakeCoordinator::RequestReflectionProbeBake(DocumentSceneBase&
     report.target = TOOLS::BAKING::LightingBakeTarget::ReflectionProbesOnly;
     SetBakeJobState(report, TOOLS::BAKING::LightingBakeJobState::Requested);
 
-    if (scene.state_->assets.Database().GetProjectRoot().empty()) {
-        scene.state_->assets.Database().Initialize({});
+    if (scene.GetAssetDatabase().GetProjectRoot().empty()) {
+        scene.GetAssetDatabase().Initialize({});
     }
 
     const std::vector<LIGHTING_AUTHORING::ReflectionProbeAuthoring> probes =
-        LIGHTING_AUTHORING::CollectReflectionProbes(scene.state_->identity.document);
+        LIGHTING_AUTHORING::CollectReflectionProbes(scene.GetSceneDocument());
     const auto probeIt = std::find_if(
         probes.begin(), probes.end(), [targetObjectId](const LIGHTING_AUTHORING::ReflectionProbeAuthoring& probe) {
             return targetObjectId.value != 0u ? probe.objectId == targetObjectId : probe.settings.enabled;
         });
     const LIGHTING_AUTHORING::ReflectionProbeAuthoring* probe = probeIt == probes.end() ? nullptr : &*probeIt;
 
-    const std::filesystem::path projectRoot = scene.state_->assets.Database().GetProjectRoot();
+    const std::filesystem::path projectRoot = scene.GetAssetDatabase().GetProjectRoot();
     if (projectRoot.empty()) {
         AddBakeError(report, "Project root is empty.");
     }
-    if (!scene.state_->identity.currentSceneAssetGuid.IsValid()) {
+    if (!scene.GetCurrentSceneAssetGuid().IsValid()) {
         AddBakeError(report, "Current scene has no stable asset GUID. Save scene before baking.");
     }
     if (probe == nullptr || !probe->settings.enabled) {
@@ -69,17 +68,16 @@ bool DocumentSceneBakeCoordinator::RequestReflectionProbeBake(DocumentSceneBase&
         AddBakeError(report, "Reflection probe radius must be greater than zero.");
     }
 
-    report.bakeRoot =
-        ASSETS::LIGHTING::BuildLightingBakeRoot(projectRoot, scene.state_->identity.currentSceneAssetGuid.value);
-    report.manifestPath = ASSETS::LIGHTING::BuildLightingBakeManifestPath(
-        projectRoot, scene.state_->identity.currentSceneAssetGuid.value);
+    report.bakeRoot = ASSETS::LIGHTING::BuildLightingBakeRoot(projectRoot, scene.GetCurrentSceneAssetGuid().value);
+    report.manifestPath =
+        ASSETS::LIGHTING::BuildLightingBakeManifestPath(projectRoot, scene.GetCurrentSceneAssetGuid().value);
     const std::string probeId =
         probe != nullptr ? "reflection_probe_" + std::to_string(probe->objectId.value) : "reflection_probe_invalid";
     report.reflectionProbeCapturePath =
-        ReflectionProbeOutputDirectory(projectRoot, scene.state_->identity.currentSceneAssetGuid.value) /
+        ReflectionProbeOutputDirectory(projectRoot, scene.GetCurrentSceneAssetGuid().value) /
         (probeId + "_capture.dds");
     report.reflectionProbePrefilteredPath =
-        ReflectionProbeOutputDirectory(projectRoot, scene.state_->identity.currentSceneAssetGuid.value) /
+        ReflectionProbeOutputDirectory(projectRoot, scene.GetCurrentSceneAssetGuid().value) /
         (probeId + "_prefiltered.dds");
     report.reflectionProbeBrdfLutPath =
         (projectRoot / "Library" / "Generated" / "IBL" / "brdf_lut.dds").lexically_normal();
@@ -95,11 +93,11 @@ bool DocumentSceneBakeCoordinator::RequestReflectionProbeBake(DocumentSceneBase&
     }
 
     auto job = std::make_unique<ReflectionProbeJob>();
-    const ASSETS::LIGHTING::LightingBakeHashSnapshot hashes = ASSETS::LIGHTING::BuildLightingBakeHashSnapshot(
-        scene.state_->identity.document, scene.state_->assets.Database());
+    const ASSETS::LIGHTING::LightingBakeHashSnapshot hashes =
+        ASSETS::LIGHTING::BuildLightingBakeHashSnapshot(scene.GetSceneDocument(), scene.GetAssetDatabase());
     job->state = TOOLS::BAKING::LightingBakeJobState::Requested;
     job->request.projectRoot = projectRoot;
-    job->request.sceneGuid = scene.state_->identity.currentSceneAssetGuid.value;
+    job->request.sceneGuid = scene.GetCurrentSceneAssetGuid().value;
     job->request.sceneName = scene.GetCurrentSceneDisplayName();
     job->request.probeId = probeId;
     job->request.probeName = probe->name;
@@ -135,7 +133,7 @@ bool DocumentSceneBakeCoordinator::RequestReflectionProbeBake(DocumentSceneBase&
     lastReport_ = reflectionProbeJob_->report;
     hasLastReport_ = true;
     HIKARI_LOG_INFO("[LightingBake] reflection probe scene capture requested scene=" +
-                    scene.state_->identity.currentSceneAssetGuid.value);
+                    scene.GetCurrentSceneAssetGuid().value);
     return true;
 }
 
@@ -164,13 +162,13 @@ bool DocumentSceneBakeCoordinator::RequestLightProbeBake(DocumentSceneBase& scen
     report.target = TOOLS::BAKING::LightingBakeTarget::LightProbesOnly;
     SetBakeJobState(report, TOOLS::BAKING::LightingBakeJobState::Requested);
 
-    if (scene.state_->assets.Database().GetProjectRoot().empty()) {
-        scene.state_->assets.Database().Initialize({});
+    if (scene.GetAssetDatabase().GetProjectRoot().empty()) {
+        scene.GetAssetDatabase().Initialize({});
     }
 
-    const std::filesystem::path projectRoot = scene.state_->assets.Database().GetProjectRoot();
+    const std::filesystem::path projectRoot = scene.GetAssetDatabase().GetProjectRoot();
     const std::vector<LIGHTING_AUTHORING::IrradianceVolumeAuthoring> volumes =
-        LIGHTING_AUTHORING::CollectBakedIrradianceVolumes(scene.state_->identity.document);
+        LIGHTING_AUTHORING::CollectBakedIrradianceVolumes(scene.GetSceneDocument());
     const auto volumeIt = std::find_if(
         volumes.begin(), volumes.end(), [targetObjectId](const LIGHTING_AUTHORING::IrradianceVolumeAuthoring& volume) {
             return targetObjectId.value != 0u ? volume.objectId == targetObjectId : volume.settings.enabled;
@@ -185,7 +183,7 @@ bool DocumentSceneBakeCoordinator::RequestLightProbeBake(DocumentSceneBase& scen
     if (projectRoot.empty()) {
         AddBakeError(report, "Project root is empty.");
     }
-    if (!scene.state_->identity.currentSceneAssetGuid.IsValid()) {
+    if (!scene.GetCurrentSceneAssetGuid().IsValid()) {
         AddBakeError(report, "Current scene has no stable asset GUID. Save scene before baking.");
     }
     if (!settings.enabled) {
@@ -199,12 +197,11 @@ bool DocumentSceneBakeCoordinator::RequestLightProbeBake(DocumentSceneBase& scen
     }
 
     const uint32_t probeCount = GetLightProbeVolumeProbeCount(settings);
-    report.bakeRoot =
-        ASSETS::LIGHTING::BuildLightingBakeRoot(projectRoot, scene.state_->identity.currentSceneAssetGuid.value);
-    report.manifestPath = ASSETS::LIGHTING::BuildLightingBakeManifestPath(
-        projectRoot, scene.state_->identity.currentSceneAssetGuid.value);
-    report.lightProbeVolumePath = ASSETS::LIGHTING::BuildLightProbeVolumeOutputPath(
-        projectRoot, scene.state_->identity.currentSceneAssetGuid.value);
+    report.bakeRoot = ASSETS::LIGHTING::BuildLightingBakeRoot(projectRoot, scene.GetCurrentSceneAssetGuid().value);
+    report.manifestPath =
+        ASSETS::LIGHTING::BuildLightingBakeManifestPath(projectRoot, scene.GetCurrentSceneAssetGuid().value);
+    report.lightProbeVolumePath =
+        ASSETS::LIGHTING::BuildLightProbeVolumeOutputPath(projectRoot, scene.GetCurrentSceneAssetGuid().value);
     report.lightProbeProbeCount = probeCount;
     report.lightProbeMessages.push_back("Light probe volume requested: probes=" + std::to_string(probeCount) +
                                         " directions=" + std::to_string(TOOLS::BAKING::kDxrProbeDirectionCount));
@@ -217,17 +214,17 @@ bool DocumentSceneBakeCoordinator::RequestLightProbeBake(DocumentSceneBase& scen
         return false;
     }
 
-    const ASSETS::LIGHTING::LightingBakeHashSnapshot hashes = ASSETS::LIGHTING::BuildLightingBakeHashSnapshot(
-        scene.state_->identity.document, scene.state_->assets.Database());
+    const ASSETS::LIGHTING::LightingBakeHashSnapshot hashes =
+        ASSETS::LIGHTING::BuildLightingBakeHashSnapshot(scene.GetSceneDocument(), scene.GetAssetDatabase());
     job->state = TOOLS::BAKING::LightingBakeJobState::Requested;
     job->request.projectRoot = projectRoot;
-    job->request.sceneGuid = scene.state_->identity.currentSceneAssetGuid.value;
+    job->request.sceneGuid = scene.GetCurrentSceneAssetGuid().value;
     job->request.sceneName = scene.GetCurrentSceneDisplayName();
     job->request.volumeId = "irradiance_volume_" + std::to_string(volume->objectId.value);
     job->request.volumeName = volume->name;
     job->request.settings = settings;
-    job->request.sampleCount = scene.state_->identity.document.lightingBake.sampleCount;
-    job->request.bounceCount = scene.state_->identity.document.lightingBake.bounceCount;
+    job->request.sampleCount = scene.GetSceneDocument().lightingBake.sampleCount;
+    job->request.bounceCount = scene.GetSceneDocument().lightingBake.bounceCount;
     job->request.priority = volume->priority;
     job->request.forceRebake = batchForce_;
     const auto objectHash = hashes.recordAuthoringHashes.find(job->request.volumeId);
@@ -237,8 +234,7 @@ bool DocumentSceneBakeCoordinator::RequestLightProbeBake(DocumentSceneBase& scen
     job->request.bakeSet = volume->bakeSet;
     job->request.scenario = volume->scenario;
     job->transportScene = BuildTransportScene(
-        scene, projectRoot,
-        LIGHTING_AUTHORING::BuildRuntimeSceneLightingSet(scene.state_->identity.document, scene.state_->runtime.world));
+        scene, LIGHTING_AUTHORING::BuildRuntimeSceneLightingSet(scene.GetSceneDocument(), scene.GetWorld()));
     job->positions.reserve(probeCount);
     for (uint32_t probe = 0; probe < probeCount; ++probe)
         job->positions.push_back(GetLightProbePositionByIndex(settings, probe));
@@ -258,7 +254,7 @@ bool DocumentSceneBakeCoordinator::RequestLightProbeBake(DocumentSceneBase& scen
     lastReport_ = lightProbeJob_->report;
     hasLastReport_ = true;
     HIKARI_LOG_INFO("[LightingBake] light probe volume path tracing requested scene=" +
-                    scene.state_->identity.currentSceneAssetGuid.value + " probes=" + std::to_string(probeCount));
+                    scene.GetCurrentSceneAssetGuid().value + " probes=" + std::to_string(probeCount));
     return true;
 }
 
@@ -278,5 +274,16 @@ TOOLS::BAKING::LightingBakeJobState DocumentSceneBakeCoordinator::GetJobState() 
 bool DocumentSceneBakeCoordinator::HasLastReport() const { return hasLastReport_; }
 
 const TOOLS::BAKING::LightingBakeReport& DocumentSceneBakeCoordinator::GetLastReport() const { return lastReport_; }
+
+bool DocumentSceneBakeCoordinator::OnBeforeSceneRender(DocumentSceneBase& scene) {
+    return ProcessReflectionProbeBakeJob(scene) || ProcessLightProbeBakeJob(scene) || ProcessLightmapBakeJob(scene);
+}
+
+void DocumentSceneBakeCoordinator::Shutdown() {
+    lightmapJob_.reset();
+    lightProbeJob_.reset();
+    reflectionProbeJob_.reset();
+    queuedBakeItems_.clear();
+}
 
 } // namespace HIKARI

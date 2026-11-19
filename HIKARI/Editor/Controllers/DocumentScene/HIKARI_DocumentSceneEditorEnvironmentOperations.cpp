@@ -13,6 +13,7 @@
 #include "Editor/History/HIKARI_SceneSettingsHistoryCommand.h"
 #include "Project/HIKARI_ProjectContext.h"
 #include "Render3D/Pipeline/HIKARI_RenderFramePipeline.h"
+#include "Tools/Baking/Scene/HIKARI_DocumentSceneBakeCoordinator.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
 #include "Tools/Baking/HIKARI_LightingBakeReport.h"
@@ -194,14 +195,15 @@ void DocumentSceneEditorController::RegisterEnvironmentOperations() {
         [this](const nlohmann::json& parameters) -> EDITOR::EditorOperationResult {
             if (!aiOperationScene_)
                 return EDITOR::OperationFailure("NO_SCENE", "No scene is open.");
-            if (const auto reason = TOOLS::BAKING::LightingBakeService{}.GetBlockReason(*aiOperationScene_);
+            if (const auto reason = TOOLS::BAKING::LightingBakeService{}.GetBlockReason(
+                    *aiOperationScene_, bakeCoordinator_->GetJobState());
                 !reason.empty())
                 return EDITOR::OperationFailure("BAKE_BLOCKED", reason);
             if (parameters.contains("targetObjectId") && parameters.value("targetObjectId", uint64_t{}) == 0u)
                 return EDITOR::OperationFailure("TARGET_REQUIRED",
                                                 "Select a bake object or omit targetObjectId for the scene.");
-            if (!aiOperationScene_->RequestLightingBake(parameters.value("force", false),
-                                                        SceneObjectId{parameters.value("targetObjectId", uint64_t{})}))
+            if (!bakeCoordinator_->RequestLightingBake(*aiOperationScene_, parameters.value("force", false),
+                                                       SceneObjectId{parameters.value("targetObjectId", uint64_t{})}))
                 return EDITOR::OperationFailure("BAKE_REJECTED",
                                                 "The scene has nothing to bake or rejected the request.");
             return EDITOR::OperationOk("Lighting bake started; query lighting.bake.status for progress.",
@@ -217,10 +219,11 @@ void DocumentSceneEditorController::RegisterEnvironmentOperations() {
         [this](const nlohmann::json&) {
             if (!aiOperationScene_)
                 return EDITOR::OperationFailure("NO_SCENE", "No scene is open.");
-            if (const auto reason = TOOLS::BAKING::LightingBakeService{}.GetBlockReason(*aiOperationScene_);
+            if (const auto reason = TOOLS::BAKING::LightingBakeService{}.GetBlockReason(
+                    *aiOperationScene_, bakeCoordinator_->GetJobState());
                 !reason.empty())
                 return EDITOR::OperationFailure("BAKE_BLOCKED", reason);
-            if (!aiOperationScene_->ClearLightingBake())
+            if (!bakeCoordinator_->ClearLightingBake(*aiOperationScene_))
                 return EDITOR::OperationFailure("CLEAR_FAILED",
                                                 "Could not clear lighting outputs; inspect the bake report.");
             return EDITOR::OperationOk("Lighting outputs cleared.");
@@ -355,7 +358,7 @@ void DocumentSceneEditorController::RegisterEnvironmentOperations() {
                                  [this](const nlohmann::json&) -> EDITOR::EditorOperationResult {
                                      if (!aiOperationScene_)
                                          return EDITOR::OperationFailure("NO_SCENE", "No scene is open.");
-                                     const auto state = aiOperationScene_->GetLightingBakeJobState();
+                                     const auto state = bakeCoordinator_->GetJobState();
                                      nlohmann::json data{{"state", TOOLS::BAKING::ToString(state)},
                                                          {"running", TOOLS::BAKING::IsLightingBakeJobRunning(state)},
                                                          {"pending", TOOLS::BAKING::IsLightingBakeJobRunning(state)}};
@@ -379,8 +382,8 @@ void DocumentSceneEditorController::RegisterEnvironmentOperations() {
                                      data["noLightmap"] = status.noLightmapCount;
                                      data["uncovered"] = status.uncoveredCount;
                                      data["warnings"] = status.warnings;
-                                     if (aiOperationScene_->HasLastLightingBakeReport()) {
-                                         const auto& report = aiOperationScene_->GetLastLightingBakeReport();
+                                     if (bakeCoordinator_->HasLastReport()) {
+                                         const auto& report = bakeCoordinator_->GetLastReport();
                                          data["report"] = {{"success", report.success},
                                                            {"items", report.bakeItemCount},
                                                            {"completed", report.completedItemCount},

@@ -27,6 +27,7 @@
 #include "Scene/Sequencer/Runtime/HIKARI_SequencePlaybackTypes.h"
 #include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_ComponentSystemPolicy.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneRenderHook.h"
 #include "Runtime/SceneSession/HIKARI_IScene.h"
 #include "Scene/HIKARI_SceneDocument.h"
 #include "Scene/HIKARI_SceneRuntimeBuilder.h"
@@ -35,9 +36,6 @@
 #include "Scene/HIKARI_World.h"
 #include "Scene/Features/HIKARI_RuntimeExtension.h"
 #include "Scene/Sequencer/Runtime/HIKARI_SequencePlaybackService.h"
-#if defined(HIKARI_WITH_EDITOR)
-#include "Tools/Baking/HIKARI_LightingBakeReport.h"
-#endif
 
 namespace HIKARI {
 
@@ -49,12 +47,6 @@ class InputService;
 namespace RENDERSTYLE {
 class RenderStyleAssetStore;
 }
-#if defined(HIKARI_WITH_EDITOR)
-class DocumentSceneBakeCoordinator;
-namespace DOCUMENT_SCENE_BAKING {
-class RasterLightingTransportBackend;
-}
-#endif
 
 struct MaterialAssetData;
 struct PbrMaterialAssetData;
@@ -175,14 +167,10 @@ public:
     int RebuildMaterialOverridesForMaterial(const AssetGuid& materialGuid);
     int ApplyRuntimeMaterialOverridePreview(const AssetGuid& materialGuid, const MaterialAssetData& data);
     int ApplyRuntimeMaterialOverridePreview(const AssetGuid& materialGuid, const PbrMaterialAssetData& data);
-#if defined(HIKARI_WITH_EDITOR)
-    // 照明の焼き込み（編集器専用）。
-    bool RequestLightingBake(bool force, SceneObjectId selectedObjectId = {});
-    bool ClearLightingBake();
-    TOOLS::BAKING::LightingBakeJobState GetLightingBakeJobState() const;
-    bool HasLastLightingBakeReport() const;
-    const TOOLS::BAKING::LightingBakeReport& GetLastLightingBakeReport() const;
-#endif
+    // 通常描画の前に呼ぶ差し込み口。nullptr で外す（持ち主は挿した側で、場面より先に外す）。
+    void SetRenderHook(IDocumentSceneRenderHook* hook) noexcept;
+    // 描画資産の文脈を整えてから、システムの PreRender を一度走らせる（通常の描画と、場面を組み直す側が使う）。
+    void RunSystemsPreRender();
     bool SaveCurrentSceneDocument();
     bool SaveCurrentSceneDocumentAs(const AssetGuid& sceneGuid);
     const AssetGuid& GetCurrentSceneAssetGuid() const;
@@ -208,10 +196,6 @@ protected:
 
 private:
     friend class DocumentSceneAssetBindings;
-#if defined(HIKARI_WITH_EDITOR)
-    friend class DocumentSceneBakeCoordinator;
-    friend class DOCUMENT_SCENE_BAKING::RasterLightingTransportBackend;
-#endif
     // contentPath を渡すと、資産の文件の代わりにその文件の内容で開く（身元は sceneGuid の資産のまま）。
     bool OpenSceneAssetWithCurrentAssets(const AssetGuid& sceneGuid, const std::filesystem::path& contentPath = {});
     bool OpenStartupSceneAssetWithCurrentAssets();

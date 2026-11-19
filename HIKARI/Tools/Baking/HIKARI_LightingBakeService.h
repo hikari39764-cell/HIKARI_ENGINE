@@ -112,7 +112,8 @@ class LightingBakeService {
 public:
     // 開いている場面の焼き込みの要求（面板、AI の操作、一括の焼き込みが同じものを使う）。
     static LightingBakeRequest BuildRequest(DocumentSceneBase& scene);
-    std::string GetBlockReason(const DocumentSceneBase& scene) const;
+    // 焼き込みや出力の消去を今は始められない理由（空なら始められる）。jobState は焼き込み任務の持ち主が渡す今の状態。
+    std::string GetBlockReason(const DocumentSceneBase& scene, LightingBakeJobState jobState) const;
     LightingBakeReport ClearLightingBake(const LightingBakeRequest& request) const;
     LightingBakeStatus AnalyzeLightingBakeStatus(const LightingBakeRequest& request) const;
 };

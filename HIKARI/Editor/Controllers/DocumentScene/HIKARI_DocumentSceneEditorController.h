@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <span>
@@ -77,6 +78,7 @@
 namespace HIKARI {
 
 class DocumentSceneBase;
+class DocumentSceneBakeCoordinator;
 class GameObject;
 namespace EDITOR {
 class EditorProjectSessionController;
@@ -191,6 +193,10 @@ private:
     EDITOR::GameProjectEditorWorkspaceHost* projectWorkspaceHost_ = nullptr;
     EDITOR::EditorOperationRegistry operationRegistry_{};
     DocumentSceneBase* aiOperationScene_ = nullptr;
+    // 照明の焼き込み。編集器が持ち、場面の描画前の差し込み口として挿す（挿した場面は bakeHookedScene_）。
+    std::unique_ptr<DocumentSceneBakeCoordinator> bakeCoordinator_;
+    DocumentSceneBase* bakeHookedScene_ = nullptr;
+    void AttachBakeHook(DocumentSceneBase& scene);
     EDITOR::GameplayCameraWorkspaceController gameplayCameraWorkspaceController_;
     EDITOR::TextStyleWorkspaceController textWorkspaceController_;
     EDITOR::GameplayCameraWorkspaceController& GameplayCameraWorkspace() {

@@ -1,6 +1,5 @@
-#include "Runtime/SceneSession/Baking/HIKARI_DocumentSceneBakeCoordinator.h"
+#include "Tools/Baking/Scene/HIKARI_DocumentSceneBakeCoordinator.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
-#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
 
 #include <utility>
 
@@ -11,11 +10,11 @@ namespace HIKARI {
 
 bool DocumentSceneBakeCoordinator::RequestLightingBake(DocumentSceneBase& scene, bool force,
                                                        SceneObjectId selectedObjectId) {
-    if (!TOOLS::BAKING::LightingBakeService{}.GetBlockReason(scene).empty())
+    if (!TOOLS::BAKING::LightingBakeService{}.GetBlockReason(scene, GetJobState()).empty())
         return false;
 
-    if (scene.state_->assets.Database().GetProjectRoot().empty()) {
-        scene.state_->assets.Database().Initialize({});
+    if (scene.GetAssetDatabase().GetProjectRoot().empty()) {
+        scene.GetAssetDatabase().Initialize({});
     }
 
     TOOLS::BAKING::LightingBakeRequest request = TOOLS::BAKING::LightingBakeService::BuildRequest(scene);
@@ -97,7 +96,7 @@ bool DocumentSceneBakeCoordinator::RequestLightingBake(DocumentSceneBase& scene,
 
 bool DocumentSceneBakeCoordinator::ClearLightingBake(DocumentSceneBase& scene) {
     TOOLS::BAKING::LightingBakeService service;
-    if (!service.GetBlockReason(scene).empty())
+    if (!service.GetBlockReason(scene, GetJobState()).empty())
         return false;
     TOOLS::BAKING::LightingBakeRequest request;
     request.projectRoot = scene.GetAssetDatabase().GetProjectRoot();

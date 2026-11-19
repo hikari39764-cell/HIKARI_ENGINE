@@ -14,6 +14,7 @@
 #include "Tools/Baking/Backends/HIKARI_DxrProgressiveLightmapBaker.h"
 #include "Render3D/Lighting/HIKARI_LightingProviderContract.h"
 #include "Render3D/Lighting/Transport/HIKARI_LightingTransportScene.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneRenderHook.h"
 #include "Scene/HIKARI_SceneObjectId.h"
 
 namespace HIKARI {
@@ -22,10 +23,11 @@ class Camera3D;
 class DocumentSceneBase;
 struct SceneEnvironment;
 
-class DocumentSceneBakeCoordinator final {
+// 照明の焼き込みの任務を持ち、場面の描画の前に一歩ずつ進める。編集器が持ち、場面に差し込み口として挿す。
+class DocumentSceneBakeCoordinator final : public IDocumentSceneRenderHook {
 public:
     DocumentSceneBakeCoordinator() = default;
-    ~DocumentSceneBakeCoordinator() = default;
+    ~DocumentSceneBakeCoordinator() override = default;
 
     DocumentSceneBakeCoordinator(const DocumentSceneBakeCoordinator&) = delete;
     DocumentSceneBakeCoordinator& operator=(const DocumentSceneBakeCoordinator&) = delete;
@@ -35,11 +37,16 @@ public:
     TOOLS::BAKING::LightingBakeJobState GetJobState() const;
     bool HasLastReport() const;
     const TOOLS::BAKING::LightingBakeReport& GetLastReport() const;
+    // 反射探針、光照探針、光照贴图の順に任務を進める。どれかがこのフレームを使い切ったら true（場面は描かない）。
+    bool OnBeforeSceneRender(DocumentSceneBase& scene) override;
+    // 任務と GPU 資源を手放す。GPU を落とす前に呼ぶ。
+    void Shutdown();
+
+private:
     bool ProcessReflectionProbeBakeJob(DocumentSceneBase& scene);
     bool ProcessLightProbeBakeJob(DocumentSceneBase& scene);
     bool ProcessLightmapBakeJob(DocumentSceneBase& scene);
 
-private:
     struct ReflectionProbeJob {
         TOOLS::BAKING::LightingBakeJobState state = TOOLS::BAKING::LightingBakeJobState::Idle;
         TOOLS::BAKING::ReflectionProbeBakeRequest request{};
@@ -93,8 +100,7 @@ private:
                               TOOLS::BAKING::LightingBakeReport& report, std::string& outMessage);
     // 光照贴图と探針の DXR の焼き込みが使う場面（参加する静的な模型の三角形、材質、光源、空）。
     RENDER3D::LIGHTING::TRANSPORT::LightingTransportScene BuildTransportScene(
-        DocumentSceneBase& scene, const std::filesystem::path& projectRoot,
-        const RENDER3D::LIGHTING::SceneLightingSet& lighting);
+        DocumentSceneBase& scene, const RENDER3D::LIGHTING::SceneLightingSet& lighting);
 
     std::unique_ptr<ReflectionProbeJob> reflectionProbeJob_{};
     std::unique_ptr<LightProbeJob> lightProbeJob_{};

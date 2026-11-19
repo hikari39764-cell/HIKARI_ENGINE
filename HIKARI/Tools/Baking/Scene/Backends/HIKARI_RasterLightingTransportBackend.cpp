@@ -1,8 +1,7 @@
-#include "Runtime/SceneSession/Baking/Backends/HIKARI_RasterLightingTransportBackend.h"
+#include "Tools/Baking/Scene/Backends/HIKARI_RasterLightingTransportBackend.h"
 
 #include <string>
 
-#include "Core/HIKARI_TimeService.h"
 #include "Gfx/HIKARI_GfxContext.h"
 #include "Gfx/HIKARI_PixProfiler.h"
 #include "Render3D/Debug/HIKARI_Renderer3D_Debug.h"
@@ -11,8 +10,7 @@
 #include "Render3D/Render/HIKARI_ModelRenderer.h"
 #include "Render3D/Shadow/HIKARI_ShadowMapRenderer.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
-#include "Runtime/SceneSession/Baking/Internal/HIKARI_DocumentSceneBakeSupport.h"
-#include "Runtime/SceneSession/Internal/HIKARI_DocumentSceneState.h"
+#include "Tools/Baking/Scene/Internal/HIKARI_DocumentSceneBakeSupport.h"
 #include "Scene/HIKARI_RenderSubmissionSystem.h"
 #include "Scene/Lighting/HIKARI_SceneLightingSet.h"
 #include "Tools/Baking/HIKARI_ProbeCubemapCaptureTarget.h"
@@ -57,11 +55,7 @@ bool RasterLightingTransportBackend::RenderProbeFace(DocumentSceneBase& scene,
         MODELRENDERER::Reset();
         SKYRENDERER::Reset();
 
-        const FrameContext& frame = HIKARI::TIME::GetFrameContext();
-        RenderSubmissionSystem::SetAssetContext(&scene.state_->assets.Registry(),
-                                                scene.state_->assets.Database().GetProjectRoot(),
-                                                &scene.state_->assets.Models());
-        scene.state_->runtime.systemScheduler.PreRender(scene.state_->runtime.world, frame);
+        scene.RunSystemsPreRender();
 
         const GFX::Context graphics = GFX::GetCurrentContext();
         SHADOW::BeginFrame(graphics, captureEnvironment, faceCamera);
@@ -70,7 +64,7 @@ bool RasterLightingTransportBackend::RenderProbeFace(DocumentSceneBase& scene,
             return false;
         }
         faceBegun = true;
-        SKYRENDERER::Render(graphics, faceCamera, captureEnvironment, scene.state_->lighting.sky);
+        SKYRENDERER::Render(graphics, faceCamera, captureEnvironment, scene.GetSkyManager());
         MODELRENDERER::RenderOpaqueForReflectionProbeCapture(graphics, faceCamera, captureEnvironment, lighting,
                                                              captureTarget.GetResolution(),
                                                              captureTarget.GetResolution());

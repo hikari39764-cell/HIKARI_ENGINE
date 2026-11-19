@@ -12,6 +12,7 @@
 #include "Scene/Prefab/HIKARI_PrefabAssetStore.h"
 #include "Core/HIKARI_FixedStepClock.h"
 #include "Runtime/Diagnostics/HIKARI_RuntimeDebugService.h"
+#include "Runtime/SceneSession/HIKARI_DocumentSceneRenderHook.h"
 #include "Gameplay/Motion/HIKARI_CharacterMotionStateService.h"
 #include "Gameplay/Motion/HIKARI_MotionIntentService.h"
 #include "Gameplay/Dialogue/HIKARI_DialogueSessionService.h"
@@ -97,6 +98,8 @@ struct DocumentSceneRuntimeState {
     RuntimeObjectActivityService runtimeObjectActivityService{};
     RuntimeExtensionHost extensionHost{};
     const std::vector<InstalledModuleStatus>* installedModules = nullptr;
+    // 通常描画の前に呼ぶ差し込み口（持ち主は挿した側。編集器の照明焼き込みが使う）。
+    IDocumentSceneRenderHook* renderHook = nullptr;
     RuntimeFeatureCatalog featureCatalog{};
     RuntimeFeatureInstallReport featureInstallReport{};
     ComponentSystemPolicy componentSystemPolicy{};

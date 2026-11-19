@@ -21,6 +21,7 @@
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
+#include "Tools/Baking/Scene/HIKARI_DocumentSceneBakeCoordinator.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Tools/Baking/HIKARI_LightingBakeService.h"
 
@@ -93,6 +94,7 @@ void DrawLines(const char* label, const std::vector<std::string>& lines, const I
 
 void LightingBakePanel::Draw(EDITOR::EditorToolContext& tool, bool& open) {
     auto& scene = tool.scene;
+    const DocumentSceneBakeCoordinator& baking = *tool.lightingBake;
     const std::string windowName = TEXT::LocalizeWindow("ui.window.lightingBake", "Lighting Bake");
     if (tool.openRequest)
         EDITOR::RevealEditorWindow(windowName.c_str());
@@ -104,8 +106,8 @@ void LightingBakePanel::Draw(EDITOR::EditorToolContext& tool, bool& open) {
 
     TOOLS::BAKING::LightingBakeService service{};
     const TOOLS::BAKING::LightingBakeRequest request = TOOLS::BAKING::LightingBakeService::BuildRequest(scene);
-    const bool bakeBusy = TOOLS::BAKING::IsLightingBakeJobRunning(scene.GetLightingBakeJobState());
-    const std::string blockReason = service.GetBlockReason(scene);
+    const bool bakeBusy = TOOLS::BAKING::IsLightingBakeJobRunning(baking.GetJobState());
+    const std::string blockReason = service.GetBlockReason(scene, baking.GetJobState());
     const auto execute = [&](const char* action, nlohmann::json parameters = nlohmann::json::object()) {
         const auto result = tool.operations.Execute(action, parameters);
         actionMessage_ = result.message;
@@ -261,8 +263,8 @@ void LightingBakePanel::Draw(EDITOR::EditorToolContext& tool, bool& open) {
         ImGui::TextDisabled("%s", TEXT::Localize("ui.lightingBake.selectHint").c_str());
     if (!actionMessage_.empty())
         ImGui::TextWrapped("%s", actionMessage_.c_str());
-    const bool hasReport = scene.HasLastLightingBakeReport();
-    const auto& report = scene.GetLastLightingBakeReport();
+    const bool hasReport = baking.HasLastReport();
+    const auto& report = baking.GetLastReport();
     if (hasReport && !report.errors.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, palette.error);
         ImGui::TextWrapped("%s", report.errors.front().c_str());

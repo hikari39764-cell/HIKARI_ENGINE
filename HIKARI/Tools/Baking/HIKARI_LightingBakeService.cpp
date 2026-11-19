@@ -90,10 +90,10 @@ LightingBakeRequest LightingBakeService::BuildRequest(DocumentSceneBase& scene) 
     return request;
 }
 
-std::string LightingBakeService::GetBlockReason(const DocumentSceneBase& scene) const {
+std::string LightingBakeService::GetBlockReason(const DocumentSceneBase& scene, LightingBakeJobState jobState) const {
     if (scene.IsRuntimePlayActive())
         return "Stop Play before changing lighting bake outputs.";
-    if (IsLightingBakeJobRunning(scene.GetLightingBakeJobState()))
+    if (IsLightingBakeJobRunning(jobState))
         return "A lighting bake is running. Wait for completion before starting or clearing outputs.";
     if (scene.GetAssetDatabase().GetAssetTaskService().HasActiveTasks())
         return "Wait for asset import to finish before baking or clearing lighting.";
