@@ -1,4 +1,4 @@
-#include "Scene/Components/HIKARI_ColliderComponent.h"
+#include "Physics/Components/HIKARI_ColliderComponent.h"
 
 #include <string>
 #include <vector>

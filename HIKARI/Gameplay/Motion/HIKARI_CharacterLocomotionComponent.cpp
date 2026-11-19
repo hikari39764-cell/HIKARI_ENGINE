@@ -1,4 +1,4 @@
-#include "Scene/Components/HIKARI_CharacterLocomotionComponent.h"
+#include "Gameplay/Motion/HIKARI_CharacterLocomotionComponent.h"
 
 #include "Core/HIKARI_MathConfig.h"
 

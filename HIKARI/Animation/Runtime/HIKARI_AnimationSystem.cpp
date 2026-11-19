@@ -13,7 +13,7 @@
 #include "Animation/Runtime/HIKARI_AnimationRootMotionService.h"
 #include "HIKARI/Project/FrameContext.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
-#include "Scene/Components/HIKARI_AnimatorComponent.h"
+#include "Animation/Components/HIKARI_AnimatorComponent.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include "Scene/HIKARI_RuntimeObjectActivityService.h"
 #include "Scene/HIKARI_World.h"

@@ -1,4 +1,4 @@
-#include "Scene/Components/HIKARI_PhysicsBodyComponent.h"
+#include "Physics/Components/HIKARI_PhysicsBodyComponent.h"
 
 #include <utility>
 

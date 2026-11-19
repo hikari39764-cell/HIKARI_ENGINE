@@ -22,7 +22,7 @@
 #include "Project/HIKARI_ProjectSettings.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectSessionRuntimeExtension.h"
-#include "Scene/Features/HIKARI_BuiltInRuntimeFeatures.h"
+#include "Runtime/SceneSession/HIKARI_BuiltInRuntimeFeatures.h"
 #include "HIKARI/Project/RuntimeFeature.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureIds.h"
 #include "Scene/HIKARI_RuntimeSceneContext.h"

@@ -34,7 +34,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationSearch.h"
 #include "Editor/Projects/HIKARI_EditorChildProcess.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
-#include "Scene/Components/HIKARI_ColliderComponent.h"
+#include "Physics/Components/HIKARI_ColliderComponent.h"
 #include "Scene/Components/HIKARI_ProceduralMeshComponent.h"
 #include "Scene/Components/HIKARI_SequencePlayerComponent.h"
 #include "Scene/HIKARI_ComponentRegistry.h"

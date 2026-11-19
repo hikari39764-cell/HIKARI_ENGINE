@@ -1,4 +1,4 @@
-#include "Scene/HIKARI_DialogueRuntimeSystem.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueRuntimeSystem.h"
 
 #include <algorithm>
 
@@ -7,8 +7,8 @@
 #include "Input/Runtime/HIKARI_InputService.h"
 #include "Physics/HIKARI_PhysicsTypes.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
-#include "Scene/Components/HIKARI_DialogueInteractorComponent.h"
-#include "Scene/Components/HIKARI_DialogueTriggerComponent.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueInteractorComponent.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueTriggerComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 

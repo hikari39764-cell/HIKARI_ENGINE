@@ -1,12 +1,12 @@
-#include "Scene/Features/HIKARI_BuoyancySystem.h"
+#include "Physics/Features/HIKARI_BuoyancySystem.h"
 #include "Scene/Water/HIKARI_WorldWater.h"
 
 #include <algorithm>
 
 #include "Physics/HIKARI_PhysicsRuntimeStatusService.h"
 #include "Physics/HIKARI_PhysicsWorldService.h"
-#include "Scene/Components/HIKARI_ColliderComponent.h"
-#include "Scene/Features/HIKARI_BuoyancyComponent.h"
+#include "Physics/Components/HIKARI_ColliderComponent.h"
+#include "Physics/Features/HIKARI_BuoyancyComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 #include "Scene/Water/HIKARI_WaterSurfaceQueryService.h"

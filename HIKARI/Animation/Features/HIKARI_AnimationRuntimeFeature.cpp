@@ -1,4 +1,4 @@
-#include "Scene/Features/HIKARI_BuiltInRuntimeFeatures.h"
+#include "Animation/Features/HIKARI_AnimationRuntimeFeature.h"
 
 #include <array>
 #include <memory>
@@ -7,8 +7,8 @@
 
 #include "Animation/Runtime/HIKARI_AnimationSystem.h"
 #include "Animation/StateMachine/HIKARI_AnimationStateMachineSystem.h"
-#include "Scene/Components/HIKARI_AnimationStateMachineComponent.h"
-#include "Scene/Components/HIKARI_AnimatorComponent.h"
+#include "Animation/Components/HIKARI_AnimationStateMachineComponent.h"
+#include "Animation/Components/HIKARI_AnimatorComponent.h"
 #include "HIKARI/Project/RuntimeFeature.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureIds.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"

@@ -1,11 +1,11 @@
-#include "Scene/HIKARI_CharacterInputSystem.h"
+#include "Gameplay/Motion/HIKARI_CharacterInputSystem.h"
 
 #include <array>
 
 #include "HIKARI/Project/FrameContext.h"
 #include "Gameplay/Motion/HIKARI_MotionIntentService.h"
 #include "Input/Runtime/HIKARI_InputService.h"
-#include "Scene/Components/HIKARI_CharacterInputComponent.h"
+#include "Gameplay/Motion/HIKARI_CharacterInputComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_RuntimeWorldServices.h"
 #include "Scene/HIKARI_World.h"

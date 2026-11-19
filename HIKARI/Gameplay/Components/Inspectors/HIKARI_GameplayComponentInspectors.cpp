@@ -1,11 +1,11 @@
 // Inspector の項目記述はオーサリング専用。Shipping では IComponent の既定実装を使う。
 #if defined(HIKARI_WITH_EDITOR)
 
-#include "Scene/Components/HIKARI_CharacterInputComponent.h"
-#include "Scene/Components/HIKARI_CharacterLocomotionComponent.h"
+#include "Gameplay/Motion/HIKARI_CharacterInputComponent.h"
+#include "Gameplay/Motion/HIKARI_CharacterLocomotionComponent.h"
 #include "Scene/Components/HIKARI_SpawnPointComponent.h"
-#include "Scene/Components/HIKARI_DialogueInteractorComponent.h"
-#include "Scene/Components/HIKARI_DialogueTriggerComponent.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueInteractorComponent.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueTriggerComponent.h"
 
 #include <string>
 #include <string_view>

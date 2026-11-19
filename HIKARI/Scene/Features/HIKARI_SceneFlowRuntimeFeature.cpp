@@ -10,7 +10,7 @@
 #include "HIKARI/Project/GameFlowViews.h"
 #include "HIKARI/Project/GameSystem.h"
 #include "HIKARI/Project/RuntimeFeature.h"
-#include "Scene/Features/HIKARI_BuiltInRuntimeFeatures.h"
+#include "Scene/Features/HIKARI_SceneRuntimeFeatures.h"
 
 // UI ボタン・入力アクション・画面領域から Scene Flow の切替要求を出す組み込み Feature。
 // 公開 SDK だけで書かれており、プロジェクトの組件と同じ実行経路を通る。

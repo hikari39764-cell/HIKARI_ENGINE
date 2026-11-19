@@ -4,7 +4,7 @@
 
 #include "Core/HIKARI_MathConfig.h"
 #include "HIKARI/Project/FrameContext.h"
-#include "Scene/Components/HIKARI_ColliderComponent.h"
+#include "Physics/Components/HIKARI_ColliderComponent.h"
 #include "Scene/Components/Rendering/Vfx/HIKARI_FluidObstacleComponent.h"
 #include "Scene/HIKARI_World.h"
 #include "Scene/Vfx/HIKARI_FluidInteractionService.h"

@@ -11,7 +11,7 @@
 #include "RenderCore/Text/HIKARI_SdfTextLayout.h"
 #include "Render3D/Ui/HIKARI_GameUiTextLayout.h"
 #include "HIKARI/Project/RuntimeFeature.h"
-#include "Scene/Features/HIKARI_BuiltInRuntimeFeatures.h"
+#include "Runtime/SceneSession/HIKARI_BuiltInRuntimeFeatures.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
 #include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_ComponentSystemPolicy.h"

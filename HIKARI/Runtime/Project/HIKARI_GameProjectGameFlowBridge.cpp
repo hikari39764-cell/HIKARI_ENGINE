@@ -20,7 +20,7 @@
 #include "Scene/HIKARI_RuntimeSceneContext.h"
 #include "Scene/HIKARI_RuntimeObjectHandle.h"
 #include "Scene/HIKARI_RuntimeWorldServices.h"
-#include "Scene/Components/HIKARI_DialogueTriggerComponent.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueTriggerComponent.h"
 #include "Scene/HIKARI_World.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectWorldBridgeInternal.h"
 

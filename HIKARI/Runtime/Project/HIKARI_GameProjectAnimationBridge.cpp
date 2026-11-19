@@ -7,7 +7,7 @@
 #include "Scene/HIKARI_RuntimeWorldServices.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
-#include "Scene/Components/HIKARI_AnimatorComponent.h"
+#include "Animation/Components/HIKARI_AnimatorComponent.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include "Animation/Runtime/HIKARI_AnimationClipSampler.h"
 #include "Core/Hashing/HIKARI_FnvHash.h"

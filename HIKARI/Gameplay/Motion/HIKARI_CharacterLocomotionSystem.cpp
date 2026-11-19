@@ -1,4 +1,4 @@
-#include "Scene/HIKARI_CharacterLocomotionSystem.h"
+#include "Gameplay/Motion/HIKARI_CharacterLocomotionSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,8 +8,8 @@
 #include "Physics/HIKARI_KinematicMotionService.h"
 #include "Physics/HIKARI_PhysicsWorldService.h"
 #include "Render3D/Core/HIKARI_Camera3D.h"
-#include "Scene/Components/HIKARI_CharacterLocomotionComponent.h"
-#include "Scene/Components/HIKARI_PhysicsBodyComponent.h"
+#include "Gameplay/Motion/HIKARI_CharacterLocomotionComponent.h"
+#include "Physics/Components/HIKARI_PhysicsBodyComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_RuntimeWorldServices.h"
 #include "Scene/HIKARI_World.h"

@@ -1,4 +1,4 @@
-#include "Scene/Features/HIKARI_BuiltInRuntimeFeatures.h"
+#include "Physics/Features/HIKARI_PhysicsRuntimeFeatures.h"
 
 #include <array>
 #include <memory>
@@ -6,8 +6,8 @@
 #include <utility>
 
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
-#include "Scene/Features/HIKARI_BuoyancyComponent.h"
-#include "Scene/Features/HIKARI_BuoyancySystem.h"
+#include "Physics/Features/HIKARI_BuoyancyComponent.h"
+#include "Physics/Features/HIKARI_BuoyancySystem.h"
 #include "HIKARI/Project/RuntimeFeature.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureIds.h"
 #include "Scene/HIKARI_ComponentRegistry.h"

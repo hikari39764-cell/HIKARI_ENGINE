@@ -4,7 +4,7 @@
 #include <string>
 
 #include "Animation/StateMachine/HIKARI_AnimationStateMachineRuntimeService.h"
-#include "Scene/Components/HIKARI_AnimationStateMachineComponent.h"
+#include "Animation/Components/HIKARI_AnimationStateMachineComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"

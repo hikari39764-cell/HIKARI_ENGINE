@@ -5,7 +5,7 @@
 
 #include "Animation/Runtime/HIKARI_AnimationClipSampler.h"
 #include "Core/Serialization/Json/HIKARI_JsonFields.h"
-#include "HIKARI_IComponent.h"
+#include "Scene/Components/HIKARI_IComponent.h"
 
 namespace HIKARI {
 class ModelAsset;

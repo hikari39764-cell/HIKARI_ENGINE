@@ -1,10 +1,14 @@
-#include "Scene/Features/HIKARI_BuiltInRuntimeFeatures.h"
+#include "Runtime/SceneSession/HIKARI_BuiltInRuntimeFeatures.h"
 
 #include <array>
 #include <memory>
 
+#include "Animation/Features/HIKARI_AnimationRuntimeFeature.h"
+#include "Gameplay/Features/HIKARI_GameplayRuntimeFeature.h"
 #include "HIKARI/Project/RuntimeFeature.h"
+#include "Physics/Features/HIKARI_PhysicsRuntimeFeatures.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureIds.h"
+#include "Scene/Features/HIKARI_SceneRuntimeFeatures.h"
 
 namespace HIKARI {
 

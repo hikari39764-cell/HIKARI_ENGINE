@@ -11,8 +11,8 @@
 #include "Assets/HIKARI_DocumentAssetStores.h"
 #include "Gameplay/Motion/HIKARI_CharacterMotionStateService.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
-#include "Scene/Components/HIKARI_AnimationStateMachineComponent.h"
-#include "Scene/Components/HIKARI_AnimatorComponent.h"
+#include "Animation/Components/HIKARI_AnimationStateMachineComponent.h"
+#include "Animation/Components/HIKARI_AnimatorComponent.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include "Scene/HIKARI_World.h"
 

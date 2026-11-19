@@ -1,8 +1,8 @@
 // Inspector の項目記述はオーサリング専用。Shipping では IComponent の既定実装を使う。
 #if defined(HIKARI_WITH_EDITOR)
 
-#include "Scene/Components/HIKARI_AnimationStateMachineComponent.h"
-#include "Scene/Components/HIKARI_AnimatorComponent.h"
+#include "Animation/Components/HIKARI_AnimationStateMachineComponent.h"
+#include "Animation/Components/HIKARI_AnimatorComponent.h"
 
 #include <string>
 #include <utility>

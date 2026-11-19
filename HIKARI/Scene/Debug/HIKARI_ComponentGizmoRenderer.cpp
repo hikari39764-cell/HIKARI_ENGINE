@@ -1,6 +1,5 @@
 #include "Scene/Debug/HIKARI_ComponentGizmoRenderer.h"
 
-#include "Scene/Debug/HIKARI_ColliderGizmoProvider.h"
 #include "Scene/Debug/Internal/HIKARI_CameraGizmoProviders.h"
 #include "Scene/Debug/Internal/HIKARI_DecalGizmoProvider.h"
 #include "Scene/Debug/Internal/HIKARI_LightingGizmoProviders.h"
@@ -13,8 +12,6 @@ ComponentGizmoRenderer::ComponentGizmoRenderer() {
     RegisterCameraGizmoProviders(registry_);
     RegisterLightingGizmoProviders(registry_);
     RegisterDecalGizmoProvider(registry_);
-    RegisterColliderGizmoProvider(registry_);
-    RegisterFluidObstacleGizmoProvider(registry_);
 }
 
 ComponentGizmoRegistry& ComponentGizmoRenderer::Registry() noexcept { return registry_; }

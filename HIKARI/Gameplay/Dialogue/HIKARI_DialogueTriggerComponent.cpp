@@ -1,4 +1,4 @@
-#include "Scene/Components/HIKARI_DialogueTriggerComponent.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueTriggerComponent.h"
 
 #include <utility>
 

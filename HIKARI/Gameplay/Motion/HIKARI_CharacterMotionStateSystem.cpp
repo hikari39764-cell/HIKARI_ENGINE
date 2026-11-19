@@ -1,4 +1,4 @@
-#include "Scene/HIKARI_CharacterMotionStateSystem.h"
+#include "Gameplay/Motion/HIKARI_CharacterMotionStateSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include "Gameplay/Motion/HIKARI_CharacterMotionStateService.h"
 #include "Gameplay/Motion/HIKARI_MotionIntentService.h"
 #include "Physics/HIKARI_KinematicMotionService.h"
-#include "Scene/Components/HIKARI_CharacterLocomotionComponent.h"
+#include "Gameplay/Motion/HIKARI_CharacterLocomotionComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 

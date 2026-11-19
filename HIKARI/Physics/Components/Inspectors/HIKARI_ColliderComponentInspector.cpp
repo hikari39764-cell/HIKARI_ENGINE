@@ -1,7 +1,7 @@
 // Inspector の項目記述はオーサリング専用。Shipping では IComponent の既定実装を使う。
 #if defined(HIKARI_WITH_EDITOR)
 
-#include "Scene/Components/HIKARI_ColliderComponent.h"
+#include "Physics/Components/HIKARI_ColliderComponent.h"
 
 #include <string>
 #include <utility>

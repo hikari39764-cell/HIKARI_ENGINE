@@ -1,4 +1,4 @@
-#include "Scene/Features/HIKARI_BuiltInRuntimeFeatures.h"
+#include "Physics/Features/HIKARI_PhysicsRuntimeFeatures.h"
 
 #include <array>
 #include <cmath>
@@ -8,8 +8,8 @@
 
 #include "Core/HIKARI_JsonRead.h"
 #include "Physics/HIKARI_PhysicsSystem.h"
-#include "Scene/Components/HIKARI_ColliderComponent.h"
-#include "Scene/Components/HIKARI_PhysicsBodyComponent.h"
+#include "Physics/Components/HIKARI_ColliderComponent.h"
+#include "Physics/Components/HIKARI_PhysicsBodyComponent.h"
 #include "HIKARI/Project/RuntimeFeature.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureIds.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"

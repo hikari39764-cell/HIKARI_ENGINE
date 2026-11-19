@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Core/Serialization/Json/HIKARI_JsonFields.h"
-#include "HIKARI_IComponent.h"
+#include "Scene/Components/HIKARI_IComponent.h"
 
 namespace HIKARI {
 

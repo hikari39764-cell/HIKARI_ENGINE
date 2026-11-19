@@ -21,6 +21,7 @@
 #include "Runtime/Project/Internal/HIKARI_GameProjectSessionRuntimeExtension.h"
 #include "Runtime/Binding/HIKARI_RuntimeBindingCatalogJson.h"
 #include "Runtime/Binding/Adapters/HIKARI_RuntimeMaterialProjection.h"
+#include "Physics/Debug/HIKARI_ColliderGizmoProvider.h"
 #include "Core/HIKARI_Logger.h"
 #include "Core/Math/HIKARI_MathValidation.h"
 #include "Core/Presentation/HIKARI_LogicalDisplayDefaults.h"
@@ -197,6 +198,9 @@ DocumentSceneBase::DocumentSceneBase(std::string sceneId) : state_(std::make_uni
         state_->camera.director, state_->runtime.world, state_->camera.editorCamera, &state_->camera.presentation));
     (void)state_->camera.sequencePlayback.RegisterDriver(
         std::make_unique<SEQUENCER::PresentationCueDriver>(state_->runtime.world, state_->runtime.vfxPlaybackService));
+    // Scene の枠（カメラ・ライト・デカール）の後に、上の層が持つ枠を足す。
+    RegisterColliderGizmoProvider(state_->editor.componentGizmoRenderer.Registry());
+    RegisterFluidObstacleGizmoProvider(state_->editor.componentGizmoRenderer.Registry());
     RegisterSceneDebugCommands(SERVICES::GetInputService());
 }
 

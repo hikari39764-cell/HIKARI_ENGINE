@@ -9,7 +9,7 @@
 #include "Authoring/HIKARI_FieldDraw.h"
 #include "Core/Serialization/Json/HIKARI_JsonFields.h"
 #include "Core/Text/HIKARI_EnumNames.h"
-#include "HIKARI_IComponent.h"
+#include "Scene/Components/HIKARI_IComponent.h"
 #include "Input/Runtime/HIKARI_InputTypes.h"
 
 namespace HIKARI {

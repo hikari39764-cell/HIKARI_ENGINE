@@ -9,8 +9,8 @@
 
 #include "Core/Hashing/HIKARI_FnvHash.h"
 #include "Core/Math/HIKARI_MathValidation.h"
-#include "Scene/Components/HIKARI_ColliderComponent.h"
-#include "Scene/Components/HIKARI_PhysicsBodyComponent.h"
+#include "Physics/Components/HIKARI_ColliderComponent.h"
+#include "Physics/Components/HIKARI_PhysicsBodyComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Physics/HIKARI_PhysicsBodyValidator.h"
 #include "Physics/HIKARI_PhysicsCollisionGeometryStore.h"

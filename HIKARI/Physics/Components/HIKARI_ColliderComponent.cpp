@@ -1,4 +1,4 @@
-#include "Scene/Components/HIKARI_ColliderComponent.h"
+#include "Physics/Components/HIKARI_ColliderComponent.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,7 +7,7 @@
 #include <utility>
 
 #include "Physics/HIKARI_PhysicsBodyValidator.h"
-#include "Scene/Components/HIKARI_PhysicsBodyComponent.h"
+#include "Physics/Components/HIKARI_PhysicsBodyComponent.h"
 #include "Scene/Geometry/HIKARI_GeometryFitProvider.h"
 #include "Scene/HIKARI_GameObject.h"
 

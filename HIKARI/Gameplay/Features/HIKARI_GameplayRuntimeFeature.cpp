@@ -1,22 +1,22 @@
-#include "Scene/Features/HIKARI_BuiltInRuntimeFeatures.h"
+#include "Gameplay/Features/HIKARI_GameplayRuntimeFeature.h"
 
 #include <array>
 #include <algorithm>
 #include <memory>
 #include <string>
 
-#include "Scene/Components/HIKARI_CharacterInputComponent.h"
-#include "Scene/Components/HIKARI_CharacterLocomotionComponent.h"
+#include "Gameplay/Motion/HIKARI_CharacterInputComponent.h"
+#include "Gameplay/Motion/HIKARI_CharacterLocomotionComponent.h"
 #include "Scene/Components/HIKARI_SpawnPointComponent.h"
-#include "Scene/Components/HIKARI_DialogueInteractorComponent.h"
-#include "Scene/Components/HIKARI_DialogueTriggerComponent.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueInteractorComponent.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueTriggerComponent.h"
 #include "HIKARI/Project/RuntimeFeature.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureIds.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
-#include "Scene/HIKARI_CharacterInputSystem.h"
-#include "Scene/HIKARI_CharacterLocomotionSystem.h"
-#include "Scene/HIKARI_CharacterMotionStateSystem.h"
-#include "Scene/HIKARI_DialogueRuntimeSystem.h"
+#include "Gameplay/Motion/HIKARI_CharacterInputSystem.h"
+#include "Gameplay/Motion/HIKARI_CharacterLocomotionSystem.h"
+#include "Gameplay/Motion/HIKARI_CharacterMotionStateSystem.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueRuntimeSystem.h"
 #include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_ComponentSystemPolicy.h"
 #include "Scene/HIKARI_SceneDocument.h"

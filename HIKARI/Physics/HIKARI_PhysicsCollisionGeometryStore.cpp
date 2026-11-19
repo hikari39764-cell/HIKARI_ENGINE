@@ -9,7 +9,7 @@
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
 #include "Core/HIKARI_Logger.h"
-#include "Scene/Components/HIKARI_ColliderComponent.h"
+#include "Physics/Components/HIKARI_ColliderComponent.h"
 
 namespace HIKARI::PHYSICS {
 namespace {

@@ -21,7 +21,7 @@
 #include "Render3D/Shadow/HIKARI_ShadowMapRenderer.h"
 #include "Runtime/Services/HIKARI_ActionTimeDilationService.h"
 #include "Scene/Camera/HIKARI_CameraRigService.h"
-#include "Scene/Components/HIKARI_AnimatorComponent.h"
+#include "Animation/Components/HIKARI_AnimatorComponent.h"
 
 void CheckAudioPlaybackContracts();
 void CheckAfterimageContracts();

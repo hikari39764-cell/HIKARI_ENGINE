@@ -1,4 +1,4 @@
-#include "Scene/Features/HIKARI_BuiltInRuntimeFeatures.h"
+#include "Scene/Features/HIKARI_SceneRuntimeFeatures.h"
 
 #include <array>
 #include <memory>
