@@ -1,4 +1,4 @@
-#include "HIKARI_CameraCollision.h"
+#include "Gameplay/Camera/HIKARI_CameraCollision.h"
 
 #include <algorithm>
 #include <array>

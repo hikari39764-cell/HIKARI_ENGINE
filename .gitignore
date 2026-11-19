@@ -48,8 +48,10 @@ bld/
 !HIKARI/Scene/Public/Scene/Debug/**
 !HIKARI/Scene/Private/Scene/Debug/
 !HIKARI/Scene/Private/Scene/Debug/**
-!HIKARI/Physics/Debug/
-!HIKARI/Physics/Debug/**
+!HIKARI/Physics/Public/Physics/Debug/
+!HIKARI/Physics/Public/Physics/Debug/**
+!HIKARI/Physics/Private/Physics/Debug/
+!HIKARI/Physics/Private/Physics/Debug/**
 
 # OBJ model-loader source code lives in a semantic Obj directory.
 !HIKARI/Assets/Private/Assets/Models/Loading/Obj/

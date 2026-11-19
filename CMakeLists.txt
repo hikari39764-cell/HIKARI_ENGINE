@@ -163,6 +163,11 @@ target_link_libraries(
     hikari_scene
     PRIVATE
         HIKARI::RecastNavigation)
+# Physics の Jolt バックエンド（Backends/Jolt/）の .cpp が使う Jolt（モジュールの Public ヘッダーには出ない）。
+target_link_libraries(
+    hikari_physics
+    PRIVATE
+        HIKARI::Jolt)
 if(HIKARI_WITH_EDITOR_BUILD)
     target_link_libraries(
         hikari_assets

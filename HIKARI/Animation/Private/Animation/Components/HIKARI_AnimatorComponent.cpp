@@ -1,4 +1,4 @@
-#include "HIKARI_AnimatorComponent.h"
+#include "Animation/Components/HIKARI_AnimatorComponent.h"
 
 #include <algorithm>
 #include <cmath>

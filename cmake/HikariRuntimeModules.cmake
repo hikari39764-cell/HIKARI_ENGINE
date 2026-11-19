@@ -24,15 +24,15 @@ include_guard(GLOBAL)
 #   hikari_authoring, laid out as HIKARI/Authoring/Public/Authoring; Assets links it privately, Scene publicly.
 # - Scene is a moved module (hikari_scene): world, components, rendering components, UI, sequencer, camera and
 #   navigation are one library. Recast is linked privately by CMakeLists.txt.
+# - Physics, Gameplay and Animation are moved modules (hikari_physics, hikari_gameplay, hikari_animation), declared in
+#   the direction of their includes: Gameplay includes Physics, Animation includes Gameplay. Jolt is linked privately
+#   by CMakeLists.txt.
 # - The other groups in HIKARI_RUNTIME_MODULE_SPECS: modules not moved yet. They share the old include roots and
 #   link every moved module to see its Public.
 
 set(
     HIKARI_RUNTIME_MODULE_SPECS
     "hikari_runtime_game_project_sdk|HIKARI_RUNTIME_GAME_PROJECT_SDK_SOURCES"
-    "hikari_runtime_animation|HIKARI_RUNTIME_ANIMATION_SOURCES"
-    "hikari_runtime_gameplay|HIKARI_RUNTIME_GAMEPLAY_SOURCES"
-    "hikari_runtime_physics|HIKARI_RUNTIME_PHYSICS_SOURCES"
     "hikari_runtime_render3d|HIKARI_RUNTIME_RENDER3D_SOURCES"
     "hikari_runtime_render3d_features|HIKARI_RUNTIME_RENDER3D_FEATURE_SOURCES"
     "hikari_runtime_authoring|HIKARI_RUNTIME_AUTHORING_SOURCES"
@@ -78,12 +78,6 @@ foreach(runtime_source IN LISTS HIKARI_RUNTIME_SOURCES)
             APPEND
             HIKARI_RUNTIME_GAME_PROJECT_SDK_SOURCES
             "${runtime_source}")
-    elseif(runtime_relative_path MATCHES "^HIKARI/Animation/")
-        list(APPEND HIKARI_RUNTIME_ANIMATION_SOURCES "${runtime_source}")
-    elseif(runtime_relative_path MATCHES "^HIKARI/Gameplay/")
-        list(APPEND HIKARI_RUNTIME_GAMEPLAY_SOURCES "${runtime_source}")
-    elseif(runtime_relative_path MATCHES "^HIKARI/Physics/")
-        list(APPEND HIKARI_RUNTIME_PHYSICS_SOURCES "${runtime_source}")
     elseif(runtime_group_path MATCHES
         "^HIKARI/Render3D/Surface/HIKARI_(SceneSurfaceSet|RenderFrameSurfaceRegistry)\\.cpp$")
         # The surface set and its cross-stage registry are core semantic
@@ -309,6 +303,26 @@ function(hikari_define_runtime_modules output_variable)
         scene
         DEPENDS core diagnostics gfx input audio project render_contracts render_core assets
         LINKS hikari_render3d_public hikari_authoring)
+    # Physics includes Scene, Assets and RenderContracts headers, Authoring in one Public header and, in one .cpp file,
+    # Render3D.
+    hikari_add_module(
+        physics
+        DEPENDS core render_contracts assets scene
+        LINKS hikari_authoring
+        PRIVATE_LINKS hikari_render3d_public)
+    # Gameplay includes Physics in one Public header, Input, Scene, Assets and RenderContracts headers, Authoring in two
+    # Public headers and, in two .cpp files, Render3D.
+    hikari_add_module(
+        gameplay
+        DEPENDS core input render_contracts assets scene physics
+        LINKS hikari_authoring
+        PRIVATE_LINKS hikari_render3d_public)
+    # Animation includes Gameplay in two .cpp files, Scene, Assets and RenderContracts headers, and Authoring in one
+    # .cpp file.
+    hikari_add_module(
+        animation
+        DEPENDS core render_contracts assets scene gameplay
+        PRIVATE_LINKS hikari_authoring)
     foreach(module_key IN LISTS HIKARI_MODULE_KEYS)
         if(NOT TARGET "hikari_${module_key}")
             message(
