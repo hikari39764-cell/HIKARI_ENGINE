@@ -1,4 +1,4 @@
-#include "Gameplay/Dialogue/HIKARI_DialogueAssetImporter.h"
+#include "Gameplay/Dialogue/HIKARI_DialogueAssetProviders.h"
 
 #include <filesystem>
 #include <string>

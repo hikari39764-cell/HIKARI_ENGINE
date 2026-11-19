@@ -600,7 +600,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Gameplay/Dialogue/HIKARI_DialogueProjectStyleStore.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Gameplay/Dialogue/HIKARI_DialogueSessionService.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Gameplay/Dialogue/HIKARI_DialogueAssetStore.cpp"
-    "${HIKARI_SOURCE_ROOT}/HIKARI/Gameplay/Dialogue/HIKARI_DialogueAssetImporter.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Gameplay/Dialogue/HIKARI_DialogueAssetProviders.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Gameplay/Dialogue/HIKARI_DialoguePresentation.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Core/Private/Core/HIKARI_Logger.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Core/Private/Core/HIKARI_FixedStepClock.cpp"

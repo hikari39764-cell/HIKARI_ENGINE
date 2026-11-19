@@ -93,6 +93,9 @@ void DrawLines(const char* label, const std::vector<std::string>& lines, const I
 } // namespace
 
 void LightingBakePanel::Draw(EDITOR::EditorToolContext& tool, bool& open) {
+    // 焼き込みの持ち主を渡さない宿主（編集器の本体以外）では、描くものが無い。
+    if (tool.lightingBake == nullptr)
+        return;
     auto& scene = tool.scene;
     const DocumentSceneBakeCoordinator& baking = *tool.lightingBake;
     const std::string windowName = TEXT::LocalizeWindow("ui.window.lightingBake", "Lighting Bake");

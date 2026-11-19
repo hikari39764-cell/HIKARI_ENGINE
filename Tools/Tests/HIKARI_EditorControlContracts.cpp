@@ -728,6 +728,9 @@ void ToolReopenContracts() {
     EditorContext editor;
     EditorOperationRegistry operations;
     EditorToolContext context{scene, editor, operations};
+    // 焼き込みの面板は持ち主を道具の文脈から受ける。
+    DocumentSceneBakeCoordinator toolBakeCoordinator;
+    context.lightingBake = &toolBakeCoordinator;
     CHECK(host.RequestOpen({"probe"}));
     host.Draw(context);
     host.Draw(context);
