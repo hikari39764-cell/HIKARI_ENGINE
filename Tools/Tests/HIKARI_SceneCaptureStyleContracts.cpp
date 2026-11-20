@@ -49,14 +49,15 @@ void CheckCaptureDepthIsolation() {
     std::array<RenderTarget2D, 3> outputs;
     const auto begin = [&](RenderTarget2D& target, float depth) {
         target.UpdateContext(graphics);
-        assert(target.Init(4, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, true, {0, 0, 0, 1}, true));
+        assert(target.Init(GFX::VIDEO_MEMORY::Owner::Post, 4, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, true, {0, 0, 0, 1},
+                           true));
         target.BeginCapture(0, 0, 0, 1, depth);
         assert(target.BeginDepthShaderRead());
     };
     const auto sample = [&](RenderTarget2D& target, UINT index) {
         auto& output = outputs[index];
         output.UpdateContext(graphics);
-        assert(output.Init(4, 1, DXGI_FORMAT_R32G32B32A32_FLOAT));
+        assert(output.Init(GFX::VIDEO_MEMORY::Owner::Post, 4, 1, DXGI_FORMAT_R32G32B32A32_FLOAT));
         output.BeginCapture();
         quad.DrawFullscreen(heap.Get(), target.GetDepthSrvGpu());
         output.EndCapture();
@@ -157,7 +158,7 @@ void CheckSceneCaptureStyles() {
     for (UINT i = 0; i < inputs.size(); ++i) {
         auto& input = inputs[i];
         input.UpdateContext(graphics);
-        assert(input.Init(width, height, DXGI_FORMAT_R32G32B32A32_FLOAT));
+        assert(input.Init(GFX::VIDEO_MEMORY::Owner::Post, width, height, DXGI_FORMAT_R32G32B32A32_FLOAT));
         input.TransitionColor(D3D12_RESOURCE_STATE_COPY_DEST);
         footprint.Offset = i * sizeof(Pixel) * pixels;
         const CD3DX12_TEXTURE_COPY_LOCATION from(upload.Get(), footprint), to(input.GetResource(), 0);
@@ -184,7 +185,7 @@ void CheckSceneCaptureStyles() {
     for (UINT i = 0; i < count; ++i) {
         auto output = std::make_unique<RenderTarget2D>();
         output->UpdateContext(graphics);
-        assert(output->Init(width, height, DXGI_FORMAT_R32G32B32A32_FLOAT));
+        assert(output->Init(GFX::VIDEO_MEMORY::Owner::Post, width, height, DXGI_FORMAT_R32G32B32A32_FLOAT));
         COLOR::ExposureFrameState exposure{};
         exposure.valid = true;
         exposure.exposure = 1;

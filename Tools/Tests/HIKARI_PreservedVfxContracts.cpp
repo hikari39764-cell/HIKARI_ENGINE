@@ -38,10 +38,10 @@ void CheckPreservedVfxLayer() {
         RenderTarget2D scene, alpha, additive, final;
         for (auto* target : {&scene, &alpha, &additive, &final})
             target->UpdateContext(graphics);
-        assert(scene.Init(renderWidth, 4, DXGI_FORMAT_R16G16B16A16_FLOAT, true));
-        assert(alpha.Init(1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT));
-        assert(additive.Init(1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT));
-        assert(final.Init(outputWidth, 8, DXGI_FORMAT_R32G32B32A32_FLOAT));
+        assert(scene.Init(GFX::VIDEO_MEMORY::Owner::Vfx, renderWidth, 4, DXGI_FORMAT_R16G16B16A16_FLOAT, true));
+        assert(alpha.Init(GFX::VIDEO_MEMORY::Owner::Vfx, 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT));
+        assert(additive.Init(GFX::VIDEO_MEMORY::Owner::Vfx, 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT));
+        assert(final.Init(GFX::VIDEO_MEMORY::Owner::Vfx, outputWidth, 8, DXGI_FORMAT_R32G32B32A32_FLOAT));
         alpha.BeginCapture(2, .5f, 0, .5f);
         alpha.EndCapture();
         additive.BeginCapture(.5f, 1, 2, 0);
