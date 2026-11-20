@@ -1,4 +1,4 @@
-#include "HIKARI_LightingBakeService.h"
+#include "Tools/Baking/HIKARI_LightingBakeService.h"
 
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Scene/Lighting/HIKARI_LightingBakeDependencyHash.h"

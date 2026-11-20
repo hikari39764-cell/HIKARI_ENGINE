@@ -10,11 +10,14 @@ function(hikari_add_contract name group owner)
     else()
         target_link_libraries(${target} PRIVATE HIKARI::Runtime)
         target_sources(${target} PRIVATE
-            "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Host/HIKARI_RuntimeComponentToolingStubs.cpp")
+            "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Host/HIKARI_RuntimeComponentToolingStubs.cpp")
     endif()
     hikari_configure_engine_target(${target})
+    # SDK 契約のテストはホスト側の適配層（Runtime/Project/Internal の GameProjectSdkAccess など）を演じるため、
+    # テストだけ Runtime の Private を見る。
     target_include_directories(${target} PRIVATE
-        "${HIKARI_SOURCE_ROOT}" "${HIKARI_SOURCE_ROOT}/ThirdParty/DirectXTex/Common")
+        "${HIKARI_SOURCE_ROOT}" "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private"
+        "${HIKARI_SOURCE_ROOT}/ThirdParty/DirectXTex/Common")
     target_compile_definitions(${target} PRIVATE
         HIKARI_CONTRACT_SOURCE_ROOT="${HIKARI_SOURCE_ROOT}"
         HIKARI_CONTRACT_ENGINE_CONTENT_ROOT="${HIKARI_RUNTIME_DIRECTORY}/EngineContent"

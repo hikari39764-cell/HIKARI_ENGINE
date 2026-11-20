@@ -1,4 +1,4 @@
-#include "HIKARI_LightProbeBaker.h"
+#include "Tools/Baking/HIKARI_LightProbeBaker.h"
 
 #include <algorithm>
 #include <array>

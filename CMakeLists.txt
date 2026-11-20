@@ -183,23 +183,22 @@ if(HIKARI_WITH_EDITOR_BUILD)
             HIKARI::WinPix)
 endif()
 
-add_library(HIKARI_Runtime INTERFACE)
-add_library(HIKARI::Runtime ALIAS HIKARI_Runtime)
+# 全モジュールとサードパーティライブラリを集約するインターフェース。モジュールのライブラリ hikari_runtime と大文字小文字だけの違いにならない名前にしてある。
+add_library(HIKARI_RuntimeInterface INTERFACE)
+add_library(HIKARI::Runtime ALIAS HIKARI_RuntimeInterface)
 target_sources(
-    HIKARI_Runtime
+    HIKARI_RuntimeInterface
     INTERFACE
         FILE_SET hikari_game_project_sdk_headers
         TYPE HEADERS
         BASE_DIRS "${HIKARI_SOURCE_ROOT}/include"
         FILES ${HIKARI_GAME_PROJECT_SDK_HEADERS})
 target_include_directories(
-    HIKARI_Runtime
+    HIKARI_RuntimeInterface
     INTERFACE
-        "${HIKARI_SOURCE_ROOT}"
-        "${HIKARI_SOURCE_ROOT}/include"
-        "${HIKARI_SOURCE_ROOT}/HIKARI")
+        "${HIKARI_SOURCE_ROOT}/include")
 target_link_libraries(
-    HIKARI_Runtime
+    HIKARI_RuntimeInterface
     INTERFACE
         ${HIKARI_RUNTIME_MODULE_TARGETS}
         ${HIKARI_RUNTIME_PRIVATE_LINK_LIBRARIES}
@@ -318,6 +317,9 @@ if(HIKARI_WITH_EDITOR_BUILD)
     target_link_libraries(HIKARI_Editor PUBLIC
         HIKARI::Runtime HIKARI::ImGui HIKARI::ImGuizmo HIKARI::Assimp HIKARI::WinPix
         PRIVATE Bcrypt)
+    # Editor はまだ Public/Private に分けていないので、"Editor/..." は共用ルート HIKARI/ から引く。
+    # 編集器ホストと編集器向けテストは HIKARI::Editor 経由でこのルートを得る。Runtime 側のターゲットには渡さない。
+    target_include_directories(HIKARI_Editor PUBLIC "${HIKARI_SOURCE_ROOT}/HIKARI")
     # 編集専用の Render3D ビュー（Render3D/Views の EditorInteractive*、Core/MeshRenderer/Editor）と、Assets の
     # モデルローダー（Assimp / glTF / Obj）・FarModelBake / FarModelCard はこのライブラリでコンパイルするため、
     # それぞれのモジュール内部ヘッダーを見る（暫定の例外）。Runtime 側のターゲットには編集専用コードを入れない。

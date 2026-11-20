@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-#include "HIKARI_RuntimeHost.h"
+#include "Runtime/HIKARI_RuntimeHost.h"
 #include "Render3D/Settings/HIKARI_RenderQualitySettings.h"
 #include "Runtime/Host/HIKARI_HostBootstrapConfig.h"
 

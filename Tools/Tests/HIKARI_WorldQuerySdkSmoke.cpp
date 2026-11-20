@@ -11,7 +11,7 @@
 #include "HIKARI/Project/NavigationSource.h"
 #include "HIKARI/Project/WorldQuery.h"
 #include "HIKARI/Project/WorldView.h"
-#include "HIKARI/Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
+#include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Physics/Backends/Jolt/HIKARI_JoltPhysicsBackend.h"
 #include "Physics/HIKARI_PhysicsWorldService.h"
 #include "Scene/Components/HIKARI_IComponent.h"

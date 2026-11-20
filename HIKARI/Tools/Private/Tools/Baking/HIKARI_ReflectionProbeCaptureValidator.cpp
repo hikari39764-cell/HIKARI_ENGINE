@@ -1,4 +1,4 @@
-#include "HIKARI_ReflectionProbeCaptureValidator.h"
+#include "Tools/Baking/HIKARI_ReflectionProbeCaptureValidator.h"
 
 #include <DirectXTex.h>
 

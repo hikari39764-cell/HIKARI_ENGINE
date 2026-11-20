@@ -1,6 +1,6 @@
 #pragma once
 #include <memory>
-#include "HIKARI_IScene.h"
+#include "Runtime/SceneSession/HIKARI_IScene.h"
 
 namespace HIKARI {
 

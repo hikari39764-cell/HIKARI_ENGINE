@@ -1,4 +1,4 @@
-#include "HIKARI_ReflectionProbeBaker.h"
+#include "Tools/Baking/HIKARI_ReflectionProbeBaker.h"
 
 #include <algorithm>
 #include <filesystem>

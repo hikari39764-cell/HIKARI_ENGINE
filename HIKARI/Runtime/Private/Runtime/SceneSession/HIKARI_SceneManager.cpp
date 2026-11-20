@@ -1,4 +1,4 @@
-#include "HIKARI_SceneManager.h"
+#include "Runtime/SceneSession/HIKARI_SceneManager.h"
 
 namespace HIKARI {
 

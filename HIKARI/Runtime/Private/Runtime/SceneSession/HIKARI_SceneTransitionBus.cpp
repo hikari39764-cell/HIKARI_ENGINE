@@ -1,4 +1,4 @@
-#include "HIKARI_SceneTransitionBus.h"
+#include "Runtime/SceneSession/HIKARI_SceneTransitionBus.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,8 +6,8 @@
 
 #include "Scene/HIKARI_RuntimeSceneContext.h"
 #include "Core/HIKARI_Logger.h"
-#include "HIKARI_IScene.h"
-#include "HIKARI_SceneManager.h"
+#include "Runtime/SceneSession/HIKARI_IScene.h"
+#include "Runtime/SceneSession/HIKARI_SceneManager.h"
 #include "Core/HIKARI_AssetGuid.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"

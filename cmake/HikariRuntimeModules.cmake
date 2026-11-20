@@ -3,12 +3,13 @@ include_guard(GLOBAL)
 # Runtime module card:
 # - Owns: compile ownership for one semantic Runtime source domain.
 # - Does not own: public SDK shape, serialized data, or cross-domain behavior.
-# - Provides: private STATIC targets composed by HIKARI_Runtime.
+# - Provides: private STATIC targets composed by HIKARI_RuntimeInterface (alias HIKARI::Runtime).
 # - Consumes: the existing Runtime include and third-party compile contracts.
-# - Allowed callers: HIKARI_Runtime only.
+# - Allowed callers: HIKARI_RuntimeInterface only.
 # - Internal archives are aggregated by the public Runtime target; these are
 #   compile/size ownership boundaries, not independently consumable SDKs.
-# - Fallback: HIKARI_Runtime remains the only public link target.
+# - Fallback: HIKARI::Runtime remains the only public link target. Its real name is HIKARI_RuntimeInterface so that
+#   it differs from the module library hikari_runtime by more than letter case.
 #
 # Two kinds of module live here:
 # - Moved modules (hikari_add_module): HIKARI/<Dir>/Public/<Dir>/ holds the headers other modules may include,
@@ -27,20 +28,18 @@ include_guard(GLOBAL)
 # - Physics, Gameplay and Animation are moved modules (hikari_physics, hikari_gameplay, hikari_animation), declared in
 #   the direction of their includes: Gameplay includes Physics, Animation includes Gameplay. Jolt is linked privately
 #   by CMakeLists.txt.
-# - The other groups in HIKARI_RUNTIME_MODULE_SPECS: modules not moved yet. They share the old include roots and
-#   link every moved module to see its Public.
+# - Runtime and Tools are moved modules (hikari_runtime, hikari_tools). Runtime is the composition root: it includes
+#   every module below it. Tools holds editor-time tools only (the lighting bake), so Shipping has no Tools module.
+# - hikari_runtime_game_project_sdk is the SDK bridge library of Runtime: its sources live in HIKARI/Runtime/Private
+#   but build as a library of their own, because the hosts link it whole (cmake/HikariSdk.cmake) so every exported SDK
+#   symbol stays in the host. It links only Runtime and the modules below it.
+# - There are no modules left that share the old include roots.
 
 set(
     HIKARI_RUNTIME_MODULE_SPECS
     "hikari_runtime_game_project_sdk|HIKARI_RUNTIME_GAME_PROJECT_SDK_SOURCES"
     "hikari_runtime_render3d|HIKARI_RUNTIME_RENDER3D_SOURCES"
-    "hikari_runtime_render3d_features|HIKARI_RUNTIME_RENDER3D_FEATURE_SOURCES"
-    "hikari_runtime_authoring|HIKARI_RUNTIME_AUTHORING_SOURCES"
-    "hikari_runtime_composition|HIKARI_RUNTIME_COMPOSITION_SOURCES")
-if(NOT HIKARI_WITH_EDITOR_BUILD)
-    # HIKARI/Tools holds editor-time tools only (lighting bake), so Shipping has no sources for this module.
-    list(REMOVE_ITEM HIKARI_RUNTIME_MODULE_SPECS "hikari_runtime_authoring|HIKARI_RUNTIME_AUTHORING_SOURCES")
-endif()
+    "hikari_runtime_render3d_features|HIKARI_RUNTIME_RENDER3D_FEATURE_SOURCES")
 
 set(HIKARI_RUNTIME_MODULE_SOURCE_VARIABLES)
 foreach(module_spec IN LISTS HIKARI_RUNTIME_MODULE_SPECS)
@@ -67,17 +66,19 @@ foreach(runtime_source IN LISTS HIKARI_RUNTIME_SOURCES)
         set(runtime_in_render3d TRUE)
     endif()
 
-    if(NOT runtime_in_render3d AND runtime_relative_path MATCHES "^HIKARI/([A-Za-z0-9]+)/(Public|Private)/")
+    if(runtime_source IN_LIST HIKARI_GAME_PROJECT_SDK_EXPORT_SOURCES)
+        # The SDK bridge files live in HIKARI/Runtime/Private but build as their own library: the hosts link it
+        # whole (cmake/HikariSdk.cmake), so every exported SDK symbol stays in the host.
+        list(
+            APPEND
+            HIKARI_RUNTIME_GAME_PROJECT_SDK_SOURCES
+            "${runtime_source}")
+    elseif(NOT runtime_in_render3d AND runtime_relative_path MATCHES "^HIKARI/([A-Za-z0-9]+)/(Public|Private)/")
         set(module_directory "${CMAKE_MATCH_1}")
         string(TOLOWER "${module_directory}" module_key)
         set(HIKARI_MODULE_DIRECTORY_${module_key} "${module_directory}")
         list(APPEND HIKARI_MODULE_KEYS "${module_key}")
         list(APPEND HIKARI_MODULE_SOURCES_${module_key} "${runtime_source}")
-    elseif(runtime_source IN_LIST HIKARI_GAME_PROJECT_SDK_EXPORT_SOURCES)
-        list(
-            APPEND
-            HIKARI_RUNTIME_GAME_PROJECT_SDK_SOURCES
-            "${runtime_source}")
     elseif(runtime_group_path MATCHES
         "^HIKARI/Render3D/Surface/HIKARI_(SceneSurfaceSet|RenderFrameSurfaceRegistry)\\.cpp$")
         # The surface set and its cross-stage registry are core semantic
@@ -89,10 +90,6 @@ foreach(runtime_source IN LISTS HIKARI_RUNTIME_SOURCES)
         list(APPEND HIKARI_RUNTIME_RENDER3D_FEATURE_SOURCES "${runtime_source}")
     elseif(runtime_group_path MATCHES "^HIKARI/Render3D/")
         list(APPEND HIKARI_RUNTIME_RENDER3D_SOURCES "${runtime_source}")
-    elseif(runtime_relative_path MATCHES "^HIKARI/Tools/")
-        list(APPEND HIKARI_RUNTIME_AUTHORING_SOURCES "${runtime_source}")
-    elseif(runtime_relative_path MATCHES "^HIKARI/Runtime/")
-        list(APPEND HIKARI_RUNTIME_COMPOSITION_SOURCES "${runtime_source}")
     else()
         message(
             FATAL_ERROR
@@ -198,43 +195,33 @@ function(hikari_add_module name)
     set_property(GLOBAL APPEND PROPERTY HIKARI_MODULE_TARGETS "${target_name}")
 endfunction()
 
-# hikari_add_runtime_module(<target> <source variable> [RENDER3D_LAYOUT] [MODULES <moved module target>...])
-# RENDER3D_LAYOUT: the sources are Render3D / Vfx (Public/Private layout); the target sees the Private of both and
-# the Public headers of the moved modules, not the shared HIKARI include root.
-# MODULES: the moved modules the target links; every moved module defined so far when omitted.
+# hikari_add_runtime_module(<target> <source variable> PRIVATE_OF <module directory>... MODULES <target>...)
+# A library that is not a module of its own: its sources live in the Private of the listed module directories
+# (HIKARI/<Dir>/Private), which it sees, and it links exactly the MODULES given, so it sees only their Public.
 function(
     hikari_add_runtime_module
     target_name
     source_variable)
-    cmake_parse_arguments(PARSE_ARGV 2 module "RENDER3D_LAYOUT" "" "MODULES")
+    cmake_parse_arguments(PARSE_ARGV 2 module "" "" "PRIVATE_OF;MODULES")
     add_library("${target_name}" STATIC)
     target_sources(
         "${target_name}"
         PRIVATE
             ${${source_variable}})
-    if(module_RENDER3D_LAYOUT)
+    target_include_directories(
+        "${target_name}"
+        PRIVATE
+            "${HIKARI_SOURCE_ROOT}/include")
+    foreach(module_directory IN LISTS module_PRIVATE_OF)
         target_include_directories(
             "${target_name}"
             PRIVATE
-                "${HIKARI_SOURCE_ROOT}/include"
-                "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private"
-                "${HIKARI_SOURCE_ROOT}/HIKARI/Vfx/Private")
-    else()
-        target_include_directories(
-            "${target_name}"
-            PRIVATE
-                "${HIKARI_SOURCE_ROOT}"
-                "${HIKARI_SOURCE_ROOT}/include"
-                "${HIKARI_SOURCE_ROOT}/HIKARI")
-    endif()
-    set(moved_modules ${module_MODULES})
-    if(NOT module_MODULES)
-        get_property(moved_modules GLOBAL PROPERTY HIKARI_MODULE_TARGETS)
-    endif()
+                "${HIKARI_SOURCE_ROOT}/HIKARI/${module_directory}/Private")
+    endforeach()
     target_link_libraries(
         "${target_name}"
         PRIVATE
-            ${moved_modules}
+            ${module_MODULES}
             ${HIKARI_RUNTIME_BUILD_DEPENDENCIES})
     hikari_configure_engine_target("${target_name}")
     set_target_properties(
@@ -323,6 +310,23 @@ function(hikari_define_runtime_modules output_variable)
         animation
         DEPENDS core render_contracts assets scene gameplay
         PRIVATE_LINKS hikari_authoring)
+    # Runtime is the composition root: it includes every module below it. Its Public headers include Core, Input,
+    # Project, RenderContracts, Assets, Scene, Render3D and Vfx headers.
+    hikari_add_module(
+        runtime
+        DEPENDS
+            core diagnostics platform input audio project gfx render_contracts render_core render2d assets scene
+            physics gameplay animation
+        LINKS hikari_render3d_public)
+    # The modules at or below Runtime: the SDK bridge library links only these, so it cannot see Tools.
+    get_property(runtime_modules GLOBAL PROPERTY HIKARI_MODULE_TARGETS)
+    # HIKARI/Tools holds editor-time tools only (lighting bake): Shipping has no sources for it.
+    if(HIKARI_MODULE_SOURCES_tools)
+        hikari_add_module(
+            tools
+            DEPENDS core project gfx render_contracts render_core assets scene runtime
+            LINKS hikari_render3d_public)
+    endif()
     foreach(module_key IN LISTS HIKARI_MODULE_KEYS)
         if(NOT TARGET "hikari_${module_key}")
             message(
@@ -337,9 +341,10 @@ function(hikari_define_runtime_modules output_variable)
         string(REPLACE "|" ";" module_parts "${module_spec}")
         list(GET module_parts 0 module_target)
         list(GET module_parts 1 module_sources)
-        set(module_options)
         if(module_target MATCHES "^hikari_runtime_render3d")
-            set(module_options RENDER3D_LAYOUT MODULES ${render3d_modules})
+            set(module_options PRIVATE_OF Render3D Vfx MODULES ${render3d_modules})
+        else()
+            set(module_options PRIVATE_OF Runtime MODULES ${runtime_modules})
         endif()
         hikari_add_runtime_module(
             "${module_target}"

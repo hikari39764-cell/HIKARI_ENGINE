@@ -1,4 +1,4 @@
-#include "HIKARI_ProbeCubemapCaptureTarget.h"
+#include "Tools/Baking/HIKARI_ProbeCubemapCaptureTarget.h"
 #include "Core/Text/HIKARI_OutMessage.h"
 #include "Gfx/HIKARI_GfxContext.h"
 
