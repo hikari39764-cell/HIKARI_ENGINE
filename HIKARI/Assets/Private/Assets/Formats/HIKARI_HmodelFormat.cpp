@@ -14,7 +14,8 @@ namespace {
 constexpr uint32_t kHmodelMagic = 0x4C444D48u; // 'HMDL'
 // 8: 図元の形態目標（疎な位置・法線の差分）と、網格の形態目標の名前・既定の重み。
 // 9: 表情（VRM の expression：名前、二値、上書きの仕方、形態目標の組）。
-constexpr uint32_t kHmodelVersion = 9;
+// 10: 摆動骨（VRM の springBone：碰撞体、碰撞体の組、関節の鎖）。
+constexpr uint32_t kHmodelVersion = 10;
 constexpr uint32_t kMaxStringBytes = 16u * 1024u * 1024u;
 constexpr uint32_t kMaxVectorCount = 16u * 1024u * 1024u;
 
@@ -354,6 +355,61 @@ bool ReadExpression(std::ifstream& ifs, ModelExpression& expression) {
            ReadLengthPrefixedTrivialVector32<kMaxVectorCount>(ifs, expression.morphTargetBinds);
 }
 
+bool WriteSpringBones(std::ofstream& ofs, const SpringBoneSetup& setup) {
+    if (!WriteLengthPrefixedTrivialVector32<kMaxVectorCount>(ofs, setup.colliders) ||
+        setup.colliderGroups.size() > kMaxVectorCount || setup.springs.size() > kMaxVectorCount ||
+        !WriteTrivial(ofs, static_cast<uint32_t>(setup.colliderGroups.size()))) {
+        return false;
+    }
+    for (const SpringBoneColliderGroup& group : setup.colliderGroups) {
+        if (!WriteLengthPrefixedString32<kMaxStringBytes>(ofs, group.name) ||
+            !WriteLengthPrefixedTrivialVector32<kMaxVectorCount>(ofs, group.colliders)) {
+            return false;
+        }
+    }
+    if (!WriteTrivial(ofs, static_cast<uint32_t>(setup.springs.size()))) {
+        return false;
+    }
+    for (const SpringBoneChain& spring : setup.springs) {
+        if (!WriteLengthPrefixedString32<kMaxStringBytes>(ofs, spring.name) ||
+            !WriteLengthPrefixedTrivialVector32<kMaxVectorCount>(ofs, spring.joints) ||
+            !WriteLengthPrefixedTrivialVector32<kMaxVectorCount>(ofs, spring.colliderGroups) ||
+            !WriteTrivial(ofs, spring.center)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ReadSpringBones(std::ifstream& ifs, SpringBoneSetup& setup) {
+    uint32_t groupCount = 0u;
+    if (!ReadLengthPrefixedTrivialVector32<kMaxVectorCount>(ifs, setup.colliders) || !ReadTrivial(ifs, groupCount) ||
+        groupCount > kMaxVectorCount) {
+        return false;
+    }
+    setup.colliderGroups.resize(groupCount);
+    for (SpringBoneColliderGroup& group : setup.colliderGroups) {
+        if (!ReadLengthPrefixedString32<kMaxStringBytes>(ifs, group.name) ||
+            !ReadLengthPrefixedTrivialVector32<kMaxVectorCount>(ifs, group.colliders)) {
+            return false;
+        }
+    }
+    uint32_t springCount = 0u;
+    if (!ReadTrivial(ifs, springCount) || springCount > kMaxVectorCount) {
+        return false;
+    }
+    setup.springs.resize(springCount);
+    for (SpringBoneChain& spring : setup.springs) {
+        if (!ReadLengthPrefixedString32<kMaxStringBytes>(ifs, spring.name) ||
+            !ReadLengthPrefixedTrivialVector32<kMaxVectorCount>(ifs, spring.joints) ||
+            !ReadLengthPrefixedTrivialVector32<kMaxVectorCount>(ifs, spring.colliderGroups) ||
+            !ReadTrivial(ifs, spring.center)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 template <class T, class WriteFn>
 bool WriteObjectVector(std::ofstream& ofs, const std::vector<T>& values, WriteFn writeFn) {
     if (values.size() > kMaxVectorCount) {
@@ -437,7 +493,7 @@ bool WriteHmodelFile(const std::filesystem::path& path, const ModelAsset& model,
                                      WriteLengthPrefixedString32<kMaxStringBytes>(stream, texture.sourcePath);
                           }) &&
         WriteObjectVector(ofs, model.skins, WriteSkin) && WriteObjectVector(ofs, model.animations, WriteAnimation) &&
-        WriteObjectVector(ofs, model.expressions, WriteExpression);
+        WriteObjectVector(ofs, model.expressions, WriteExpression) && WriteSpringBones(ofs, model.springBones);
 
     if (!ok || !ofs.good()) {
         outMessage = "[HMODEL] failed while writing: " + path.generic_string();
@@ -479,7 +535,7 @@ bool ReadHmodelFile(const std::filesystem::path& path, ModelAsset& outModel, std
                                      }) &&
                     ReadObjectVector(ifs, model.skins, ReadSkin) &&
                     ReadObjectVector(ifs, model.animations, ReadAnimation) &&
-                    ReadObjectVector(ifs, model.expressions, ReadExpression);
+                    ReadObjectVector(ifs, model.expressions, ReadExpression) && ReadSpringBones(ifs, model.springBones);
 
     if (!ok || !ifs.good()) {
         outMessage = "[HMODEL] failed while reading: " + path.generic_string();

@@ -112,6 +112,7 @@ MATH::Quat DivideRotation(const MATH::Quat& rotation, uint32_t stepCount) noexce
 
 void AnimationSystem::OnWorldAttached(World& world) {
     publishedObjects_.clear();
+    springStates_.clear();
     poseService_ = world.Services().Find<ANIMATION::AnimationPoseService>();
     nodeOverrideService_ = world.Services().Find<ANIMATION::AnimationNodeOverrideService>();
     runtimeActivityService_ = world.Services().Find<RuntimeObjectActivityService>();
@@ -132,6 +133,7 @@ void AnimationSystem::OnWorldDetached(World& world) {
     nodeOverrideService_ = nullptr;
     runtimeActivityService_ = nullptr;
     publishedObjects_.clear();
+    springStates_.clear();
 }
 
 void AnimationSystem::Update(World& world, const FrameContext& frame) {
@@ -263,6 +265,11 @@ void AnimationSystem::Update(World& world, const FrameContext& frame) {
             if (nodeOverrideService_ != nullptr &&
                 nodeOverrideService_->Apply(*modelAsset, object.GetRuntimeHandle(), snapshot.localPose) > 0u)
                 snapshot.valid = true;
+            // 摆動骨は最後に重ねる（動画・遮罩層・節点の偏移を親の動きとして揺れる）。
+            if (!modelAsset->springBones.Empty() &&
+                ANIMATION::SolveSpringBones(*modelAsset, object.GetTransform().GetWorldMatrix(), frame.gameDt,
+                                            snapshot.localPose, springStates_[objectHandle.ToValue()]))
+                snapshot.valid = true;
             const bool poseChanged = poseService_->Publish(object.GetRuntimeHandle(), std::move(snapshot));
             currentObjectKeys.insert(object.GetRuntimeHandle().ToValue());
             currentObjects.push_back(object.GetRuntimeHandle());
@@ -281,6 +288,7 @@ void AnimationSystem::Update(World& world, const FrameContext& frame) {
             if (nodeOverrideService_ != nullptr) {
                 nodeOverrideService_->Remove(object);
             }
+            springStates_.erase(object.ToValue());
         }
     }
     publishedObjects_ = std::move(currentObjects);

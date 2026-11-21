@@ -51,6 +51,7 @@ public:
     std::vector<SkeletonAsset> skins;
     std::vector<AnimationClip> animations;
     std::vector<ModelExpression> expressions;
+    SpringBoneSetup springBones;
     ModelImportDiagnostics importDiagnostics{};
     int defaultSceneRootNode = -1;
     Bounds bounds{};

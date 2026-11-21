@@ -1,9 +1,12 @@
 #pragma once
 
+#include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 #include "Scene/HIKARI_ISystem.h"
 #include "Scene/HIKARI_RuntimeObjectHandle.h"
+#include "Animation/Runtime/HIKARI_SpringBoneSolver.h"
 #include "RenderContracts/Model/HIKARI_AnimationPose.h"
 
 namespace HIKARI {
@@ -26,6 +29,8 @@ private:
     ANIMATION::AnimationNodeOverrideService* nodeOverrideService_ = nullptr;
     const RuntimeObjectActivityService* runtimeActivityService_ = nullptr;
     std::vector<RuntimeObjectHandle> publishedObjects_{};
+    // 摆動骨を持つ物体ごとの尾の状態（物体が消えたら外す）。
+    std::unordered_map<uint64_t, ANIMATION::SpringBoneState> springStates_{};
     ANIMATION::AnimationLocalPose secondaryPose_, transitionPose_, blendedPose_;
 };
 

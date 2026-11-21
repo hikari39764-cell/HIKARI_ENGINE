@@ -47,6 +47,52 @@ struct SkeletonAsset {
     std::vector<SkeletonJoint> joints{};
 };
 
+// 摆動骨（VRM 1.0 の VRMC_springBone）。座標は節点の局所空間、方向と重力は世界空間（glTF と同じ +Y 上）。
+enum class SpringBoneColliderShape : uint8_t {
+    Sphere,
+    Capsule,
+};
+
+struct SpringBoneCollider {
+    int node = -1;
+    SpringBoneColliderShape shape = SpringBoneColliderShape::Sphere;
+    MATH::Vec3 offset{};
+    float radius = 0.0f;
+    // 胶囊のもう一端（節点の局所空間）。球では使わない。
+    MATH::Vec3 tail{};
+};
+
+struct SpringBoneColliderGroup {
+    std::string name{};
+    std::vector<uint32_t> colliders{};
+};
+
+// 鎖の関節 1 つ。関節 i は関節 i + 1 を尾として回る（最後の関節は尾の位置だけを与える）。
+struct SpringBoneJoint {
+    int node = -1;
+    float hitRadius = 0.0f;
+    float stiffness = 1.0f;
+    float gravityPower = 0.0f;
+    MATH::Vec3 gravityDir{0.0f, -1.0f, 0.0f};
+    float dragForce = 0.5f;
+};
+
+struct SpringBoneChain {
+    std::string name{};
+    std::vector<SpringBoneJoint> joints{};
+    std::vector<uint32_t> colliderGroups{};
+    // 揺れを計る空間の節点（-1 は世界空間）。この節点ごと動いても揺れない。
+    int center = -1;
+};
+
+struct SpringBoneSetup {
+    std::vector<SpringBoneCollider> colliders{};
+    std::vector<SpringBoneColliderGroup> colliderGroups{};
+    std::vector<SpringBoneChain> springs{};
+
+    bool Empty() const noexcept { return springs.empty(); }
+};
+
 enum class AnimationTargetPath {
     Translation,
     Rotation,

@@ -56,6 +56,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Animation/Private/Animation/Runtime/HIKARI_AnimationNodeOverrideService.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Animation/HIKARI_AnimationPoseService.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Animation/Private/Animation/Runtime/HIKARI_AnimationSystem.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Animation/Private/Animation/Runtime/HIKARI_SpringBoneSolver.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Animation/Private/Animation/StateMachine/HIKARI_AnimationStateMachine.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Animation/Private/Animation/StateMachine/HIKARI_AnimationStateMotionEvaluator.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Animation/Private/Animation/StateMachine/HIKARI_AnimationStateMachineJson.cpp"
