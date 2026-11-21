@@ -5,7 +5,10 @@
 
 static const uint HIKARI_CLUSTER_GEOMETRY_GPU_MAGIC = 0x534c4348u;
 // C++ 側 kClusterGeometryGpuVersion (HIKARI_ClusterGpuData.h) と同期させる。
-static const uint HIKARI_CLUSTER_GEOMETRY_GPU_VERSION = 14u;
+static const uint HIKARI_CLUSTER_GEOMETRY_GPU_VERSION = 15u;
+// 幾何の頭の flags（C++ の ClusteredGeometryFlags と同じ値）。UV の組ごとの符号化。
+static const uint HIKARI_CLUSTER_GEOMETRY_FLAG_UNORM_UV0 = 1u << 8u;
+static const uint HIKARI_CLUSTER_GEOMETRY_FLAG_UNORM_UV1 = 1u << 9u;
 static const uint HIKARI_CLUSTER_GEOMETRY_INVALID_INDEX = 0xffffffffu;
 static const uint HIKARI_CLUSTER_GEOMETRY_HEADER_BYTES = 160u;
 static const uint HIKARI_CLUSTER_GEOMETRY_SURFACE_BYTES = 112u;
@@ -512,7 +515,19 @@ HikariClusterMorphDelta HikariLoadClusterMorphDelta(
     return delta;
 }
 
+// 頂点の uv0（xy）と uv1（zw）。属性の 14 byte 目からの 16 bit × 4 で、組ごとに unorm16 か half。
+float4 HikariDecodeClusterVertexUv(uint geometryFlags, uint tangentZUv0X, uint uv0YUv1X, uint uv1YReserved)
+{
+    const uint4 raw = uint4(tangentZUv0X >> 16u, uv0YUv1X & 0xffffu, uv0YUv1X >> 16u, uv1YReserved & 0xffffu);
+    const float4 halfValue = f16tof32(raw);
+    const float4 unormValue = float4(raw) * (1.0f / 65535.0f);
+    return float4(
+        (geometryFlags & HIKARI_CLUSTER_GEOMETRY_FLAG_UNORM_UV0) != 0u ? unormValue.xy : halfValue.xy,
+        (geometryFlags & HIKARI_CLUSTER_GEOMETRY_FLAG_UNORM_UV1) != 0u ? unormValue.zw : halfValue.zw);
+}
+
 HikariClusterVertex HikariDecodeClusterVertex(
+    uint geometryFlags,
     float3 position,
     uint4 a0,
     uint2 a1)
@@ -523,9 +538,6 @@ HikariClusterVertex HikariDecodeClusterVertex(
     float tangentW = HikariUnpackSnorm16(a0.y >> 16u);
     float2 tangentXY = HikariUnpackSnorm16x2(a0.z);
     float tangentZ = HikariUnpackSnorm16(a0.w);
-    float uv0x = HikariUnpackHalf16(a0.w >> 16u);
-    float2 uv0YUv1X = HikariUnpackHalf16x2(a1.x);
-    float uv1y = HikariUnpackHalf16(a1.y);
 
     vertex.position = float4(position, 1.0f);
     vertex.normal = float4(
@@ -534,7 +546,7 @@ HikariClusterVertex HikariDecodeClusterVertex(
     vertex.tangent = float4(
         HikariNormalizeOrDefault(float3(tangentXY, tangentZ), float3(1.0f, 0.0f, 0.0f)),
         tangentW >= 0.0f ? 1.0f : -1.0f);
-    vertex.uv01 = float4(uv0x, uv0YUv1X.x, uv0YUv1X.y, uv1y);
+    vertex.uv01 = HikariDecodeClusterVertexUv(geometryFlags, a0.w, a1.x, a1.y);
     vertex.color = float4(1.0f, 1.0f, 1.0f, 1.0f);
     return vertex;
 }
@@ -548,36 +560,20 @@ HikariClusterVertex HikariLoadClusterVertex(
         header.vertexOffsetBytes + vertexIndex * HIKARI_CLUSTER_GEOMETRY_VERTEX_POSITION_BYTES;
     uint attributeOffset = HikariClusterVertexAttributeOffset(header, vertexIndex);
     return HikariDecodeClusterVertex(
+        header.flags,
         asfloat(buffer.Load3(positionOffset)),
         buffer.Load4(attributeOffset + 0u),
         buffer.Load2(attributeOffset + 16u));
 }
 
-// 頂点の uv0（xy）と uv1（zw）だけを読む。属性の 12 byte 目からの half × 4 で、並びは HikariDecodeClusterVertex と同じ。
+// 頂点の uv0（xy）と uv1（zw）だけを読む。並びと符号化は HikariDecodeClusterVertex と同じ。
 float4 HikariLoadClusterVertexUv(
     ByteAddressBuffer buffer,
     HikariClusterGeometryHeader header,
     uint vertexIndex)
 {
     const uint3 packed = buffer.Load3(HikariClusterVertexAttributeOffset(header, vertexIndex) + 12u);
-    return float4(
-        HikariUnpackHalf16(packed.x >> 16u),
-        HikariUnpackHalf16x2(packed.y),
-        HikariUnpackHalf16(packed.z));
-}
-
-HikariClusterVertex HikariLoadClusterVertexShading(
-    ByteAddressBuffer buffer,
-    HikariClusterGeometryHeader header,
-    uint vertexIndex)
-{
-    uint positionOffset =
-        header.vertexOffsetBytes + vertexIndex * HIKARI_CLUSTER_GEOMETRY_VERTEX_POSITION_BYTES;
-    uint attributeOffset = HikariClusterVertexAttributeOffset(header, vertexIndex);
-    return HikariDecodeClusterVertex(
-        asfloat(buffer.Load3(positionOffset)),
-        buffer.Load4(attributeOffset + 0u),
-        buffer.Load2(attributeOffset + 16u));
+    return HikariDecodeClusterVertexUv(header.flags, packed.x, packed.y, packed.z);
 }
 
 HikariClusterSkinVertex HikariLoadClusterSkinVertex(
@@ -620,20 +616,6 @@ float4 HikariLoadClusterVertexPosition(
     uint offset =
         header.vertexOffsetBytes + vertexIndex * HIKARI_CLUSTER_GEOMETRY_VERTEX_POSITION_BYTES;
     return float4(asfloat(buffer.Load3(offset)), 1.0f);
-}
-
-float4 HikariLoadClusterVertexUv01(
-    ByteAddressBuffer buffer,
-    HikariClusterGeometryHeader header,
-    uint vertexIndex)
-{
-    uint offset = HikariClusterVertexAttributeOffset(header, vertexIndex);
-    uint4 a0 = buffer.Load4(offset + 0u);
-    uint2 a1 = buffer.Load2(offset + 16u);
-    float uv0x = HikariUnpackHalf16(a0.w >> 16u);
-    float2 uv0YUv1X = HikariUnpackHalf16x2(a1.x);
-    float uv1y = HikariUnpackHalf16(a1.y);
-    return float4(uv0x, uv0YUv1X.x, uv0YUv1X.y, uv1y);
 }
 
 uint3 HikariLoadMeshletPrimitiveIndices(

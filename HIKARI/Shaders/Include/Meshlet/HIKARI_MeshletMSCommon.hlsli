@@ -81,6 +81,9 @@ HikariMeshletResolvedCluster HikariResolveMeshletCluster(
     result.header = HikariBuildMeshletHeaderFromPayload(payload);
     result.clusterGeometryPoolIndex =
         min(payload.clusterGeometryPoolIndex, HIKARI_CLUSTER_SRV_POOL_COUNT - 1u);
+    // 幾何の flags（UV の符号化など）は負載に無い。群で一様なので幾何の頭（magic, version, flags の 3 語目）から一度読む。
+    result.header.flags =
+        gClusterGeometryPool[NonUniformResourceIndex(result.clusterGeometryPoolIndex)].Load(8u);
     result.clusterMetadataPoolIndex = 0u;
 
     const bool slotValid =

@@ -29,6 +29,22 @@ uint16_t PackSnorm16(float value) {
 
 uint16_t PackHalf16(float value) { return static_cast<uint16_t>(DirectX::PackedVector::XMConvertFloatToHalf(value)); }
 
+uint16_t PackUnorm16(float value) {
+    return static_cast<uint16_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 65535.0f));
+}
+
+// UV の組が全頂点で 0〜1 に収まるか（書き出しの丸めで僅かに外れる分は許す）。
+bool FitsUnitRange(const std::vector<ClusterVertex>& vertices, MATH::Vec2 ClusterVertex::* uv) {
+    constexpr float kTolerance = 1.0e-5f;
+    return std::all_of(vertices.begin(), vertices.end(), [uv](const ClusterVertex& vertex) {
+        const MATH::Vec2& value = vertex.*uv;
+        return value.x >= -kTolerance && value.x <= 1.0f + kTolerance && value.y >= -kTolerance &&
+               value.y <= 1.0f + kTolerance;
+    });
+}
+
+uint16_t PackUv16(float value, bool unorm) { return unorm ? PackUnorm16(value) : PackHalf16(value); }
+
 uint32_t PackPair16(uint16_t low, uint16_t high) {
     return static_cast<uint32_t>(low) | (static_cast<uint32_t>(high) << 16u);
 }
@@ -192,14 +208,16 @@ ClusterGeometryGpuVertexPosition ToGpuVertexPosition(const ClusterVertex& source
     return gpu;
 }
 
-ClusterGeometryGpuVertexAttributes ToGpuVertexAttributes(const ClusterVertex& source) {
+ClusterGeometryGpuVertexAttributes ToGpuVertexAttributes(const ClusterVertex& source, uint32_t geometryFlags) {
+    const bool unormUv0 = HasFlag(geometryFlags, ClusteredGeometryFlags::UnormUv0);
+    const bool unormUv1 = HasFlag(geometryFlags, ClusteredGeometryFlags::UnormUv1);
     ClusterGeometryGpuVertexAttributes gpu{};
     gpu.normalXY = PackPair16(PackSnorm16(source.normal.x), PackSnorm16(source.normal.y));
     gpu.normalZ_TangentW = PackPair16(PackSnorm16(source.normal.z), PackSnorm16(source.tangent.w));
     gpu.tangentXY = PackPair16(PackSnorm16(source.tangent.x), PackSnorm16(source.tangent.y));
-    gpu.tangentZ_Uv0X = PackPair16(PackSnorm16(source.tangent.z), PackHalf16(source.uv0.x));
-    gpu.uv0Y_Uv1X = PackPair16(PackHalf16(source.uv0.y), PackHalf16(source.uv1.x));
-    gpu.uv1Y_Reserved0 = PackPair16(PackHalf16(source.uv1.y), 0u);
+    gpu.tangentZ_Uv0X = PackPair16(PackSnorm16(source.tangent.z), PackUv16(source.uv0.x, unormUv0));
+    gpu.uv0Y_Uv1X = PackPair16(PackUv16(source.uv0.y, unormUv0), PackUv16(source.uv1.x, unormUv1));
+    gpu.uv1Y_Reserved0 = PackPair16(PackUv16(source.uv1.y, unormUv1), 0u);
     return gpu;
 }
 
@@ -309,6 +327,12 @@ bool PackClusterGeometryForGpu(const ClusteredGeometryAsset& asset, const Cluste
 
     ClusterGeometryGpuHeader metadataHeader{};
     metadataHeader.flags = asset.flags;
+    if (FitsUnitRange(asset.packedVertices, &ClusterVertex::uv0)) {
+        AddFlag(metadataHeader.flags, ClusteredGeometryFlags::UnormUv0);
+    }
+    if (FitsUnitRange(asset.packedVertices, &ClusterVertex::uv1)) {
+        AddFlag(metadataHeader.flags, ClusteredGeometryFlags::UnormUv1);
+    }
     metadataHeader.surfaceCount = NUMERIC::SaturateToUint32(asset.surfaces.size());
     metadataHeader.surfaceLodRangeCount = NUMERIC::SaturateToUint32(asset.surfaceLodRanges.size());
     metadataHeader.surfaceSectionCount = NUMERIC::SaturateToUint32(asset.surfaceSections.size());
@@ -369,7 +393,7 @@ bool PackClusterGeometryForGpu(const ClusteredGeometryAsset& asset, const Cluste
     // vertexOffsetBytes + vertexCount * POSITION_BYTES で属性先頭を導出する
     // (HikariClusterVertexAttributeOffset) ため、ここに padding を入れてはならない。
     for (const ClusterVertex& vertex : asset.packedVertices) {
-        AppendTrivial(packed.geometryBytes, ToGpuVertexAttributes(vertex));
+        AppendTrivial(packed.geometryBytes, ToGpuVertexAttributes(vertex, metadataHeader.flags));
     }
 
     if (hasSkinningData) {

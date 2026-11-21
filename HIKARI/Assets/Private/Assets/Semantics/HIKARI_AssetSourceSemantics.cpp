@@ -91,7 +91,8 @@ constexpr std::array<AssetImporterSemantics, static_cast<size_t>(AssetImporterKi
         // 53: hcmesh 18（形態目標の表面の記録に簇頂点の範囲、表面の範囲に形態目標の番号）。
         // 54: HMODEL 9（VRM の表情）。
         // 55: HMODEL 10（VRM の摆動骨）。
-        55u,
+        // 56: hcmesh 19（0〜1 に収まる UV を unorm16 で持つ）。
+        56u,
         ".gltf, .glb, .vrm, .obj, .fbx",
     },
     {

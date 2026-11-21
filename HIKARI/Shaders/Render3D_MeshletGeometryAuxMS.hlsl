@@ -40,7 +40,7 @@ HikariMeshletGeometryAuxVertexOut HikariBuildMeshletGeometryAuxVertex(
     HikariMeshletGeometryAuxVertexOut output =
         HikariBuildEmptyMeshletGeometryAuxVertex();
     HikariClusterVertex vertex =
-        HikariLoadClusterVertexShading(
+        HikariLoadClusterVertex(
             geometry,
             resolved.header,
             vertexIndex);

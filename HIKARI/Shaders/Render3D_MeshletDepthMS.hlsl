@@ -72,7 +72,7 @@ HikariMeshletDepthVertexOut HikariBuildMeshletDepthVertex(
         localPosition,
         localNormal,
         localTangent);
-    const float4 uv01 = HikariLoadClusterVertexUv01(
+    const float4 uv01 = HikariLoadClusterVertexUv(
         geometry,
         resolved.header,
         vertexIndex);

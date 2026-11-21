@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -30,7 +31,8 @@ int main() {
     ComPtr<ID3D12InfoQueue> messages;
     assert(SUCCEEDED(gpu.device.As(&messages)));
 
-    // UV0 の繰り返し/負値と、独立した UV1 の atlas 座標を実際の packer に渡す。
+    // UV0 の繰り返し/負値（0〜1 の外なので half）と、独立した UV1 の atlas 座標（0〜1 なので unorm16）を
+    // 実際の packer に渡す。UV1 は half では表せない値にして、unorm16 の精度（量子化の半段以内）を確かめる。
     // 奇数頂点数で position stream と attributes の境界も検証する。
     constexpr UINT vertexCount = 33;
     ClusteredGeometryAsset asset;
@@ -55,11 +57,15 @@ int main() {
         vertex.normal = {0.f, 1.f, 0.f};
         vertex.tangent = {1.f, 0.f, 0.f, -1.f};
         vertex.uv0 = {repeatedUv[(i + 1) % repeatedUv.size()], repeatedUv[i % repeatedUv.size()]};
-        vertex.uv1 = {float(i + 1) / 64.f, float(63 - i) / 64.f};
+        vertex.uv1 = {(float(i) + 0.3f) / 33.7f, 1.0f - (float(i) + 0.7f) / 34.1f};
     }
     ClusterGeometryPackedBytes packed;
     std::string message;
     assert(PackClusterGeometryForGpu(asset, {false}, packed, &message));
+    ClusterGeometryGpuHeader packedHeader{};
+    std::memcpy(&packedHeader, packed.geometryBytes.data(), sizeof(packedHeader));
+    assert(!HasFlag(packedHeader.flags, ClusteredGeometryFlags::UnormUv0) &&
+           HasFlag(packedHeader.flags, ClusteredGeometryFlags::UnormUv1));
     const char* source = R"(
         #include "Include/Cluster/HIKARI_ClusterGpuData.hlsli"
         ByteAddressBuffer geometry : register(t0);
@@ -68,8 +74,8 @@ int main() {
             const HikariClusterGeometryHeader header = HikariLoadClusterGeometryHeader(geometry);
             if (id.x >= header.vertexCount) return;
             output[id.x * 4] = HikariLoadClusterVertex(geometry, header, id.x).uv01;
-            output[id.x * 4 + 1] = HikariLoadClusterVertexShading(geometry, header, id.x).uv01;
-            const float4 uv = HikariLoadClusterVertexUv01(geometry, header, id.x);
+            const float4 uv = HikariLoadClusterVertexUv(geometry, header, id.x);
+            output[id.x * 4 + 1] = uv;
             output[id.x * 4 + 2] = uv;
             // atlas scale/bias 後のサンプル位置。UV0 との混線で隣の allocation に入らないこと。
             output[id.x * 4 + 3] = float4(uv.zw * float2(.25,.5) + float2(.125,.25), 0, 1);
@@ -136,11 +142,20 @@ int main() {
     bool valid = true;
     for (UINT i = 0; i < vertexCount; ++i) {
         const auto& vertex = asset.packedVertices[i];
-        const MATH::Vec4 uv{vertex.uv0.x, vertex.uv0.y, vertex.uv1.x, vertex.uv1.y};
-        const MATH::Vec4 atlas{vertex.uv1.x * .25f + .125f, vertex.uv1.y * .5f + .25f, 0, 1};
+        // UV1 は unorm16：GPU と同じ式で量子化した値。元の値との差は量子化の半段以内。
+        const auto Unorm = [](float value) {
+            return float(std::lround(std::clamp(value, 0.0f, 1.0f) * 65535.0f)) * (1.0f / 65535.0f);
+        };
+        const MATH::Vec4 uv{vertex.uv0.x, vertex.uv0.y, Unorm(vertex.uv1.x), Unorm(vertex.uv1.y)};
+        assert(std::abs(uv.z - vertex.uv1.x) <= 0.5f / 65535.0f + 1.0e-7f &&
+               std::abs(uv.w - vertex.uv1.y) <= 0.5f / 65535.0f + 1.0e-7f);
+        const MATH::Vec4 atlas{uv.z * .25f + .125f, uv.w * .5f + .25f, 0, 1};
         for (UINT path = 0; path < 4; ++path) {
             const auto expected = path == 3 ? atlas : uv;
-            if (std::memcmp(&actual[i * 4 + path], &expected, sizeof(expected)) != 0) {
+            const auto& got = actual[i * 4 + path];
+            const bool uvExact = got.x == expected.x && got.y == expected.y;
+            const bool closeEnough = std::abs(got.z - expected.z) <= 1.0e-7f && std::abs(got.w - expected.w) <= 1.0e-7f;
+            if (!uvExact || !closeEnough) {
                 std::fprintf(stderr,
                              "Cluster UV decode vertex %u path %u: actual=(%g,%g,%g,%g) expected=(%g,%g,%g,%g)\n", i,
                              path, actual[i * 4 + path].x, actual[i * 4 + path].y, actual[i * 4 + path].z,

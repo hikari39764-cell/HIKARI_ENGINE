@@ -167,7 +167,7 @@ void main(
             uint vertexIndex = 0u;
             if (HikariResolveMeshletVertexIndex(resolved, samples[sampleIndex], vertexIndex))
             {
-                center += HikariLoadClusterVertexShading(geometry, resolved.header, vertexIndex).position.xyz;
+                center += HikariLoadClusterVertexPosition(geometry, resolved.header, vertexIndex).xyz;
                 count += 1.0f;
             }
         }
@@ -187,7 +187,7 @@ void main(
         if (HikariResolveMeshletVertexIndex(resolved, vertexSlot, vertexIndex))
         {
             HikariClusterVertex vertex =
-                HikariLoadClusterVertexShading(geometry, resolved.header, vertexIndex);
+                HikariLoadClusterVertex(geometry, resolved.header, vertexIndex);
             float3 localCharacterRight = float3(1.0f, 0.0f, 0.0f);
             float3 localCharacterForward = float3(0.0f, 0.0f, 1.0f);
             float3 localCharacterCenter = faceCenter;

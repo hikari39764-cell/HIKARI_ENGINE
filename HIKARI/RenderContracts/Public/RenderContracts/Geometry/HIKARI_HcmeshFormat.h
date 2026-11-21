@@ -15,8 +15,9 @@ constexpr uint32_t kHcmeshMagic = 0x48434D48u; // HCMH
 //     attributes 24B) を格納する。旧版ファイルは検証で invalid になり再 cook される。
 // 16: GPU blob v12 の蒙皮の関節・重みの列。
 // 17: GPU blob v13 の形態目標の列。
-// 18: GPU blob v14、表面の範囲（SurfaceRanges）に形態目標の表面の番号。旧版のファイルは読まずに再 cook する。
-constexpr uint32_t kHcmeshVersion = 18u;
+// 18: GPU blob v14、表面の範囲（SurfaceRanges）に形態目標の表面の番号。
+// 19: GPU blob v15、0〜1 に収まる UV の組は unorm16。旧版のファイルは読まずに再 cook する。
+constexpr uint32_t kHcmeshVersion = 19u;
 constexpr uint32_t kHcmeshChunkAlignment = 16u;
 
 enum class HcmeshChunkKind : uint32_t {

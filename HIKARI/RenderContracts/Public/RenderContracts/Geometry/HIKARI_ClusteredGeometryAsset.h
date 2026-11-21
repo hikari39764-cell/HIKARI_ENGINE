@@ -55,6 +55,10 @@ enum class ClusteredGeometryFlags : uint32_t {
     LodRanges = 1u << 5,
     SkinningData = 1u << 6,
     MorphData = 1u << 7,
+    // GPU 包の UV の符号化（PackClusterGeometryForGpu が決める）。全頂点が 0〜1 に収まる組は unorm16
+    // （4K 貼り図で約 0.03 画素の誤差）、外れる組は half のまま。
+    UnormUv0 = 1u << 8,
+    UnormUv1 = 1u << 9,
 };
 
 inline uint32_t ToBits(ClusteredGeometryFlags value) { return static_cast<uint32_t>(value); }

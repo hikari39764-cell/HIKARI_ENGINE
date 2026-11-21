@@ -11,7 +11,7 @@ constexpr uint32_t kClusterGeometryGpuMagic = 0x534c4348u; // HCLS
 // 12: optional packed joint/weight stream for mesh-shader skinning.
 // 13: 形態目標（表面ごとの簇頂点→元の頂点、元の頂点ごとの差分の区間、差分）。ヘッダーの末尾に 16 B 足した。
 // 14: 形態目標の表面の記録に簇頂点の範囲（firstVertex / vertexCount）。描画の頂点番号から直接引けるようにした。
-constexpr uint32_t kClusterGeometryGpuVersion = 14u;
+constexpr uint32_t kClusterGeometryGpuVersion = 15u;
 constexpr uint32_t kClusterGeometryGpuSectionAlignment = 16u;
 
 struct ClusterGeometryGpuHeader {
