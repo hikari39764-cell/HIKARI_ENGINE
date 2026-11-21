@@ -122,6 +122,18 @@ struct RuntimeModelNodeVisibilityOverride {
     bool includeDescendants = true;
 };
 
+// 摆動骨の鎖 1 つの調整（模型の鎖の名前で指す）。作者が場面に保存する分と、実行時に項目コードが重ねる分がある。
+// 倍率は鎖の全ての関節の刚度・阻力・重力に掛ける。
+struct SpringChainSetting {
+    std::string name;
+    bool enabled = true;
+    float stiffnessScale = 1.0f;
+    float dragScale = 1.0f;
+    float gravityScale = 1.0f;
+
+    friend bool operator==(const SpringChainSetting&, const SpringChainSetting&) = default;
+};
+
 class ModelComponent final : public IComponent, public IGeometryFitProvider {
 public:
     ~ModelComponent() override;
@@ -199,9 +211,21 @@ public:
     // 作者と実行時の設定を model に当てた最終の重み。設定が無ければ nullptr（描画は網格の既定の重み）。
     std::shared_ptr<const ModelMorphWeights> ResolveMorphWeights(const ModelAsset& model) const;
 
+    // 摆動骨の鎖の調整。名前が空・長すぎる、倍率が 0〜16 の有限でない時は false で何もしない。
+    const std::vector<SpringChainSetting>& GetSpringChains() const noexcept;
+    bool SetSpringChain(const SpringChainSetting& setting);
+    bool SetRuntimeSpringChain(const SpringChainSetting& setting);
+    void ClearRuntimeSpringChains();
+    // 鎖の実効の設定（実行時 → 作者 → 既定の順に探す）。
+    SpringChainSetting ResolveSpringChain(std::string_view name) const;
+    // 揺れを今の姿勢から始め直す（瞬間移動の後など）。動画の系はこの番号が変わったら尾を作り直す。
+    void RequestSpringBoneReset() noexcept;
+    uint64_t GetSpringBoneResetRevision() const noexcept;
+
 private:
 #if defined(HIKARI_WITH_EDITOR)
     void BuildMorphWeightInspector(IInspectorBuilder& builder);
+    void BuildSpringBoneInspector(IInspectorBuilder& builder);
 #endif
 
     ModelAsset* asset_ = nullptr;
@@ -220,6 +244,9 @@ private:
     mutable const ModelAsset* resolvedMorphModel_ = nullptr;
     mutable uint64_t resolvedMorphModelRevision_ = 0u;
     mutable uint64_t resolvedMorphWeightRevision_ = 0u;
+    std::vector<SpringChainSetting> springChains_{};
+    std::vector<SpringChainSetting> runtimeSpringChains_{};
+    uint64_t springBoneResetRevision_ = 0u;
 };
 
 } // namespace HIKARI

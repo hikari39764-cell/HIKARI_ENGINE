@@ -182,6 +182,43 @@ void ModelComponent::BuildInspector(IInspectorBuilder& builder) {
     }
 
     BuildMorphWeightInspector(builder);
+    BuildSpringBoneInspector(builder);
+}
+
+// 摆動骨の鎖ごとの調整（場面に保存する作者の値）。ID は springChains.<鎖>.<enabled|stiffnessScale|dragScale|gravityScale>。
+void ModelComponent::BuildSpringBoneInspector(IInspectorBuilder& builder) {
+    if (asset_ == nullptr || asset_->springBones.Empty() ||
+        !builder.Section(TEXT::Localize("ui.inspector.model.springBones"), false)) {
+        return;
+    }
+    for (const SpringBoneChain& chain : asset_->springBones.springs) {
+        SpringChainSetting setting = ResolveSpringChain(chain.name);
+        const SpringChainSetting before = setting;
+        const std::string prefix = "springChains." + chain.name + ".";
+        builder.Text(chain.name);
+        const std::string enabledId = prefix + "enabled";
+        const std::string stiffnessId = prefix + "stiffnessScale";
+        const std::string dragId = prefix + "dragScale";
+        const std::string gravityId = prefix + "gravityScale";
+        const std::string enabledLabel = TEXT::Localize("ui.inspector.model.springEnabled") + "##" + enabledId;
+        const std::string stiffnessLabel = TEXT::Localize("ui.inspector.model.springStiffness") + "##" + stiffnessId;
+        const std::string dragLabel = TEXT::Localize("ui.inspector.model.springDrag") + "##" + dragId;
+        const std::string gravityLabel = TEXT::Localize("ui.inspector.model.springGravity") + "##" + gravityId;
+        (void)builder.Bool(AuthoringFieldDescriptor{enabledId, enabledLabel, "Simulate this spring chain."},
+                           setting.enabled);
+        (void)builder.FloatRange(
+            AuthoringFieldDescriptor{stiffnessId, stiffnessLabel, "Multiplier on every joint stiffness.", true, true},
+            setting.stiffnessScale, 0.0f, 4.0f, 0.01f);
+        (void)builder.FloatRange(
+            AuthoringFieldDescriptor{dragId, dragLabel, "Multiplier on every joint drag force.", true, true},
+            setting.dragScale, 0.0f, 4.0f, 0.01f);
+        (void)builder.FloatRange(
+            AuthoringFieldDescriptor{gravityId, gravityLabel, "Multiplier on every joint gravity power.", true, true},
+            setting.gravityScale, 0.0f, 4.0f, 0.01f);
+        if (!(setting == before)) {
+            (void)SetSpringChain(setting);
+        }
+    }
 }
 
 // 表情と形態目標の重み（場面に保存する作者の値）。ID は morphWeights.<expression|target>.<名前>。

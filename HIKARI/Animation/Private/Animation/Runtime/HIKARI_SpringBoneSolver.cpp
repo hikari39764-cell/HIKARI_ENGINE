@@ -130,6 +130,7 @@ size_t CountJoints(const SpringBoneSetup& setup) {
 } // namespace
 
 bool SolveSpringBones(const ModelAsset& model, const MATH::Mat4& objectWorld, float deltaSeconds,
+                      std::span<const SpringChainControl> controls, uint64_t resetRevision,
                       AnimationLocalPose& inOutPose, SpringBoneState& state) {
     const SpringBoneSetup& setup = model.springBones;
     if (setup.Empty() || !inOutPose.IsValidFor(model.nodes.size())) {
@@ -139,12 +140,13 @@ bool SolveSpringBones(const ModelAsset& model, const MATH::Mat4& objectWorld, fl
     (void)POSE_EVALUATION::BuildNodeGlobalMatrices(model, &inOutPose, globals);
 
     const size_t jointCount = CountJoints(setup);
-    const bool reset =
-        state.model != &model || state.modelRevision != model.sourceRevision || state.currentTails.size() != jointCount;
-    if (reset) {
+    if (state.model != &model || state.modelRevision != model.sourceRevision ||
+        state.currentTails.size() != jointCount || state.resetRevision != resetRevision) {
         state = {};
         state.model = &model;
         state.modelRevision = model.sourceRevision;
+        state.resetRevision = resetRevision;
+        state.chainActive.assign(setup.springs.size(), 0u);
         state.currentTails.resize(jointCount);
         state.previousTails.resize(jointCount);
     }
@@ -160,7 +162,16 @@ bool SolveSpringBones(const ModelAsset& model, const MATH::Mat4& objectWorld, fl
     const int nodeCount = static_cast<int>(model.nodes.size());
 
     size_t first = 0u;
-    for (const SpringBoneChain& chain : setup.springs) {
+    for (size_t chainIndex = 0; chainIndex < setup.springs.size(); ++chainIndex) {
+        const SpringBoneChain& chain = setup.springs[chainIndex];
+        const SpringChainControl control = chainIndex < controls.size() ? controls[chainIndex] : SpringChainControl{};
+        // 止めた鎖は動画の姿勢のまま。動き出す時に尾を今の姿勢から取り直す。
+        const bool reset = state.chainActive[chainIndex] == 0u;
+        state.chainActive[chainIndex] = control.active ? 1u : 0u;
+        if (!control.active) {
+            first += chain.joints.size();
+            continue;
+        }
         const MATH::Mat4 space = chain.center >= 0 && chain.center < nodeCount
                                      ? objectWorld * globals[static_cast<size_t>(chain.center)]
                                      : MATH::Mat4::Identity();
@@ -203,12 +214,13 @@ bool SolveSpringBones(const ModelAsset& model, const MATH::Mat4& objectWorld, fl
             }
             MATH::Vec3 tailWorld = MATH::TransformPoint(space, state.currentTails[slot]);
             const float hitRadius = joint.hitRadius * ScaleOf(restWorld);
+            const float dragForce = std::clamp(joint.dragForce * control.dragScale, 0.0f, 1.0f);
             for (int step = 0; step < steps; ++step) {
                 const MATH::Vec3 current = MATH::TransformPoint(space, state.currentTails[slot]);
                 const MATH::Vec3 previous = MATH::TransformPoint(space, state.previousTails[slot]);
-                MATH::Vec3 next = current + (current - previous) * (1.0f - joint.dragForce) +
-                                  restDirection * (joint.stiffness * kStepSeconds) +
-                                  joint.gravityDir * (joint.gravityPower * kStepSeconds);
+                MATH::Vec3 next = current + (current - previous) * (1.0f - dragForce) +
+                                  restDirection * (joint.stiffness * control.stiffnessScale * kStepSeconds) +
+                                  joint.gravityDir * (joint.gravityPower * control.gravityScale * kStepSeconds);
                 next = headWorld + MATH::Normalize(next - headWorld) * length;
                 ResolveCollisions(setup, chain, colliders, hitRadius, next);
                 next = headWorld + MATH::Normalize(next - headWorld) * length;

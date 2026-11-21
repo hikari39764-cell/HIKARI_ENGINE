@@ -62,6 +62,26 @@ bool UpsertMorphWeight(std::vector<MorphWeightSetting>& settings, MorphWeightSet
     return true;
 }
 
+constexpr float kMaxSpringScale = 16.0f;
+
+bool IsValidSpringScale(float value) { return std::isfinite(value) && value >= 0.0f && value <= kMaxSpringScale; }
+
+bool IsValidSpringChainSetting(const SpringChainSetting& setting) {
+    return !setting.name.empty() && setting.name.size() <= kMaxMorphWeightNameBytes &&
+           IsValidSpringScale(setting.stiffnessScale) && IsValidSpringScale(setting.dragScale) &&
+           IsValidSpringScale(setting.gravityScale);
+}
+
+void UpsertSpringChain(std::vector<SpringChainSetting>& settings, const SpringChainSetting& setting) {
+    const auto found = std::find_if(settings.begin(), settings.end(),
+                                    [&](const SpringChainSetting& entry) { return entry.name == setting.name; });
+    if (found != settings.end()) {
+        *found = setting;
+    } else {
+        settings.push_back(setting);
+    }
+}
+
 } // namespace
 
 ModelComponent::~ModelComponent() = default;
@@ -79,6 +99,16 @@ void ModelComponent::Serialize(nlohmann::json& out) const {
         }
         out["materialOverrides"].push_back({{"slotId", ASSETS::MODELS::MaterialSlotIdToString(slot.slotId)},
                                             {"materialAssetGuid", slot.materialAssetGuid.value}});
+    }
+    if (!springChains_.empty()) {
+        nlohmann::json& chains = out["springChains"] = nlohmann::json::array();
+        for (const SpringChainSetting& chain : springChains_) {
+            chains.push_back({{"name", chain.name},
+                              {"enabled", chain.enabled},
+                              {"stiffnessScale", chain.stiffnessScale},
+                              {"dragScale", chain.dragScale},
+                              {"gravityScale", chain.gravityScale}});
+        }
     }
     if (!morphWeights_.empty()) {
         nlohmann::json& list = out["morphWeights"] = nlohmann::json::array();
@@ -153,8 +183,34 @@ void ModelComponent::Deserialize(const nlohmann::json& in) {
         }
     }
 
+    std::vector<SpringChainSetting> springChains{};
+    if (const nlohmann::json* list = JSONREAD::FindMember(in, "springChains"); list != nullptr && !list->is_null()) {
+        if (!list->is_array()) {
+            throw std::runtime_error("springChains: expects an array");
+        }
+        for (size_t index = 0; index < list->size(); ++index) {
+            const nlohmann::json& node = (*list)[index];
+            SpringChainSetting chain{};
+            if (!node.is_object() || !node.contains("name") || !node["name"].is_string()) {
+                throw std::runtime_error("springChains[" + std::to_string(index) + "]: expects a name");
+            }
+            chain.name = node["name"].get<std::string>();
+            chain.enabled = node.value("enabled", true);
+            chain.stiffnessScale = node.value("stiffnessScale", 1.0f);
+            chain.dragScale = node.value("dragScale", 1.0f);
+            chain.gravityScale = node.value("gravityScale", 1.0f);
+            if (!IsValidSpringChainSetting(chain)) {
+                throw std::runtime_error("springChains[" + std::to_string(index) +
+                                         "]: scales must be finite numbers in 0..16");
+            }
+            UpsertSpringChain(springChains, chain);
+        }
+    }
+
     settings_ = NormalizeModelSettings(std::move(decoded));
     runtimePostGroupMask_.reset();
+    springChains_ = std::move(springChains);
+    runtimeSpringChains_.clear();
     morphWeights_ = std::move(morphWeights);
     runtimeMorphWeights_.clear();
     ++morphWeightRevision_;
@@ -518,6 +574,43 @@ std::shared_ptr<const ModelMorphWeights> ModelComponent::ResolveMorphWeights(con
     resolvedMorphWeightRevision_ = morphWeightRevision_;
     return resolvedMorphWeights_;
 }
+
+const std::vector<SpringChainSetting>& ModelComponent::GetSpringChains() const noexcept { return springChains_; }
+
+bool ModelComponent::SetSpringChain(const SpringChainSetting& setting) {
+    if (!IsValidSpringChainSetting(setting)) {
+        return false;
+    }
+    UpsertSpringChain(springChains_, setting);
+    return true;
+}
+
+bool ModelComponent::SetRuntimeSpringChain(const SpringChainSetting& setting) {
+    if (!IsValidSpringChainSetting(setting)) {
+        return false;
+    }
+    UpsertSpringChain(runtimeSpringChains_, setting);
+    return true;
+}
+
+void ModelComponent::ClearRuntimeSpringChains() { runtimeSpringChains_.clear(); }
+
+SpringChainSetting ModelComponent::ResolveSpringChain(std::string_view name) const {
+    for (const std::vector<SpringChainSetting>* layer : {&runtimeSpringChains_, &springChains_}) {
+        const auto found = std::find_if(layer->begin(), layer->end(),
+                                        [name](const SpringChainSetting& entry) { return entry.name == name; });
+        if (found != layer->end()) {
+            return *found;
+        }
+    }
+    SpringChainSetting defaults{};
+    defaults.name = std::string(name);
+    return defaults;
+}
+
+void ModelComponent::RequestSpringBoneReset() noexcept { ++springBoneResetRevision_; }
+
+uint64_t ModelComponent::GetSpringBoneResetRevision() const noexcept { return springBoneResetRevision_; }
 
 const std::vector<RuntimeModelNodeVisibilityOverride>& ModelComponent::GetRuntimeNodeVisibilityOverrides()
     const noexcept {

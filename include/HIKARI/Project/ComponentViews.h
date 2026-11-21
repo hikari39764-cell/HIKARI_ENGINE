@@ -85,6 +85,19 @@ public:
                                                                             float weight) const noexcept;
     // 実行時の表情・形態目標の設定を全て外す（作者が場面に保存した設定に戻る）。
     HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult ClearMorphWeights() const noexcept;
+    // 摆動骨の鎖（模型の鎖の名前）を実行時だけ調整する：止める、刚度・阻力・重力の倍率（0〜16）。Scene 文書は変えない。
+    // 隠した節点（SetNodeVisibility）が根の鎖は設定に関わらず解かない。鎖の無い名前は InvalidRequest。
+    HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult SetSpringChain(std::string_view chainName, bool enabled,
+                                                                      float stiffnessScale, float dragScale,
+                                                                      float gravityScale) const noexcept;
+    // 鎖の今の設定（実行時 → 作者 → 既定）。鎖が無ければ false。
+    HIKARI_GAME_PROJECT_SDK_API bool TryGetSpringChain(std::string_view chainName, bool& outEnabled,
+                                                       float& outStiffnessScale, float& outDragScale,
+                                                       float& outGravityScale) const noexcept;
+    // 実行時の鎖の調整を全て外す（作者の設定に戻る）。
+    HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult ClearSpringChains() const noexcept;
+    // 揺れを今の姿勢から始め直す（瞬間移動の直後など。前の位置へ引きずられない）。
+    HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult ResetSpringBones() const noexcept;
     // Bits 0..30 はプロジェクト分類、bit 31 は予約。0 は自動分類。
     HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult SetPostGroupMask(uint32_t mask) const noexcept;
     HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult ClearPostGroupMask() const noexcept;

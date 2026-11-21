@@ -31,6 +31,7 @@ private:
     std::vector<RuntimeObjectHandle> publishedObjects_{};
     // 摆動骨を持つ物体ごとの尾の状態（物体が消えたら外す）。
     std::unordered_map<uint64_t, ANIMATION::SpringBoneState> springStates_{};
+    std::vector<ANIMATION::SpringChainControl> springControls_{};
     ANIMATION::AnimationLocalPose secondaryPose_, transitionPose_, blendedPose_;
 };
 

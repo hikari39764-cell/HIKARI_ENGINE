@@ -435,6 +435,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Debug/HIKARI_ComponentGizmoRegistry.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Debug/Internal/HIKARI_CameraGizmoProviders.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Debug/Internal/HIKARI_DecalGizmoProvider.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Debug/Internal/HIKARI_SpringBoneGizmoProvider.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Debug/Internal/HIKARI_LightingGizmoProviders.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Physics/Private/Physics/Debug/HIKARI_ColliderGizmoProvider.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Physics/Private/Physics/Debug/HIKARI_PhysicsShapeDebugDraw.cpp"

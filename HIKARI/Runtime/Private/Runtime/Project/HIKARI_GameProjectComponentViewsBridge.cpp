@@ -458,6 +458,56 @@ GameProjectWorldResult ModelView::ClearMorphWeights() const noexcept {
     });
 }
 
+namespace {
+bool HasSpringChain(const ModelAsset& asset, std::string_view name) {
+    return std::any_of(asset.springBones.springs.begin(), asset.springBones.springs.end(),
+                       [name](const SpringBoneChain& chain) { return chain.name == name; });
+}
+} // namespace
+
+GameProjectWorldResult ModelView::SetSpringChain(std::string_view chainName, bool enabled, float stiffnessScale,
+                                                 float dragScale, float gravityScale) const noexcept {
+    return MutateComponent<ModelComponent>(object_, [&](ModelComponent& model) {
+        const ModelAsset* asset = model.GetModelAsset();
+        if (asset == nullptr) {
+            return Code::Unsupported;
+        }
+        SpringChainSetting setting{std::string(chainName), enabled, stiffnessScale, dragScale, gravityScale};
+        return HasSpringChain(*asset, chainName) && model.SetRuntimeSpringChain(setting) ? Code::Success
+                                                                                         : Code::InvalidRequest;
+    });
+}
+
+bool ModelView::TryGetSpringChain(std::string_view chainName, bool& outEnabled, float& outStiffnessScale,
+                                  float& outDragScale, float& outGravityScale) const noexcept {
+    return ReadComponent<ModelComponent>(object_, [&](const ModelComponent& model) {
+        const ModelAsset* asset = model.GetModelAsset();
+        if (asset == nullptr || !HasSpringChain(*asset, chainName)) {
+            return false;
+        }
+        const SpringChainSetting setting = model.ResolveSpringChain(chainName);
+        outEnabled = setting.enabled;
+        outStiffnessScale = setting.stiffnessScale;
+        outDragScale = setting.dragScale;
+        outGravityScale = setting.gravityScale;
+        return true;
+    });
+}
+
+GameProjectWorldResult ModelView::ClearSpringChains() const noexcept {
+    return MutateComponent<ModelComponent>(object_, [](ModelComponent& model) {
+        model.ClearRuntimeSpringChains();
+        return Code::Success;
+    });
+}
+
+GameProjectWorldResult ModelView::ResetSpringBones() const noexcept {
+    return MutateComponent<ModelComponent>(object_, [](ModelComponent& model) {
+        model.RequestSpringBoneReset();
+        return Code::Success;
+    });
+}
+
 GameProjectWorldResult ModelView::SetPostGroupMask(uint32_t mask) const noexcept {
     return MutateComponent<ModelComponent>(object_, [mask](ModelComponent& model) {
         return model.SetRuntimePostGroupMask(mask) ? Code::Success : Code::InvalidRequest;

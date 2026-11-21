@@ -1,6 +1,7 @@
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponentAuthoring.h"
 
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <string>
@@ -139,6 +140,53 @@ std::vector<ComponentAuthoringCommandDefinition> BuildModelComponentAuthoringCom
          {Parameter("name", ParameterType::String, true, "Morph target name from the imported model."),
           Parameter("weight", ParameterType::Float, true, "Morph target weight (1 is the full authored shape).")},
          setMorphWeight(MorphWeightSettingKind::Target, "morph target")});
+    commands.push_back(
+        {"model.spring_chain.set",
+         "Adjust one spring bone chain by name: enable or disable it and scale its stiffness, drag and gravity "
+         "(0..16). Omitted fields keep their current value. The scene keeps the result.",
+         {Parameter("name", ParameterType::String, true, "Spring chain name from the imported model."),
+          Parameter("enabled", ParameterType::Bool, false, "Simulate the chain."),
+          Parameter("stiffnessScale", ParameterType::Float, false, "Multiplier on joint stiffness."),
+          Parameter("dragScale", ParameterType::Float, false, "Multiplier on joint drag force."),
+          Parameter("gravityScale", ParameterType::Float, false, "Multiplier on joint gravity power.")},
+         [](IComponent& component, const nlohmann::json& arguments) {
+             ModelComponent* model = ResolveModelComponent(component);
+             if (model == nullptr) {
+                 return ModelCommandFailure("COMPONENT_TYPE_MISMATCH", "The command requires ModelComponent.");
+             }
+             const std::string name = arguments.value("name", std::string{});
+             SpringChainSetting setting = model->ResolveSpringChain(name);
+             for (const auto& [key, field] :
+                  std::initializer_list<std::pair<const char*, float*>>{{"stiffnessScale", &setting.stiffnessScale},
+                                                                        {"dragScale", &setting.dragScale},
+                                                                        {"gravityScale", &setting.gravityScale}}) {
+                 if (arguments.contains(key)) {
+                     if (!arguments[key].is_number()) {
+                         return ModelCommandFailure("INVALID_SPRING_CHAIN", std::string(key) + " must be a number.");
+                     }
+                     *field = arguments[key].get<float>();
+                 }
+             }
+             if (arguments.contains("enabled")) {
+                 if (!arguments["enabled"].is_boolean()) {
+                     return ModelCommandFailure("INVALID_SPRING_CHAIN", "enabled must be a boolean.");
+                 }
+                 setting.enabled = arguments["enabled"].get<bool>();
+             }
+             if (!model->SetSpringChain(setting)) {
+                 return ModelCommandFailure("INVALID_SPRING_CHAIN",
+                                            "name must be non-empty (at most 255 bytes) and scales finite in 0..16.");
+             }
+             AuthoringCommandResult result{};
+             result.ok = true;
+             result.message = "Model spring chain adjusted.";
+             result.data = {{"name", setting.name},
+                            {"enabled", setting.enabled},
+                            {"stiffnessScale", setting.stiffnessScale},
+                            {"dragScale", setting.dragScale},
+                            {"gravityScale", setting.gravityScale}};
+             return result;
+         }});
     commands.push_back({"model.morph_weights.clear",
                         "Clear all authored expression and morph target weights.",
                         {},

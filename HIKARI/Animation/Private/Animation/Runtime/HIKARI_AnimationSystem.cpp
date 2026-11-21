@@ -265,11 +265,24 @@ void AnimationSystem::Update(World& world, const FrameContext& frame) {
             if (nodeOverrideService_ != nullptr &&
                 nodeOverrideService_->Apply(*modelAsset, object.GetRuntimeHandle(), snapshot.localPose) > 0u)
                 snapshot.valid = true;
-            // 摆動骨は最後に重ねる（動画・遮罩層・節点の偏移を親の動きとして揺れる）。
-            if (!modelAsset->springBones.Empty() &&
-                ANIMATION::SolveSpringBones(*modelAsset, object.GetTransform().GetWorldMatrix(), frame.gameDt,
-                                            snapshot.localPose, springStates_[objectHandle.ToValue()]))
-                snapshot.valid = true;
+            // 摆動骨は最後に重ねる（動画・遮罩層・節点の偏移を親の動きとして揺れる）。作者・項目コードが止めた鎖と、
+            // 根の関節を隠した鎖（隠した髪型など）は解かない。
+            if (!modelAsset->springBones.Empty()) {
+                const std::vector<uint8_t> visibility = model.ResolveRuntimeNodeVisibilityMask(*modelAsset);
+                springControls_.clear();
+                for (const SpringBoneChain& chain : modelAsset->springBones.springs) {
+                    const SpringChainSetting setting = model.ResolveSpringChain(chain.name);
+                    const int root = chain.joints.empty() ? -1 : chain.joints.front().node;
+                    const bool hidden = root >= 0 && static_cast<size_t>(root) < visibility.size() &&
+                                        visibility[static_cast<size_t>(root)] == 0u;
+                    springControls_.push_back(
+                        {setting.enabled && !hidden, setting.stiffnessScale, setting.dragScale, setting.gravityScale});
+                }
+                if (ANIMATION::SolveSpringBones(*modelAsset, object.GetTransform().GetWorldMatrix(), frame.gameDt,
+                                                springControls_, model.GetSpringBoneResetRevision(), snapshot.localPose,
+                                                springStates_[objectHandle.ToValue()]))
+                    snapshot.valid = true;
+            }
             const bool poseChanged = poseService_->Publish(object.GetRuntimeHandle(), std::move(snapshot));
             currentObjectKeys.insert(object.GetRuntimeHandle().ToValue());
             currentObjects.push_back(object.GetRuntimeHandle());

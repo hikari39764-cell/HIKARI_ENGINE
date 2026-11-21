@@ -3,6 +3,7 @@
 #include "Scene/Debug/Internal/HIKARI_CameraGizmoProviders.h"
 #include "Scene/Debug/Internal/HIKARI_DecalGizmoProvider.h"
 #include "Scene/Debug/Internal/HIKARI_LightingGizmoProviders.h"
+#include "Scene/Debug/Internal/HIKARI_SpringBoneGizmoProvider.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 
@@ -12,6 +13,7 @@ ComponentGizmoRenderer::ComponentGizmoRenderer() {
     RegisterCameraGizmoProviders(registry_);
     RegisterLightingGizmoProviders(registry_);
     RegisterDecalGizmoProvider(registry_);
+    RegisterSpringBoneGizmoProvider(registry_);
 }
 
 ComponentGizmoRegistry& ComponentGizmoRenderer::Registry() noexcept { return registry_; }
