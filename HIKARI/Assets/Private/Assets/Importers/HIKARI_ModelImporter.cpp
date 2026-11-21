@@ -91,6 +91,18 @@ AssetImportResult ModelImporter::Import(const AssetRecord& record, const AssetIm
 
     model.SetName(record.guid.value);
     model.SetSourcePath(record.sourcePath.generic_string());
+    for (size_t skinIndex = 0u; skinIndex < model.skins.size(); ++skinIndex) {
+        const size_t jointCount = model.skins[skinIndex].joints.size();
+        if (jointCount > kMaxSkinJointsPerSurface) {
+            ++model.importDiagnostics.unsupportedFeatureCount;
+            model.importDiagnostics.messages.push_back(
+                "[Skinning] skin " + std::to_string(skinIndex) + " uses " + std::to_string(jointCount) +
+                " joints; GPU skinning supports at most " + std::to_string(kMaxSkinJointsPerSurface) +
+                " per surface, so its meshes stay in the bind pose. Split the skin or remove unused joints.");
+            HIKARI_LOG_WARN("[AssetImporter] " + model.importDiagnostics.messages.back() +
+                            " source=" + record.sourcePath.generic_string());
+        }
+    }
     for (const auto& texture : model.textures) {
         if (!texture.sourcePath.empty())
             result.inputs.files.push_back(CaptureAssetInputFile(

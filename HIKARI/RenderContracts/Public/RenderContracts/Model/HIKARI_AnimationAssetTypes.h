@@ -37,6 +37,10 @@ struct SkeletonJoint {
     MATH::Mat4 inverseBindMatrix{};
 };
 
+// GPU 蒙皮で 1 つの面が使える関節の上限（関節の調色板の大きさ）。これを超える蒙皮は描画されてもバインド姿勢の
+// まま動かないので、取り込みの時点で知らせる。
+inline constexpr uint32_t kMaxSkinJointsPerSurface = 128u;
+
 struct SkeletonAsset {
     std::string name{};
     int skeletonRootNode = -1;

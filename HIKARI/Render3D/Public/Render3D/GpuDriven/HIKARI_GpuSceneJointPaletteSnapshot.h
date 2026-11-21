@@ -7,10 +7,11 @@
 #include <vector>
 
 #include "Core/Math/HIKARI_Math3D.h"
+#include "RenderContracts/Model/HIKARI_AnimationAssetTypes.h"
 
 namespace HIKARI::RENDER3D::GPUDRIVEN {
 
-inline constexpr uint32_t kMaxGpuSceneJointMatricesPerSurface = 128u;
+inline constexpr uint32_t kMaxGpuSceneJointMatricesPerSurface = kMaxSkinJointsPerSurface;
 inline constexpr size_t kMaxGpuSceneJointPaletteMatrixCount = 2048u * kMaxGpuSceneJointMatricesPerSurface;
 
 struct GpuSceneJointPaletteSnapshot {
