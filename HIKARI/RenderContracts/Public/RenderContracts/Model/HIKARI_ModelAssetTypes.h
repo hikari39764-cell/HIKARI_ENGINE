@@ -33,6 +33,13 @@ struct TextureAsset3D {
     std::string resolvedPath;
 };
 
+// 模型の中に入った画像（GLB/VRM の bufferView、data URI）。textures と同じ番号で並び、取り込みの間だけ持つ。
+// 取り込み器が HTEX へ焼いて texture.sourcePath を向け直す。HMODEL へは書かない。
+struct EmbeddedTextureSource {
+    std::vector<uint8_t> bytes;
+    std::string mimeType;
+};
+
 struct TextureSlot {
     int textureIndex = -1;
     int texCoord = 0;

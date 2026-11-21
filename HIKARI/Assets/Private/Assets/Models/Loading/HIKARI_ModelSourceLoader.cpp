@@ -68,7 +68,7 @@ bool LoadModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* sourc
 #if defined(HIKARI_WITH_EDITOR)
     else {
         const std::string extension = GetLowerFileExtension(sourcePath);
-        if (extension == ".gltf") {
+        if (extension == ".gltf" || extension == ".glb" || extension == ".vrm") {
             loaded = LoadGltfModelSource(asset, sourceInputs);
         } else if (extension == ".obj") {
             loaded = LoadObjModelSource(asset, sourceInputs);

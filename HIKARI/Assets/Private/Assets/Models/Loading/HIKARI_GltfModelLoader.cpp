@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -12,8 +13,6 @@
 #include <vector>
 
 #include <json.hpp>
-
-#include "Core/Text/HIKARI_Base64.h"
 
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "Assets/Models/Loading/Gltf/HIKARI_GltfAccessorReader.h"
@@ -27,18 +26,6 @@ namespace HIKARI::ASSETS::MODELS {
 
 namespace {
 using nlohmann::json;
-
-bool DecodeDataUriBytes(const std::string& uri, std::vector<uint8_t>& out) {
-    const size_t comma = uri.find(',');
-    if (comma == std::string::npos) {
-        return false;
-    }
-    const std::string header = uri.substr(0, comma);
-    if (header.find(";base64") == std::string::npos) {
-        return false;
-    }
-    return TEXT::DecodeBase64(std::string_view(uri).substr(comma + 1u), out);
-}
 
 bool ReadBinaryFile(const std::filesystem::path& path, std::vector<uint8_t>& out) {
     std::ifstream ifs(path, std::ios::binary | std::ios::ate);
@@ -55,19 +42,82 @@ bool ReadBinaryFile(const std::filesystem::path& path, std::vector<uint8_t>& out
     return ifs.read(reinterpret_cast<char*>(out.data()), size).good();
 }
 
+uint32_t ReadLittleEndianU32(const std::vector<uint8_t>& bytes, size_t offset) {
+    uint32_t value = 0u;
+    std::memcpy(&value, bytes.data() + offset, sizeof(value));
+    return value;
+}
+
+// glTF の JSON と、GLB（.glb / .vrm）なら BIN の塊。拡張子ではなく先頭の "glTF" で見分ける。
+struct GltfContainer {
+    json root;
+    std::vector<uint8_t> binChunk;
+    bool hasBinChunk = false;
+};
+
+// GLB は 12 バイトの頭（"glTF"、版 2、全長）のあと JSON の塊と任意の BIN の塊（各塊は長さ・種別・本体、4 バイト揃え）。
+bool ReadGltfContainer(const std::filesystem::path& path, GltfContainer& out, std::string& outError) {
+    std::vector<uint8_t> bytes;
+    if (!ReadBinaryFile(path, bytes)) {
+        outError = "cannot read source file";
+        return false;
+    }
+    constexpr uint32_t kGlbMagic = 0x46546C67u;
+    constexpr uint32_t kJsonChunkType = 0x4E4F534Au;
+    constexpr uint32_t kBinChunkType = 0x004E4942u;
+    if (bytes.size() < 12u || ReadLittleEndianU32(bytes, 0u) != kGlbMagic) {
+        out.root = json::parse(bytes.begin(), bytes.end(), nullptr, false);
+    } else {
+        const uint32_t version = ReadLittleEndianU32(bytes, 4u);
+        const size_t length = (std::min)(static_cast<size_t>(ReadLittleEndianU32(bytes, 8u)), bytes.size());
+        if (version != 2u) {
+            outError = "unsupported GLB version " + std::to_string(version);
+            return false;
+        }
+        bool hasJsonChunk = false;
+        for (size_t offset = 12u; offset + 8u <= length;) {
+            const size_t chunkLength = ReadLittleEndianU32(bytes, offset);
+            const uint32_t chunkType = ReadLittleEndianU32(bytes, offset + 4u);
+            const size_t data = offset + 8u;
+            if (chunkLength > length - data) {
+                outError = "truncated GLB chunk";
+                return false;
+            }
+            const auto begin = bytes.begin() + static_cast<std::ptrdiff_t>(data);
+            const auto end = begin + static_cast<std::ptrdiff_t>(chunkLength);
+            if (chunkType == kJsonChunkType && !hasJsonChunk) {
+                out.root = json::parse(begin, end, nullptr, false);
+                hasJsonChunk = true;
+            } else if (chunkType == kBinChunkType && !out.hasBinChunk) {
+                out.binChunk.assign(begin, end);
+                out.hasBinChunk = true;
+            }
+            offset = data + ((chunkLength + 3u) & ~size_t{3u});
+        }
+        if (!hasJsonChunk) {
+            outError = "GLB has no JSON chunk";
+            return false;
+        }
+    }
+    if (out.root.is_discarded() || !out.root.is_object()) {
+        outError = "invalid glTF JSON";
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 bool LoadGltfModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* sourceInputs) {
     const std::filesystem::path gltfPath(asset.GetSourcePath());
-    std::ifstream ifs(gltfPath);
-    if (!ifs.is_open()) {
+    GltfContainer container;
+    std::string containerError;
+    if (!ReadGltfContainer(gltfPath, container, containerError)) {
+        asset.importDiagnostics = {};
+        asset.importDiagnostics.messages.push_back("[glTF] " + containerError);
         return false;
     }
-
-    json root = json::parse(ifs, nullptr, false);
-    if (root.is_discarded() || !root.is_object()) {
-        return false;
-    }
+    json& root = container.root;
     if (!root.contains("buffers") || !root["buffers"].is_array() || root["buffers"].empty()) {
         return false;
     }
@@ -92,12 +142,17 @@ bool LoadGltfModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* s
     for (size_t i = 0; i < buffers.size(); ++i) {
         const std::string uri = buffers[i].value("uri", "");
         if (uri.empty()) {
-            asset.importDiagnostics.messages.push_back("[glTF] buffer without uri is unsupported outside GLB");
+            // GLB では uri の無い最初の buffer が BIN の塊。
+            if (i == 0u && container.hasBinChunk) {
+                loadedBuffers[i] = std::move(container.binChunk);
+                continue;
+            }
+            asset.importDiagnostics.messages.push_back("[glTF] buffer without uri is only valid as the GLB BIN chunk");
             ++asset.importDiagnostics.unsupportedFeatureCount;
             return false;
         }
         if (uri.rfind("data:", 0) == 0) {
-            if (!DecodeDataUriBytes(uri, loadedBuffers[i])) {
+            if (!GLTF::DecodeDataUri(uri, loadedBuffers[i])) {
                 asset.importDiagnostics.messages.push_back("[glTF] data uri buffer decode failed");
                 ++asset.importDiagnostics.unsupportedFeatureCount;
                 return false;
@@ -137,7 +192,7 @@ bool LoadGltfModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* s
         }
     }
 
-    const uint32_t defaultMaterialIndex = GLTF::ReadMaterials(gltfPath, root, asset);
+    const uint32_t defaultMaterialIndex = GLTF::ReadMaterials(gltfPath, root, loadedBuffers, asset);
 
     GLTF::ReadSceneHierarchyAndSkins(root, accessors, bufferViews, loadedBuffers, asset);
 

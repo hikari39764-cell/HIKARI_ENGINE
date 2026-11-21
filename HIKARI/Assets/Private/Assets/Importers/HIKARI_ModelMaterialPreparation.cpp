@@ -6,8 +6,11 @@
 #include "Core/IO/HIKARI_FileReplacementTransaction.h"
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Project/Paths/HIKARI_ProjectPath.h"
+#include "Assets/Importers/Policy/HIKARI_TextureImportPolicy.h"
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <string_view>
 #include <utility>
 
 namespace HIKARI::MODEL_IMPORT_INTERNAL {
@@ -398,6 +401,137 @@ void BuildCanonicalMetallicRoughnessTextures(ModelAsset& model, const AssetImpor
         model.importDiagnostics.messages.push_back(
             "[MaterialImport] packed canonical metallic-roughness texture. material=" + material.name);
     }
+}
+
+namespace {
+
+// 材質のどの枠から使われているかで埋め込み画像の用途を決める。色の枠（底色・自発光）とデータの枠の両方から
+// 使われていれば色を優先する（sRGB で読む方が見た目を壊さない）。どこからも使われていなければ底色として扱う。
+TextureUsage ResolveEmbeddedTextureUsage(const ModelAsset& model, int textureIndex) {
+    TextureUsage usage = TextureUsage::Auto;
+    const auto consider = [&](const TextureSlot& slot, TextureUsage slotUsage) {
+        if (slot.textureIndex == textureIndex &&
+            (usage == TextureUsage::Auto || (IsDataTextureUsage(usage) && !IsDataTextureUsage(slotUsage)))) {
+            usage = slotUsage;
+        }
+    };
+    for (const MaterialAsset& material : model.materials) {
+        consider(material.baseColorTexture, TextureUsage::BaseColor);
+        consider(material.emissiveTexture, TextureUsage::Emissive);
+        consider(material.specularColorTexture, TextureUsage::Emissive);
+        consider(material.normalTexture, TextureUsage::Normal);
+        consider(material.metallicRoughnessTexture, TextureUsage::MetallicRoughness);
+        consider(material.occlusionTexture, TextureUsage::Occlusion);
+        consider(material.specularTexture, TextureUsage::Mask);
+    }
+    for (const MaterialImportSourceSlots& sources : model.materialImportSources) {
+        consider(sources.metalnessTexture, TextureUsage::Mask);
+        consider(sources.roughnessTexture, TextureUsage::Mask);
+        consider(sources.glossinessTexture, TextureUsage::Mask);
+        consider(sources.heightTexture, TextureUsage::Mask);
+    }
+    return usage == TextureUsage::Auto ? TextureUsage::BaseColor : usage;
+}
+
+// glTF が許す画像は PNG と JPEG。mimeType が無い data URI でも先頭の印で見分ける。
+std::string_view EmbeddedImageExtension(std::string_view mimeType, const std::vector<uint8_t>& bytes) {
+    if (mimeType == "image/png" || (bytes.size() >= 4u && bytes[0] == 0x89u && bytes[1] == 'P' && bytes[2] == 'N')) {
+        return ".png";
+    }
+    if (mimeType == "image/jpeg" || (bytes.size() >= 3u && bytes[0] == 0xFFu && bytes[1] == 0xD8u)) {
+        return ".jpg";
+    }
+    return {};
+}
+
+// 焼くための作業ファイル（取り出した元画像と確認用 DDS）を公開せずに消す。
+void DiscardWorkingFile(const AssetImportContext& context, const std::filesystem::path& finalPath,
+                        const std::filesystem::path& writtenPath) {
+    if (context.publication) {
+        context.publication->DiscardFile(finalPath);
+    }
+    std::error_code ec{};
+    std::filesystem::remove(writtenPath, ec);
+}
+
+} // namespace
+
+std::vector<TextureCookDiagnostic> CookEmbeddedModelTextures(ModelAsset& model, const AssetImportContext& context,
+                                                             ITextureImportBackend& textureBackend,
+                                                             std::vector<AssetArtifactDesc>& artifacts) {
+    std::vector<TextureCookDiagnostic> diagnostics(model.textures.size());
+    const size_t count = (std::min)(model.textures.size(), model.embeddedTextureSources.size());
+    for (size_t index = 0u; index < count; ++index) {
+        const EmbeddedTextureSource& source = model.embeddedTextureSources[index];
+        if (source.bytes.empty()) {
+            continue;
+        }
+        TextureAsset3D& texture = model.textures[index];
+        const std::string_view extension = EmbeddedImageExtension(source.mimeType, source.bytes);
+        if (extension.empty()) {
+            ++model.importDiagnostics.unsupportedFeatureCount;
+            model.importDiagnostics.messages.push_back("[MaterialImport] embedded image is neither PNG nor JPEG: " +
+                                                       texture.name);
+            continue;
+        }
+
+        const std::filesystem::path directory = context.importedDirectory / "EmbeddedTextures";
+        const std::string stem = "texture_" + std::to_string(index);
+        const std::filesystem::path sourceFinal = directory / (stem + ".source" + std::string(extension));
+        const std::filesystem::path debugDdsFinal = directory / (stem + ".debug.dds");
+        const std::filesystem::path htexFinal = directory / (stem + ".htex");
+        const std::filesystem::path sourcePath = context.StageFile(sourceFinal);
+        const std::filesystem::path debugDdsPath = context.StageFile(debugDdsFinal);
+        const std::filesystem::path htexPath =
+            context.publication ? context.StageFile(htexFinal) : directory / (stem + ".importing.htex");
+
+        std::error_code dirEc{};
+        std::filesystem::create_directories(sourcePath.parent_path(), dirEc);
+        std::filesystem::create_directories(htexPath.parent_path(), dirEc);
+        bool written = false;
+        {
+            std::ofstream out(sourcePath, std::ios::binary | std::ios::trunc);
+            written = out.write(reinterpret_cast<const char*>(source.bytes.data()),
+                                static_cast<std::streamsize>(source.bytes.size()))
+                          .good();
+        }
+
+        TextureImportSettings settings = ASSETS::IMPORT_POLICY::ResolveTextureImportSettings(sourcePath, {});
+        settings.usage = ResolveEmbeddedTextureUsage(model, static_cast<int>(index));
+        settings.colorSpace =
+            IsDataTextureUsage(settings.usage) ? TextureAssetColorSpace::Linear : TextureAssetColorSpace::Srgb;
+        std::string message{};
+        bool cooked =
+            written && textureBackend.Inspect(sourcePath, settings, message) &&
+            textureBackend.ConvertToHtexAndDds(sourcePath, htexPath, debugDdsPath, settings, message, context.task);
+        DiscardWorkingFile(context, sourceFinal, sourcePath);
+        DiscardWorkingFile(context, debugDdsFinal, debugDdsPath);
+        if (cooked && !context.publication && !IO::CommitStagedFile(htexPath, htexFinal, message)) {
+            cooked = false;
+        }
+        if (!cooked) {
+            DiscardWorkingFile(context, htexFinal, htexPath);
+            ++model.importDiagnostics.unsupportedFeatureCount;
+            model.importDiagnostics.messages.push_back(
+                "[MaterialImport] failed to cook embedded image: " + texture.name + " reason=" + message);
+            continue;
+        }
+
+        const std::string cookedPath = PROJECT_PATHS::MakeProjectRelativeString(context.projectRoot, htexFinal);
+        TextureCookDiagnostic& diagnostic = diagnostics[index];
+        diagnostic.index = static_cast<int>(index);
+        diagnostic.name = texture.name;
+        diagnostic.originalPath = "embedded:" + std::string(extension);
+        diagnostic.cookedPath = cookedPath;
+        diagnostic.htexReady = true;
+        ApplyTextureAlphaSettings(settings, diagnostic);
+        texture.sourcePath = cookedPath;
+        artifacts.push_back(ASSETS::SEMANTICS::MakeAssetArtifact(
+            ASSETS::SEMANTICS::AssetArtifactKind::ModelMaterialTexture, cookedPath));
+    }
+    model.embeddedTextureSources.clear();
+    model.embeddedTextureSources.shrink_to_fit();
+    return diagnostics;
 }
 
 void ApplyCanonicalSpecularPolicy(ModelAsset& model) {

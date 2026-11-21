@@ -5,6 +5,10 @@
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include <json.hpp>
 
+namespace HIKARI {
+class ITextureImportBackend;
+}
+
 namespace HIKARI::MODEL_IMPORT_INTERNAL {
 struct TextureCookDiagnostic {
     int index = -1;
@@ -49,5 +53,11 @@ MaterialAlphaPolicyStats ApplyCanonicalBaseColorAlphaMaterialPolicy(
     ModelAsset& model, const std::vector<TextureCookDiagnostic>& textureDiagnostics);
 void BuildCanonicalMetallicRoughnessTextures(ModelAsset& model, const AssetImportContext& context,
                                              std::vector<AssetArtifactDesc>& artifacts);
+// GLB/VRM の埋め込み画像を、材質での用途（底色・自発光は sRGB、法線・金属粗さ・遮蔽などはデータ）に合わせて HTEX へ焼き、
+// 模型の副産物として公開して texture.sourcePath を向け直す。焼けた画像の番号の診断は htexReady と透明度を埋めて返す
+// （textures と同じ番号。焼かなかった画像は htexReady=false）。焼き終えたら embeddedTextureSources を空にする。
+std::vector<TextureCookDiagnostic> CookEmbeddedModelTextures(ModelAsset& model, const AssetImportContext& context,
+                                                             ITextureImportBackend& textureBackend,
+                                                             std::vector<AssetArtifactDesc>& artifacts);
 void ApplyCanonicalSpecularPolicy(ModelAsset& model);
 } // namespace HIKARI::MODEL_IMPORT_INTERNAL

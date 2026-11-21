@@ -36,6 +36,9 @@ namespace HIKARI {
 
 using namespace MODEL_IMPORT_INTERNAL;
 
+ModelImporter::ModelImporter(std::unique_ptr<ITextureImportBackend> textureBackend)
+    : textureBackend_(std::move(textureBackend)) {}
+
 ASSETS::SEMANTICS::AssetImporterKind ModelImporter::GetImporterKind() const noexcept {
     return ASSETS::SEMANTICS::AssetImporterKind::Model;
 }
@@ -112,6 +115,8 @@ AssetImportResult ModelImporter::Import(const AssetRecord& record, const AssetIm
         result.dependencies.push_back(std::move(dependency));
     }
 
+    const std::vector<TextureCookDiagnostic> embeddedTextures =
+        CookEmbeddedModelTextures(model, context, *textureBackend_, result.artifacts);
     BuildCanonicalMetallicRoughnessTextures(model, context, result.artifacts);
 
     int htexReferenceCount = 0;
@@ -128,6 +133,11 @@ AssetImportResult ModelImporter::Import(const AssetRecord& record, const AssetIm
                                          ? 1.0f
                                          : static_cast<float>(i) / static_cast<float>(model.textures.size())));
         TextureAsset3D& texture = model.textures[i];
+        if (i < embeddedTextures.size() && embeddedTextures[i].htexReady) {
+            ++htexReferenceCount;
+            textureDiagnostics.push_back(embeddedTextures[i]);
+            continue;
+        }
         TextureCookDiagnostic diagnostic{};
         diagnostic.index = static_cast<int>(i);
         diagnostic.name = texture.name;

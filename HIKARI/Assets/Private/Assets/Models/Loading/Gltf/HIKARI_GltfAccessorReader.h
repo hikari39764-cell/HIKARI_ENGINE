@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include <json.hpp>
@@ -12,6 +13,13 @@ namespace HIKARI::ASSETS::MODELS::GLTF {
 
 using Json = nlohmann::json;
 using BufferStorage = std::vector<std::vector<uint8_t>>;
+
+// data: の base64 URI を復号する（buffer と埋め込み画像で共用）。base64 でない URI は false。
+bool DecodeDataUri(const std::string& uri, std::vector<uint8_t>& out);
+
+// bufferView が指す生のバイト列（GLB/VRM の埋め込み画像など）。番号や範囲が不正なら false。
+bool ReadBufferViewBytes(const Json& bufferViews, const BufferStorage& buffers, int bufferViewIndex,
+                         std::vector<uint8_t>& out);
 
 bool ReadFloatAccessor(const Json& accessors, const Json& bufferViews, const BufferStorage& buffers, int accessorIndex,
                        int expectedComponents, std::vector<float>& out, int* outCount = nullptr);

@@ -600,7 +600,7 @@ void AssetDatabase::RegisterDefaultImporters() {
         std::make_unique<SpriteAssetImporter>(std::make_unique<DirectXTexTextureImportBackend>()));
     importerRegistry_.Register(std::make_unique<SpriteMaterialImporter>());
     importerRegistry_.Register(std::make_unique<ShaderImporter>());
-    importerRegistry_.Register(std::make_unique<ModelImporter>());
+    importerRegistry_.Register(std::make_unique<ModelImporter>(std::make_unique<DirectXTexTextureImportBackend>()));
     importerRegistry_.Register(std::make_unique<TextAssetImporter>(false));
     importerRegistry_.Register(std::make_unique<TextAssetImporter>(true));
     importerRegistry_.Register(std::make_unique<MaterialImporter>());

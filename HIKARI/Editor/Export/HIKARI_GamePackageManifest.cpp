@@ -75,8 +75,8 @@ bool IsForbiddenGamePackagePath(const std::filesystem::path& relativePath) {
         extension == ".cpp" || extension == ".cxx" || extension == ".c" ||
         (extension == ".h" && !installedShaderHeader) || extension == ".hpp" || extension == ".pdb" ||
         extension == ".ilk" || extension == ".exp" || extension == ".lib" || extension == ".obj" ||
-        extension == ".fbx" || extension == ".gltf" || extension == ".glb" || extension == ".obj" ||
-        (extension == ".bin" && !sceneCellData) ||
+        extension == ".fbx" || extension == ".gltf" || extension == ".glb" || extension == ".vrm" ||
+        extension == ".obj" || (extension == ".bin" && !sceneCellData) ||
         ((extension == ".wav" || extension == ".mp3" || extension == ".ogg" || extension == ".flac" ||
           extension == ".aac" || extension == ".m4a" || extension == ".wma" || extension == ".aif" ||
           extension == ".aiff") &&

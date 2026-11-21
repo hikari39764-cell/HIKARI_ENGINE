@@ -1,7 +1,11 @@
 #include "Assets/Models/Loading/Gltf/HIKARI_GltfAccessorReader.h"
 
+#include <cstddef>
 #include <cstring>
 #include <string>
+#include <string_view>
+
+#include "Core/Text/HIKARI_Base64.h"
 
 namespace HIKARI::ASSETS::MODELS::GLTF {
 
@@ -20,6 +24,36 @@ int GetAccessorComponentCount(const std::string& type) {
     return 0;
 }
 } // namespace
+
+bool DecodeDataUri(const std::string& uri, std::vector<uint8_t>& out) {
+    const size_t comma = uri.find(',');
+    if (uri.rfind("data:", 0) != 0 || comma == std::string::npos ||
+        uri.substr(0, comma).find(";base64") == std::string::npos) {
+        return false;
+    }
+    return TEXT::DecodeBase64(std::string_view(uri).substr(comma + 1u), out);
+}
+
+bool ReadBufferViewBytes(const Json& bufferViews, const BufferStorage& buffers, int bufferViewIndex,
+                         std::vector<uint8_t>& out) {
+    if (!bufferViews.is_array() || bufferViewIndex < 0 || bufferViewIndex >= static_cast<int>(bufferViews.size())) {
+        return false;
+    }
+    const json& view = bufferViews[static_cast<size_t>(bufferViewIndex)];
+    const int bufferIndex = view.value("buffer", -1);
+    if (bufferIndex < 0 || bufferIndex >= static_cast<int>(buffers.size())) {
+        return false;
+    }
+    const std::vector<uint8_t>& buffer = buffers[static_cast<size_t>(bufferIndex)];
+    const size_t offset = static_cast<size_t>(view.value("byteOffset", 0));
+    const size_t length = static_cast<size_t>(view.value("byteLength", 0));
+    if (length == 0u || offset > buffer.size() || length > buffer.size() - offset) {
+        return false;
+    }
+    out.assign(buffer.begin() + static_cast<std::ptrdiff_t>(offset),
+               buffer.begin() + static_cast<std::ptrdiff_t>(offset + length));
+    return true;
+}
 
 bool ReadFloatAccessor(const Json& accessors, const Json& bufferViews, const BufferStorage& loadedBuffers,
                        int accessorIndex, int expectedComponents, std::vector<float>& out, int* outCount) {

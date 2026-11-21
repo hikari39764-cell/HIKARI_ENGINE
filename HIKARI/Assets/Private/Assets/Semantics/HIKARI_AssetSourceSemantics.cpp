@@ -86,8 +86,9 @@ constexpr std::array<AssetImporterSemantics, static_cast<size_t>(AssetImporterKi
         // 節点の変換を頂点と逆バインドへ焼く（網格の節点が原点に無い人物が二重に動いて浮いていた）。
         // 50: glTF の蒙皮図元を蒙皮の顶点布局で読む（静的と見なされて光照贴图 UV の展開で顶点と索引が書き換わり、蒙皮顶点と
         // 合わなくなって簇几何の LOD が範囲外へ書き、描画も崩れていた）。glTF も蒙皮網格の節点の変換を焼く。
-        50u,
-        ".gltf, .obj, .fbx",
+        // 51: GLB/VRM を読む。bufferView・data URI の埋め込み画像を材質での用途に合わせて HTEX へ焼く（以前は貼り絵が抜けていた）。
+        51u,
+        ".gltf, .glb, .vrm, .obj, .fbx",
     },
     {
         AssetImporterKind::Scene,
@@ -196,7 +197,8 @@ bool IsAudioExtension(std::string_view extension) noexcept {
 }
 
 bool IsModelExtension(std::string_view extension) noexcept {
-    return extension == ".gltf" || extension == ".obj" || extension == ".fbx";
+    return extension == ".gltf" || extension == ".glb" || extension == ".vrm" || extension == ".obj" ||
+           extension == ".fbx";
 }
 
 bool IsScenePath(const std::string& lowerPath, const std::string& lowerFilename, std::string_view extension) noexcept {

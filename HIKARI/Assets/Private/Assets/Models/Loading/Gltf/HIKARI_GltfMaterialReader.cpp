@@ -9,6 +9,7 @@
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "RenderContracts/Model/HIKARI_ModelAssetLookup.h"
 #include "RenderContracts/Model/HIKARI_ModelMaterialSlot.h"
+#include "Assets/Models/Loading/Gltf/HIKARI_GltfAccessorReader.h"
 #include "Assets/Models/Loading/HIKARI_ModelSourcePath.h"
 
 namespace HIKARI::ASSETS::MODELS::GLTF {
@@ -51,23 +52,35 @@ uint32_t PrimitiveMaterialIndex(const json& root, const json& primitive, uint32_
                                                                       : defaultMaterialIndex;
 }
 
-uint32_t ReadMaterials(const std::filesystem::path& gltfPath, const nlohmann::json& root, ModelAsset& asset) {
+uint32_t ReadMaterials(const std::filesystem::path& gltfPath, const nlohmann::json& root,
+                       const std::vector<std::vector<uint8_t>>& buffers, ModelAsset& asset) {
     MaterialSlotIdBuilder slotIds(MaterialSlotImporterSemantic::Gltf);
     size_t unnamedMaterialCount = 0u;
 
     if (root.contains("images") && root["images"].is_array()) {
+        const json emptyViews = json::array();
+        const json& bufferViews = root.contains("bufferViews") ? root["bufferViews"] : emptyViews;
         for (const auto& img : root["images"]) {
             TextureAsset3D tex{};
+            EmbeddedTextureSource embedded{};
             tex.name = img.value("name", "");
             const std::string uri = img.value("uri", "");
-            if (uri.rfind("data:", 0) == 0 || img.contains("bufferView")) {
-                ++asset.importDiagnostics.unsupportedFeatureCount;
-                asset.importDiagnostics.messages.push_back("[glTF] embedded image requires HTEX source extraction: " +
-                                                           tex.name);
+            if (img.contains("bufferView") || uri.rfind("data:", 0) == 0) {
+                const bool read =
+                    img.contains("bufferView")
+                        ? ReadBufferViewBytes(bufferViews, buffers, img.value("bufferView", -1), embedded.bytes)
+                        : DecodeDataUri(uri, embedded.bytes);
+                if (read) {
+                    embedded.mimeType = img.value("mimeType", "");
+                } else {
+                    ++asset.importDiagnostics.unsupportedFeatureCount;
+                    asset.importDiagnostics.messages.push_back("[glTF] embedded image could not be read: " + tex.name);
+                }
             } else if (!uri.empty()) {
                 tex.sourcePath = NormalizeModelSourcePath(gltfPath.parent_path() / uri);
             }
             asset.textures.push_back(std::move(tex));
+            asset.embeddedTextureSources.push_back(std::move(embedded));
         }
     }
 

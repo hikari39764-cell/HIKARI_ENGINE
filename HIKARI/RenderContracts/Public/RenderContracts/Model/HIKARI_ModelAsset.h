@@ -46,6 +46,8 @@ public:
     std::vector<MaterialAsset> materials;
     std::vector<MaterialImportSourceSlots> materialImportSources;
     std::vector<TextureAsset3D> textures;
+    // 取り込みの間だけ持つ埋め込み画像（textures と同じ番号）。HMODEL へは書かない。
+    std::vector<EmbeddedTextureSource> embeddedTextureSources;
     std::vector<SkeletonAsset> skins;
     std::vector<AnimationClip> animations;
     ModelImportDiagnostics importDiagnostics{};
