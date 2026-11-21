@@ -420,6 +420,44 @@ GameProjectWorldResult ModelView::ClearAllNodeVisibility() const noexcept {
     });
 }
 
+GameProjectWorldResult ModelView::SetExpressionWeight(std::string_view expressionName, float weight) const noexcept {
+    return MutateComponent<ModelComponent>(object_, [&](ModelComponent& model) {
+        const ModelAsset* asset = model.GetModelAsset();
+        if (asset == nullptr) {
+            return Code::Unsupported;
+        }
+        const bool known =
+            std::any_of(asset->expressions.begin(), asset->expressions.end(),
+                        [&](const ModelExpression& expression) { return expression.name == expressionName; });
+        return known && model.SetRuntimeMorphWeight(MorphWeightSettingKind::Expression, expressionName, weight)
+                   ? Code::Success
+                   : Code::InvalidRequest;
+    });
+}
+
+GameProjectWorldResult ModelView::SetMorphTargetWeight(std::string_view targetName, float weight) const noexcept {
+    return MutateComponent<ModelComponent>(object_, [&](ModelComponent& model) {
+        const ModelAsset* asset = model.GetModelAsset();
+        if (asset == nullptr) {
+            return Code::Unsupported;
+        }
+        const bool known = std::any_of(asset->meshes.begin(), asset->meshes.end(), [&](const MeshAsset& mesh) {
+            return std::find(mesh.morphTargetNames.begin(), mesh.morphTargetNames.end(), targetName) !=
+                   mesh.morphTargetNames.end();
+        });
+        return known && model.SetRuntimeMorphWeight(MorphWeightSettingKind::Target, targetName, weight)
+                   ? Code::Success
+                   : Code::InvalidRequest;
+    });
+}
+
+GameProjectWorldResult ModelView::ClearMorphWeights() const noexcept {
+    return MutateComponent<ModelComponent>(object_, [](ModelComponent& model) {
+        model.ClearRuntimeMorphWeights();
+        return Code::Success;
+    });
+}
+
 GameProjectWorldResult ModelView::SetPostGroupMask(uint32_t mask) const noexcept {
     return MutateComponent<ModelComponent>(object_, [mask](ModelComponent& model) {
         return model.SetRuntimePostGroupMask(mask) ? Code::Success : Code::InvalidRequest;

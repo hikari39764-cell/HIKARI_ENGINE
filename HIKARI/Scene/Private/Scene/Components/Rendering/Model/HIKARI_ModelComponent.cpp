@@ -1,6 +1,7 @@
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -32,6 +33,37 @@ bool DrawModelWireColor(IInspectorBuilder& builder, const AuthoringFieldDescript
     return true;
 }
 
+namespace {
+
+constexpr size_t kMaxMorphWeightNameBytes = 255u;
+
+const char* MorphWeightKindName(MorphWeightSettingKind kind) {
+    return kind == MorphWeightSettingKind::Target ? "target" : "expression";
+}
+
+bool IsValidMorphWeight(std::string_view name, float weight) {
+    return !name.empty() && name.size() <= kMaxMorphWeightNameBytes && std::isfinite(weight);
+}
+
+// 同じ種類・名前の設定を置き換えるか足す。中身が変わった時だけ true。
+bool UpsertMorphWeight(std::vector<MorphWeightSetting>& settings, MorphWeightSettingKind kind, std::string_view name,
+                       float weight) {
+    const auto found = std::find_if(settings.begin(), settings.end(), [&](const MorphWeightSetting& setting) {
+        return setting.kind == kind && setting.name == name;
+    });
+    if (found != settings.end()) {
+        if (found->weight == weight) {
+            return false;
+        }
+        found->weight = weight;
+        return true;
+    }
+    settings.push_back(MorphWeightSetting{kind, std::string(name), weight});
+    return true;
+}
+
+} // namespace
+
 ModelComponent::~ModelComponent() = default;
 
 void ModelComponent::Serialize(nlohmann::json& out) const {
@@ -47,6 +79,13 @@ void ModelComponent::Serialize(nlohmann::json& out) const {
         }
         out["materialOverrides"].push_back({{"slotId", ASSETS::MODELS::MaterialSlotIdToString(slot.slotId)},
                                             {"materialAssetGuid", slot.materialAssetGuid.value}});
+    }
+    if (!morphWeights_.empty()) {
+        nlohmann::json& list = out["morphWeights"] = nlohmann::json::array();
+        for (const MorphWeightSetting& setting : morphWeights_) {
+            list.push_back(
+                {{"kind", MorphWeightKindName(setting.kind)}, {"name", setting.name}, {"weight", setting.weight}});
+        }
     }
 }
 
@@ -90,8 +129,35 @@ void ModelComponent::Deserialize(const nlohmann::json& in) {
         }
     }
 
+    std::vector<MorphWeightSetting> morphWeights{};
+    if (const nlohmann::json* list = JSONREAD::FindMember(in, "morphWeights"); list != nullptr && !list->is_null()) {
+        if (!list->is_array()) {
+            throw std::runtime_error("morphWeights: expects an array");
+        }
+        for (size_t index = 0; index < list->size(); ++index) {
+            const nlohmann::json& node = (*list)[index];
+            const nlohmann::json* kind = JSONREAD::FindMember(node, "kind");
+            const nlohmann::json* name = JSONREAD::FindMember(node, "name");
+            const nlohmann::json* weight = JSONREAD::FindMember(node, "weight");
+            if (kind == nullptr || name == nullptr || weight == nullptr || !kind->is_string() || !name->is_string() ||
+                !weight->is_number() ||
+                (kind->get<std::string>() != "expression" && kind->get<std::string>() != "target") ||
+                !IsValidMorphWeight(name->get<std::string>(), weight->get<float>())) {
+                throw std::runtime_error("morphWeights[" + std::to_string(index) +
+                                         "]: expects kind expression/target, a name and a finite weight");
+            }
+            (void)UpsertMorphWeight(morphWeights,
+                                    kind->get<std::string>() == "target" ? MorphWeightSettingKind::Target
+                                                                         : MorphWeightSettingKind::Expression,
+                                    name->get<std::string>(), weight->get<float>());
+        }
+    }
+
     settings_ = NormalizeModelSettings(std::move(decoded));
     runtimePostGroupMask_.reset();
+    morphWeights_ = std::move(morphWeights);
+    runtimeMorphWeights_.clear();
+    ++morphWeightRevision_;
     materialSetSelectionAuthored_ = materialSet != nullptr;
     materialSetAssetGuid_.value = materialSet != nullptr ? materialSet->get<std::string>() : std::string{};
     materialOverrides_ = std::move(overrides);
@@ -395,6 +461,62 @@ void ModelComponent::ClearRuntimeNodeVisibilityOverrides() {
     }
     runtimeNodeVisibilityOverrides_.clear();
     NotifyRenderStateDirty();
+}
+
+const std::vector<MorphWeightSetting>& ModelComponent::GetMorphWeights() const noexcept { return morphWeights_; }
+
+bool ModelComponent::SetMorphWeight(MorphWeightSettingKind kind, std::string_view name, float weight) {
+    if (!IsValidMorphWeight(name, weight)) {
+        return false;
+    }
+    if (UpsertMorphWeight(morphWeights_, kind, name, weight)) {
+        ++morphWeightRevision_;
+        NotifyRenderStateDirty();
+    }
+    return true;
+}
+
+void ModelComponent::ClearMorphWeights() {
+    if (morphWeights_.empty()) {
+        return;
+    }
+    morphWeights_.clear();
+    ++morphWeightRevision_;
+    NotifyRenderStateDirty();
+}
+
+bool ModelComponent::SetRuntimeMorphWeight(MorphWeightSettingKind kind, std::string_view name, float weight) {
+    if (!IsValidMorphWeight(name, weight)) {
+        return false;
+    }
+    if (UpsertMorphWeight(runtimeMorphWeights_, kind, name, weight)) {
+        ++morphWeightRevision_;
+        NotifyRenderStateDirty();
+    }
+    return true;
+}
+
+void ModelComponent::ClearRuntimeMorphWeights() {
+    if (runtimeMorphWeights_.empty()) {
+        return;
+    }
+    runtimeMorphWeights_.clear();
+    ++morphWeightRevision_;
+    NotifyRenderStateDirty();
+}
+
+std::shared_ptr<const ModelMorphWeights> ModelComponent::ResolveMorphWeights(const ModelAsset& model) const {
+    if (resolvedMorphModel_ == &model && resolvedMorphModelRevision_ == model.sourceRevision &&
+        resolvedMorphWeightRevision_ == morphWeightRevision_) {
+        return resolvedMorphWeights_;
+    }
+    std::vector<MorphWeightSetting> settings = morphWeights_;
+    settings.insert(settings.end(), runtimeMorphWeights_.begin(), runtimeMorphWeights_.end());
+    resolvedMorphWeights_ = ResolveModelMorphWeights(model, settings);
+    resolvedMorphModel_ = &model;
+    resolvedMorphModelRevision_ = model.sourceRevision;
+    resolvedMorphWeightRevision_ = morphWeightRevision_;
+    return resolvedMorphWeights_;
 }
 
 const std::vector<RuntimeModelNodeVisibilityOverride>& ModelComponent::GetRuntimeNodeVisibilityOverrides()

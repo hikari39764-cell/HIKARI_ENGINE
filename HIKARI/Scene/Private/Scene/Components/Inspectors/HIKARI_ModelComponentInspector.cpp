@@ -3,6 +3,7 @@
 
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 
+#include <algorithm>
 #include <span>
 #include <string>
 #include <utility>
@@ -178,6 +179,52 @@ void ModelComponent::BuildInspector(IInspectorBuilder& builder) {
     if (oldMaterialSetAssetGuid != materialSetAssetGuid_ ||
         oldMaterialSetSelectionAuthored != materialSetSelectionAuthored_) {
         NotifyRenderStateDirty();
+    }
+
+    BuildMorphWeightInspector(builder);
+}
+
+// 表情と形態目標の重み（場面に保存する作者の値）。ID は morphWeights.<expression|target>.<名前>。
+void ModelComponent::BuildMorphWeightInspector(IInspectorBuilder& builder) {
+    if (asset_ == nullptr) {
+        return;
+    }
+    std::vector<std::string> targetNames{};
+    for (const MeshAsset& mesh : asset_->meshes) {
+        for (const std::string& name : mesh.morphTargetNames) {
+            if (std::find(targetNames.begin(), targetNames.end(), name) == targetNames.end()) {
+                targetNames.push_back(name);
+            }
+        }
+    }
+    if (asset_->expressions.empty() && targetNames.empty()) {
+        return;
+    }
+    const auto authoredWeight = [this](MorphWeightSettingKind kind, const std::string& name) {
+        const auto found = std::find_if(morphWeights_.begin(), morphWeights_.end(),
+                                        [&](const MorphWeightSetting& s) { return s.kind == kind && s.name == name; });
+        return found != morphWeights_.end() ? found->weight : 0.0f;
+    };
+    const auto drawWeight = [&](MorphWeightSettingKind kind, const char* prefix, const std::string& name) {
+        float weight = authoredWeight(kind, name);
+        const std::string id = std::string("morphWeights.") + prefix + "." + name;
+        if (builder.FloatRange(AuthoringFieldDescriptor{id, name, "Authored weight saved with the scene.", true, true},
+                               weight, 0.0f, 1.0f, 0.01f)) {
+            (void)SetMorphWeight(kind, name, weight);
+        }
+    };
+    if (!asset_->expressions.empty() && builder.Section(TEXT::Localize("ui.inspector.model.expressions"), false)) {
+        for (const ModelExpression& expression : asset_->expressions) {
+            drawWeight(MorphWeightSettingKind::Expression, "expression", expression.name);
+        }
+    }
+    if (!targetNames.empty() && builder.Section(TEXT::Localize("ui.inspector.model.morphTargets"), false)) {
+        for (const std::string& name : targetNames) {
+            drawWeight(MorphWeightSettingKind::Target, "target", name);
+        }
+    }
+    if (!morphWeights_.empty() && builder.Button(TEXT::Localize("ui.inspector.model.clearMorphWeights"))) {
+        ClearMorphWeights();
     }
 }
 

@@ -13,7 +13,8 @@ namespace HIKARI {
 namespace {
 constexpr uint32_t kHmodelMagic = 0x4C444D48u; // 'HMDL'
 // 8: 図元の形態目標（疎な位置・法線の差分）と、網格の形態目標の名前・既定の重み。
-constexpr uint32_t kHmodelVersion = 8;
+// 9: 表情（VRM の expression：名前、二値、上書きの仕方、形態目標の組）。
+constexpr uint32_t kHmodelVersion = 9;
 constexpr uint32_t kMaxStringBytes = 16u * 1024u * 1024u;
 constexpr uint32_t kMaxVectorCount = 16u * 1024u * 1024u;
 
@@ -331,6 +332,28 @@ bool ReadAnimation(std::ifstream& ifs, AnimationClip& clip) {
     return true;
 }
 
+bool WriteExpression(std::ofstream& ofs, const ModelExpression& expression) {
+    return WriteLengthPrefixedString32<kMaxStringBytes>(ofs, expression.name) &&
+           WriteBoolean8(ofs, expression.isBinary) && WriteTrivial(ofs, expression.overrideBlink) &&
+           WriteTrivial(ofs, expression.overrideLookAt) && WriteTrivial(ofs, expression.overrideMouth) &&
+           WriteLengthPrefixedTrivialVector32<kMaxVectorCount>(ofs, expression.morphTargetBinds);
+}
+
+bool IsValidExpressionOverride(ExpressionOverrideMode mode) {
+    return mode == ExpressionOverrideMode::None || mode == ExpressionOverrideMode::Block ||
+           mode == ExpressionOverrideMode::Blend;
+}
+
+bool ReadExpression(std::ifstream& ifs, ModelExpression& expression) {
+    return ReadLengthPrefixedString32<kMaxStringBytes>(ifs, expression.name) &&
+           ReadBoolean8(ifs, expression.isBinary) && ReadTrivial(ifs, expression.overrideBlink) &&
+           ReadTrivial(ifs, expression.overrideLookAt) && ReadTrivial(ifs, expression.overrideMouth) &&
+           IsValidExpressionOverride(expression.overrideBlink) &&
+           IsValidExpressionOverride(expression.overrideLookAt) &&
+           IsValidExpressionOverride(expression.overrideMouth) &&
+           ReadLengthPrefixedTrivialVector32<kMaxVectorCount>(ifs, expression.morphTargetBinds);
+}
+
 template <class T, class WriteFn>
 bool WriteObjectVector(std::ofstream& ofs, const std::vector<T>& values, WriteFn writeFn) {
     if (values.size() > kMaxVectorCount) {
@@ -413,7 +436,8 @@ bool WriteHmodelFile(const std::filesystem::path& path, const ModelAsset& model,
                               return WriteLengthPrefixedString32<kMaxStringBytes>(stream, texture.name) &&
                                      WriteLengthPrefixedString32<kMaxStringBytes>(stream, texture.sourcePath);
                           }) &&
-        WriteObjectVector(ofs, model.skins, WriteSkin) && WriteObjectVector(ofs, model.animations, WriteAnimation);
+        WriteObjectVector(ofs, model.skins, WriteSkin) && WriteObjectVector(ofs, model.animations, WriteAnimation) &&
+        WriteObjectVector(ofs, model.expressions, WriteExpression);
 
     if (!ok || !ofs.good()) {
         outMessage = "[HMODEL] failed while writing: " + path.generic_string();
@@ -454,7 +478,8 @@ bool ReadHmodelFile(const std::filesystem::path& path, ModelAsset& outModel, std
                                                 ReadLengthPrefixedString32<kMaxStringBytes>(stream, texture.sourcePath);
                                      }) &&
                     ReadObjectVector(ifs, model.skins, ReadSkin) &&
-                    ReadObjectVector(ifs, model.animations, ReadAnimation);
+                    ReadObjectVector(ifs, model.animations, ReadAnimation) &&
+                    ReadObjectVector(ifs, model.expressions, ReadExpression);
 
     if (!ok || !ifs.good()) {
         outMessage = "[HMODEL] failed while reading: " + path.generic_string();

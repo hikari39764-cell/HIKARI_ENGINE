@@ -105,6 +105,56 @@ std::vector<ComponentAuthoringCommandDefinition> BuildModelComponentAuthoringCom
              return result;
          }});
 
+    const auto setMorphWeight = [](MorphWeightSettingKind kind, const char* what) {
+        return [kind, what](IComponent& component, const nlohmann::json& arguments) {
+            ModelComponent* model = ResolveModelComponent(component);
+            if (model == nullptr) {
+                return ModelCommandFailure("COMPONENT_TYPE_MISMATCH", "The command requires ModelComponent.");
+            }
+            const nlohmann::json* weight = arguments.contains("weight") ? &arguments["weight"] : nullptr;
+            const std::string name = arguments.value("name", std::string{});
+            if (weight == nullptr || !weight->is_number() || !model->SetMorphWeight(kind, name, weight->get<float>())) {
+                return ModelCommandFailure("INVALID_MORPH_WEIGHT",
+                                           std::string("name must be a non-empty ") + what +
+                                               " name (at most 255 bytes) and weight a finite number.");
+            }
+            AuthoringCommandResult result{};
+            result.ok = true;
+            result.message = std::string("Model ") + what + " weight set.";
+            result.data = {{"name", name}, {"weight", weight->get<float>()}};
+            return result;
+        };
+    };
+    commands.push_back(
+        {"model.expression.set",
+         "Set the authored weight (0..1) of a model expression such as a VRM preset (happy, blink, aa) or custom "
+         "expression. The scene keeps it; project code can layer runtime weights on top.",
+         {Parameter("name", ParameterType::String, true, "Expression name from the imported model."),
+          Parameter("weight", ParameterType::Float, true, "Expression weight; clamped to 0..1 when rendered.")},
+         setMorphWeight(MorphWeightSettingKind::Expression, "expression")});
+    commands.push_back(
+        {"model.morph_target.set",
+         "Set the authored weight of a morph target (blend shape) by name on every mesh that has it. Applied after "
+         "expressions.",
+         {Parameter("name", ParameterType::String, true, "Morph target name from the imported model."),
+          Parameter("weight", ParameterType::Float, true, "Morph target weight (1 is the full authored shape).")},
+         setMorphWeight(MorphWeightSettingKind::Target, "morph target")});
+    commands.push_back({"model.morph_weights.clear",
+                        "Clear all authored expression and morph target weights.",
+                        {},
+                        [](IComponent& component, const nlohmann::json&) {
+                            ModelComponent* model = ResolveModelComponent(component);
+                            if (model == nullptr) {
+                                return ModelCommandFailure("COMPONENT_TYPE_MISMATCH",
+                                                           "The command requires ModelComponent.");
+                            }
+                            model->ClearMorphWeights();
+                            AuthoringCommandResult result{};
+                            result.ok = true;
+                            result.message = "Model expression and morph target weights cleared.";
+                            return result;
+                        }});
+
     commands.push_back({"model.materials.use_imported",
                         "Restore all model slots to imported model materials.",
                         {},

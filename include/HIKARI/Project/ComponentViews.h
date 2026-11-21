@@ -75,6 +75,16 @@ public:
                           GameProjectModelNodeVisibilityScope::NodeAndDescendants) const noexcept;
     HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult ClearNodeVisibility(std::string_view nodeName) const noexcept;
     HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult ClearAllNodeVisibility() const noexcept;
+    // 表情（VRM の preset 名 happy・blink・aa など、または custom 名）の重みを実行時だけ設定する（描画では 0〜1）。
+    // Scene 文書は変えない。作者が場面に保存した同じ表情より優先する。瞬き・視線・口は他の表情の override に従う。
+    // 表情の無いモデル・名前は InvalidRequest、モデルが読めていない時は Unsupported。
+    HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult SetExpressionWeight(std::string_view expressionName,
+                                                                           float weight) const noexcept;
+    // 形態目標（blend shape）の重みを名前で実行時だけ設定する（その名前を持つ全ての網格）。表情の後に上書きする。
+    HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult SetMorphTargetWeight(std::string_view targetName,
+                                                                            float weight) const noexcept;
+    // 実行時の表情・形態目標の設定を全て外す（作者が場面に保存した設定に戻る）。
+    HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult ClearMorphWeights() const noexcept;
     // Bits 0..30 はプロジェクト分類、bit 31 は予約。0 は自動分類。
     HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult SetPostGroupMask(uint32_t mask) const noexcept;
     HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult ClearPostGroupMask() const noexcept;

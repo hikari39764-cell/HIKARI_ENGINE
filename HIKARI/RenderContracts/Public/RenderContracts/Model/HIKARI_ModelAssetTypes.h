@@ -143,6 +143,29 @@ struct MeshPrimitive {
     LightmapUvLayoutMetadata lightmapUvLayout{};
 };
 
+// 表情が他の表情の組（瞬き・視線・口）をどう抑えるか（VRM 1.0 の overrideBlink / overrideLookAt / overrideMouth）。
+enum class ExpressionOverrideMode : uint8_t {
+    None,
+    Block,
+    Blend,
+};
+
+struct ExpressionMorphBind {
+    uint32_t meshIndex = 0u;
+    uint32_t targetIndex = 0u;
+    float weight = 1.0f;
+};
+
+// 表情（VRM 1.0 の expression）。名前は VRM の preset 名（happy、blink、aa…）か作者の custom 名で、形態目標の組で表す。
+struct ModelExpression {
+    std::string name;
+    bool isBinary = false;
+    ExpressionOverrideMode overrideBlink = ExpressionOverrideMode::None;
+    ExpressionOverrideMode overrideLookAt = ExpressionOverrideMode::None;
+    ExpressionOverrideMode overrideMouth = ExpressionOverrideMode::None;
+    std::vector<ExpressionMorphBind> morphTargetBinds;
+};
+
 struct ModelImportDiagnostics {
     std::string sourceFormat;
     uint32_t objectCount = 0;

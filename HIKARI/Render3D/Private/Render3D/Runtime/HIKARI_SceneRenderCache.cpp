@@ -125,7 +125,8 @@ DirtyFlags BuildDirtyFlags(const SceneRenderObjectDesc& oldDesc, const SceneRend
     flags.surfaceData = !WATER::WaterSurfaceRenderDataEqual(oldDesc.waterSurfaceData, newDesc.waterSurfaceData);
 
     const bool animationDataChanged = oldDesc.animationPoseRevision != newDesc.animationPoseRevision ||
-                                      oldDesc.animationPose != newDesc.animationPose;
+                                      oldDesc.animationPose != newDesc.animationPose ||
+                                      !SameModelMorphWeights(oldDesc.morphWeights, newDesc.morphWeights);
 
     flags.routing = !EqualMaterialOverrides(oldDesc.materialOverrides, newDesc.materialOverrides, false) ||
                     oldDesc.materialFxProfileId != newDesc.materialFxProfileId ||
@@ -199,6 +200,7 @@ SceneSurfaceInstance BuildSurfaceInstance(const SceneRenderObject& object, uint3
     instance.hasRuntimeAnimation = object.desc.hasRuntimeAnimation;
     instance.animationPose = object.desc.animationPose;
     instance.animationPoseRevision = object.desc.animationPoseRevision;
+    instance.morphWeights = object.desc.morphWeights;
     instance.hasSpecialRenderDebug = object.desc.hasSpecialRenderDebug;
     instance.allowStaticCachedForward = object.desc.allowStaticCachedForward;
     instance.skinned = surface.IsSkinned();

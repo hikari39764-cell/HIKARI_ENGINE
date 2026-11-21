@@ -20,6 +20,7 @@
 #include "Assets/Models/Loading/Gltf/HIKARI_GltfMaterialReader.h"
 #include "Assets/Models/Loading/Gltf/HIKARI_GltfMorphTargetReader.h"
 #include "Assets/Models/Loading/Gltf/HIKARI_GltfSceneReader.h"
+#include "Assets/Models/Loading/Gltf/HIKARI_GltfVrmReader.h"
 #include "Assets/Models/Processing/HIKARI_ModelGeometryPostprocess.h"
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
 
@@ -183,8 +184,9 @@ bool LoadGltfModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* s
                 continue;
             }
             const std::string extension = extensionNode.get<std::string>();
+            // VRMC_vrm は表情だけ読む（読まない部分は ReadVrmExpressions が診断に残す）。
             if (extension == "KHR_materials_unlit" || extension == "KHR_materials_emissive_strength" ||
-                extension == "KHR_materials_specular") {
+                extension == "KHR_materials_specular" || extension == "VRMC_vrm") {
                 continue;
             }
             ++asset.importDiagnostics.unsupportedFeatureCount;
@@ -425,6 +427,7 @@ bool LoadGltfModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* s
     }
 
     GLTF::ReadAnimations(root, accessors, bufferViews, loadedBuffers, asset);
+    GLTF::ReadVrmExpressions(root, asset);
     // glTF は蒙皮網格の節点の変換を無視する（関節 × 逆バインドで模型空間）。描画は表面の節点も掛けるので焼いて単位にする。
     BakeSkinnedMeshNodes(asset);
     BOUNDS::EnsureModelBounds(asset);

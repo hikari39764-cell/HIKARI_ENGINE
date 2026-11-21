@@ -91,6 +91,8 @@ struct GpuSceneSurfaceRecord {
     bool hasRuntimeAnimation = false;
     std::shared_ptr<const ANIMATION::AnimationPoseSnapshot> animationPose{};
     uint64_t animationPoseRevision = 0u;
+    // 物体の形態目標の重み（nullptr は網格の既定の重み）。
+    std::shared_ptr<const ModelMorphWeights> morphWeights{};
     bool hasSpecialRenderDebug = false;
     bool skinned = false;
     // 変形の上傳区の塊。先頭は jointPaletteOffsetBytes：[関節行列 × jointPaletteMatrixCount][形態目標の重みの塊]。

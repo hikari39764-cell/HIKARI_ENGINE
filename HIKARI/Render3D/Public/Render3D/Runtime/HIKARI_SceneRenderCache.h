@@ -12,6 +12,7 @@
 
 #include "RenderContracts/Model/HIKARI_AnimationPose.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
+#include "RenderContracts/Model/HIKARI_ModelMorphWeights.h"
 #include "Render3D/Runtime/HIKARI_RenderModelAsset.h"
 #include "Render3D/Runtime/HIKARI_SceneSurfaceFloatPool.h"
 #include "Render3D/Water/HIKARI_WaterSurfaceRenderData.h"
@@ -60,6 +61,8 @@ struct SceneRenderObjectDesc {
     bool hasRuntimeAnimation = false;
     std::shared_ptr<const ANIMATION::AnimationPoseSnapshot> animationPose{};
     uint64_t animationPoseRevision = 0u;
+    // 物体の形態目標の重み（表情・形態目標の設定を解いたもの）。nullptr は網格の既定の重み。
+    std::shared_ptr<const ModelMorphWeights> morphWeights{};
     bool hasSpecialRenderDebug = false;
     bool allowStaticCachedForward = true;
     std::string clusteredGeometryPath{};
@@ -132,6 +135,7 @@ struct SceneSurfaceInstance {
     bool hasRuntimeAnimation = false;
     std::shared_ptr<const ANIMATION::AnimationPoseSnapshot> animationPose{};
     uint64_t animationPoseRevision = 0u;
+    std::shared_ptr<const ModelMorphWeights> morphWeights{};
     bool hasSpecialRenderDebug = false;
     bool allowStaticCachedForward = true;
     bool skinned = false;

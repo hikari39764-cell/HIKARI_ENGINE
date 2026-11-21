@@ -630,6 +630,7 @@ GpuSceneSurfaceRecord BuildGpuSceneSurfaceRecord(const RUNTIME::SceneSurfaceInst
     record.hasRuntimeAnimation = surfaceInstance.hasRuntimeAnimation;
     record.animationPose = surfaceInstance.animationPose;
     record.animationPoseRevision = surfaceInstance.animationPoseRevision;
+    record.morphWeights = surfaceInstance.morphWeights;
     record.hasSpecialRenderDebug = surfaceInstance.hasSpecialRenderDebug;
     record.skinned = surfaceInstance.skinned;
     record.castShadow = surfaceInstance.castShadow;

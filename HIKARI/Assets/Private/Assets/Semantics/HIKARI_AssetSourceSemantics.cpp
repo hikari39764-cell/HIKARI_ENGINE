@@ -89,7 +89,8 @@ constexpr std::array<AssetImporterSemantics, static_cast<size_t>(AssetImporterKi
         // 51: GLB/VRM を読む。bufferView・data URI の埋め込み画像を材質での用途に合わせて HTEX へ焼く（以前は貼り絵が抜けていた）。
         // 52: glTF の形態目標を読み、HMODEL 8 と簇几何（hcmesh 17）へ差分を焼く（以前は基本形だけだった）。
         // 53: hcmesh 18（形態目標の表面の記録に簇頂点の範囲、表面の範囲に形態目標の番号）。
-        53u,
+        // 54: HMODEL 9（VRM の表情）。
+        54u,
         ".gltf, .glb, .vrm, .obj, .fbx",
     },
     {

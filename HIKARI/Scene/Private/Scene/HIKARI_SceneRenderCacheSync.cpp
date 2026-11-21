@@ -238,8 +238,9 @@ RENDER3D::RUNTIME::SceneRenderObjectDesc BuildSceneRenderObjectDesc(
             desc.animationPose->localPose.IsValidFor(asset != nullptr ? asset->nodes.size() : 0u);
         desc.animationPoseRevision = desc.animationPose != nullptr ? desc.animationPose->revision : 0u;
     }
+    desc.morphWeights = asset != nullptr ? model.ResolveMorphWeights(*asset) : nullptr;
     desc.hasSpecialRenderDebug = false;
-    desc.allowStaticCachedForward = !desc.hasRuntimeAnimation;
+    desc.allowStaticCachedForward = !desc.hasRuntimeAnimation && desc.morphWeights == nullptr;
     for (const RuntimeMaterialOverrideSlot& slot : model.GetRuntimeMaterialOverrides()) {
         const Material* runtimeMaterial = slot.material.get();
         if (runtimeMaterial == nullptr) {

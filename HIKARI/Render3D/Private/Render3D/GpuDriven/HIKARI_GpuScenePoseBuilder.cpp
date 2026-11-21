@@ -108,7 +108,10 @@ bool GpuScenePoseBuilder::BuildMorphWeightBlock(const GpuSceneSurfaceRecord& rec
             words[2u + 2u * static_cast<size_t>(range.morphIndex)] != 0u) {
             continue;
         }
-        const std::vector<float>& weights = record.model->meshes[range.meshIndex].morphDefaultWeights;
+        const std::vector<float>& weights =
+            record.morphWeights != nullptr && range.meshIndex < record.morphWeights->meshes.size()
+                ? record.morphWeights->meshes[range.meshIndex]
+                : record.model->meshes[range.meshIndex].morphDefaultWeights;
         words[1u + 2u * static_cast<size_t>(range.morphIndex)] = static_cast<uint32_t>(words.size() * sizeof(uint32_t));
         words[2u + 2u * static_cast<size_t>(range.morphIndex)] = static_cast<uint32_t>(weights.size());
         for (const float weight : weights) {

@@ -50,6 +50,7 @@ public:
     std::vector<EmbeddedTextureSource> embeddedTextureSources;
     std::vector<SkeletonAsset> skins;
     std::vector<AnimationClip> animations;
+    std::vector<ModelExpression> expressions;
     ModelImportDiagnostics importDiagnostics{};
     int defaultSceneRootNode = -1;
     Bounds bounds{};

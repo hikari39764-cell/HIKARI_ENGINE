@@ -10,6 +10,7 @@
 #include "Core/HIKARI_AssetGuid.h"
 #include "RenderContracts/Asset/HIKARI_AssetTypeEnum.h"
 #include "RenderContracts/Model/HIKARI_ModelAssetTypes.h"
+#include "RenderContracts/Model/HIKARI_ModelMorphWeights.h"
 #include "Core/Serialization/Json/HIKARI_JsonFields.h"
 #include "Core/Text/HIKARI_EnumNames.h"
 #include "Render3D/Core/HIKARI_Material.h"
@@ -187,7 +188,22 @@ public:
     // snapshot. Empty means all nodes are visible.
     std::vector<uint8_t> ResolveRuntimeNodeVisibilityMask(const ModelAsset& model) const;
 
+    // 作者が場面に保存する形態目標の設定（表情か形態目標の名前と重み）。同じ種類・名前は置き換える。名前が空・長すぎる、
+    // 重みが有限でない時は false で何もしない。
+    const std::vector<MorphWeightSetting>& GetMorphWeights() const noexcept;
+    bool SetMorphWeight(MorphWeightSettingKind kind, std::string_view name, float weight);
+    void ClearMorphWeights();
+    // 実行時だけ重ねる設定（Scene 文書は変えない）。作者の設定と同じ種類・名前なら実行時が勝つ。
+    bool SetRuntimeMorphWeight(MorphWeightSettingKind kind, std::string_view name, float weight);
+    void ClearRuntimeMorphWeights();
+    // 作者と実行時の設定を model に当てた最終の重み。設定が無ければ nullptr（描画は網格の既定の重み）。
+    std::shared_ptr<const ModelMorphWeights> ResolveMorphWeights(const ModelAsset& model) const;
+
 private:
+#if defined(HIKARI_WITH_EDITOR)
+    void BuildMorphWeightInspector(IInspectorBuilder& builder);
+#endif
+
     ModelAsset* asset_ = nullptr;
     ModelSettings settings_{};
     std::optional<uint32_t> runtimePostGroupMask_{};
@@ -196,6 +212,14 @@ private:
     std::vector<ModelMaterialOverrideSlot> materialOverrides_{};
     std::vector<RuntimeMaterialOverrideSlot> runtimeMaterialOverrides_{};
     std::vector<RuntimeModelNodeVisibilityOverride> runtimeNodeVisibilityOverrides_{};
+    std::vector<MorphWeightSetting> morphWeights_{};
+    std::vector<MorphWeightSetting> runtimeMorphWeights_{};
+    // 設定が変わるたびに進む。解いた重みは（模型、模型の世代、この値）が同じ間だけ使い回す。
+    uint64_t morphWeightRevision_ = 1u;
+    mutable std::shared_ptr<const ModelMorphWeights> resolvedMorphWeights_{};
+    mutable const ModelAsset* resolvedMorphModel_ = nullptr;
+    mutable uint64_t resolvedMorphModelRevision_ = 0u;
+    mutable uint64_t resolvedMorphWeightRevision_ = 0u;
 };
 
 } // namespace HIKARI
