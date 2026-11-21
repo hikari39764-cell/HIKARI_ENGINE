@@ -1,4 +1,5 @@
 #include "Include/Post/HIKARI_PostEffectInterface.hlsli"
+#include "Include/Lib/HIKARI_LibColor.hlsli"
 
 Texture2D gSceneTex : register(t0);
 // 色調整の 3D LUT（表示の符号化した色で引く）。一辺の格子数は gUser[2].w、0 なら束ねていない。
@@ -77,6 +78,21 @@ float3 ApplyAgX(float3 color)
     return saturate(pow(max(x, 0.0f.xxx), 2.2f));
 }
 
+// Anime：最も明るい成分が 0.85 までは何もしない（Blender の Standard と同じ見え）。それより上は色相を保ったまま
+// tanh で 1 へ寄せ、描き込んだ肌や淡い色は灰色に寄せず、縁の光・特効・泛光のような HDR の光だけをなだらかに収める。
+// 表示は正確な sRGB にする：最後の pow(1/gamma) を通ると sRGB の符号化になる値を返す。
+float3 ApplyAnime(float3 color, float gamma)
+{
+    static const float kShoulderStart = 0.85f;
+    const float peak = max(color.r, max(color.g, color.b));
+    if (peak > kShoulderStart)
+    {
+        const float range = 1.0f - kShoulderStart;
+        color *= (kShoulderStart + range * tanh((peak - kShoulderStart) / range)) / peak;
+    }
+    return pow(HikariLinearToSrgb(saturate(color)), gamma);
+}
+
 float4 main(HikariPostEffectInput input) : SV_TARGET
 {
     float4 sceneColor = gSceneTex.Sample(gSamp, input.uv);
@@ -111,6 +127,10 @@ float4 main(HikariPostEffectInput input) : SV_TARGET
     else if (curve == 3)
     {
         color = ApplyAgX(color);
+    }
+    else if (curve == 4)
+    {
+        color = ApplyAnime(color, gamma);
     }
 
     float2 screenUv = input.uv * 2.0f - 1.0f;

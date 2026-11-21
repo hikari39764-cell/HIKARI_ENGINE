@@ -261,11 +261,14 @@ struct FogSettings {
 
 // 表示の階調曲線。露出と表示変換は SDR 出力時に常に適用し、曲線だけを選ぶ。
 // AgX は高い輝度を色相を保ったまま白へ寄せる（写実の既定）。AcesFitted は ACES の近似で彩度が強い。
+// Anime は最も明るい成分 0.85 までを変えず（Blender の Standard と同じ見え）、その上だけを色相を保って収める。
+// 描き込んだ肌や淡い色を灰色に寄せないので、セル調の人物を場面と同じ露出・色調整のまま置ける。表示は正確な sRGB。
 enum class ToneCurve : uint8_t {
     None = 0u,
     Reinhard = 1u,
     AcesFitted = 2u,
     AgX = 3u,
+    Anime = 4u,
 };
 
 inline constexpr TEXT::EnumName<ToneCurve> kToneCurveNames[] = {
@@ -273,6 +276,7 @@ inline constexpr TEXT::EnumName<ToneCurve> kToneCurveNames[] = {
     {ToneCurve::Reinhard, "Reinhard"},
     {ToneCurve::AcesFitted, "AcesFitted"},
     {ToneCurve::AgX, "AgX"},
+    {ToneCurve::Anime, "Anime"},
 };
 
 // contrast は露出後・階調曲線の前に、輝度を中間灰 0.18 を中心に対数で伸ばす倍率。既定 1.15 は写真の階調に近い
