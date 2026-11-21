@@ -28,6 +28,10 @@ bool RuntimeRayTracingScene::State::DeformAndRefit(const GFX::Context& graphics,
         entry.job.world = record.clusterWorldMatrix;
         entry.job.paletteOffsetBytes = record.jointPaletteOffsetBytes;
         entry.job.paletteMatrixCount = record.jointPaletteMatrixCount;
+        entry.job.instanceFlags = static_cast<uint32_t>(RUNTIME::SurfaceGpuSceneInstanceFlags::Skinned) |
+                                  (record.morphWeightMatrixCount != 0u
+                                       ? static_cast<uint32_t>(RUNTIME::SurfaceGpuSceneInstanceFlags::MorphTargets)
+                                       : 0u);
         jobs.push_back(entry.job);
     }
     deformedRefreshed = !jobs.empty();

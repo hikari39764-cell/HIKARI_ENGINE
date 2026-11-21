@@ -14,6 +14,7 @@
 #include "Diagnostics/HIKARI_CpuFrameProfiler.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -619,25 +620,45 @@ void GpuSceneRegistry::RebuildForwardFromSceneCache(const GpuSceneRegistrySyncIn
             WATER::BuildWaterSurfaceGpuData(record.waterSurfaceData, record.waterSurfaceLiquidCoverageOffset));
     }
 
+    // 変形の上傳区：面ごとに [関節行列][形態目標の重みの塊] を続ける。
     auto jointPaletteSnapshot = std::make_shared<GpuSceneJointPaletteSnapshot>();
     GpuScenePoseBuilder meshShaderPoseBuilder{};
+    std::vector<MATH::Mat4> morphWeightBlock{};
     for (uint32_t recordIndex = 0; recordIndex < surfaceRecords_.size(); ++recordIndex) {
         GpuSceneSurfaceRecord& record = surfaceRecords_[recordIndex];
         record.jointPaletteOffsetBytes = 0u;
         record.jointPaletteMatrixCount = 0u;
-        if (!record.skinned || record.key.backendRoute != RUNTIME::SurfaceBackendRoute::MeshShader) {
+        record.morphWeightMatrixCount = 0u;
+        record.morphSurface = false;
+        if (record.key.backendRoute != RUNTIME::SurfaceBackendRoute::MeshShader) {
             continue;
         }
-        const std::vector<MATH::Mat4>* palette = meshShaderPoseBuilder.ResolveJointPalette(record);
-        if (palette == nullptr || palette->empty() || palette->size() > kMaxGpuSceneJointMatricesPerSurface ||
-            jointPaletteSnapshot->matrices.size() > kMaxGpuSceneJointPaletteMatrixCount ||
-            palette->size() > kMaxGpuSceneJointPaletteMatrixCount - jointPaletteSnapshot->matrices.size()) {
+        const std::vector<MATH::Mat4>* palette = nullptr;
+        if (record.skinned) {
+            palette = meshShaderPoseBuilder.ResolveJointPalette(record);
+            if (palette == nullptr || palette->empty() || palette->size() > kMaxGpuSceneJointMatricesPerSurface) {
+                continue;
+            }
+        }
+        const bool morph = GpuScenePoseBuilder::BuildMorphWeightBlock(record, morphWeightBlock);
+        const size_t blockMatrixCount = (palette != nullptr ? palette->size() : 0u) + morphWeightBlock.size();
+        if (blockMatrixCount == 0u || jointPaletteSnapshot->matrices.size() > kMaxGpuSceneJointPaletteMatrixCount ||
+            blockMatrixCount > kMaxGpuSceneJointPaletteMatrixCount - jointPaletteSnapshot->matrices.size()) {
             continue;
         }
         record.jointPaletteOffsetBytes =
             static_cast<uint32_t>(jointPaletteSnapshot->matrices.size() * sizeof(MATH::Mat4));
-        record.jointPaletteMatrixCount = NUMERIC::SaturateToUint32(palette->size());
-        jointPaletteSnapshot->matrices.insert(jointPaletteSnapshot->matrices.end(), palette->begin(), palette->end());
+        if (palette != nullptr) {
+            record.jointPaletteMatrixCount = NUMERIC::SaturateToUint32(palette->size());
+            jointPaletteSnapshot->matrices.insert(jointPaletteSnapshot->matrices.end(), palette->begin(),
+                                                  palette->end());
+        }
+        if (morph) {
+            record.morphWeightMatrixCount = NUMERIC::SaturateToUint32(morphWeightBlock.size());
+            record.morphSurface = GpuScenePoseBuilder::IsMorphTargetSurface(record);
+            jointPaletteSnapshot->matrices.insert(jointPaletteSnapshot->matrices.end(), morphWeightBlock.begin(),
+                                                  morphWeightBlock.end());
+        }
     }
     meshShaderJointPalettes_ = std::move(jointPaletteSnapshot);
 
@@ -904,6 +925,7 @@ bool GpuSceneRegistry::TryPatchForwardDataFromSceneCache(const GpuSceneRegistryS
     std::vector<RUNTIME::SurfaceGpuSceneMaterialSource> singleMaterial{};
     GpuScenePoseBuilder meshShaderPoseBuilder{};
     std::shared_ptr<GpuSceneJointPaletteSnapshot> updatedJointPaletteSnapshot{};
+    std::vector<MATH::Mat4> morphWeightBlock{};
 
     for (const uint32_t surfaceIndex : dirtySurfaceIndices) {
         currentSurfaceIndex = surfaceIndex;
@@ -961,6 +983,36 @@ bool GpuSceneRegistry::TryPatchForwardDataFromSceneCache(const GpuSceneRegistryS
             // ブロック状態を維持し、姿勢やトランスフォームの更新で全件再構築しない。
             newRecord.jointPaletteOffsetBytes = 0u;
             newRecord.jointPaletteMatrixCount = 0u;
+        }
+        // 形態目標の重みの塊は面の塊の関節行列の後ろ。有無と大きさが同じ間はその場で書き換える。
+        const bool newMorph = newRecord.key.backendRoute == RUNTIME::SurfaceBackendRoute::MeshShader &&
+                              (!newMeshShaderSkinned || oldRecord.jointPaletteMatrixCount != 0u) &&
+                              GpuScenePoseBuilder::BuildMorphWeightBlock(newRecord, morphWeightBlock);
+        if (newMorph != (oldRecord.morphWeightMatrixCount != 0u) ||
+            (newMorph && morphWeightBlock.size() != oldRecord.morphWeightMatrixCount)) {
+            return reject("morph weight layout changed");
+        }
+        if (newMorph) {
+            const size_t firstMatrix =
+                oldRecord.jointPaletteOffsetBytes / sizeof(MATH::Mat4) + oldRecord.jointPaletteMatrixCount;
+            if (meshShaderJointPalettes_ == nullptr || oldRecord.jointPaletteOffsetBytes % sizeof(MATH::Mat4) != 0u ||
+                firstMatrix > meshShaderJointPalettes_->matrices.size() ||
+                morphWeightBlock.size() > meshShaderJointPalettes_->matrices.size() - firstMatrix) {
+                return reject("morph weight storage changed");
+            }
+            const MATH::Mat4* stored = meshShaderJointPalettes_->matrices.data() + firstMatrix;
+            if (std::memcmp(stored, morphWeightBlock.data(), morphWeightBlock.size() * sizeof(MATH::Mat4)) != 0) {
+                if (updatedJointPaletteSnapshot == nullptr) {
+                    updatedJointPaletteSnapshot =
+                        std::make_shared<GpuSceneJointPaletteSnapshot>(*meshShaderJointPalettes_);
+                }
+                std::copy(morphWeightBlock.begin(), morphWeightBlock.end(),
+                          updatedJointPaletteSnapshot->matrices.begin() + static_cast<std::ptrdiff_t>(firstMatrix));
+            }
+            newRecord.jointPaletteOffsetBytes = oldRecord.jointPaletteOffsetBytes;
+            newRecord.jointPaletteMatrixCount = oldRecord.jointPaletteMatrixCount;
+            newRecord.morphWeightMatrixCount = oldRecord.morphWeightMatrixCount;
+            newRecord.morphSurface = oldRecord.morphSurface;
         }
         if (oldRecord.waterSurface != newRecord.waterSurface) {
             return reject("water membership changed");

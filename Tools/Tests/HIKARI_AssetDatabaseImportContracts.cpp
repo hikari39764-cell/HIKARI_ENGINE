@@ -536,6 +536,8 @@ void CheckGltfMorphTargets(HIKARI::AssetDatabase& database, const fs::path& root
     load(packed.layout.morphSurfaceOffsetBytes, morph);
     assert(morph.targetCount == 2u && morph.sourceVertexCount == kVertexCount);
     const ClusterGeometrySurfaceRange& surface = packed.surfaceRanges.at(morph.surfaceIndex);
+    assert(surface.morphIndex == 0u && morph.firstVertex == surface.firstVertex &&
+           morph.vertexCount == surface.vertexCount);
     for (const ClusterGeometrySurfaceLodRange& lodRange : packed.surfaceLodRanges)
         assert(lodRange.surfaceIndex != morph.surfaceIndex || lodRange.lodIndex == 0u);
     std::set<uint32_t> covered;

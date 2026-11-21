@@ -24,6 +24,7 @@ bool HikariMeshletResolveDeformedClusterBounds(
 {
     const uint unsupported =
         HIKARI_SURFACE_GPU_SCENE_FLAG_SKINNED |
+        HIKARI_SURFACE_GPU_SCENE_FLAG_MORPH_TARGETS |
         HIKARI_SURFACE_GPU_SCENE_FLAG_FOLIAGE_WIND;
     if ((instance.flags & unsupported) != 0u)
     {

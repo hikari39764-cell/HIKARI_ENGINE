@@ -17,7 +17,8 @@ cbuffer RayTracingDeformJob : register(b0)
     uint gPaletteOffsetBytes;   // 骨格の行列の byte 位置
     uint gPaletteMatrixCount;
     uint gOutputBase;           // pool 内の byte 位置
-    uint3 gJobPadding;
+    uint gInstanceFlags;        // 描画と同じ変形の印（蒙皮・形態目標）
+    uint2 gJobPadding;
 };
 
 ByteAddressBuffer gDeformGeometry[HIKARI_SHADER_CLUSTER_GEOMETRY_SRV_COUNT] : register(t0, space1);
@@ -49,7 +50,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     float3 normal = vertex.normal.xyz;
     float3 tangent = vertex.tangent.xyz;
     HikariSurfaceGpuSceneInstance instance = (HikariSurfaceGpuSceneInstance)0;
-    instance.flags = HIKARI_SURFACE_GPU_SCENE_FLAG_SKINNED;
+    instance.flags = gInstanceFlags;
     instance.jointPaletteOffsetBytes = gPaletteOffsetBytes;
     instance.jointPaletteMatrixCount = gPaletteMatrixCount;
     HikariApplyGpuDrivenSkinning(geometry, instance, vertexIndex, position, normal, tangent);

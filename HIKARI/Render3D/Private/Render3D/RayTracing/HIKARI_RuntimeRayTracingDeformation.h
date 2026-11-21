@@ -18,9 +18,10 @@ struct RuntimeRayTracingDeformJob {
     MATH::Mat4 world{};
     uint32_t geometryDescriptor = 0; // cluster geometry 記述子 arena の中の番号
     uint32_t vertexCount = 0;
-    uint32_t paletteOffsetBytes = 0;
+    uint32_t paletteOffsetBytes = 0; // 変形の上傳区の塊（関節行列、形態目標の重み）
     uint32_t paletteMatrixCount = 0;
     uint32_t outputBase = 0; // pool の中の byte 位置
+    uint32_t instanceFlags = 0; // 描画と同じ変形の印（SurfaceGpuSceneInstanceFlags の Skinned / MorphTargets）
 };
 
 // 光線追跡のために変形する面（骨格の蒙皮）の頂点を、描画と同じ変形関数で world 空間へ変形して一つの pool に

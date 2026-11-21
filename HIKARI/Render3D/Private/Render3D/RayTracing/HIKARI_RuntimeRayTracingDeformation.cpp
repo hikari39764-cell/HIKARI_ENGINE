@@ -22,7 +22,7 @@ constexpr UINT kJobConstantCount = 20u;
 constexpr uint32_t kThreadsPerGroup = 64u;
 constexpr D3D12_RESOURCE_STATES kReadState = D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
 
-// shader の RayTracingDeformJob と同じ並び（world の 1..3 行、番号、数、骨格、出力位置）。
+// shader の RayTracingDeformJob と同じ並び（world の 1..3 行、番号、数、変形の塊、出力位置、変形の印）。
 std::array<uint32_t, kJobConstantCount> PackJob(const RuntimeRayTracingDeformJob& job) {
     std::array<uint32_t, kJobConstantCount> constants{};
     std::array<float, 12> rows{};
@@ -35,6 +35,7 @@ std::array<uint32_t, kJobConstantCount> PackJob(const RuntimeRayTracingDeformJob
     constants[14] = job.paletteOffsetBytes;
     constants[15] = job.paletteMatrixCount;
     constants[16] = job.outputBase;
+    constants[17] = job.instanceFlags;
     return constants;
 }
 } // namespace

@@ -68,6 +68,7 @@ ClusterGeometrySurfaceRange ToSurfaceRange(uint32_t surfaceIndex, const ClusterS
     range.primitiveCount = source.primitiveCount;
     range.firstLodRange = source.firstLodRange;
     range.lodRangeCount = source.lodRangeCount;
+    range.morphIndex = source.morphIndex;
     return range;
 }
 
@@ -431,6 +432,8 @@ bool PackClusterGeometryForGpu(const ClusteredGeometryAsset& asset, const Cluste
                 sourceVertexOffsetBytes + morph.firstSourceVertex * static_cast<uint32_t>(sizeof(uint32_t));
             gpu.deltaRangeOffsetBytes =
                 deltaRangeOffsetBytes + morph.firstDeltaRange * static_cast<uint32_t>(sizeof(uint32_t));
+            gpu.firstVertex = asset.surfaces[morph.surfaceIndex].firstVertex;
+            gpu.vertexCount = asset.surfaces[morph.surfaceIndex].vertexCount;
             AppendTrivial(packed.geometryBytes, gpu);
         }
     }

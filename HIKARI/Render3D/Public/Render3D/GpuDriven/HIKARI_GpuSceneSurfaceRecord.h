@@ -93,8 +93,14 @@ struct GpuSceneSurfaceRecord {
     uint64_t animationPoseRevision = 0u;
     bool hasSpecialRenderDebug = false;
     bool skinned = false;
+    // 変形の上傳区の塊。先頭は jointPaletteOffsetBytes：[関節行列 × jointPaletteMatrixCount][形態目標の重みの塊]。
     uint32_t jointPaletteOffsetBytes = 0u;
     uint32_t jointPaletteMatrixCount = 0;
+    // 重みの塊の大きさ（行列の数、無ければ 0）。資産に形態目標の表面があり、物体の重みのどれかが 0 でない時に置く。
+    // 資産のどの面も物体全体の塊を持つ（光線追跡の変形は資産の全頂点を一つの塊で変形する）。
+    uint32_t morphWeightMatrixCount = 0u;
+    // この面自身が形態目標の表面で、描画で変形する（重みの塊がある時だけ）。
+    bool morphSurface = false;
     bool castShadow = true;
     bool receiveShadow = true;
     bool forwardCandidate = false;

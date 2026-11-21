@@ -5,7 +5,7 @@
 
 static const uint HIKARI_CLUSTER_GEOMETRY_GPU_MAGIC = 0x534c4348u;
 // C++ 側 kClusterGeometryGpuVersion (HIKARI_ClusterGpuData.h) と同期させる。
-static const uint HIKARI_CLUSTER_GEOMETRY_GPU_VERSION = 13u;
+static const uint HIKARI_CLUSTER_GEOMETRY_GPU_VERSION = 14u;
 static const uint HIKARI_CLUSTER_GEOMETRY_INVALID_INDEX = 0xffffffffu;
 static const uint HIKARI_CLUSTER_GEOMETRY_HEADER_BYTES = 160u;
 static const uint HIKARI_CLUSTER_GEOMETRY_SURFACE_BYTES = 112u;
@@ -16,6 +16,8 @@ static const uint HIKARI_CLUSTER_GEOMETRY_PAGE_BYTES = 64u;
 static const uint HIKARI_CLUSTER_GEOMETRY_VERTEX_POSITION_BYTES = 12u;
 static const uint HIKARI_CLUSTER_GEOMETRY_VERTEX_ATTRIBUTE_BYTES = 24u;
 static const uint HIKARI_CLUSTER_GEOMETRY_SKIN_VERTEX_BYTES = 16u;
+static const uint HIKARI_CLUSTER_GEOMETRY_MORPH_SURFACE_BYTES = 32u;
+static const uint HIKARI_CLUSTER_GEOMETRY_MORPH_DELTA_BYTES = 20u;
 static const uint HIKARI_CLUSTER_GEOMETRY_MESHLET_PRIMITIVE_BYTES = 4u;
 static const uint HIKARI_CLUSTER_GEOMETRY_MAX_MESHLET_PRIMITIVES =
     HIKARI_CLUSTER_GEOMETRY_CONFIG_MAX_MESHLET_TRIANGLES;
@@ -453,6 +455,61 @@ float2 HikariUnpackHalf16x2(uint packed)
 float3 HikariNormalizeOrDefault(float3 value, float3 fallbackValue)
 {
     return dot(value, value) > 1.0e-8f ? normalize(value) : fallbackValue;
+}
+
+// 形態目標の表面（C++ の ClusterGeometryGpuMorphSurface）。簇頂点 v（firstVertex から vertexCount 個）の元の頂点は
+// sourceVertexOffsetBytes の uint32 列の [v - firstVertex]、元の頂点 s の差分は deltaRangeOffsetBytes の列の [s]..[s + 1]。
+struct HikariClusterMorphSurface
+{
+    uint surfaceIndex;
+    uint targetCount;
+    uint sourceVertexCount;
+    uint sourceVertexOffsetBytes;
+    uint deltaRangeOffsetBytes;
+    uint firstVertex;
+    uint vertexCount;
+};
+
+HikariClusterMorphSurface HikariLoadClusterMorphSurface(
+    ByteAddressBuffer geometry,
+    HikariClusterGeometryHeader header,
+    uint morphIndex)
+{
+    const uint offset = header.morphSurfaceOffsetBytes + morphIndex * HIKARI_CLUSTER_GEOMETRY_MORPH_SURFACE_BYTES;
+    const uint4 v0 = geometry.Load4(offset);
+    const uint4 v1 = geometry.Load4(offset + 16u);
+    HikariClusterMorphSurface morph;
+    morph.surfaceIndex = v0.x;
+    morph.targetCount = v0.y;
+    morph.sourceVertexCount = v0.z;
+    morph.sourceVertexOffsetBytes = v0.w;
+    morph.deltaRangeOffsetBytes = v1.x;
+    morph.firstVertex = v1.y;
+    morph.vertexCount = v1.z;
+    return morph;
+}
+
+// 差分 1 つ：位置 float3、法線 half3、目標の番号 16 bit（C++ の ClusterGeometryGpuMorphDelta）。
+struct HikariClusterMorphDelta
+{
+    float3 position;
+    float3 normal;
+    uint targetIndex;
+};
+
+HikariClusterMorphDelta HikariLoadClusterMorphDelta(
+    ByteAddressBuffer geometry,
+    HikariClusterGeometryHeader header,
+    uint deltaIndex)
+{
+    const uint offset = header.morphDeltaOffsetBytes + deltaIndex * HIKARI_CLUSTER_GEOMETRY_MORPH_DELTA_BYTES;
+    const uint3 position = geometry.Load3(offset);
+    const uint2 packed = geometry.Load2(offset + 12u);
+    HikariClusterMorphDelta delta;
+    delta.position = asfloat(position);
+    delta.normal = float3(HikariUnpackHalf16x2(packed.x), HikariUnpackHalf16(packed.y));
+    delta.targetIndex = packed.y >> 16u;
+    return delta;
 }
 
 HikariClusterVertex HikariDecodeClusterVertex(

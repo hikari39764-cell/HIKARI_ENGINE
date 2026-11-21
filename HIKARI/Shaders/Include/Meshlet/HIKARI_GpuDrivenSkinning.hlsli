@@ -4,6 +4,9 @@
 // One upload-buffer arena is shared by all mesh-shader passes. Each GPU-scene
 // instance owns a byte offset/count, so a single DispatchMesh can animate many
 // independent skeletons without per-draw root-CBV changes.
+// 面の塊は [関節行列 × jointPaletteMatrixCount][形態目標の重みの塊]。重みの塊は uint の列で
+// [形態目標の表面の数 n][表面ごとの（重みの byte 位置、目標の数）× n][重み …]（位置は塊の先頭から。
+// C++ は GpuScenePoseBuilder::BuildMorphWeightBlock）。
 ByteAddressBuffer gGpuDeformationPalettes : register(t0, space3);
 
 float4x4 HikariLoadGpuDeformationMatrix(uint byteOffset)
@@ -19,6 +22,51 @@ float4x4 HikariLoadGpuDeformationMatrix(uint byteOffset)
         c0.w, c1.w, c2.w, c3.w);
 }
 
+// 形態目標：簇頂点（packed の絶対番号）を含む形態目標の表面を探し、その元の頂点の差分を重みで足す（bind 空間）。
+// 元の頂点の差分は目標ごとに高々 1 つなので、区間の長さは目標の数で抑える。
+void HikariApplyGpuDrivenMorph(
+    ByteAddressBuffer geometry,
+    HikariClusterGeometryHeader header,
+    uint blockOffset,
+    uint vertexIndex,
+    inout float3 localPosition,
+    inout float3 localNormal)
+{
+    const uint morphCount = min(gGpuDeformationPalettes.Load(blockOffset), header.morphSurfaceCount);
+    for (uint morphIndex = 0u; morphIndex < morphCount; ++morphIndex)
+    {
+        const HikariClusterMorphSurface morph = HikariLoadClusterMorphSurface(geometry, header, morphIndex);
+        if (vertexIndex < morph.firstVertex || vertexIndex - morph.firstVertex >= morph.vertexCount)
+        {
+            continue;
+        }
+        const uint2 weights = gGpuDeformationPalettes.Load2(blockOffset + 4u + morphIndex * 8u);
+        const uint targetCount = min(weights.y, morph.targetCount);
+        const uint source =
+            geometry.Load(morph.sourceVertexOffsetBytes + (vertexIndex - morph.firstVertex) * 4u);
+        if (targetCount == 0u || source >= morph.sourceVertexCount)
+        {
+            return;
+        }
+        const uint2 range = geometry.Load2(morph.deltaRangeOffsetBytes + source * 4u);
+        const uint end = min(min(range.y, header.morphDeltaCount), range.x + targetCount);
+        for (uint entry = range.x; entry < end; ++entry)
+        {
+            const HikariClusterMorphDelta delta = HikariLoadClusterMorphDelta(geometry, header, entry);
+            if (delta.targetIndex >= targetCount)
+            {
+                continue;
+            }
+            const float weight =
+                asfloat(gGpuDeformationPalettes.Load(blockOffset + weights.x + delta.targetIndex * 4u));
+            localPosition += delta.position * weight;
+            localNormal += delta.normal * weight;
+        }
+        return;
+    }
+}
+
+// 描画・影・光線追跡の変形の入口：形態目標を足してから骨格で蒙皮する（どの pass も同じ形になる）。
 void HikariApplyGpuDrivenSkinning(
     ByteAddressBuffer geometry,
     HikariSurfaceGpuSceneInstance instance,
@@ -29,16 +77,36 @@ void HikariApplyGpuDrivenSkinning(
     inout float3 localCharacterRight,
     inout float3 localCharacterForward)
 {
-    if ((instance.flags & HIKARI_SURFACE_GPU_SCENE_FLAG_SKINNED) == 0u ||
-        instance.jointPaletteMatrixCount == 0u)
+    const bool morphed = (instance.flags & HIKARI_SURFACE_GPU_SCENE_FLAG_MORPH_TARGETS) != 0u;
+    const bool skinned = (instance.flags & HIKARI_SURFACE_GPU_SCENE_FLAG_SKINNED) != 0u &&
+        instance.jointPaletteMatrixCount != 0u;
+    if (!morphed && !skinned)
     {
         return;
     }
 
     HikariClusterGeometryHeader geometryHeader =
         HikariLoadClusterGeometryHeader(geometry);
-    if (!HikariIsValidClusterGeometryHeader(geometryHeader) ||
-        vertexIndex >= geometryHeader.skinVertexCount)
+    if (!HikariIsValidClusterGeometryHeader(geometryHeader))
+    {
+        return;
+    }
+    if (morphed)
+    {
+        const float3 baseNormal = localNormal;
+        HikariApplyGpuDrivenMorph(
+            geometry,
+            geometryHeader,
+            instance.jointPaletteOffsetBytes + instance.jointPaletteMatrixCount * 64u,
+            vertexIndex,
+            localPosition,
+            localNormal);
+        // 接線の差分は持たないので、変形した法線に対して直交化し直す。
+        localNormal = HikariNormalizeOrDefault(localNormal, baseNormal);
+        localTangent = HikariNormalizeOrDefault(
+            localTangent - localNormal * dot(localNormal, localTangent), localTangent);
+    }
+    if (!skinned || vertexIndex >= geometryHeader.skinVertexCount)
     {
         return;
     }

@@ -10,7 +10,8 @@ constexpr uint32_t kClusterGeometryGpuMagic = 0x534c4348u; // HCLS
 // 11: vertex position float4->float3 / attributes 32B->24B に縮小。
 // 12: optional packed joint/weight stream for mesh-shader skinning.
 // 13: 形態目標（表面ごとの簇頂点→元の頂点、元の頂点ごとの差分の区間、差分）。ヘッダーの末尾に 16 B 足した。
-constexpr uint32_t kClusterGeometryGpuVersion = 13u;
+// 14: 形態目標の表面の記録に簇頂点の範囲（firstVertex / vertexCount）。描画の頂点番号から直接引けるようにした。
+constexpr uint32_t kClusterGeometryGpuVersion = 14u;
 constexpr uint32_t kClusterGeometryGpuSectionAlignment = 16u;
 
 struct ClusterGeometryGpuHeader {
@@ -91,9 +92,9 @@ struct ClusterGeometryGpuSurface {
     MATH::Vec4 boundsMax{};
 };
 
-// 形態目標を持つ表面 1 つ分。変形は元の頂点（sourceVertexCount 個）ごとに 1 度求め、簇頂点 i（表面の firstVertex
-// から数える）は sourceVertexOffsetBytes の uint32 列で元の頂点を引く。元の頂点 v の差分は、deltaRangeOffsetBytes の
-// uint32 列（sourceVertexCount + 1 個、差分列の絶対番号）の [v] から [v + 1] の手前まで。
+// 形態目標を持つ表面 1 つ分。簇頂点 v（firstVertex から vertexCount 個、packed の絶対番号）は
+// sourceVertexOffsetBytes の uint32 列の [v - firstVertex] で元の頂点を引く。元の頂点 s の差分は、
+// deltaRangeOffsetBytes の uint32 列（sourceVertexCount + 1 個、差分列の絶対番号）の [s] から [s + 1] の手前まで。
 struct ClusterGeometryGpuMorphSurface {
     uint32_t surfaceIndex = 0;
     uint32_t targetCount = 0;
@@ -101,9 +102,9 @@ struct ClusterGeometryGpuMorphSurface {
     uint32_t sourceVertexOffsetBytes = 0;
 
     uint32_t deltaRangeOffsetBytes = 0;
+    uint32_t firstVertex = 0;
+    uint32_t vertexCount = 0;
     uint32_t reserved0 = 0;
-    uint32_t reserved1 = 0;
-    uint32_t reserved2 = 0;
 };
 
 // 位置の差分は float3（簇の空間）。法線の差分は half3、目標の番号は 16 bit（網格の重みの番号）。
@@ -300,7 +301,8 @@ struct ClusterGeometrySurfaceRange {
     uint32_t firstLodRange = 0;
     uint32_t lodRangeCount = 0;
     uint32_t selectedLodIndex = 0;
-    uint32_t reserved0 = 0;
+    // 形態目標の表面の番号（ClusterGeometryGpuMorphSurface、無ければ 0xffffffff）。
+    uint32_t morphIndex = 0xffffffffu;
 };
 
 static_assert(sizeof(ClusterGeometryGpuHeader) == 160u);

@@ -7,6 +7,7 @@
 bool HikariClusterHasConservativeBounds(HikariSurfaceGpuSceneInstance instance)
 {
     const uint unsupported = HIKARI_SURFACE_GPU_SCENE_FLAG_SKINNED |
+        HIKARI_SURFACE_GPU_SCENE_FLAG_MORPH_TARGETS |
         HIKARI_SURFACE_GPU_SCENE_FLAG_WATER_SURFACE |
         HIKARI_SURFACE_GPU_SCENE_FLAG_CAMERA_CENTERED_OCEAN;
     return (instance.flags & unsupported) == 0u &&

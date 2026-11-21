@@ -118,7 +118,8 @@ uint32_t SaturateToUint32(size_t value) noexcept {
 bool IsSupportedTemplateInstance(const RUNTIME::SurfaceGpuSceneInstance& instance) noexcept {
     using Flag = RUNTIME::SurfaceGpuSceneInstanceFlags;
     using ResourceFlag = RUNTIME::SurfaceGpuSceneResourceFlags;
-    const uint32_t unsupported = static_cast<uint32_t>(Flag::Skinned) | static_cast<uint32_t>(Flag::WaterSurface) |
+    const uint32_t unsupported = static_cast<uint32_t>(Flag::Skinned) | static_cast<uint32_t>(Flag::MorphTargets) |
+                                 static_cast<uint32_t>(Flag::WaterSurface) |
                                  static_cast<uint32_t>(Flag::CameraCenteredOcean) |
                                  static_cast<uint32_t>(Flag::FoliageWind) | static_cast<uint32_t>(Flag::MaterialFx) |
                                  static_cast<uint32_t>(Flag::Transparent) | static_cast<uint32_t>(Flag::DepthAware);

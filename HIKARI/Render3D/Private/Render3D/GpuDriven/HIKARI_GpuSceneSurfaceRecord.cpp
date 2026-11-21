@@ -422,6 +422,9 @@ uint32_t BuildInstanceFlags(const GpuSceneSurfaceRecord& record) {
     if (record.skinned) {
         flags |= ToInstanceFlag(RUNTIME::SurfaceGpuSceneInstanceFlags::Skinned);
     }
+    if (record.morphSurface) {
+        flags |= ToInstanceFlag(RUNTIME::SurfaceGpuSceneInstanceFlags::MorphTargets);
+    }
     if (record.foliageWind) {
         flags |= ToInstanceFlag(RUNTIME::SurfaceGpuSceneInstanceFlags::FoliageWind);
     }
@@ -563,7 +566,7 @@ RUNTIME::SurfaceGpuSceneInstance BuildGpuSceneInstance(const GpuSceneSurfaceReco
     }
     instance.postGroupMask = record.postGroupMask;
     instance.surfaceFeatureDataIndex = record.waterSurface ? record.waterSurfaceGpuDataIndex : 0u;
-    if (record.skinned && record.jointPaletteMatrixCount != 0u) {
+    if ((record.skinned && record.jointPaletteMatrixCount != 0u) || record.morphWeightMatrixCount != 0u) {
         instance.jointPaletteOffsetBytes = record.jointPaletteOffsetBytes;
         instance.jointPaletteMatrixCount = record.jointPaletteMatrixCount;
     }
