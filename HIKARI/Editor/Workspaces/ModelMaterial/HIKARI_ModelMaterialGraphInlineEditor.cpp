@@ -346,6 +346,9 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphNodeInlineControls(Docum
         drawParameter("parameter.toonRimSoftness", "Rim Softness", "RimSoftness");
         drawParameter("parameter.toonRimDirection", "Rim Direction", "RimDirection");
         drawParameter("parameter.toonRimFacingBlend", "Rim Facing Blend", "RimFacingBlend");
+        drawParameter("parameter.toonReceiveShadow", "Receive Shadow", "ReceiveShadow");
+        drawParameter("parameter.toonFaceSphere", "Face Sphere Normal", "FaceSphere");
+        drawParameter("parameter.toonFaceCenter", "Face Center (bind pose)", "FaceCenter");
     } else if (node.kind == MaterialNodeKind::SkinLighting) {
         ImGui::TextDisabled(TEXT::Localize("editor.ui.optional.thickness.texture.sample.r.mask.fad5ae").c_str());
         drawParameter("parameter.skinWrap", "Light Wrap", "Wrap");

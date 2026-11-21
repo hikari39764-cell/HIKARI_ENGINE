@@ -4,11 +4,13 @@
 // 角色卡通の着色（純関数）。材質データも場面の定数も読まず、引数だけで値が決まる。
 // 材質の着色器（HIKARI_StylizedMaterial）と ShaderPlayground の試験が同じ関数を通す。
 // 式は Blender の卡通描画の節点と対：
-//   光の量 I = N·L × 影、明るさの重み f = 直線の段（I が閾値から閾値 + 幅）
+//   受光の法線 N' = lerp(N, normalize(位置 − 頭の中心), 球面の度合い)（顔の凹凸を受光から消す）
+//   光の量 I = N'·L × lerp(1, 影, 影を受ける度合い)、明るさの重み f = 直線の段（I が閾値から閾値 + 幅）
 //   卡通色 = 基本色 × lerp(暗面色, 明面色, f) + 基本色 × 環境光 × 補光色 × 補光の強さ
 //   縁の重み k = 直線の段（facing が縁の閾値から閾値 + 縁の幅）× max(0, N·縁の向き) × 縁の強さ、
 //     facing = 1 − |N·V|^e（Layer Weight の Facing、e は Blend b から b < 0.5 ? 2b : 0.5 / (1 − b)）
 //   表示色 = Screen(卡通色, 縁の色 × k) = c + 縁の色 × k × (1 − c)
+// 縁の光は受光の法線でなく本来の法線 N を使う（Blender も縁は形の法線）。
 struct HikariCharacterToonParameters
 {
     float3 shadowColor;
@@ -23,7 +25,28 @@ struct HikariCharacterToonParameters
     float rimWidth;      // facing の閾値
     float rimSoftness;
     float rimFacingBlend;
+    float receiveShadow; // 1 で投影を受ける、0 で受けない（顔の髪の影や凹凸の影を消す）
+    float faceSphere;    // 受光の法線を頭の球へ寄せる度合い。0 で使わない
+    float3 faceCenter;   // 頭の中心（模型の束縛姿勢の空間）。頂点と同じ関節で蒙皮して画素へ渡す
 };
+
+// 受光に使う法線。center は蒙皮して世界へ移した頭の中心。
+float3 HikariCharacterToonLightingNormal(
+    HikariCharacterToonParameters toon, float3 normal, float3 position, float3 center)
+{
+    const float3 offset = position - center;
+    const float distance = length(offset);
+    if (toon.faceSphere <= 0.0f || distance < 1.0e-5f)
+        return normal;
+    return normalize(lerp(normal, offset / distance, saturate(toon.faceSphere)));
+}
+
+// 光源一つぶんの光の量 I。visibility はその光源の影（1 で照らされる）。
+float HikariCharacterToonLightAmount(
+    HikariCharacterToonParameters toon, float3 lightingNormal, float3 toLight, float visibility)
+{
+    return dot(lightingNormal, toLight) * lerp(1.0f, visibility, saturate(toon.receiveShadow));
+}
 
 // I から明部の重み f。
 float HikariCharacterToonLitWeight(HikariCharacterToonParameters toon, float lightAmount)

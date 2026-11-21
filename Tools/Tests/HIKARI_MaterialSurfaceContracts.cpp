@@ -746,6 +746,8 @@ void CheckCharacterToonCompilation() {
     set("parameter.toonThreshold", {0.42f, 0, 0, 0});
     set("parameter.toonRimColor", {0.1f, 0.2f, 0.3f, 0});
     set("parameter.toonRimFacingBlend", {0.6f, 0, 0, 0});
+    set("parameter.toonFaceSphere", {1.0f, 0, 0, 0});
+    set("parameter.toonFaceCenter", {0.0f, 1.47f, 0.02f, 0});
 
     const auto compiled = CompileMaterialAsset(source);
     assert(compiled.success);
@@ -758,7 +760,8 @@ void CheckCharacterToonCompilation() {
     std::vector<MATH::Vec4> block;
     assert(BuildMaterialProgramParameterBlock(parsed.program, {}, block, error));
     assert(block.size() >= kGpuMaterialProgramResponseSlotCount);
-    // 30 暗面色 + 閾値、31 明面色 + 幅、32 補光、33 縁の色 + 強さ、34 縁の向き + 閾値、35 縁の幅と Blend。
+    // 30 暗面色 + 閾値、31 明面色 + 幅、32 補光、33 縁の色 + 強さ、34 縁の向き + 閾値、
+    // 35 縁の幅・Blend・影を受ける度合い・頭の球の度合い、36 頭の中心。
     Near(block[30].x, 0.50f);
     Near(block[30].w, 0.42f);
     Near(block[31].y, 0.97f);
@@ -771,6 +774,10 @@ void CheckCharacterToonCompilation() {
     Near(block[34].w, 0.55f);
     Near(block[35].x, 0.04f);
     Near(block[35].y, 0.6f);
+    Near(block[35].z, 1.0f);
+    Near(block[35].w, 1.0f);
+    Near(block[36].y, 1.47f);
+    Near(block[36].z, 0.02f);
 
     // 卡通の節点が無い材質は能力を持たない。
     const auto plain = CompileMaterialAsset(MakeStandardPbrMaterialAssetData());

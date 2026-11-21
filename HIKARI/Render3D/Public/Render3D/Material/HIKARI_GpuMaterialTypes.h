@@ -11,9 +11,9 @@ namespace HIKARI::RENDER3D::MATERIAL {
 constexpr uint32_t kInvalidGpuMaterialIndex = 0xffffffffu;
 constexpr uint32_t kInvalidTextureDescriptorIndex = 0xffffffffu;
 constexpr uint32_t kDefaultGpuMaterialCapacity = 4096u;
-// 応答ノードの固定パラメータ（0〜35、30〜35 は角色卡通）。式のプログラムはこの後ろから。
-constexpr uint32_t kGpuMaterialProgramResponseSlotCount = 36u;
-constexpr uint32_t kGpuMaterialProgramParameterSlotCount = 184u;
+// 応答ノードの固定パラメータ（0〜36、30〜36 は角色卡通）。式のプログラムはこの後ろから。
+constexpr uint32_t kGpuMaterialProgramResponseSlotCount = 37u;
+constexpr uint32_t kGpuMaterialProgramParameterSlotCount = 185u;
 constexpr uint32_t kGpuMaterialProgramResourceSlotCount = 32u;
 constexpr uint32_t kGpuMaterialProgramParameterCapacity =
     kDefaultGpuMaterialCapacity * kGpuMaterialProgramParameterSlotCount;

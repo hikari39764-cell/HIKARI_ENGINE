@@ -14,8 +14,9 @@
 #include "Include/Meshlet/HIKARI_WaterSurfaceDeform.hlsli"
 #include "Include/Surface/HIKARI_FoliageWind.hlsli"
 #include "Include/Forward/HIKARI_ForwardVertexMeta.hlsli"
-#if defined(HIKARI_GEOMETRY_OUTLINE_VERTEX)
 #include "Include/HIKARI_MeshMaterialData.hlsli"
+#include "Include/Material/HIKARI_CharacterToonMaterial.hlsli"
+#if defined(HIKARI_GEOMETRY_OUTLINE_VERTEX)
 #include "Include/Features/HIKARI_GeometryOutlineVertex.hlsli"
 #endif
 
@@ -62,6 +63,7 @@ HikariMeshletVertexOut HikariBuildMeshletVertex(
     HikariClusterVertex vertex,
     float3 localCharacterRight,
     float3 localCharacterForward,
+    float3 localCharacterCenter,
     uint surfaceGpuSceneIndex,
     float4 shellLayer)
 {
@@ -119,6 +121,8 @@ HikariMeshletVertexOut HikariBuildMeshletVertex(
         mul((float3x3)instance.clusterWorld, localCharacterRight));
     output.characterForwardWS = normalize(
         mul((float3x3)instance.clusterWorld, localCharacterForward));
+    output.characterCenterWS =
+        mul(instance.clusterWorld, float4(localCharacterCenter, 1.0f)).xyz;
     // 水面は deform が surfaceFeatureData を書いたので上書きしない。
     if ((instance.flags & HIKARI_SURFACE_GPU_SCENE_FLAG_WATER_SURFACE) == 0u)
     {
@@ -172,6 +176,9 @@ void main(
     GroupMemoryBarrierWithGroupSync();
 #endif
 
+    // 頭の中心は材質ごとの定数。網目の群で一度だけ読む。
+    const float3 faceCenter = HikariLoadCharacterToonFaceCenter(
+        HikariGetMeshMaterialData(instance.materialDataIndex));
     for (uint vertexSlot = groupIndex;
          vertexSlot < resolved.vertexCount;
          vertexSlot += HIKARI_MESHLET_MS_THREAD_COUNT)
@@ -183,6 +190,7 @@ void main(
                 HikariLoadClusterVertexShading(geometry, resolved.header, vertexIndex);
             float3 localCharacterRight = float3(1.0f, 0.0f, 0.0f);
             float3 localCharacterForward = float3(0.0f, 0.0f, 1.0f);
+            float3 localCharacterCenter = faceCenter;
             HikariApplyGpuDrivenSkinning(
                 geometry,
                 instance,
@@ -191,7 +199,8 @@ void main(
                 vertex.normal.xyz,
                 vertex.tangent.xyz,
                 localCharacterRight,
-                localCharacterForward);
+                localCharacterForward,
+                localCharacterCenter);
             vertices[vertexSlot] =
                 HikariBuildMeshletVertex(
                     instance,
@@ -199,6 +208,7 @@ void main(
                     vertex,
                     localCharacterRight,
                     localCharacterForward,
+                    localCharacterCenter,
                     resolved.visible.gpuSceneInstanceIndex,
                     HikariShellLayer(groupId.y, payload.shellLayerCount, payload.shellLodAmount));
 #if HIKARI_SURFACE_LIGHTING == HIKARI_SURFACE_LIGHTING_MASS

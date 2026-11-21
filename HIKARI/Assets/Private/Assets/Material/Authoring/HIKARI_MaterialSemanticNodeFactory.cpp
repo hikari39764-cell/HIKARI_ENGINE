@@ -95,10 +95,11 @@ constexpr std::array kCorneaHighlightParameters{"parameter.irisDepth"sv,
                                                 "parameter.corneaHighlightLightColor"sv};
 constexpr std::array kSkinParameters{"parameter.skinWrap"sv, "parameter.skinSubsurface"sv, "parameter.skinTint"sv};
 constexpr std::array kCharacterToonParameters{
-    "parameter.toonThreshold"sv,   "parameter.toonSoftness"sv,     "parameter.toonLitColor"sv,
-    "parameter.toonShadowColor"sv, "parameter.toonFillColor"sv,    "parameter.toonFillStrength"sv,
-    "parameter.toonRimColor"sv,    "parameter.toonRimStrength"sv,  "parameter.toonRimWidth"sv,
-    "parameter.toonRimSoftness"sv, "parameter.toonRimDirection"sv, "parameter.toonRimFacingBlend"sv};
+    "parameter.toonThreshold"sv,     "parameter.toonSoftness"sv,     "parameter.toonLitColor"sv,
+    "parameter.toonShadowColor"sv,   "parameter.toonFillColor"sv,    "parameter.toonFillStrength"sv,
+    "parameter.toonRimColor"sv,      "parameter.toonRimStrength"sv,  "parameter.toonRimWidth"sv,
+    "parameter.toonRimSoftness"sv,   "parameter.toonRimDirection"sv, "parameter.toonRimFacingBlend"sv,
+    "parameter.toonReceiveShadow"sv, "parameter.toonFaceSphere"sv,   "parameter.toonFaceCenter"sv};
 constexpr std::array kFabricParameters{"parameter.fabricSheen"sv, "parameter.fiberRoughness"sv,
                                        "parameter.fabricSheenPower"sv, "parameter.fabricSheenIntensity"sv};
 constexpr std::array kHybridParameters{"parameter.directDiffusePbrBlend"sv, "parameter.directSpecularPbrBlend"sv,
@@ -284,7 +285,8 @@ const MaterialNodeSemanticContract& GetMaterialNodeSemanticContract(MaterialNode
         "PBR Surface / Diffuse Response",
         "Key-light N.L with cast shadow, scene ambient diffuse, view direction and the displayed colors",
         "A cel diffuse response (shadow color below the threshold, lit color above), tinted ambient fill and a "
-        "screen-blended directional rim; specular and IBL specular are off",
+        "screen-blended directional rim; specular and IBL specular are off; faces may light from a sphere around "
+        "the skinned head center and ignore cast shadows",
         "Uses the displayed threshold, colors and rim settings",
         "Unsupported destinations fail compilation",
         MaterialNodeResourcePolicy::GeneratedDefault};
@@ -773,6 +775,12 @@ void InitializeReadyMadeMaterialNode(MaterialAssetData& material, MaterialGraphN
                         MakeMaterialValue(MaterialValueType::Float3, 0.8f, 0.4f, -0.45f));
         EnsureParameter(graph, "parameter.toonRimFacingBlend", "Rim Facing Blend",
                         MakeMaterialValue(MaterialValueType::Float1, 0.35f));
+        EnsureParameter(graph, "parameter.toonReceiveShadow", "Receive Shadow",
+                        MakeMaterialValue(MaterialValueType::Float1, 1.0f));
+        EnsureParameter(graph, "parameter.toonFaceSphere", "Face Sphere Normal",
+                        MakeMaterialValue(MaterialValueType::Float1, 0.0f));
+        EnsureParameter(graph, "parameter.toonFaceCenter", "Face Center (bind pose)",
+                        MakeMaterialValue(MaterialValueType::Float3, 0.0f, 0.0f, 0.0f));
         break;
     case MaterialNodeKind::SkinLighting:
         node.displayName = ReadyMadeMaterialNodeDisplayName(node.kind);

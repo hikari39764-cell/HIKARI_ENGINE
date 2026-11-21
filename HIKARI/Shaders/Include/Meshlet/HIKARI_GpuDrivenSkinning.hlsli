@@ -67,6 +67,7 @@ void HikariApplyGpuDrivenMorph(
 }
 
 // 描画・影・光線追跡の変形の入口：形態目標を足してから骨格で蒙皮する（どの pass も同じ形になる）。
+// 着色の基準（角色の右・前の向きと頭の中心の点）も頂点と同じ関節と重みで動かす。
 void HikariApplyGpuDrivenSkinning(
     ByteAddressBuffer geometry,
     HikariSurfaceGpuSceneInstance instance,
@@ -75,7 +76,8 @@ void HikariApplyGpuDrivenSkinning(
     inout float3 localNormal,
     inout float3 localTangent,
     inout float3 localCharacterRight,
-    inout float3 localCharacterForward)
+    inout float3 localCharacterForward,
+    inout float3 localCharacterCenter)
 {
     const bool morphed = (instance.flags & HIKARI_SURFACE_GPU_SCENE_FLAG_MORPH_TARGETS) != 0u;
     const bool skinned = (instance.flags & HIKARI_SURFACE_GPU_SCENE_FLAG_SKINNED) != 0u &&
@@ -118,6 +120,7 @@ void HikariApplyGpuDrivenSkinning(
     float3 tangent = 0.0f;
     float3 characterRight = 0.0f;
     float3 characterForward = 0.0f;
+    float3 characterCenter = 0.0f;
     float appliedWeight = 0.0f;
 
     [unroll]
@@ -139,6 +142,8 @@ void HikariApplyGpuDrivenSkinning(
             mul((float3x3)jointMatrix, localCharacterRight) * weight;
         characterForward +=
             mul((float3x3)jointMatrix, localCharacterForward) * weight;
+        characterCenter +=
+            mul(jointMatrix, float4(localCharacterCenter, 1.0f)).xyz * weight;
         appliedWeight += weight;
     }
 
@@ -151,6 +156,7 @@ void HikariApplyGpuDrivenSkinning(
             characterRight, localCharacterRight);
         localCharacterForward = HikariNormalizeOrDefault(
             characterForward, localCharacterForward);
+        localCharacterCenter = characterCenter / appliedWeight;
     }
 }
 
@@ -167,6 +173,7 @@ void HikariApplyGpuDrivenSkinning(
 {
     float3 localCharacterRight = float3(1.0f, 0.0f, 0.0f);
     float3 localCharacterForward = float3(0.0f, 0.0f, 1.0f);
+    float3 localCharacterCenter = 0.0f.xxx;
     HikariApplyGpuDrivenSkinning(
         geometry,
         instance,
@@ -175,7 +182,8 @@ void HikariApplyGpuDrivenSkinning(
         localNormal,
         localTangent,
         localCharacterRight,
-        localCharacterForward);
+        localCharacterForward,
+        localCharacterCenter);
 }
 
 #endif

@@ -2,7 +2,7 @@
 #define HIKARI_STYLIZED_MATERIAL_INCLUDED
 
 #include "HIKARI_StylizedEyeMaterial.hlsli"
-#include "HIKARI_CharacterToon.hlsli"
+#include "HIKARI_CharacterToonMaterial.hlsli"
 #include "../Lighting/HIKARI_LocalLightTextures.hlsli"
 
 float3 HikariEvaluateAnalyticRamp(
@@ -266,38 +266,6 @@ float3 HikariResolveRampColor(
     return lerp(1.0f.xxx, color, saturate(rampControl.w) * maskWeight);
 }
 
-// 角色卡通の値は応答の枠 30〜35（C++ の HIKARI_MaterialProgramStaticEvaluator と同じ並び）。
-HikariCharacterToonParameters HikariLoadCharacterToonParameters(
-    HikariMeshMaterialData materialData)
-{
-    const float4 shadow = HikariLoadMaterialProgramParameter(
-        materialData, 30u, float4(0.50f, 0.47f, 0.74f, 0.30f));
-    const float4 lit = HikariLoadMaterialProgramParameter(
-        materialData, 31u, float4(1.0f, 0.97f, 0.98f, 0.025f));
-    const float4 fill = HikariLoadMaterialProgramParameter(
-        materialData, 32u, 1.0f.xxxx);
-    const float4 rim = HikariLoadMaterialProgramParameter(
-        materialData, 33u, float4(1.0f, 0.45f, 0.82f, 0.9f));
-    const float4 rimDirection = HikariLoadMaterialProgramParameter(
-        materialData, 34u, float4(0.8f, 0.4f, -0.45f, 0.55f));
-    const float4 rimShape = HikariLoadMaterialProgramParameter(
-        materialData, 35u, float4(0.04f, 0.35f, 0.0f, 0.0f));
-    HikariCharacterToonParameters toon;
-    toon.shadowColor = shadow.rgb;
-    toon.threshold = shadow.w;
-    toon.litColor = lit.rgb;
-    toon.softness = lit.w;
-    toon.fillColor = fill.rgb;
-    toon.fillStrength = fill.w;
-    toon.rimColor = rim.rgb;
-    toon.rimStrength = rim.w;
-    toon.rimDirection = rimDirection.xyz;
-    toon.rimWidth = rimDirection.w;
-    toon.rimSoftness = rimShape.x;
-    toon.rimFacingBlend = rimShape.y;
-    return toon;
-}
-
 HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
     HikariMeshMaterialData materialData,
     HikariMaterialSurfaceData surface,
@@ -312,7 +280,8 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
     bool frontFace,
     float visibility,
     float stylizedVisibility,
-    bool primaryLight)
+    bool primaryLight,
+    float3 toonLightingNormal)
 {
     const HikariDirectPbrLobes pbr = HikariEvaluateDirectPbrLobes(
         pbrContext,
@@ -345,9 +314,12 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
     if (characterToon)
     {
         // 影は光の量 I に入る。放射輝度には掛けない（暗部は暗面色で塗る）。
+        const HikariCharacterToonParameters toon =
+            HikariLoadCharacterToonParameters(materialData);
         const float3 tone = HikariCharacterToonDiffuseTone(
-            HikariLoadCharacterToonParameters(materialData),
-            dot(surface.normalWS, lightDirection) * stylizedVisibility,
+            toon,
+            HikariCharacterToonLightAmount(
+                toon, toonLightingNormal, lightDirection, stylizedVisibility),
             primaryLight);
         lobes.diffuse = surface.baseColor * tone * radiance / HIKARI_PI;
     }
@@ -837,6 +809,7 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
     float4 tangentWS,
     float3 characterRightWS,
     float3 characterForwardWS,
+    float3 characterCenterWS,
     float2 uv,
     bool frontFace,
     float3 directionalLight,
@@ -855,6 +828,16 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
         gLinearWrap,
         uv,
         1.0f.xxxx);
+    const bool characterToon =
+        (materialData.instanceFlags & HIKARI_PROGRAM_FLAG_CHARACTER_TOON) != 0u;
+    // 角色卡通の受光の法線（顔は頭の球へ寄せる）。他の応答は使わない。
+    const float3 toonLightingNormal = characterToon
+        ? HikariCharacterToonLightingNormal(
+              HikariLoadCharacterToonParameters(materialData),
+              surface.normalWS,
+              worldPosition,
+              characterCenterWS)
+        : surface.normalWS;
     const HikariDirectPbrLobes directional =
         HikariEvaluateStylizedDirectLobes(
             materialData,
@@ -870,7 +853,8 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
             frontFace,
             shadowVisibility,
             HikariStylizedShadowFactor(shadowVisibility),
-            true);
+            true,
+            toonLightingNormal);
     response.directDiffuse = directional.diffuse;
     response.directSpecular = directional.specular;
 
@@ -909,7 +893,8 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
                 frontFace,
                 localVisibility,
                 HikariStylizedShadowFactor(localVisibility),
-                false);
+                false,
+                toonLightingNormal);
         response.directDiffuse += local.diffuse;
         response.directSpecular += local.specular;
     }
@@ -919,8 +904,6 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
             (HIKARI_PROGRAM_FLAG_RAMP_DIFFUSE |
              HIKARI_PROGRAM_FLAG_MULTI_RAMP |
              HIKARI_PROGRAM_FLAG_FACE_SDF)) != 0u;
-    const bool characterToon =
-        (materialData.instanceFlags & HIKARI_PROGRAM_FLAG_CHARACTER_TOON) != 0u;
     const float3 pbrIndirect = ambientDiffuse + ambientSpecular;
     response.indirect = pbrIndirect;
     if (characterToon)

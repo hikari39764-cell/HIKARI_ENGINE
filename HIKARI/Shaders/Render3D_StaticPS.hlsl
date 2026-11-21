@@ -592,6 +592,7 @@ float4 main(PSInput input) : SV_TARGET
                     input.tangentWS,
                     input.characterRightWS,
                     input.characterForwardWS,
+                    input.characterCenterWS,
                     input.uv,
                     !doubleSidedBackFace,
                     l,

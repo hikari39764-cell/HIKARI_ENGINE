@@ -46,9 +46,10 @@ cbuffer MaterialIndexCB : register(b7)
 
 #include "Include/HIKARI_SurfaceGpuScene.hlsli"
 #include "Include/Forward/HIKARI_ForwardVertexMeta.hlsli"
-#if defined(HIKARI_GEOMETRY_OUTLINE_VERTEX)
 #define HIKARI_MESH_MATERIAL_DATA_EXTERNAL_INDEX_CB 1
 #include "Include/HIKARI_MeshMaterialData.hlsli"
+#include "Include/Material/HIKARI_CharacterToonMaterial.hlsli"
+#if defined(HIKARI_GEOMETRY_OUTLINE_VERTEX)
 #include "Include/Features/HIKARI_GeometryOutlineVertex.hlsli"
 #endif
 
@@ -175,5 +176,14 @@ VSOutput main(VSInput input)
             dot(localCharacterForward, localCharacterForward) > 1.0e-6f
                 ? localCharacterForward
                 : float3(0.0f, 0.0f, 1.0f)));
+    // 頭の中心も頂点と同じ関節と重みで蒙皮する（網目の段の HikariApplyGpuDrivenSkinning と同じ）。
+    const float4 faceCenter = float4(HikariLoadCharacterToonFaceCenter(
+        HikariGetMeshMaterialData(materialDataIndex)), 1.0f);
+    const float3 localCharacterCenter =
+        mul(ResolveJointMatrix(input.joints.x), faceCenter).xyz * input.weights.x +
+        mul(ResolveJointMatrix(input.joints.y), faceCenter).xyz * input.weights.y +
+        mul(ResolveJointMatrix(input.joints.z), faceCenter).xyz * input.weights.z +
+        mul(ResolveJointMatrix(input.joints.w), faceCenter).xyz * input.weights.w;
+    output.characterCenterWS = mul(world, float4(localCharacterCenter, 1.0f)).xyz;
     return output;
 }

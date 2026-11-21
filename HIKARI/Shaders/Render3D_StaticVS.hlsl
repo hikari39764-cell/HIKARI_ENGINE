@@ -18,6 +18,7 @@
 #include "Include/Meshlet/HIKARI_WaterSurfaceDeform.hlsli"
 #include "Include/Forward/HIKARI_ForwardVertexMeta.hlsli"
 #include "Include/Surface/HIKARI_FoliageWind.hlsli"
+#include "Include/Material/HIKARI_CharacterToonMaterial.hlsli"
 #if defined(HIKARI_GEOMETRY_OUTLINE_VERTEX)
 #include "Include/Features/HIKARI_GeometryOutlineVertex.hlsli"
 #endif
@@ -103,6 +104,8 @@ VSOutput main(VSInput input)
         mul((float3x3)objectData.world, float3(1.0f, 0.0f, 0.0f)));
     output.characterForwardWS = normalize(
         mul((float3x3)objectData.world, float3(0.0f, 0.0f, 1.0f)));
+    output.characterCenterWS = mul(objectData.world, float4(HikariLoadCharacterToonFaceCenter(
+        HikariGetMeshMaterialData(objectData.materialDataIndex)), 1.0f)).xyz;
     output.surfaceFeatureFlags =
         gUseSurfaceGpuScene != 0u ? surfaceInstance.flags : 0u;
     return output;

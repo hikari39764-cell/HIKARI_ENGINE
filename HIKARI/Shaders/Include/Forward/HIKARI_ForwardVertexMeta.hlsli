@@ -30,6 +30,7 @@
     nointerpolation uint debugSurfaceId : TEXCOORD6; \
     float3 characterRightWS : TEXCOORD8; \
     float3 characterForwardWS : TEXCOORD9; \
+    float3 characterCenterWS : TEXCOORD16; \
     nointerpolation uint surfaceFeatureFlags : TEXCOORD7; \
     float3 surfaceFeatureData : TEXCOORD11; \
     nointerpolation float4 shellLayer : TEXCOORD12; \

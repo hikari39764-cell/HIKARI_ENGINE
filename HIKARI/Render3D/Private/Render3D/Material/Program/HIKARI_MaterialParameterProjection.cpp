@@ -53,13 +53,14 @@ std::vector<MATH::Vec4> BuildDefaultResponseParameters() {
     // Cornea highlight sharpness and light-color influence.
     values[29] = {12.0f, 0.25f, 0.0f, 0.0f};
     // Character toon: shadow color + threshold, lit color + softness, fill color + strength, rim color + strength,
-    // rim direction (world) + facing width, rim softness and facing blend.
+    // rim direction (world) + facing width, rim softness, facing blend, receive shadow and face sphere; face center.
     values[30] = {0.50f, 0.47f, 0.74f, 0.30f};
     values[31] = {1.0f, 0.97f, 0.98f, 0.025f};
     values[32] = {1.0f, 1.0f, 1.0f, 1.0f};
     values[33] = {1.0f, 0.45f, 0.82f, 0.9f};
     values[34] = {0.8f, 0.4f, -0.45f, 0.55f};
-    values[35] = {0.04f, 0.35f, 0.0f, 0.0f};
+    values[35] = {0.04f, 0.35f, 1.0f, 0.0f};
+    values[36] = {0.0f, 0.0f, 0.0f, 0.0f};
     return values;
 }
 
