@@ -28,7 +28,41 @@ void ApplyNamedParameter(std::span<MATH::Vec4> values, const MaterialProgramPara
     if (parameter.type == MaterialValueType::Bool) {
         value = {parameter.defaultValue.boolean ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
     }
-    if (id == "parametershadowthreshold")
+    if (id == "parametertoonshadowcolor") {
+        values[30].x = value.x;
+        values[30].y = value.y;
+        values[30].z = value.z;
+    } else if (id == "parametertoonthreshold")
+        values[30].w = value.x;
+    else if (id == "parametertoonlitcolor") {
+        values[31].x = value.x;
+        values[31].y = value.y;
+        values[31].z = value.z;
+    } else if (id == "parametertoonsoftness")
+        values[31].w = value.x;
+    else if (id == "parametertoonfillcolor") {
+        values[32].x = value.x;
+        values[32].y = value.y;
+        values[32].z = value.z;
+    } else if (id == "parametertoonfillstrength")
+        values[32].w = value.x;
+    else if (id == "parametertoonrimcolor") {
+        values[33].x = value.x;
+        values[33].y = value.y;
+        values[33].z = value.z;
+    } else if (id == "parametertoonrimstrength")
+        values[33].w = value.x;
+    else if (id == "parametertoonrimdirection") {
+        values[34].x = value.x;
+        values[34].y = value.y;
+        values[34].z = value.z;
+    } else if (id == "parametertoonrimwidth")
+        values[34].w = value.x;
+    else if (id == "parametertoonrimsoftness")
+        values[35].x = value.x;
+    else if (id == "parametertoonrimfacingblend")
+        values[35].y = value.x;
+    else if (id == "parametershadowthreshold")
         values[0].x = value.x;
     else if (id == "parametershadowsoftness")
         values[0].y = value.x;
@@ -326,10 +360,10 @@ StaticRegisterFile EvaluateStaticValues(const MaterialProgramIR& program,
 
 void ApplyConnectedMaterialResponseParameters(const MaterialProgramIR& program, std::span<MATH::Vec4> parameters,
                                               std::span<const MaterialProgramParameterValueOverride> overrides) {
-    // The response head is a fixed 30-slot block and the only region this
-    // evaluator writes; expression payloads follow after it. Guarding against
-    // the total 178-slot count silently disabled every authored NPR parameter
-    // when the runtime builder passed the 30-slot response block.
+    // The response head (kGpuMaterialProgramResponseSlotCount) is the only
+    // region this evaluator writes; expression payloads follow after it.
+    // Guarding against the total block size silently disabled every authored
+    // NPR parameter when the runtime builder passed only the response head.
     if (parameters.size() < kGpuMaterialProgramResponseSlotCount) {
         return;
     }
@@ -395,6 +429,19 @@ void ApplyConnectedMaterialResponseParameters(const MaterialProgramIR& program, 
         } else if (instruction.opcode == MaterialProgramOpcode::FaceSdf) {
             scalar("Softness", parameters[10].x);
             scalar("DirectGain", parameters[0].w);
+        } else if (instruction.opcode == MaterialProgramOpcode::CharacterToon) {
+            rgb("ShadowColor", parameters[30]);
+            scalar("Threshold", parameters[30].w);
+            rgb("LitColor", parameters[31]);
+            scalar("Softness", parameters[31].w);
+            rgb("FillColor", parameters[32]);
+            scalar("FillStrength", parameters[32].w);
+            rgb("RimColor", parameters[33]);
+            scalar("RimStrength", parameters[33].w);
+            rgb("RimDirection", parameters[34]);
+            scalar("RimWidth", parameters[34].w);
+            scalar("RimSoftness", parameters[35].x);
+            scalar("RimFacingBlend", parameters[35].y);
         } else if (instruction.opcode == MaterialProgramOpcode::SkinLighting) {
             scalar("Wrap", parameters[14].x);
             scalar("Subsurface", parameters[14].y);

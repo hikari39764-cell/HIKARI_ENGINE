@@ -267,6 +267,10 @@ bool IsAllowedResponseParameterPin(const MaterialNodeTypeId& typeId, std::string
         return pin == "Shift" || pin == "Width" || pin == "PrimaryPower" || pin == "SecondaryPower" ||
                pin == "SecondaryIntensity" || pin == "FlowStrength";
     case MaterialNodeKind::FaceSdf: return pin == "Softness" || pin == "DirectGain";
+    case MaterialNodeKind::CharacterToon:
+        return pin == "Threshold" || pin == "Softness" || pin == "LitColor" || pin == "ShadowColor" ||
+               pin == "FillColor" || pin == "FillStrength" || pin == "RimColor" || pin == "RimStrength" ||
+               pin == "RimWidth" || pin == "RimSoftness" || pin == "RimDirection" || pin == "RimFacingBlend";
     case MaterialNodeKind::SkinLighting: return pin == "Wrap" || pin == "Subsurface" || pin == "Tint";
     case MaterialNodeKind::FabricSheen:
         return pin == "Sheen" || pin == "FiberRoughness" || pin == "Power" || pin == "Intensity";
@@ -318,6 +322,7 @@ bool ValidateRuntimeGraphContract(const MaterialAssetData& source, MaterialCompi
                     const MaterialGraphNodeData* response = FindRuntimeNode(view, edge.sourceNodeId);
                     supported = response != nullptr && (response->kind == MaterialNodeKind::RampDiffuse ||
                                                         response->kind == MaterialNodeKind::MultiRampDiffuse ||
+                                                        response->kind == MaterialNodeKind::CharacterToon ||
                                                         response->kind == MaterialNodeKind::FaceSdf ||
                                                         response->kind == MaterialNodeKind::SkinLighting ||
                                                         response->kind == MaterialNodeKind::HybridLighting ||
@@ -356,7 +361,8 @@ bool ValidateRuntimeGraphContract(const MaterialAssetData& source, MaterialCompi
             node->kind == MaterialNodeKind::FaceSdf || node->kind == MaterialNodeKind::EyeLighting ||
             node->kind == MaterialNodeKind::SkinLighting || node->kind == MaterialNodeKind::FabricSheen ||
             node->kind == MaterialNodeKind::HybridLighting || node->kind == MaterialNodeKind::Outline ||
-            node->kind == MaterialNodeKind::HairShadow || node->kind == MaterialNodeKind::CorneaHighlight;
+            node->kind == MaterialNodeKind::HairShadow || node->kind == MaterialNodeKind::CorneaHighlight ||
+            node->kind == MaterialNodeKind::CharacterToon;
         if (!responseNode) {
             continue;
         }
@@ -390,7 +396,8 @@ bool ValidateRuntimeGraphContract(const MaterialAssetData& source, MaterialCompi
                  inputNode->kind == MaterialNodeKind::MultiRampDiffuse ||
                  inputNode->kind == MaterialNodeKind::FaceSdf || inputNode->kind == MaterialNodeKind::HairShadow ||
                  inputNode->kind == MaterialNodeKind::SkinLighting ||
-                 inputNode->kind == MaterialNodeKind::HybridLighting);
+                 inputNode->kind == MaterialNodeKind::HybridLighting ||
+                 inputNode->kind == MaterialNodeKind::CharacterToon);
             const auto expectedMaskChannel = [node]() -> std::string_view {
                 MaterialNodeKind builtinKind{};
                 if (!TryGetBuiltinMaterialNodeKind(node->kind, builtinKind)) {

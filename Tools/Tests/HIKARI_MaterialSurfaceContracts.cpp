@@ -13,6 +13,8 @@
 #include "RenderContracts/Model/HIKARI_ModelAssetTypes.h"
 #include "RenderContracts/Material/HIKARI_MaterialAssetData.h"
 #include "Assets/Material/Compiler/HIKARI_MaterialProgramSerialization.h"
+#include "Assets/Material/Authoring/HIKARI_MaterialSemanticNodeFactory.h"
+#include "Render3D/Material/Program/HIKARI_MaterialParameterProjection.h"
 #include "Render3D/Material/Program/HIKARI_MaterialProgram.h"
 #include "RenderContracts/Model/Policies/HIKARI_ModelMaterialPolicy.h"
 #include "Render3D/Core/MeshRenderer/Data/HIKARI_MeshDrawDataBuilder.h"
@@ -721,12 +723,67 @@ void CheckMaterialFactorProjection() {
     CheckTraditionalShadowProjection(RENDER3D::GPUDRIVEN::BuildGpuSceneSurfaceRecord(source, 0));
 }
 
+// 角色卡通：現成の節点が作る graph 引数がそのまま応答の枠 30〜35 へ届き、編集した値も写る。
+void CheckCharacterToonCompilation() {
+    using namespace HIKARI;
+    auto source = MakeStandardPbrMaterialAssetData();
+    const auto surface = std::find_if(source.graph.nodes.begin(), source.graph.nodes.end(), [](const auto& node) {
+                             return node.kind == MaterialNodeKind::PbrSurface;
+                         })->id;
+    MaterialGraphNodeData toon;
+    toon.id = "contract.toon";
+    toon.kind = MaterialNodeKind::CharacterToon;
+    ASSETS::MATERIAL::InitializeReadyMadeMaterialNode(source, toon);
+    assert(toon.valueType == MaterialValueType::DiffuseResponse);
+    source.graph.nodes.push_back(toon);
+    source.graph.edges.push_back({"toon.response", toon.id, "Response", surface, "DiffuseResponse"});
+    const auto set = [&](const char* id, MATH::Vec4 value) {
+        const auto parameter = std::find_if(source.graph.parameters.begin(), source.graph.parameters.end(),
+                                            [&](const auto& item) { return item.id == id; });
+        assert(parameter != source.graph.parameters.end());
+        parameter->defaultValue.numeric = value;
+    };
+    set("parameter.toonThreshold", {0.42f, 0, 0, 0});
+    set("parameter.toonRimColor", {0.1f, 0.2f, 0.3f, 0});
+    set("parameter.toonRimFacingBlend", {0.6f, 0, 0, 0});
+
+    const auto compiled = CompileMaterialAsset(source);
+    assert(compiled.success);
+    const uint64_t toonBit = MaterialCapabilityBit(MaterialProgramCapability::CharacterToon);
+    assert((compiled.program.capabilities & toonBit) != 0u);
+    std::string serialized, error;
+    MaterialCompileResult parsed;
+    assert(MATERIAL_SERIALIZATION::SerializeMaterialCompileResult(compiled, serialized, error));
+    assert(MATERIAL_SERIALIZATION::ParseMaterialCompileResult(serialized, parsed, error));
+    std::vector<MATH::Vec4> block;
+    assert(BuildMaterialProgramParameterBlock(parsed.program, {}, block, error));
+    assert(block.size() >= kGpuMaterialProgramResponseSlotCount);
+    // 30 暗面色 + 閾値、31 明面色 + 幅、32 補光、33 縁の色 + 強さ、34 縁の向き + 閾値、35 縁の幅と Blend。
+    Near(block[30].x, 0.50f);
+    Near(block[30].w, 0.42f);
+    Near(block[31].y, 0.97f);
+    Near(block[31].w, 0.025f);
+    Near(block[32].w, 1.0f);
+    Near(block[33].x, 0.1f);
+    Near(block[33].z, 0.3f);
+    Near(block[33].w, 0.9f);
+    Near(block[34].z, -0.45f);
+    Near(block[34].w, 0.55f);
+    Near(block[35].x, 0.04f);
+    Near(block[35].y, 0.6f);
+
+    // 卡通の節点が無い材質は能力を持たない。
+    const auto plain = CompileMaterialAsset(MakeStandardPbrMaterialAssetData());
+    assert(plain.success && (plain.program.capabilities & toonBit) == 0u);
+}
+
 int main() {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
     CheckMaterialFactorProjection();
     CheckUvProjection();
     CheckShellCompilation();
+    CheckCharacterToonCompilation();
     HIKARI::TESTS::INTERNAL::GpuContractDevice gpu;
     const auto shaders = Compile();
     CD3DX12_DESCRIPTOR_RANGE textureRange;

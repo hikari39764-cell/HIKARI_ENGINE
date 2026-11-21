@@ -86,6 +86,9 @@ void AddNodeCapabilities(const MaterialGraphData& graph, uint64_t& capabilities)
         case MaterialNodeKind::PbrSurface: AddCapability(capabilities, MaterialProgramCapability::StandardPbr); break;
         case MaterialNodeKind::Shell: AddCapability(capabilities, MaterialProgramCapability::Shell); break;
         case MaterialNodeKind::RampDiffuse: AddCapability(capabilities, MaterialProgramCapability::RampDiffuse); break;
+        case MaterialNodeKind::CharacterToon:
+            AddCapability(capabilities, MaterialProgramCapability::CharacterToon);
+            break;
         case MaterialNodeKind::MultiRampDiffuse:
             AddCapability(capabilities, MaterialProgramCapability::MultiRampDiffuse);
             break;

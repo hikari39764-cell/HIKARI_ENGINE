@@ -597,7 +597,9 @@ float4 main(PSInput input) : SV_TARGET
                     l,
                     gDirectionalColor.rgb * (gDirectionalIntensity * cloudSolarVisibility),
                     shadowVisibility,
-                    ambient.diffuse + ambient.specular, HikariForwardVertexMetaReceiveShadow(input.forwardMeta));
+                    ambient.diffuse,
+                    ambient.specular,
+                    HikariForwardVertexMetaReceiveShadow(input.forwardMeta));
             // 風格化の付加項（縁の光・matcap・布の光沢など）は表示参照の色。露出に依らず同じ明るさで足す。
             shadedColor = response.directDiffuse +
                 response.directSpecular +

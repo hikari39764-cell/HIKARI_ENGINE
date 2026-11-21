@@ -273,7 +273,7 @@ bool ReadProgram(const nlohmann::json& node, MaterialProgramIR& outProgram, std:
         // Variable などの作成専用ノードは lowering 済みの IR に現れない。
         const bool executableOpcode = opcode <= static_cast<uint32_t>(MaterialProgramOpcode::Fresnel) ||
                                       (opcode >= static_cast<uint32_t>(MaterialProgramOpcode::ParticleOutput) &&
-                                       opcode <= static_cast<uint32_t>(MaterialProgramOpcode::NormalUvTransform));
+                                       opcode <= static_cast<uint32_t>(MaterialProgramOpcode::CharacterToon));
         if (!executableOpcode ||
             !TryParseMaterialValueType(item.value("valueType", std::string{}), instruction.valueType)) {
             outError = "compiled MaterialProgram contains an unknown instruction opcode or type";

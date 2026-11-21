@@ -193,6 +193,7 @@ enum class MaterialNodeKind : uint8_t {
     ShellLayer,
     NormalBlend,
     NormalUvTransform,
+    CharacterToon,
 };
 
 enum class MaterialFeatureRequest : uint8_t {
@@ -257,6 +258,7 @@ enum class MaterialProgramCapability : uint64_t {
     CorneaHighlight = 1ull << 23u,
     ParticleExpression = 1ull << 24u,
     Shell = 1ull << 25u,
+    CharacterToon = 1ull << 26u,
 };
 
 constexpr uint64_t MaterialCapabilityBit(MaterialProgramCapability capability) noexcept {

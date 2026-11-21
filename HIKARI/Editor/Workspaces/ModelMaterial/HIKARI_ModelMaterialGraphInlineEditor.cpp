@@ -333,6 +333,19 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphNodeInlineControls(Docum
         capturesPointer = DrawEyeLightingNodeInlineControls(source, graph, width) || capturesPointer;
     } else if (node.kind == MaterialNodeKind::CorneaHighlight) {
         capturesPointer = DrawCorneaHighlightNodeInlineControls(source, graph, width) || capturesPointer;
+    } else if (node.kind == MaterialNodeKind::CharacterToon) {
+        drawParameter("parameter.toonThreshold", "Threshold", "Threshold");
+        drawParameter("parameter.toonSoftness", "Softness", "Softness");
+        drawParameter("parameter.toonLitColor", "Lit Color", "LitColor");
+        drawParameter("parameter.toonShadowColor", "Shadow Color", "ShadowColor");
+        drawParameter("parameter.toonFillColor", "Fill Color", "FillColor");
+        drawParameter("parameter.toonFillStrength", "Fill Strength", "FillStrength");
+        drawParameter("parameter.toonRimColor", "Rim Color", "RimColor");
+        drawParameter("parameter.toonRimStrength", "Rim Strength", "RimStrength");
+        drawParameter("parameter.toonRimWidth", "Rim Width", "RimWidth");
+        drawParameter("parameter.toonRimSoftness", "Rim Softness", "RimSoftness");
+        drawParameter("parameter.toonRimDirection", "Rim Direction", "RimDirection");
+        drawParameter("parameter.toonRimFacingBlend", "Rim Facing Blend", "RimFacingBlend");
     } else if (node.kind == MaterialNodeKind::SkinLighting) {
         ImGui::TextDisabled(TEXT::Localize("editor.ui.optional.thickness.texture.sample.r.mask.fad5ae").c_str());
         drawParameter("parameter.skinWrap", "Light Wrap", "Wrap");

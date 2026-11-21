@@ -185,6 +185,14 @@ constexpr std::array kHairShadowInputs{
     Fixed("ShadowMask", MaterialValueType::Float1, false, "R"),
     Fixed("Strength", MaterialValueType::Float1),
 };
+constexpr std::array kCharacterToonInputs{
+    Fixed("Threshold", MaterialValueType::Float1),    Fixed("Softness", MaterialValueType::Float1),
+    Fixed("LitColor", MaterialValueType::Float3),     Fixed("ShadowColor", MaterialValueType::Float3),
+    Fixed("FillColor", MaterialValueType::Float3),    Fixed("FillStrength", MaterialValueType::Float1),
+    Fixed("RimColor", MaterialValueType::Float3),     Fixed("RimStrength", MaterialValueType::Float1),
+    Fixed("RimWidth", MaterialValueType::Float1),     Fixed("RimSoftness", MaterialValueType::Float1),
+    Fixed("RimDirection", MaterialValueType::Float3), Fixed("RimFacingBlend", MaterialValueType::Float1),
+};
 constexpr std::array kFunctionInputs{Dynamic("Input", false)};
 constexpr std::array kFunctionOutputs{Dynamic("Result", false)};
 constexpr std::array kStepInputs{
@@ -678,9 +686,14 @@ constexpr std::array kDefinitions{
         MaterialNodeKind::NormalUvTransform, "NormalUvTransform", MaterialValueType::Float3, NodeClass::Math, true,
         kNormalUvTransformInputs, kNormalUnpackOutputs, false, OutputRoute::Unrestricted,
         "Reorients a decoded tangent-space normal for the same rotation (radians) and mirrored scale used by UV Transform."},
+    MaterialNodeDefinition{MaterialNodeKind::CharacterToon, "CharacterToon", MaterialValueType::DiffuseResponse,
+                           NodeClass::Shading, true, kCharacterToonInputs, kDiffuseResponse, false,
+                           OutputRoute::DiffuseBase,
+                           "Character cel shading: key-light threshold, shadow color, tinted ambient fill and a "
+                           "directional rim; no specular."},
 };
 
-static_assert(kDefinitions.size() == static_cast<size_t>(MaterialNodeKind::NormalUvTransform) + 1u);
+static_assert(kDefinitions.size() == static_cast<size_t>(MaterialNodeKind::CharacterToon) + 1u);
 
 constexpr bool AllPaletteVisibleNodesHaveSummary() {
     for (const MaterialNodeDefinition& definition : kDefinitions) {

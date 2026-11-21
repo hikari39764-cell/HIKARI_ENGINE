@@ -2,6 +2,7 @@
 #define HIKARI_STYLIZED_MATERIAL_INCLUDED
 
 #include "HIKARI_StylizedEyeMaterial.hlsli"
+#include "HIKARI_CharacterToon.hlsli"
 #include "../Lighting/HIKARI_LocalLightTextures.hlsli"
 
 float3 HikariEvaluateAnalyticRamp(
@@ -265,6 +266,38 @@ float3 HikariResolveRampColor(
     return lerp(1.0f.xxx, color, saturate(rampControl.w) * maskWeight);
 }
 
+// 角色卡通の値は応答の枠 30〜35（C++ の HIKARI_MaterialProgramStaticEvaluator と同じ並び）。
+HikariCharacterToonParameters HikariLoadCharacterToonParameters(
+    HikariMeshMaterialData materialData)
+{
+    const float4 shadow = HikariLoadMaterialProgramParameter(
+        materialData, 30u, float4(0.50f, 0.47f, 0.74f, 0.30f));
+    const float4 lit = HikariLoadMaterialProgramParameter(
+        materialData, 31u, float4(1.0f, 0.97f, 0.98f, 0.025f));
+    const float4 fill = HikariLoadMaterialProgramParameter(
+        materialData, 32u, 1.0f.xxxx);
+    const float4 rim = HikariLoadMaterialProgramParameter(
+        materialData, 33u, float4(1.0f, 0.45f, 0.82f, 0.9f));
+    const float4 rimDirection = HikariLoadMaterialProgramParameter(
+        materialData, 34u, float4(0.8f, 0.4f, -0.45f, 0.55f));
+    const float4 rimShape = HikariLoadMaterialProgramParameter(
+        materialData, 35u, float4(0.04f, 0.35f, 0.0f, 0.0f));
+    HikariCharacterToonParameters toon;
+    toon.shadowColor = shadow.rgb;
+    toon.threshold = shadow.w;
+    toon.litColor = lit.rgb;
+    toon.softness = lit.w;
+    toon.fillColor = fill.rgb;
+    toon.fillStrength = fill.w;
+    toon.rimColor = rim.rgb;
+    toon.rimStrength = rim.w;
+    toon.rimDirection = rimDirection.xyz;
+    toon.rimWidth = rimDirection.w;
+    toon.rimSoftness = rimShape.x;
+    toon.rimFacingBlend = rimShape.y;
+    return toon;
+}
+
 HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
     HikariMeshMaterialData materialData,
     HikariMaterialSurfaceData surface,
@@ -278,7 +311,8 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
     float4 mask,
     bool frontFace,
     float visibility,
-    float stylizedVisibility)
+    float stylizedVisibility,
+    bool primaryLight)
 {
     const HikariDirectPbrLobes pbr = HikariEvaluateDirectPbrLobes(
         pbrContext,
@@ -296,6 +330,8 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
         (materialData.instanceFlags &
             (HIKARI_PROGRAM_FLAG_SPECULAR_BAND |
              HIKARI_PROGRAM_FLAG_ANISOTROPIC_HAIR)) != 0u;
+    const bool characterToon =
+        (materialData.instanceFlags & HIKARI_PROGRAM_FLAG_CHARACTER_TOON) != 0u;
     float ndotl = saturate(dot(surface.normalWS, lightDirection));
     if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_TEMPLATE_SKIN) != 0u)
     {
@@ -306,7 +342,16 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
         ndotl = saturate((dot(surface.normalWS, lightDirection) + skin.x) /
                          max(1.0f + skin.x, 0.0001f));
     }
-    if (usesStylizedDiffuse)
+    if (characterToon)
+    {
+        // 影は光の量 I に入る。放射輝度には掛けない（暗部は暗面色で塗る）。
+        const float3 tone = HikariCharacterToonDiffuseTone(
+            HikariLoadCharacterToonParameters(materialData),
+            dot(surface.normalWS, lightDirection) * stylizedVisibility,
+            primaryLight);
+        lobes.diffuse = surface.baseColor * tone * radiance / HIKARI_PI;
+    }
+    else if (usesStylizedDiffuse)
     {
         const float faceLight = HikariEvaluateFaceSdf(
             materialData,
@@ -369,7 +414,7 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
         }
     }
 
-    if (usesStylizedSpecular)
+    if (usesStylizedSpecular || characterToon)
     {
         lobes.specular = 0.0f.xxx;
     }
@@ -797,7 +842,9 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
     float3 directionalLight,
     float3 directionalRadiance,
     float shadowVisibility,
-    float3 pbrIndirect, uint receiveShadow)
+    float3 ambientDiffuse,
+    float3 ambientSpecular,
+    uint receiveShadow)
 {
     HikariMaterialLightingResponse response =
         (HikariMaterialLightingResponse)0;
@@ -822,7 +869,8 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
             mask,
             frontFace,
             shadowVisibility,
-            HikariStylizedShadowFactor(shadowVisibility));
+            HikariStylizedShadowFactor(shadowVisibility),
+            true);
     response.directDiffuse = directional.diffuse;
     response.directSpecular = directional.specular;
 
@@ -860,7 +908,8 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
                 mask,
                 frontFace,
                 localVisibility,
-                HikariStylizedShadowFactor(localVisibility));
+                HikariStylizedShadowFactor(localVisibility),
+                false);
         response.directDiffuse += local.diffuse;
         response.directSpecular += local.specular;
     }
@@ -870,8 +919,18 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
             (HIKARI_PROGRAM_FLAG_RAMP_DIFFUSE |
              HIKARI_PROGRAM_FLAG_MULTI_RAMP |
              HIKARI_PROGRAM_FLAG_FACE_SDF)) != 0u;
+    const bool characterToon =
+        (materialData.instanceFlags & HIKARI_PROGRAM_FLAG_CHARACTER_TOON) != 0u;
+    const float3 pbrIndirect = ambientDiffuse + ambientSpecular;
     response.indirect = pbrIndirect;
-    if (usesStylizedDiffuse)
+    if (characterToon)
+    {
+        // IBL の鏡面は足さない。
+        response.indirect = HikariCharacterToonFill(
+            HikariLoadCharacterToonParameters(materialData),
+            ambientDiffuse);
+    }
+    else if (usesStylizedDiffuse)
     {
         const float3 indirectTint = HikariEvaluateAnalyticRamp(
             materialData,
@@ -896,6 +955,17 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
         uv,
         mask,
         directionalLight);
+    if (characterToon)
+    {
+        // 縁の光は表示上の卡通色に Screen 合成する。
+        response.additive += HikariCharacterToonRim(
+            HikariLoadCharacterToonParameters(materialData),
+            surface.normalWS,
+            surface.viewWS,
+            HikariRadianceToDisplayReferred(
+                response.directDiffuse + response.indirect,
+                gViewExposure));
+    }
     return response;
 }
 

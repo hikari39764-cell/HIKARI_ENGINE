@@ -11,8 +11,9 @@ namespace HIKARI::RENDER3D::MATERIAL {
 constexpr uint32_t kInvalidGpuMaterialIndex = 0xffffffffu;
 constexpr uint32_t kInvalidTextureDescriptorIndex = 0xffffffffu;
 constexpr uint32_t kDefaultGpuMaterialCapacity = 4096u;
-constexpr uint32_t kGpuMaterialProgramResponseSlotCount = 30u;
-constexpr uint32_t kGpuMaterialProgramParameterSlotCount = 178u;
+// 応答ノードの固定パラメータ（0〜35、30〜35 は角色卡通）。式のプログラムはこの後ろから。
+constexpr uint32_t kGpuMaterialProgramResponseSlotCount = 36u;
+constexpr uint32_t kGpuMaterialProgramParameterSlotCount = 184u;
 constexpr uint32_t kGpuMaterialProgramResourceSlotCount = 32u;
 constexpr uint32_t kGpuMaterialProgramParameterCapacity =
     kDefaultGpuMaterialCapacity * kGpuMaterialProgramParameterSlotCount;
@@ -39,7 +40,8 @@ inline constexpr uint32_t AnisotropicHair = 1u << 12u;
 inline constexpr uint32_t FaceSdf = 1u << 13u;
 inline constexpr uint32_t EyeLighting = 1u << 14u;
 inline constexpr uint32_t UsesProgramBlock = 1u << 15u;
-inline constexpr uint32_t TemplateGenericToon = 1u << 16u;
+// 角色卡通（主光の閾値で明暗を分け、暗面色・補光・方向つきの縁の光。鏡面と IBL 鏡面は無し）。
+inline constexpr uint32_t CharacterToon = 1u << 16u;
 inline constexpr uint32_t TemplateSkin = 1u << 17u;
 inline constexpr uint32_t TemplateFace = 1u << 18u;
 inline constexpr uint32_t TemplateHair = 1u << 19u;

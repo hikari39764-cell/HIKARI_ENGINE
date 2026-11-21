@@ -29,8 +29,8 @@ struct CachedRampResource {
     TextureResourceHandle resource{};
 };
 
-// The response head (30) must always fit inside the total GPU block
-// (178), and the expression payload must never overlap or exceed the
+// The response head must always fit inside the total GPU block, and the
+// expression payload must never overlap or exceed the
 // same block. These are compile-time layout invariants shared with
 // the HLSL evaluator and the GPU block store.
 static_assert(kGpuMaterialProgramResponseSlotCount < kGpuMaterialProgramParameterSlotCount);
@@ -225,6 +225,8 @@ uint32_t BuildFlags(const MaterialProgramIR& program, MaterialProgramResolutionK
         flags |= TemplateFace;
     if (has(MaterialProgramCapability::AnisotropicHair))
         flags |= TemplateHair;
+    if (has(MaterialProgramCapability::CharacterToon))
+        flags |= CharacterToon;
     if (has(MaterialProgramCapability::CorneaHighlight))
         flags |= CorneaHighlight;
     for (const MaterialProgramResourceBinding& resource : program.resources) {
@@ -260,7 +262,8 @@ bool RequiresMaterialProgramBlock(const MaterialProgramIR& program) {
         MaterialCapabilityBit(MaterialProgramCapability::CorneaHighlight) |
         MaterialCapabilityBit(MaterialProgramCapability::SkinLighting) |
         MaterialCapabilityBit(MaterialProgramCapability::FabricSheen) |
-        MaterialCapabilityBit(MaterialProgramCapability::HybridLighting);
+        MaterialCapabilityBit(MaterialProgramCapability::HybridLighting) |
+        MaterialCapabilityBit(MaterialProgramCapability::CharacterToon);
     constexpr uint64_t kHairShadowCapability = MaterialCapabilityBit(MaterialProgramCapability::HairShadow);
     return (program.capabilities & kRuntimeResponseCapabilities) != 0u ||
            (program.capabilities & kHairShadowCapability) != 0u || !program.featureRequests.empty() ||

@@ -35,6 +35,7 @@ bool IsInlineOwnedInput(const MaterialNodeTypeId& typeId, std::string_view pin) 
     case MaterialNodeKind::FaceSdf: return pin == "Softness" || pin == "DirectGain";
     case MaterialNodeKind::SkinLighting:
     case MaterialNodeKind::HybridLighting: return pin != "DiffuseResponse";
+    case MaterialNodeKind::CharacterToon: return true;
     case MaterialNodeKind::HairShadow: return pin != "DiffuseResponse";
     default: return false;
     }
