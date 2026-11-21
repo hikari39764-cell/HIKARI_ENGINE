@@ -18,6 +18,7 @@ bool ShouldUsePermissiveOpaqueLods(uint32_t flags) {
            !RENDER3D::CLUSTER::HasFlag(flags, ClusterSurfaceFlags::Transparent) &&
            !RENDER3D::CLUSTER::HasFlag(flags, ClusterSurfaceFlags::DoubleSided) &&
            !RENDER3D::CLUSTER::HasFlag(flags, ClusterSurfaceFlags::Skinned) &&
+           !RENDER3D::CLUSTER::HasFlag(flags, ClusterSurfaceFlags::MorphTargets) &&
            !RENDER3D::CLUSTER::HasFlag(flags, ClusterSurfaceFlags::Unsupported);
 }
 

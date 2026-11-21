@@ -31,7 +31,7 @@ enum class PrimitiveGenerationResult {
 constexpr size_t kMaximumAutomaticLightmapTriangles = 30000u;
 
 bool IsGenerationCandidate(const MeshPrimitive& primitive, AlphaMode alphaMode) {
-    return primitive.layout == VertexLayoutKind::StaticPNTT && !primitive.hasMorphTargets &&
+    return primitive.layout == VertexLayoutKind::StaticPNTT && primitive.morphTargets.empty() &&
            alphaMode == AlphaMode::Opaque && !primitive.staticVertices.empty() && primitive.indices.size() >= 3u &&
            primitive.indices.size() % 3u == 0u;
 }

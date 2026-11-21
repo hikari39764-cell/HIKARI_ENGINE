@@ -21,6 +21,7 @@ bool DecodeDataUri(const std::string& uri, std::vector<uint8_t>& out);
 bool ReadBufferViewBytes(const Json& bufferViews, const BufferStorage& buffers, int bufferViewIndex,
                          std::vector<uint8_t>& out);
 
+// FLOAT の accessor を読む。sparse（bufferView の無い全 0 の基底を含む）も展開する。
 bool ReadFloatAccessor(const Json& accessors, const Json& bufferViews, const BufferStorage& buffers, int accessorIndex,
                        int expectedComponents, std::vector<float>& out, int* outCount = nullptr);
 

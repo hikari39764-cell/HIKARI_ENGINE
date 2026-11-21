@@ -187,7 +187,7 @@ LightmapSurfaceAnalysis AnalyzeLightmapSurface(const MeshPrimitive& primitive, A
     if (primitive.layout != VertexLayoutKind::StaticPNTT) {
         AddIssue(analysis, LightmapSurfaceIssue::UnsupportedVertexLayout);
     }
-    if (primitive.hasMorphTargets) {
+    if (!primitive.morphTargets.empty()) {
         AddIssue(analysis, LightmapSurfaceIssue::MorphTargetsUnsupported);
     }
     if (!primitive.hasLightmapUv) {

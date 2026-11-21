@@ -5,9 +5,9 @@
 
 static const uint HIKARI_CLUSTER_GEOMETRY_GPU_MAGIC = 0x534c4348u;
 // C++ 側 kClusterGeometryGpuVersion (HIKARI_ClusterGpuData.h) と同期させる。
-static const uint HIKARI_CLUSTER_GEOMETRY_GPU_VERSION = 12u;
+static const uint HIKARI_CLUSTER_GEOMETRY_GPU_VERSION = 13u;
 static const uint HIKARI_CLUSTER_GEOMETRY_INVALID_INDEX = 0xffffffffu;
-static const uint HIKARI_CLUSTER_GEOMETRY_HEADER_BYTES = 144u;
+static const uint HIKARI_CLUSTER_GEOMETRY_HEADER_BYTES = 160u;
 static const uint HIKARI_CLUSTER_GEOMETRY_SURFACE_BYTES = 112u;
 static const uint HIKARI_CLUSTER_GEOMETRY_SURFACE_LOD_RANGE_BYTES = 64u;
 static const uint HIKARI_CLUSTER_GEOMETRY_SURFACE_SECTION_BYTES = 128u;
@@ -61,6 +61,11 @@ struct HikariClusterGeometryHeader
 
     float4 localBoundsMin;
     float4 localBoundsMax;
+
+    uint morphSurfaceCount;
+    uint morphSurfaceOffsetBytes;
+    uint morphDeltaCount;
+    uint morphDeltaOffsetBytes;
 };
 
 struct HikariClusterGeometrySurface
@@ -247,6 +252,11 @@ HikariClusterGeometryHeader HikariLoadClusterGeometryHeader(ByteAddressBuffer bu
     header.reserved1 = v6.w;
     header.localBoundsMin = asfloat(buffer.Load4(112u));
     header.localBoundsMax = asfloat(buffer.Load4(128u));
+    uint4 v9 = buffer.Load4(144u);
+    header.morphSurfaceCount = v9.x;
+    header.morphSurfaceOffsetBytes = v9.y;
+    header.morphDeltaCount = v9.z;
+    header.morphDeltaOffsetBytes = v9.w;
     return header;
 }
 

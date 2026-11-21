@@ -401,6 +401,10 @@ bool AppendReducedLodRangeForSection(ClusterSurfaceSection& section, uint32_t su
 void AppendReducedLodRangesForSection(ClusterSurfaceSection& section, uint32_t surfaceIndex,
                                       const SurfaceCookInput& sourceWork, const ClusteredGeometryCookSettings& settings,
                                       bool lockSectionBorders, ClusteredGeometryAsset& asset) {
+    // 形態目標の差分は元の頂点に付くので、頂点を減らす簡略化は通さない（LOD0 だけ）。
+    if (RENDER3D::CLUSTER::HasFlag(sourceWork.flags, ClusterSurfaceFlags::MorphTargets)) {
+        return;
+    }
     SurfaceCookInput currentSource = sourceWork;
     uint32_t previousTriangleCount = section.primitiveCount;
     float accumulatedError = 0.0f;

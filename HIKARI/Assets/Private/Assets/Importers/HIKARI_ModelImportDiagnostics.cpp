@@ -52,12 +52,16 @@ nlohmann::json BuildModelDiagnostics(
     int staticVertexCount = 0;
     int skinnedVertexCount = 0;
     int indexCount = 0;
+    nlohmann::json morphTargets = nlohmann::json::array();
     for (const MeshAsset& mesh : model.meshes) {
         primitiveCount += static_cast<int>(mesh.primitives.size());
         for (const MeshPrimitive& primitive : mesh.primitives) {
             staticVertexCount += static_cast<int>(primitive.staticVertices.size());
             skinnedVertexCount += static_cast<int>(primitive.skinnedVertices.size());
             indexCount += static_cast<int>(primitive.indices.size());
+        }
+        if (!mesh.morphTargetNames.empty()) {
+            morphTargets.push_back({{"mesh", mesh.name}, {"targets", mesh.morphTargetNames}});
         }
     }
 
@@ -159,6 +163,7 @@ nlohmann::json BuildModelDiagnostics(
              {"textures", model.textures.size()},
              {"skins", model.skins.size()},
              {"animations", model.animations.size()},
+             {"morphMeshes", morphTargets.size()},
              {"staticVertices", staticVertexCount},
              {"skinnedVertices", skinnedVertexCount},
              {"indices", indexCount},
@@ -182,6 +187,7 @@ nlohmann::json BuildModelDiagnostics(
              {"lightmapUvGenerationFailed", model.importDiagnostics.lightmapUvGenerationFailedCount},
          }},
         {"importMessages", std::move(importMessages)},
+        {"morphTargets", std::move(morphTargets)},
         {"formatReport", std::move(formatReport)},
         {"materialAlphaPolicy", std::move(alphaPolicyReport)},
         {"textures", std::move(textures)},
@@ -314,6 +320,9 @@ nlohmann::json BuildModelDiagnostics(
             {"packedVertexPositionBytes", clusteredReport->packedVertexPositionByteSize},
             {"packedVertexAttributeBytes", clusteredReport->packedVertexAttributeByteSize},
             {"packedSkinVertexBytes", clusteredReport->packedSkinVertexByteSize},
+            {"morphSurfaces", clusteredReport->morphSurfaceCount},
+            {"morphDeltas", clusteredReport->morphDeltaCount},
+            {"packedMorphBytes", clusteredReport->packedMorphByteSize},
             {"averageTrianglesPerCluster", clusteredReport->averageTrianglesPerCluster},
             {"triangleInflationRatio", clusteredReport->triangleInflationRatio},
             {"vertexInflationRatio", clusteredReport->vertexInflationRatio},

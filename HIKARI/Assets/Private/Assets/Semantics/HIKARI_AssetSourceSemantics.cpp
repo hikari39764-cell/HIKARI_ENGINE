@@ -87,7 +87,8 @@ constexpr std::array<AssetImporterSemantics, static_cast<size_t>(AssetImporterKi
         // 50: glTF の蒙皮図元を蒙皮の顶点布局で読む（静的と見なされて光照贴图 UV の展開で顶点と索引が書き換わり、蒙皮顶点と
         // 合わなくなって簇几何の LOD が範囲外へ書き、描画も崩れていた）。glTF も蒙皮網格の節点の変換を焼く。
         // 51: GLB/VRM を読む。bufferView・data URI の埋め込み画像を材質での用途に合わせて HTEX へ焼く（以前は貼り絵が抜けていた）。
-        51u,
+        // 52: glTF の形態目標を読み、HMODEL 8 と簇几何（hcmesh 17）へ差分を焼く（以前は基本形だけだった）。
+        52u,
         ".gltf, .glb, .vrm, .obj, .fbx",
     },
     {

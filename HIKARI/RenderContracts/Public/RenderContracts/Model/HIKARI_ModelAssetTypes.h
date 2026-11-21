@@ -120,6 +120,14 @@ struct LightmapUvLayoutMetadata {
     }
 };
 
+// 形態目標（glTF の morph target）1 つ分の基本形からの差分。動く頂点だけを番号の昇順で疎に持ち、3 つの列は同じ長さ。
+// 法線の差分は glTF の定義どおり正規化前の法線に足す量（目標に NORMAL が無ければ 0）。
+struct MorphTargetDeltas {
+    std::vector<uint32_t> vertexIndices;
+    std::vector<MATH::Vec3> positionDeltas;
+    std::vector<MATH::Vec3> normalDeltas;
+};
+
 struct MeshPrimitive {
     std::string name;
     VertexLayoutKind layout = VertexLayoutKind::StaticPNTT;
@@ -128,7 +136,9 @@ struct MeshPrimitive {
     std::vector<uint32_t> indices;
     uint32_t materialIndex = 0;
     Bounds bounds{};
-    bool hasMorphTargets = false;
+    // 空でなければ網格の morphTargetNames と同じ数・同じ順。頂点番号は上の頂点列を指すので、頂点を並べ替える・増やす
+    // 処理（光照贴图 UV の展開、簇几何の細分と LOD）は形態目標を持つ図元を通さない。
+    std::vector<MorphTargetDeltas> morphTargets;
     bool hasLightmapUv = false;
     LightmapUvLayoutMetadata lightmapUvLayout{};
 };
@@ -159,6 +169,9 @@ struct MeshAsset {
     std::string name;
     std::vector<MeshPrimitive> primitives;
     Bounds bounds{};
+    // 形態目標は網格単位で番号が揃う（glTF の mesh.weights と extras.targetNames）。重みは描画の初期値。
+    std::vector<std::string> morphTargetNames;
+    std::vector<float> morphDefaultWeights;
 };
 
 struct ModelNode {

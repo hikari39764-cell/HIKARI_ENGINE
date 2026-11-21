@@ -32,6 +32,11 @@ struct ClusterGeometryPackedLayout {
     uint32_t meshletPrimitiveOffsetBytes = 0;
     uint32_t materialSlotOffsetBytes = 0;
 
+    uint32_t morphSurfaceCount = 0;
+    uint32_t morphSurfaceOffsetBytes = 0;
+    uint32_t morphDeltaCount = 0;
+    uint32_t morphDeltaOffsetBytes = 0;
+
     uint32_t totalTriangleCount = 0;
     uint32_t totalVertexCount = 0;
     uint32_t flags = 0;

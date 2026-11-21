@@ -91,6 +91,44 @@ bool SurfaceSourceMappingValid(const RENDER3D::CLUSTER::ClusterSurface& surface)
            surface.primitiveIndex != RENDER3D::CLUSTER::kInvalidClusterIndex;
 }
 
+// 形態目標の表面：表面と互いに指し合い、簇頂点ごとの元の頂点番号と差分の区間が範囲に収まり、区間は単調で、差分は
+// 目標の範囲と有限の値を持つ。
+bool MorphSurfaceValid(const RENDER3D::CLUSTER::ClusteredGeometryAsset& asset, uint32_t morphIndex) {
+    using RENDER3D::CLUSTER::ClusterSurfaceFlags;
+    const RENDER3D::CLUSTER::ClusterMorphSurface& morph = asset.morphSurfaces[morphIndex];
+    if (morph.surfaceIndex >= asset.surfaces.size() || morph.targetCount == 0u || morph.targetCount > 0x10000u ||
+        morph.sourceVertexCount == 0u) {
+        return false;
+    }
+    const RENDER3D::CLUSTER::ClusterSurface& surface = asset.surfaces[morph.surfaceIndex];
+    if (surface.morphIndex != morphIndex ||
+        !RENDER3D::CLUSTER::HasFlag(surface.flags, ClusterSurfaceFlags::MorphTargets) ||
+        !RangeValid(morph.firstSourceVertex, surface.vertexCount, asset.packedMorphSourceVertices.size()) ||
+        !RangeValid(morph.firstDeltaRange, morph.sourceVertexCount + 1u, asset.morphDeltaRanges.size())) {
+        return false;
+    }
+    for (uint32_t vertex = 0; vertex < surface.vertexCount; ++vertex) {
+        if (asset.packedMorphSourceVertices[morph.firstSourceVertex + vertex] >= morph.sourceVertexCount) {
+            return false;
+        }
+    }
+    for (uint32_t vertex = 0; vertex < morph.sourceVertexCount; ++vertex) {
+        const uint32_t begin = asset.morphDeltaRanges[morph.firstDeltaRange + vertex];
+        const uint32_t end = asset.morphDeltaRanges[morph.firstDeltaRange + vertex + 1u];
+        if (begin > end || end > asset.morphDeltas.size()) {
+            return false;
+        }
+        for (uint32_t entry = begin; entry < end; ++entry) {
+            const RENDER3D::CLUSTER::ClusterMorphDelta& delta = asset.morphDeltas[entry];
+            if (delta.targetIndex >= morph.targetCount || !MATH::IsFinite(delta.position) ||
+                !MATH::IsFinite(delta.normal)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 void AddMessage(ClusteredGeometryValidationResult& result, const std::string& message) {
     if (result.messages.size() < 32u) {
         result.messages.push_back(message);
@@ -344,6 +382,28 @@ ClusteredGeometryValidationResult ValidateClusteredGeometryAsset(
         if (!clusterValid) {
             ++result.invalidClusterCount;
             AddMessage(result, "invalid cluster " + std::to_string(i));
+        }
+    }
+
+    const bool hasMorphData =
+        RENDER3D::CLUSTER::HasFlag(asset.flags, RENDER3D::CLUSTER::ClusteredGeometryFlags::MorphData);
+    if (hasMorphData == asset.morphSurfaces.empty()) {
+        ++result.invalidSurfaceCount;
+        AddMessage(result, "morph data flag does not match the morph surfaces");
+    }
+    for (uint32_t i = 0; i < asset.morphSurfaces.size(); ++i) {
+        if (!MorphSurfaceValid(asset, i)) {
+            ++result.invalidSurfaceCount;
+            AddMessage(result, "invalid morph surface " + std::to_string(i));
+        }
+    }
+    for (size_t i = 0; i < asset.surfaces.size(); ++i) {
+        const RENDER3D::CLUSTER::ClusterSurface& surface = asset.surfaces[i];
+        const bool morphFlag =
+            RENDER3D::CLUSTER::HasFlag(surface.flags, RENDER3D::CLUSTER::ClusterSurfaceFlags::MorphTargets);
+        if (morphFlag != (surface.morphIndex < asset.morphSurfaces.size())) {
+            ++result.invalidSurfaceCount;
+            AddMessage(result, "surface " + std::to_string(i) + " morph flag does not match its morph surface");
         }
     }
 

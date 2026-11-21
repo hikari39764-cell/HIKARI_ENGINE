@@ -12,7 +12,8 @@ namespace HIKARI {
 
 namespace {
 constexpr uint32_t kHmodelMagic = 0x4C444D48u; // 'HMDL'
-constexpr uint32_t kHmodelVersion = 7;
+// 8: 図元の形態目標（疎な位置・法線の差分）と、網格の形態目標の名前・既定の重み。
+constexpr uint32_t kHmodelVersion = 8;
 constexpr uint32_t kMaxStringBytes = 16u * 1024u * 1024u;
 constexpr uint32_t kMaxVectorCount = 16u * 1024u * 1024u;
 
@@ -112,13 +113,64 @@ bool ReadMaterial(std::ifstream& ifs, MaterialAsset& material) {
            ReadTrivial(ifs, material.featureBits);
 }
 
+bool WriteMorphTargets(std::ofstream& ofs, const std::vector<MorphTargetDeltas>& targets) {
+    if (targets.size() > kMaxVectorCount || !WriteTrivial(ofs, static_cast<uint32_t>(targets.size()))) {
+        return false;
+    }
+    for (const MorphTargetDeltas& target : targets) {
+        if (!WriteLengthPrefixedTrivialVector32<kMaxVectorCount>(ofs, target.vertexIndices) ||
+            !WriteLengthPrefixedTrivialVector32<kMaxVectorCount>(ofs, target.positionDeltas) ||
+            !WriteLengthPrefixedTrivialVector32<kMaxVectorCount>(ofs, target.normalDeltas)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ReadMorphTargets(std::ifstream& ifs, std::vector<MorphTargetDeltas>& targets) {
+    uint32_t count = 0u;
+    if (!ReadTrivial(ifs, count) || count > kMaxVectorCount) {
+        return false;
+    }
+    targets.resize(count);
+    for (MorphTargetDeltas& target : targets) {
+        if (!ReadLengthPrefixedTrivialVector32<kMaxVectorCount>(ifs, target.vertexIndices) ||
+            !ReadLengthPrefixedTrivialVector32<kMaxVectorCount>(ifs, target.positionDeltas) ||
+            !ReadLengthPrefixedTrivialVector32<kMaxVectorCount>(ifs, target.normalDeltas) ||
+            target.positionDeltas.size() != target.vertexIndices.size() ||
+            target.normalDeltas.size() != target.vertexIndices.size()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool WriteStrings(std::ofstream& ofs, const std::vector<std::string>& values) {
+    if (values.size() > kMaxVectorCount || !WriteTrivial(ofs, static_cast<uint32_t>(values.size()))) {
+        return false;
+    }
+    return std::all_of(values.begin(), values.end(), [&ofs](const std::string& value) {
+        return WriteLengthPrefixedString32<kMaxStringBytes>(ofs, value);
+    });
+}
+
+bool ReadStrings(std::ifstream& ifs, std::vector<std::string>& values) {
+    uint32_t count = 0u;
+    if (!ReadTrivial(ifs, count) || count > kMaxVectorCount) {
+        return false;
+    }
+    values.resize(count);
+    return std::all_of(values.begin(), values.end(),
+                       [&ifs](std::string& value) { return ReadLengthPrefixedString32<kMaxStringBytes>(ifs, value); });
+}
+
 bool WritePrimitive(std::ofstream& ofs, const MeshPrimitive& primitive) {
     return WriteLengthPrefixedString32<kMaxStringBytes>(ofs, primitive.name) && WriteTrivial(ofs, primitive.layout) &&
            WriteLengthPrefixedTrivialVector32<kMaxVectorCount>(ofs, primitive.staticVertices) &&
            WriteLengthPrefixedTrivialVector32<kMaxVectorCount>(ofs, primitive.skinnedVertices) &&
            WriteLengthPrefixedTrivialVector32<kMaxVectorCount>(ofs, primitive.indices) &&
            WriteTrivial(ofs, primitive.materialIndex) && WriteTrivial(ofs, primitive.bounds) &&
-           WriteBoolean8(ofs, primitive.hasMorphTargets) && WriteBoolean8(ofs, primitive.hasLightmapUv) &&
+           WriteMorphTargets(ofs, primitive.morphTargets) && WriteBoolean8(ofs, primitive.hasLightmapUv) &&
            WriteTrivial(ofs, primitive.lightmapUvLayout.referenceWidth) &&
            WriteTrivial(ofs, primitive.lightmapUvLayout.referenceHeight) &&
            WriteTrivial(ofs, primitive.lightmapUvLayout.chartPadding);
@@ -142,7 +194,7 @@ bool ReadPrimitive(std::ifstream& ifs, MeshPrimitive& primitive) {
            ReadLengthPrefixedTrivialVector32<kMaxVectorCount>(ifs, primitive.skinnedVertices) &&
            ReadLengthPrefixedTrivialVector32<kMaxVectorCount>(ifs, primitive.indices) &&
            ReadTrivial(ifs, primitive.materialIndex) && ReadTrivial(ifs, primitive.bounds) &&
-           ReadBoolean8(ifs, primitive.hasMorphTargets) && ReadBoolean8(ifs, primitive.hasLightmapUv) &&
+           ReadMorphTargets(ifs, primitive.morphTargets) && ReadBoolean8(ifs, primitive.hasLightmapUv) &&
            ReadTrivial(ifs, primitive.lightmapUvLayout.referenceWidth) &&
            ReadTrivial(ifs, primitive.lightmapUvLayout.referenceHeight) &&
            ReadTrivial(ifs, primitive.lightmapUvLayout.chartPadding) && IsValidLightmapUvLayoutMetadata(primitive);
@@ -152,7 +204,9 @@ bool WriteMesh(std::ofstream& ofs, const MeshAsset& mesh) {
     if (mesh.primitives.size() > kMaxVectorCount) {
         return false;
     }
-    if (!WriteLengthPrefixedString32<kMaxStringBytes>(ofs, mesh.name) || !WriteTrivial(ofs, mesh.bounds)) {
+    if (!WriteLengthPrefixedString32<kMaxStringBytes>(ofs, mesh.name) || !WriteTrivial(ofs, mesh.bounds) ||
+        !WriteStrings(ofs, mesh.morphTargetNames) ||
+        !WriteLengthPrefixedTrivialVector32<kMaxVectorCount>(ofs, mesh.morphDefaultWeights)) {
         return false;
     }
     const uint32_t primitiveCount = static_cast<uint32_t>(mesh.primitives.size());
@@ -170,7 +224,10 @@ bool WriteMesh(std::ofstream& ofs, const MeshAsset& mesh) {
 bool ReadMesh(std::ifstream& ifs, MeshAsset& mesh) {
     uint32_t primitiveCount = 0;
     if (!ReadLengthPrefixedString32<kMaxStringBytes>(ifs, mesh.name) || !ReadTrivial(ifs, mesh.bounds) ||
-        !ReadTrivial(ifs, primitiveCount) || primitiveCount > kMaxVectorCount) {
+        !ReadStrings(ifs, mesh.morphTargetNames) ||
+        !ReadLengthPrefixedTrivialVector32<kMaxVectorCount>(ifs, mesh.morphDefaultWeights) ||
+        mesh.morphDefaultWeights.size() != mesh.morphTargetNames.size() || !ReadTrivial(ifs, primitiveCount) ||
+        primitiveCount > kMaxVectorCount) {
         return false;
     }
     mesh.primitives.resize(primitiveCount);

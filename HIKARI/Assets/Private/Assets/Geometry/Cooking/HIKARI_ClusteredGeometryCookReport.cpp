@@ -19,6 +19,8 @@ void FillCookReportFromAsset(const ClusteredGeometryAsset& asset, ClusteredGeome
     report.vertexCount = asset.totalVertexCount;
     report.maxVerticesPerCluster = RENDER3D::CLUSTER::CountMaxClusterVertices(asset);
     report.unsupportedFeatureCount = asset.unsupportedFeatureCount;
+    report.morphSurfaceCount = static_cast<uint32_t>(asset.morphSurfaces.size());
+    report.morphDeltaCount = static_cast<uint32_t>(asset.morphDeltas.size());
     uint64_t clusterTriangleTotal = 0;
     float cutoffMin = (std::numeric_limits<float>::max)();
     float cutoffMax = 0.0f;
@@ -78,6 +80,11 @@ void FillPackedGeometryByteReport(const ClusteredGeometryAsset& asset, Clustered
                                            sizeof(RENDER3D::CLUSTER::ClusterGeometryGpuVertexAttributes);
     report.packedSkinVertexByteSize = static_cast<uint64_t>(asset.packedSkinningVertices.size()) *
                                       sizeof(RENDER3D::CLUSTER::ClusterGeometryGpuSkinVertex);
+    report.packedMorphByteSize =
+        static_cast<uint64_t>(asset.morphSurfaces.size()) * sizeof(RENDER3D::CLUSTER::ClusterGeometryGpuMorphSurface) +
+        static_cast<uint64_t>(asset.packedMorphSourceVertices.size() + asset.morphDeltaRanges.size()) *
+            sizeof(uint32_t) +
+        static_cast<uint64_t>(asset.morphDeltas.size()) * sizeof(RENDER3D::CLUSTER::ClusterGeometryGpuMorphDelta);
 
     RENDER3D::CLUSTER::ClusterGeometryPackOptions packOptions{};
     packOptions.includeFallbackIndices = true;

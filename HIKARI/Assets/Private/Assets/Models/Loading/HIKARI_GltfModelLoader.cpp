@@ -18,6 +18,7 @@
 #include "Assets/Models/Loading/Gltf/HIKARI_GltfAccessorReader.h"
 #include "Assets/Models/Loading/Gltf/HIKARI_GltfAnimationReader.h"
 #include "Assets/Models/Loading/Gltf/HIKARI_GltfMaterialReader.h"
+#include "Assets/Models/Loading/Gltf/HIKARI_GltfMorphTargetReader.h"
 #include "Assets/Models/Loading/Gltf/HIKARI_GltfSceneReader.h"
 #include "Assets/Models/Processing/HIKARI_ModelGeometryPostprocess.h"
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
@@ -291,14 +292,15 @@ bool LoadGltfModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* s
             primitiveAsset.layout = VertexLayoutKind::StaticPNTT;
             primitiveAsset.materialIndex = GLTF::PrimitiveMaterialIndex(root, primitive, defaultMaterialIndex);
             primitiveAsset.indices = indices;
-            primitiveAsset.hasMorphTargets =
-                primitive.contains("targets") && primitive["targets"].is_array() && !primitive["targets"].empty();
             primitiveAsset.hasLightmapUv = hasLightmapUv;
-            if (primitiveAsset.hasMorphTargets) {
-                asset.importDiagnostics.messages.push_back("[glTF] morph target deformation is not imported; "
-                                                           "base-pose geometry remains Mesh Shader cookable: mesh=" +
-                                                           std::to_string(meshIndex) +
-                                                           " primitive=" + std::to_string(primitiveIndex));
+            std::string morphMessage;
+            if (!GLTF::ReadPrimitiveMorphTargets(primitive, accessors, bufferViews, loadedBuffers,
+                                                 static_cast<uint32_t>(vertexCount), primitiveAsset.morphTargets,
+                                                 morphMessage)) {
+                ++asset.importDiagnostics.unsupportedFeatureCount;
+                asset.importDiagnostics.messages.push_back(
+                    "[glTF] morph targets skipped: mesh=" + std::to_string(meshIndex) +
+                    " primitive=" + std::to_string(primitiveIndex) + " " + morphMessage);
             }
             if (primitive.contains("extensions") && primitive["extensions"].is_object()) {
                 for (auto it = primitive["extensions"].begin(); it != primitive["extensions"].end(); ++it) {
@@ -385,6 +387,36 @@ bool LoadGltfModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* s
             meshAsset.primitives.push_back(std::move(primitiveAsset));
             ++asset.importDiagnostics.clusteredStaticPrimitiveCount;
         }
+
+        // glTF の決まりで網格の図元は同じ数の目標を持つ。数の違う図元は形態目標なしで取り込む。
+        size_t morphTargetCount = 0u;
+        for (const MeshPrimitive& primitiveAsset : meshAsset.primitives) {
+            morphTargetCount = (std::max)(morphTargetCount, primitiveAsset.morphTargets.size());
+        }
+        for (size_t primitiveIndex = 0; primitiveIndex < meshAsset.primitives.size(); ++primitiveIndex) {
+            MeshPrimitive& primitiveAsset = meshAsset.primitives[primitiveIndex];
+            if (primitiveAsset.morphTargets.empty()) {
+                continue;
+            }
+            if (primitiveAsset.morphTargets.size() != morphTargetCount) {
+                ++asset.importDiagnostics.unsupportedFeatureCount;
+                asset.importDiagnostics.messages.push_back(
+                    "[glTF] morph targets skipped: mesh=" + std::to_string(meshIndex) + " primitive=" +
+                    std::to_string(primitiveIndex) + " has " + std::to_string(primitiveAsset.morphTargets.size()) +
+                    " targets, the mesh has " + std::to_string(morphTargetCount));
+                primitiveAsset.morphTargets.clear();
+                continue;
+            }
+            size_t deltaCount = 0u;
+            for (const MorphTargetDeltas& target : primitiveAsset.morphTargets) {
+                deltaCount += target.vertexIndices.size();
+            }
+            asset.importDiagnostics.messages.push_back(
+                "[glTF] morph targets imported: mesh=" + std::to_string(meshIndex) +
+                " primitive=" + std::to_string(primitiveIndex) + " targets=" + std::to_string(morphTargetCount) +
+                " deltas=" + std::to_string(deltaCount));
+        }
+        GLTF::ReadMeshMorphTargetInfo(meshNode, morphTargetCount, meshAsset);
 
         if (!meshAsset.primitives.empty()) {
             meshAsset.bounds = BOUNDS::ComputeMeshBounds(meshAsset);

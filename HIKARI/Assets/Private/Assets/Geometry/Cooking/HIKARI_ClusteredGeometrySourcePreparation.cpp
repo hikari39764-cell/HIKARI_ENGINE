@@ -235,6 +235,9 @@ uint32_t BuildSurfaceFlags(const ModelAsset& model, const MeshPrimitive& primiti
     if (skinned) {
         RENDER3D::CLUSTER::AddFlag(flags, ClusterSurfaceFlags::Skinned);
     }
+    if (!primitive.morphTargets.empty()) {
+        RENDER3D::CLUSTER::AddFlag(flags, ClusterSurfaceFlags::MorphTargets);
+    }
     if (primitive.indices.size() < 3u ||
         (skinned ? primitive.skinnedVertices.empty() : primitive.staticVertices.empty())) {
         RENDER3D::CLUSTER::AddFlag(flags, ClusterSurfaceFlags::Unsupported);
@@ -562,6 +565,9 @@ bool BuildSurfaceCookInput(const ModelAsset& model, const MeshPrimitive& primiti
         for (const Vertex3D& vertex : primitive.staticVertices) {
             outWork.vertices.push_back(ToClusterVertex(vertex, matrix, normalMatrix));
         }
+    }
+    for (uint32_t vertex = 0; vertex < outWork.vertices.size(); ++vertex) {
+        outWork.vertices[vertex].sourceVertex = vertex;
     }
     outWork.indices = primitive.indices;
     if (!skinned &&

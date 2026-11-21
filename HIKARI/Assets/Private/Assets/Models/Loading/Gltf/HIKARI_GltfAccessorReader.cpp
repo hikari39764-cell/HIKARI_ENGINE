@@ -23,6 +23,68 @@ int GetAccessorComponentCount(const std::string& type) {
         return 4;
     return 0;
 }
+
+// bufferView の中の byteOffset から byteSize バイトが緩衝に収まれば、その先頭を返す。
+const uint8_t* ResolveViewBytes(const Json& bufferViews, const BufferStorage& buffers, int bufferViewIndex,
+                                size_t byteOffset, size_t byteSize) {
+    if (!bufferViews.is_array() || bufferViewIndex < 0 || bufferViewIndex >= static_cast<int>(bufferViews.size())) {
+        return nullptr;
+    }
+    const json& view = bufferViews[static_cast<size_t>(bufferViewIndex)];
+    const int bufferIndex = view.value("buffer", -1);
+    if (bufferIndex < 0 || bufferIndex >= static_cast<int>(buffers.size())) {
+        return nullptr;
+    }
+    const std::vector<uint8_t>& buffer = buffers[static_cast<size_t>(bufferIndex)];
+    const size_t viewOffset = static_cast<size_t>(view.value("byteOffset", 0));
+    const size_t viewLength = static_cast<size_t>(view.value("byteLength", 0));
+    if (viewOffset > buffer.size() || viewLength > buffer.size() - viewOffset || byteOffset > viewLength ||
+        byteSize > viewLength - byteOffset) {
+        return nullptr;
+    }
+    return buffer.data() + viewOffset + byteOffset;
+}
+
+// 疎な accessor（形態目標でよく使われる）：sparse.indices が指す要素を sparse.values で置き換える。sparse が無ければ
+// 何もしない。glTF の決まりで両方の列は詰めて並び、番号は昇順。
+bool ApplySparseFloatValues(const json& accessor, const Json& bufferViews, const BufferStorage& buffers, int components,
+                            int count, std::vector<float>& out) {
+    const auto sparse = accessor.find("sparse");
+    if (sparse == accessor.end()) {
+        return true;
+    }
+    const auto indices = sparse->find("indices");
+    const auto values = sparse->find("values");
+    const int sparseCount = sparse->value("count", 0);
+    if (indices == sparse->end() || values == sparse->end() || sparseCount <= 0 || sparseCount > count) {
+        return false;
+    }
+    const int indexType = indices->value("componentType", 0);
+    const size_t indexSize = indexType == 5121 ? 1u : (indexType == 5123 ? 2u : (indexType == 5125 ? 4u : 0u));
+    const size_t elementSize = sizeof(float) * static_cast<size_t>(components);
+    const size_t elementCount = static_cast<size_t>(sparseCount);
+    const uint8_t* indexBytes =
+        indexSize == 0u
+            ? nullptr
+            : ResolveViewBytes(bufferViews, buffers, indices->value("bufferView", -1),
+                               static_cast<size_t>(indices->value("byteOffset", 0)), indexSize * elementCount);
+    const uint8_t* valueBytes =
+        ResolveViewBytes(bufferViews, buffers, values->value("bufferView", -1),
+                         static_cast<size_t>(values->value("byteOffset", 0)), elementSize * elementCount);
+    if (indexBytes == nullptr || valueBytes == nullptr) {
+        return false;
+    }
+    for (size_t i = 0; i < elementCount; ++i) {
+        uint32_t index = 0u;
+        std::memcpy(&index, indexBytes + indexSize * i, indexSize);
+        if (index >= static_cast<uint32_t>(count)) {
+            return false;
+        }
+        std::memcpy(out.data() + static_cast<size_t>(index) * static_cast<size_t>(components),
+                    valueBytes + elementSize * i, elementSize);
+    }
+    return true;
+}
 } // namespace
 
 bool DecodeDataUri(const std::string& uri, std::vector<uint8_t>& out) {
@@ -39,19 +101,12 @@ bool ReadBufferViewBytes(const Json& bufferViews, const BufferStorage& buffers, 
     if (!bufferViews.is_array() || bufferViewIndex < 0 || bufferViewIndex >= static_cast<int>(bufferViews.size())) {
         return false;
     }
-    const json& view = bufferViews[static_cast<size_t>(bufferViewIndex)];
-    const int bufferIndex = view.value("buffer", -1);
-    if (bufferIndex < 0 || bufferIndex >= static_cast<int>(buffers.size())) {
+    const size_t length = static_cast<size_t>(bufferViews[static_cast<size_t>(bufferViewIndex)].value("byteLength", 0));
+    const uint8_t* bytes = length == 0u ? nullptr : ResolveViewBytes(bufferViews, buffers, bufferViewIndex, 0u, length);
+    if (bytes == nullptr) {
         return false;
     }
-    const std::vector<uint8_t>& buffer = buffers[static_cast<size_t>(bufferIndex)];
-    const size_t offset = static_cast<size_t>(view.value("byteOffset", 0));
-    const size_t length = static_cast<size_t>(view.value("byteLength", 0));
-    if (length == 0u || offset > buffer.size() || length > buffer.size() - offset) {
-        return false;
-    }
-    out.assign(buffer.begin() + static_cast<std::ptrdiff_t>(offset),
-               buffer.begin() + static_cast<std::ptrdiff_t>(offset + length));
+    out.assign(bytes, bytes + length);
     return true;
 }
 
@@ -60,13 +115,6 @@ bool ReadFloatAccessor(const Json& accessors, const Json& bufferViews, const Buf
     if (accessorIndex < 0 || accessorIndex >= static_cast<int>(accessors.size()))
         return false;
     const json& accessor = accessors[static_cast<size_t>(accessorIndex)];
-    const int bufferViewIndex = accessor.value("bufferView", -1);
-    if (bufferViewIndex < 0 || bufferViewIndex >= static_cast<int>(bufferViews.size()))
-        return false;
-    const json& view = bufferViews[static_cast<size_t>(bufferViewIndex)];
-    const int bufferIndex = view.value("buffer", -1);
-    if (bufferIndex < 0 || bufferIndex >= static_cast<int>(loadedBuffers.size()))
-        return false;
 
     const int componentType = accessor.value("componentType", 0);
     if (componentType != 5126)
@@ -82,12 +130,25 @@ bool ReadFloatAccessor(const Json& accessors, const Json& bufferViews, const Buf
     if (outCount)
         *outCount = count;
 
+    out.assign(static_cast<size_t>(count) * static_cast<size_t>(components), 0.0f);
+    // bufferView の無い accessor は全て 0 から始まり、sparse だけで値を持つ。
+    const int bufferViewIndex = accessor.value("bufferView", -1);
+    if (bufferViewIndex < 0) {
+        return accessor.contains("sparse") &&
+               ApplySparseFloatValues(accessor, bufferViews, loadedBuffers, components, count, out);
+    }
+    if (bufferViewIndex >= static_cast<int>(bufferViews.size()))
+        return false;
+    const json& view = bufferViews[static_cast<size_t>(bufferViewIndex)];
+    const int bufferIndex = view.value("buffer", -1);
+    if (bufferIndex < 0 || bufferIndex >= static_cast<int>(loadedBuffers.size()))
+        return false;
+
     const size_t accessorOffset = static_cast<size_t>(accessor.value("byteOffset", 0));
     const size_t viewOffset = static_cast<size_t>(view.value("byteOffset", 0));
     const size_t stride = static_cast<size_t>(view.value("byteStride", components * 4));
     const std::vector<uint8_t>& bufferData = loadedBuffers[static_cast<size_t>(bufferIndex)];
 
-    out.resize(static_cast<size_t>(count) * static_cast<size_t>(components));
     for (int i = 0; i < count; ++i) {
         const size_t srcOffset = viewOffset + accessorOffset + stride * static_cast<size_t>(i);
         if (srcOffset + static_cast<size_t>(components * 4) > bufferData.size()) {
@@ -96,7 +157,7 @@ bool ReadFloatAccessor(const Json& accessors, const Json& bufferViews, const Buf
         std::memcpy(out.data() + static_cast<size_t>(i * components), bufferData.data() + srcOffset,
                     static_cast<size_t>(components * 4));
     }
-    return true;
+    return ApplySparseFloatValues(accessor, bufferViews, loadedBuffers, components, count, out);
 }
 
 bool ReadNormalizedFloatAccessor(const Json& accessors, const Json& bufferViews, const BufferStorage& loadedBuffers,

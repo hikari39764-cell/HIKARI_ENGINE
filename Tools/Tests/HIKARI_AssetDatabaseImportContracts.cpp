@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <set>
 #include <span>
@@ -33,6 +34,7 @@
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
 #include "Assets/Formats/HIKARI_HmodelFormat.h"
+#include "RenderContracts/Geometry/HIKARI_HcmeshFormat.h"
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Project/HIKARI_ProjectDescriptor.h"
 #include "Project/HIKARI_ProjectModules.h"
@@ -41,6 +43,7 @@
 #include "Scene/Serialization/HIKARI_SceneSerializer.h"
 #include "Scene/Serialization/HIKARI_WorldInstanceFile.h"
 #include <json.hpp>
+#include <DirectXPackedVector.h>
 #include <DirectXTex.h>
 #include "Internal/HIKARI_ContractAssert.h"
 #include "Assets/Material/Serialization/HIKARI_MaterialSourceJson.h"
@@ -403,6 +406,165 @@ void CheckGltfSkinnedMeshNodes(HIKARI::AssetDatabase& database, const fs::path& 
         }
     }
     assert(vertices == kVertexCount && lowest > -0.001f && lowest < 0.001f && highest > 0.099f && highest < 0.101f);
+}
+
+void CheckGltfMorphTargets(HIKARI::AssetDatabase& database, const fs::path& root) {
+    // 静的な網格（節点は 1 m 上、x だけ 2 倍の非一様な拡縮）に形態目標 2 つ：Smile は密な POSITION と NORMAL、Blink は
+    // bufferView の無い疎な POSITION。HMODEL には元の空間の差分が名前・既定の重みと一緒に残り、簇几何では簇頂点が
+    // 元の頂点を正しく指し、差分が節点の変換（位置は線形部分、法線は逆転置を基本の法線の長さで割る）に乗る。
+    constexpr uint32_t kGrid = 8u;
+    constexpr uint32_t kVertexCount = (kGrid + 1u) * (kGrid + 1u);
+    std::vector<float> positions;
+    std::vector<float> normals;
+    std::vector<float> smilePositions;
+    std::vector<float> smileNormals;
+    for (uint32_t y = 0; y <= kGrid; ++y)
+        for (uint32_t x = 0; x <= kGrid; ++x) {
+            positions.insert(positions.end(), {0.1f * x / kGrid, 0.1f * y / kGrid, 0.0f});
+            normals.insert(normals.end(), {0.0f, 0.0f, 1.0f});
+            const bool moves = x >= 5u;
+            smilePositions.insert(smilePositions.end(),
+                                  {0.0f, moves ? 0.01f * static_cast<float>(x - 4u) : 0.0f, moves ? 0.005f : 0.0f});
+            smileNormals.insert(smileNormals.end(), {moves ? 0.1f : 0.0f, 0.0f, 0.0f});
+        }
+    std::vector<uint16_t> indices;
+    for (uint32_t y = 0; y < kGrid; ++y)
+        for (uint32_t x = 0; x < kGrid; ++x) {
+            const auto corner = static_cast<uint16_t>(y * (kGrid + 1u) + x);
+            const auto above = static_cast<uint16_t>(corner + kGrid + 1u);
+            indices.insert(indices.end(),
+                           {corner, static_cast<uint16_t>(corner + 1u), above, static_cast<uint16_t>(corner + 1u),
+                            static_cast<uint16_t>(above + 1u), above});
+        }
+    const std::array<uint8_t, 3> blinkIndices{5u, 40u, 80u};
+    const std::array<float, 9> blinkValues{0.0f, 0.0f, 0.02f, 0.0f, 0.0f, 0.04f, 0.0f, 0.0f, 0.06f};
+
+    std::string bytes;
+    nlohmann::json views = nlohmann::json::array();
+    const auto append = [&](const void* data, size_t size) {
+        bytes.resize((bytes.size() + 3u) & ~size_t{3u}, '\0');
+        views.push_back({{"buffer", 0}, {"byteOffset", bytes.size()}, {"byteLength", size}});
+        bytes.append(static_cast<const char*>(data), size);
+        return static_cast<int>(views.size() - 1u);
+    };
+    const int positionView = append(positions.data(), positions.size() * sizeof(float));
+    const int normalView = append(normals.data(), normals.size() * sizeof(float));
+    const int indexView = append(indices.data(), indices.size() * sizeof(uint16_t));
+    const int smilePositionView = append(smilePositions.data(), smilePositions.size() * sizeof(float));
+    const int smileNormalView = append(smileNormals.data(), smileNormals.size() * sizeof(float));
+    const int blinkIndexView = append(blinkIndices.data(), sizeof(blinkIndices));
+    const int blinkValueView = append(blinkValues.data(), sizeof(blinkValues));
+    std::ofstream(root / "Assets/morph.bin", std::ios::binary) << bytes;
+
+    nlohmann::json gltf = nlohmann::json::parse(R"JSON({
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "Face", "mesh": 0, "translation": [0.0, 1.0, 0.0], "scale": [2.0, 1.0, 1.0]}],
+        "materials": [{"name": "Opaque"}],
+        "meshes": [{"name": "Face", "weights": [0.25, 0.0], "extras": {"targetNames": ["Smile", "Blink"]},
+                    "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2, "material": 0,
+                                    "targets": [{"POSITION": 3, "NORMAL": 4}, {"POSITION": 5}]}]}],
+        "buffers": [{"uri": "morph.bin"}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 81, "type": "VEC3", "min": [0, 0, 0], "max": [0.1, 0.1, 0]},
+            {"bufferView": 1, "componentType": 5126, "count": 81, "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5123, "count": 384, "type": "SCALAR"},
+            {"bufferView": 3, "componentType": 5126, "count": 81, "type": "VEC3"},
+            {"bufferView": 4, "componentType": 5126, "count": 81, "type": "VEC3"},
+            {"componentType": 5126, "count": 81, "type": "VEC3",
+             "sparse": {"count": 3, "indices": {"bufferView": 5, "componentType": 5121}, "values": {"bufferView": 6}}}]})JSON");
+    assert(kVertexCount == 81u && indices.size() == 384u && positionView == 0 && normalView == 1 && indexView == 2 &&
+           smilePositionView == 3 && smileNormalView == 4 && blinkIndexView == 5 && blinkValueView == 6);
+    gltf["buffers"][0]["byteLength"] = bytes.size();
+    gltf["bufferViews"] = views;
+    std::ofstream(root / "Assets/morph.gltf") << gltf.dump();
+
+    assert(database.ScanAssets(true));
+    const auto guid = database.FindByPath("Assets/morph.gltf")->guid;
+    assert(database.ImportAsset(guid));
+
+    // 元の頂点ごとの期待値（目標の番号 → 位置・法線の差分）。
+    std::vector<std::map<uint32_t, std::pair<HIKARI::MATH::Vec3, HIKARI::MATH::Vec3>>> expected(kVertexCount);
+    for (uint32_t vertex = 0; vertex < kVertexCount; ++vertex) {
+        const size_t offset = vertex * 3u;
+        if (smilePositions[offset + 1u] != 0.0f)
+            expected[vertex][0u] = {{smilePositions[offset], smilePositions[offset + 1u], smilePositions[offset + 2u]},
+                                    {smileNormals[offset], smileNormals[offset + 1u], smileNormals[offset + 2u]}};
+    }
+    for (size_t entry = 0; entry < blinkIndices.size(); ++entry)
+        expected[blinkIndices[entry]][1u] = {
+            {blinkValues[entry * 3u], blinkValues[entry * 3u + 1u], blinkValues[entry * 3u + 2u]}, {}};
+    const auto isClose = [](const HIKARI::MATH::Vec3& a, const HIKARI::MATH::Vec3& b, float tolerance) {
+        return std::abs(a.x - b.x) <= tolerance && std::abs(a.y - b.y) <= tolerance && std::abs(a.z - b.z) <= tolerance;
+    };
+
+    HIKARI::ModelAsset model;
+    std::string error;
+    assert(HIKARI::ReadHmodelFile(database.GetImportedDirectory(guid) / "model.hmodel", model, error));
+    assert(model.meshes.size() == 1u && model.meshes[0].primitives.size() == 1u);
+    const HIKARI::MeshAsset& mesh = model.meshes[0];
+    assert((mesh.morphTargetNames == std::vector<std::string>{"Smile", "Blink"}));
+    assert((mesh.morphDefaultWeights == std::vector<float>{0.25f, 0.0f}));
+    const HIKARI::MeshPrimitive& primitive = mesh.primitives[0];
+    // 光照贴图 UV の展開は頂点を並べ替えるので、形態目標を持つ図元は通らない。
+    assert(primitive.staticVertices.size() == kVertexCount && primitive.morphTargets.size() == 2u);
+    for (uint32_t targetIndex = 0; targetIndex < 2u; ++targetIndex) {
+        const HIKARI::MorphTargetDeltas& target = primitive.morphTargets[targetIndex];
+        size_t expectedCount = 0u;
+        for (const auto& vertex : expected)
+            expectedCount += vertex.count(targetIndex);
+        assert(target.vertexIndices.size() == expectedCount);
+        for (size_t entry = 0; entry < target.vertexIndices.size(); ++entry) {
+            const auto& [position, normal] = expected[target.vertexIndices[entry]].at(targetIndex);
+            assert(isClose(target.positionDeltas[entry], position, 1.0e-7f) &&
+                   isClose(target.normalDeltas[entry], normal, 1.0e-7f));
+        }
+    }
+
+    using namespace HIKARI::RENDER3D::CLUSTER;
+    ClusterGeometryPackedBytes packed;
+    assert(HIKARI::ASSETS::GEOMETRY::ReadHcmeshPackedFile(database.GetImportedDirectory(guid) / "clustered_mesh.hcmesh",
+                                                          packed, error));
+    const auto load = [&packed](uint32_t offset, auto& value) {
+        assert(offset + sizeof(value) <= packed.geometryBytes.size());
+        std::memcpy(&value, packed.geometryBytes.data() + offset, sizeof(value));
+    };
+    const auto half = [](uint32_t bits) {
+        return DirectX::PackedVector::XMConvertHalfToFloat(static_cast<DirectX::PackedVector::HALF>(bits & 0xffffu));
+    };
+    assert(packed.layout.morphSurfaceCount == 1u && packed.layout.morphDeltaCount == 36u + 3u);
+    ClusterGeometryGpuMorphSurface morph{};
+    load(packed.layout.morphSurfaceOffsetBytes, morph);
+    assert(morph.targetCount == 2u && morph.sourceVertexCount == kVertexCount);
+    const ClusterGeometrySurfaceRange& surface = packed.surfaceRanges.at(morph.surfaceIndex);
+    for (const ClusterGeometrySurfaceLodRange& lodRange : packed.surfaceLodRanges)
+        assert(lodRange.surfaceIndex != morph.surfaceIndex || lodRange.lodIndex == 0u);
+    std::set<uint32_t> covered;
+    for (uint32_t clusterVertex = 0; clusterVertex < surface.vertexCount; ++clusterVertex) {
+        uint32_t source = 0u;
+        load(morph.sourceVertexOffsetBytes + clusterVertex * 4u, source);
+        assert(source < kVertexCount);
+        covered.insert(source);
+        HIKARI::MATH::Vec3 position{};
+        load(packed.layout.vertexOffsetBytes + (surface.firstVertex + clusterVertex) * 12u, position);
+        const size_t offset = source * 3u;
+        assert(isClose(position, {2.0f * positions[offset], positions[offset + 1u] + 1.0f, positions[offset + 2u]},
+                       1e-6f));
+        uint32_t begin = 0u;
+        uint32_t end = 0u;
+        load(morph.deltaRangeOffsetBytes + source * 4u, begin);
+        load(morph.deltaRangeOffsetBytes + (source + 1u) * 4u, end);
+        assert(end >= begin && end - begin == expected[source].size());
+        for (uint32_t entry = begin; entry < end; ++entry) {
+            ClusterGeometryGpuMorphDelta delta{};
+            load(packed.layout.morphDeltaOffsetBytes + entry * static_cast<uint32_t>(sizeof(delta)), delta);
+            const auto& [sourcePosition, sourceNormal] = expected[source].at(delta.normalZ_TargetIndex >> 16u);
+            // 法線の逆転置は diag(0.5, 1, 1)。基本の法線 (0, 0, 1) の長さは変わらない。
+            assert(isClose(delta.position, {2.0f * sourcePosition.x, sourcePosition.y, sourcePosition.z}, 1e-7f));
+            assert(isClose({half(delta.normalXY), half(delta.normalXY >> 16u), half(delta.normalZ_TargetIndex)},
+                           {0.5f * sourceNormal.x, sourceNormal.y, sourceNormal.z}, 1e-4f));
+        }
+    }
+    assert(covered.size() == kVertexCount);
 }
 
 void CheckImportedSpecular(HIKARI::AssetDatabase& database, const fs::path& root) {
@@ -1531,6 +1693,7 @@ int main(int argc, char** argv) {
     CheckFbxUnitScale(database, root);
     CheckFbxSkinnedMeshNodes(database, root);
     CheckGltfSkinnedMeshNodes(database, root);
+    CheckGltfMorphTargets(database, root);
     CheckImportedSpecular(database, root);
     CheckObjDependencies(database, root);
 #endif

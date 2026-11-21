@@ -104,6 +104,13 @@ void GenerateModelPrimitiveTangents(MeshPrimitive& primitive) {
     }
 }
 
+MATH::Vec3 TransformMorphNormalDelta(const MATH::Mat4& normalTransform, const MATH::Vec3& baseNormal,
+                                     const MATH::Vec3& normalDelta) {
+    const float baseLength = MATH::Length(MATH::TransformVector(normalTransform, baseNormal));
+    return baseLength > 1.0e-8f ? MATH::TransformVector(normalTransform, normalDelta) * (1.0f / baseLength)
+                                : MATH::Vec3{};
+}
+
 namespace {
 
 bool IsNearIdentity(const MATH::Mat4& value) {
@@ -133,6 +140,19 @@ void BakeVertices(std::vector<Vertex>& vertices, const MATH::Mat4& transform) {
         const MATH::Vec3 tangent =
             MATH::Normalize(MATH::TransformVector(transform, {vertex.tangent.x, vertex.tangent.y, vertex.tangent.z}));
         vertex.tangent = {tangent.x, tangent.y, tangent.z, vertex.tangent.w};
+    }
+}
+
+// 形態目標の差分を頂点と同じ変換で焼く。基本の法線は焼く前の値を使うので、頂点より先に呼ぶ。
+void BakeMorphTargets(MeshPrimitive& primitive, const MATH::Mat4& transform) {
+    for (MorphTargetDeltas& target : primitive.morphTargets) {
+        for (size_t entry = 0; entry < target.vertexIndices.size(); ++entry) {
+            const uint32_t vertex = target.vertexIndices[entry];
+            const MATH::Vec3 baseNormal =
+                vertex < primitive.staticVertices.size() ? primitive.staticVertices[vertex].normal : MATH::Vec3{};
+            target.positionDeltas[entry] = MATH::TransformVector(transform, target.positionDeltas[entry]);
+            target.normalDeltas[entry] = TransformMorphNormalDelta(transform, baseNormal, target.normalDeltas[entry]);
+        }
     }
 }
 
@@ -214,6 +234,7 @@ void BakeSkinnedMeshNodes(ModelAsset& asset) {
             const MATH::Mat4 inverseGlobal = MATH::Inverse(carrierGlobal);
             MeshAsset& mesh = asset.meshes[static_cast<size_t>(carried.meshIndex)];
             for (MeshPrimitive& primitive : mesh.primitives) {
+                BakeMorphTargets(primitive, carrierGlobal);
                 BakeVertices(primitive.staticVertices, carrierGlobal);
                 BakeVertices(primitive.skinnedVertices, carrierGlobal);
                 primitive.bounds = BOUNDS::ComputePrimitiveBounds(primitive);
@@ -236,6 +257,34 @@ void BakeSkinnedMeshNodes(ModelAsset& asset) {
                                                    std::to_string(baked));
 }
 
+namespace {
+
+// 形態目標の列が揃い、頂点番号が昇順で頂点列に収まるか。
+bool AreMorphTargetsConsistent(const MeshAsset& mesh, const MeshPrimitive& primitive, size_t vertexCount) {
+    if (primitive.morphTargets.empty()) {
+        return true;
+    }
+    if (primitive.morphTargets.size() != mesh.morphTargetNames.size() ||
+        mesh.morphDefaultWeights.size() != mesh.morphTargetNames.size()) {
+        return false;
+    }
+    for (const MorphTargetDeltas& target : primitive.morphTargets) {
+        const size_t count = target.vertexIndices.size();
+        if (target.positionDeltas.size() != count || target.normalDeltas.size() != count) {
+            return false;
+        }
+        for (size_t entry = 0; entry < count; ++entry) {
+            if (target.vertexIndices[entry] >= vertexCount ||
+                (entry > 0u && target.vertexIndices[entry] <= target.vertexIndices[entry - 1u])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 bool ValidateModelPrimitiveStreams(const ModelAsset& model, std::string& outMessage) {
     for (size_t meshIndex = 0; meshIndex < model.meshes.size(); ++meshIndex) {
         const MeshAsset& mesh = model.meshes[meshIndex];
@@ -253,6 +302,8 @@ bool ValidateModelPrimitiveStreams(const ModelAsset& model, std::string& outMess
             else if (std::any_of(primitive.indices.begin(), primitive.indices.end(),
                                  [vertexCount](uint32_t index) { return index >= vertexCount; }))
                 reason = "an index references a missing vertex";
+            else if (!AreMorphTargetsConsistent(mesh, primitive, vertexCount))
+                reason = "morph targets do not match the mesh target names or reference missing vertices";
             if (reason != nullptr) {
                 outMessage = "mesh=" + mesh.name + " (" + std::to_string(meshIndex) +
                              ") primitive=" + std::to_string(primitiveIndex) + ": " + reason;

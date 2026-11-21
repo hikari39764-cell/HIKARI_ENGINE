@@ -112,6 +112,9 @@ std::vector<std::vector<uint32_t>> BuildClusterTriangleGroups(const std::vector<
                                                               ClusteredGeometryBuildReport* report = nullptr);
 bool AssembleClusteredSurface(const SurfaceCookInput& work, const ClusteredGeometryCookSettings& settings,
                               ClusteredGeometryAsset& asset, ClusteredGeometryBuildReport& report);
+// 直前に組んだ表面（asset.surfaces.back()）へ図元の形態目標を付ける。差分は簇頂点と同じ変換で簇の空間へ移し、
+// 元の頂点ごとの区間に並べ直す。表面の簇頂点の元の頂点番号も書き出す。
+void AppendSurfaceMorphTargets(const MeshPrimitive& primitive, const MATH::Mat4& matrix, ClusteredGeometryAsset& asset);
 
 void FillCookReportFromAsset(const ClusteredGeometryAsset& asset, ClusteredGeometryBuildReport& report);
 void FillPackedGeometryByteReport(const ClusteredGeometryAsset& asset, ClusteredGeometryBuildReport& report);

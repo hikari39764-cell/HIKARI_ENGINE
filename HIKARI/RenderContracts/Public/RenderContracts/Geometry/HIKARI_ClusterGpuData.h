@@ -9,7 +9,8 @@ namespace HIKARI::RENDER3D::CLUSTER {
 constexpr uint32_t kClusterGeometryGpuMagic = 0x534c4348u; // HCLS
 // 11: vertex position float4->float3 / attributes 32B->24B に縮小。
 // 12: optional packed joint/weight stream for mesh-shader skinning.
-constexpr uint32_t kClusterGeometryGpuVersion = 12u;
+// 13: 形態目標（表面ごとの簇頂点→元の頂点、元の頂点ごとの差分の区間、差分）。ヘッダーの末尾に 16 B 足した。
+constexpr uint32_t kClusterGeometryGpuVersion = 13u;
 constexpr uint32_t kClusterGeometryGpuSectionAlignment = 16u;
 
 struct ClusterGeometryGpuHeader {
@@ -50,6 +51,13 @@ struct ClusterGeometryGpuHeader {
 
     MATH::Vec4 localBoundsMin{};
     MATH::Vec4 localBoundsMax{};
+
+    // 形態目標（MorphData の資産だけ、無ければ 0）。表面の記録は ClusterGeometryGpuMorphSurface、差分は
+    // ClusterGeometryGpuMorphDelta。どれも geometry 側の緩衝にある。
+    uint32_t morphSurfaceCount = 0;
+    uint32_t morphSurfaceOffsetBytes = 0;
+    uint32_t morphDeltaCount = 0;
+    uint32_t morphDeltaOffsetBytes = 0;
 };
 
 struct ClusterGeometryGpuSurface {
@@ -76,10 +84,33 @@ struct ClusterGeometryGpuSurface {
     uint32_t lodRangeCount = 0;
     uint32_t firstSection = 0;
     uint32_t sectionCount = 0;
-    uint32_t reserved4 = 0;
+    // 形態目標の表面の番号（無ければ 0xffffffff）。
+    uint32_t morphIndex = 0xffffffffu;
 
     MATH::Vec4 boundsMin{};
     MATH::Vec4 boundsMax{};
+};
+
+// 形態目標を持つ表面 1 つ分。変形は元の頂点（sourceVertexCount 個）ごとに 1 度求め、簇頂点 i（表面の firstVertex
+// から数える）は sourceVertexOffsetBytes の uint32 列で元の頂点を引く。元の頂点 v の差分は、deltaRangeOffsetBytes の
+// uint32 列（sourceVertexCount + 1 個、差分列の絶対番号）の [v] から [v + 1] の手前まで。
+struct ClusterGeometryGpuMorphSurface {
+    uint32_t surfaceIndex = 0;
+    uint32_t targetCount = 0;
+    uint32_t sourceVertexCount = 0;
+    uint32_t sourceVertexOffsetBytes = 0;
+
+    uint32_t deltaRangeOffsetBytes = 0;
+    uint32_t reserved0 = 0;
+    uint32_t reserved1 = 0;
+    uint32_t reserved2 = 0;
+};
+
+// 位置の差分は float3（簇の空間）。法線の差分は half3、目標の番号は 16 bit（網格の重みの番号）。
+struct ClusterGeometryGpuMorphDelta {
+    MATH::Vec3 position{};
+    uint32_t normalXY = 0;
+    uint32_t normalZ_TargetIndex = 0;
 };
 
 struct ClusterGeometryGpuSurfaceLodRange {
@@ -272,7 +303,7 @@ struct ClusterGeometrySurfaceRange {
     uint32_t reserved0 = 0;
 };
 
-static_assert(sizeof(ClusterGeometryGpuHeader) == 144u);
+static_assert(sizeof(ClusterGeometryGpuHeader) == 160u);
 static_assert((sizeof(ClusterGeometryGpuSurface) % kClusterGeometryGpuSectionAlignment) == 0);
 static_assert((sizeof(ClusterGeometryGpuSurfaceLodRange) % kClusterGeometryGpuSectionAlignment) == 0);
 static_assert((sizeof(ClusterGeometryGpuSurfaceSection) % kClusterGeometryGpuSectionAlignment) == 0);
@@ -284,6 +315,8 @@ static_assert((sizeof(ClusterGeometryGpuPage) % kClusterGeometryGpuSectionAlignm
 static_assert(sizeof(ClusterGeometryGpuVertexPosition) == 12);
 static_assert(sizeof(ClusterGeometryGpuVertexAttributes) == 24);
 static_assert(sizeof(ClusterGeometryGpuSkinVertex) == 16);
+static_assert(sizeof(ClusterGeometryGpuMorphSurface) == 32);
+static_assert(sizeof(ClusterGeometryGpuMorphDelta) == 20);
 static_assert(sizeof(ClusterGeometryGpuMeshletPrimitive) == sizeof(uint32_t));
 
 } // namespace HIKARI::RENDER3D::CLUSTER

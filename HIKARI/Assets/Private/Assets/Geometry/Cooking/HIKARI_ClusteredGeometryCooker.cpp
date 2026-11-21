@@ -19,9 +19,7 @@ void CookPrimitive(const ModelAsset& model, const MeshPrimitive& primitive, uint
     SurfaceCookInput work{};
     if (!BuildSurfaceCookInput(model, primitive, nodeIndex, nodeSkinIndex, meshIndex, primitiveIndex, matrix, settings,
                                work)) {
-        if (primitive.hasMorphTargets) {
-            ++report.skippedMorphPrimitiveCount;
-        } else if (IsSkinnedSurface(primitive, nodeSkinIndex)) {
+        if (IsSkinnedSurface(primitive, nodeSkinIndex)) {
             ++report.skippedSkinnedPrimitiveCount;
         } else {
             ++report.skippedInvalidPrimitiveCount;
@@ -29,7 +27,9 @@ void CookPrimitive(const ModelAsset& model, const MeshPrimitive& primitive, uint
         return;
     }
 
-    (void)AssembleClusteredSurface(work, settings, asset, report);
+    if (AssembleClusteredSurface(work, settings, asset, report)) {
+        AppendSurfaceMorphTargets(primitive, matrix, asset);
+    }
 }
 
 } // namespace
@@ -114,6 +114,9 @@ bool CookClusteredGeometryFromModel(const ModelAsset& model, const AssetGuid& so
                 destination.weights[influence] = source.weights[influence];
             }
         }
+    }
+    if (!outAsset.morphSurfaces.empty()) {
+        RENDER3D::CLUSTER::AddFlag(outAsset.flags, RENDER3D::CLUSTER::ClusteredGeometryFlags::MorphData);
     }
     FinalizeAssetLodMetrics(outAsset, settings);
     outAsset.valid = !outAsset.surfaces.empty() && !outAsset.surfaceLodRanges.empty() &&

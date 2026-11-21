@@ -92,6 +92,7 @@ ClusterGeometryGpuSurface ToGpuSurface(const ClusterSurface& source) {
     gpu.lodRangeCount = source.lodRangeCount;
     gpu.firstSection = source.firstSection;
     gpu.sectionCount = source.sectionCount;
+    gpu.morphIndex = source.morphIndex;
     gpu.boundsMin = BoundsMin4(source.localBounds);
     gpu.boundsMax = BoundsMax4(source.localBounds);
     return gpu;
@@ -201,6 +202,29 @@ ClusterGeometryGpuVertexAttributes ToGpuVertexAttributes(const ClusterVertex& so
     return gpu;
 }
 
+ClusterGeometryGpuMorphDelta ToGpuMorphDelta(const ClusterMorphDelta& source) {
+    ClusterGeometryGpuMorphDelta gpu{};
+    gpu.position = source.position;
+    gpu.normalXY = PackPair16(PackHalf16(source.normal.x), PackHalf16(source.normal.y));
+    gpu.normalZ_TargetIndex = PackPair16(PackHalf16(source.normal.z), static_cast<uint16_t>(source.targetIndex));
+    return gpu;
+}
+
+// 形態目標の記録は表面の数だけ。差分の区間が差分列に収まり、目標の番号が 16 bit に入る時だけ詰める。
+bool AreMorphStreamsPackable(const ClusteredGeometryAsset& asset) {
+    for (const ClusterMorphSurface& morph : asset.morphSurfaces) {
+        if (morph.surfaceIndex >= asset.surfaces.size() || morph.targetCount > 0x10000u ||
+            static_cast<uint64_t>(morph.firstSourceVertex) + asset.surfaces[morph.surfaceIndex].vertexCount >
+                asset.packedMorphSourceVertices.size() ||
+            static_cast<uint64_t>(morph.firstDeltaRange) + morph.sourceVertexCount + 1u >
+                asset.morphDeltaRanges.size()) {
+            return false;
+        }
+    }
+    return std::all_of(asset.morphDeltaRanges.begin(), asset.morphDeltaRanges.end(),
+                       [&asset](uint32_t range) { return range <= asset.morphDeltas.size(); });
+}
+
 ClusterGeometryGpuSkinVertex ToGpuSkinVertex(const ClusterSkinVertex& source) {
     ClusterGeometryGpuSkinVertex gpu{};
     gpu.joints01 = PackPair16(source.joints[0], source.joints[1]);
@@ -234,6 +258,10 @@ ClusterGeometryPackedLayout MakeClusterGeometryPackedLayout(const ClusterGeometr
     layout.materialSlotOffsetBytes = geometryHeader.materialSlotOffsetBytes;
     layout.meshletPrimitiveCount = geometryHeader.meshletPrimitiveCount;
     layout.meshletPrimitiveOffsetBytes = geometryHeader.meshletPrimitiveOffsetBytes;
+    layout.morphSurfaceCount = geometryHeader.morphSurfaceCount;
+    layout.morphSurfaceOffsetBytes = geometryHeader.morphSurfaceOffsetBytes;
+    layout.morphDeltaCount = geometryHeader.morphDeltaCount;
+    layout.morphDeltaOffsetBytes = geometryHeader.morphDeltaOffsetBytes;
     layout.totalTriangleCount = metadataHeader.totalTriangleCount;
     layout.totalVertexCount = metadataHeader.totalVertexCount;
     layout.flags = metadataHeader.flags;
@@ -263,6 +291,13 @@ bool PackClusterGeometryForGpu(const ClusteredGeometryAsset& asset, const Cluste
     if (hasSkinningData && asset.packedSkinningVertices.size() != asset.packedVertices.size()) {
         if (outMessage != nullptr) {
             *outMessage = "[ClusterGeometryPack] skin stream must be parallel to the packed vertex stream";
+        }
+        return false;
+    }
+    const bool hasMorphData = (asset.flags & static_cast<uint32_t>(ClusteredGeometryFlags::MorphData)) != 0u;
+    if (hasMorphData != !asset.morphSurfaces.empty() || !AreMorphStreamsPackable(asset)) {
+        if (outMessage != nullptr) {
+            *outMessage = "[ClusterGeometryPack] morph target streams are inconsistent";
         }
         return false;
     }
@@ -371,6 +406,35 @@ bool PackClusterGeometryForGpu(const ClusteredGeometryAsset& asset, const Cluste
         AppendTrivial(packed.geometryBytes, materialSlot);
     }
 
+    if (hasMorphData) {
+        const uint32_t sourceVertexOffsetBytes = AlignSection(packed.geometryBytes);
+        for (const uint32_t sourceVertex : asset.packedMorphSourceVertices) {
+            AppendTrivial(packed.geometryBytes, sourceVertex);
+        }
+        const uint32_t deltaRangeOffsetBytes = AlignSection(packed.geometryBytes);
+        for (const uint32_t range : asset.morphDeltaRanges) {
+            AppendTrivial(packed.geometryBytes, range);
+        }
+        geometryHeader.morphDeltaCount = NUMERIC::SaturateToUint32(asset.morphDeltas.size());
+        geometryHeader.morphDeltaOffsetBytes = AlignSection(packed.geometryBytes);
+        for (const ClusterMorphDelta& delta : asset.morphDeltas) {
+            AppendTrivial(packed.geometryBytes, ToGpuMorphDelta(delta));
+        }
+        geometryHeader.morphSurfaceCount = NUMERIC::SaturateToUint32(asset.morphSurfaces.size());
+        geometryHeader.morphSurfaceOffsetBytes = AlignSection(packed.geometryBytes);
+        for (const ClusterMorphSurface& morph : asset.morphSurfaces) {
+            ClusterGeometryGpuMorphSurface gpu{};
+            gpu.surfaceIndex = morph.surfaceIndex;
+            gpu.targetCount = morph.targetCount;
+            gpu.sourceVertexCount = morph.sourceVertexCount;
+            gpu.sourceVertexOffsetBytes =
+                sourceVertexOffsetBytes + morph.firstSourceVertex * static_cast<uint32_t>(sizeof(uint32_t));
+            gpu.deltaRangeOffsetBytes =
+                deltaRangeOffsetBytes + morph.firstDeltaRange * static_cast<uint32_t>(sizeof(uint32_t));
+            AppendTrivial(packed.geometryBytes, gpu);
+        }
+    }
+
     packed.metadataBytes.resize(
         AlignUp(NUMERIC::SaturateToUint32(packed.metadataBytes.size()), kClusterGeometryGpuSectionAlignment));
     packed.geometryBytes.resize(
@@ -382,6 +446,10 @@ bool PackClusterGeometryForGpu(const ClusteredGeometryAsset& asset, const Cluste
     metadataHeader.indexOffsetBytes = geometryHeader.indexOffsetBytes;
     metadataHeader.materialSlotOffsetBytes = geometryHeader.materialSlotOffsetBytes;
     metadataHeader.meshletPrimitiveOffsetBytes = geometryHeader.meshletPrimitiveOffsetBytes;
+    metadataHeader.morphSurfaceCount = geometryHeader.morphSurfaceCount;
+    metadataHeader.morphSurfaceOffsetBytes = geometryHeader.morphSurfaceOffsetBytes;
+    metadataHeader.morphDeltaCount = geometryHeader.morphDeltaCount;
+    metadataHeader.morphDeltaOffsetBytes = geometryHeader.morphDeltaOffsetBytes;
     metadataHeader.byteSize = NUMERIC::SaturateToUint32(packed.metadataBytes.size());
 
     geometryHeader.surfaceOffsetBytes = metadataHeader.surfaceOffsetBytes;

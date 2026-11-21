@@ -35,6 +35,8 @@ enum class ClusterSurfaceFlags : uint32_t {
     DoubleSided = 1u << 3,
     Skinned = 1u << 4,
     Unsupported = 1u << 5,
+    // 形態目標の差分を持つ（細分と LOD 簡略化をしない。頂点が図元の元の頂点と一対一で対応する）。
+    MorphTargets = 1u << 6,
 };
 
 inline uint32_t ToBits(ClusterSurfaceFlags value) { return static_cast<uint32_t>(value); }
@@ -52,6 +54,7 @@ enum class ClusteredGeometryFlags : uint32_t {
     MeshletReady = 1u << 4,
     LodRanges = 1u << 5,
     SkinningData = 1u << 6,
+    MorphData = 1u << 7,
 };
 
 inline uint32_t ToBits(ClusteredGeometryFlags value) { return static_cast<uint32_t>(value); }
@@ -69,6 +72,9 @@ struct ClusterVertex {
     MATH::Vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
     uint16_t joints[4]{};
     float weights[4]{};
+    // 図元の元の頂点番号（簇ごとの複製と並べ替えを経ても辿れる）。烘焙の中でだけ使い、形態目標の表面は
+    // packedMorphSourceVertices へ書き出す。細分で生まれた頂点は kInvalidClusterIndex。
+    uint32_t sourceVertex = kInvalidClusterIndex;
 };
 
 struct ClusterSkinVertex {
@@ -112,6 +118,8 @@ struct ClusterSurface {
     Bounds localBounds{};
 
     uint32_t flags = 0;
+    // morphSurfaces の番号（形態目標の無い表面は kInvalidClusterIndex）。
+    uint32_t morphIndex = kInvalidClusterIndex;
 };
 
 struct ClusterSurfaceLodRange {
@@ -214,6 +222,27 @@ struct ClusterPage {
     Bounds localBounds{};
 };
 
+// 形態目標を持つ表面 1 つ分。変形の結果は図元の元の頂点（sourceVertexCount 個）ごとに 1 つ求め、簇頂点は
+// packedMorphSourceVertices でそれを引く（簇の境目で複製された頂点が同じ結果を共有する）。
+struct ClusterMorphSurface {
+    uint32_t surfaceIndex = 0;
+    // 網格の形態目標の数。差分の targetIndex はこの範囲で、網格の重みの番号と同じ。
+    uint32_t targetCount = 0;
+    uint32_t sourceVertexCount = 0;
+    // packedMorphSourceVertices の先頭（表面の vertexCount 個、表面の簇頂点と同じ順）。
+    uint32_t firstSourceVertex = 0;
+    // morphDeltaRanges の先頭（sourceVertexCount + 1 個）。元の頂点 v の差分は
+    // morphDeltas[ranges[v] .. ranges[v + 1])。
+    uint32_t firstDeltaRange = 0;
+};
+
+// 1 つの元の頂点が 1 つの目標で動く量。位置は簇の空間、法線は基本の法線と同じ縮尺（normalize(基本 + Σ 重み × 差分)）。
+struct ClusterMorphDelta {
+    uint32_t targetIndex = 0;
+    MATH::Vec3 position{};
+    MATH::Vec3 normal{};
+};
+
 using MeshletVertex = ClusterVertex;
 using Meshlet = MeshCluster;
 using MeshletPage = ClusterPage;
@@ -239,6 +268,11 @@ struct ClusteredGeometryAsset {
     // Mesh Shader 用に triangle primitive を直接読める形で保持する。
     std::vector<MeshletPrimitive> meshletPrimitives{};
     std::vector<uint32_t> materialSlotMapping{};
+    // 形態目標（MorphData の資産だけ）。差分は元の頂点の順に並ぶ。
+    std::vector<ClusterMorphSurface> morphSurfaces{};
+    std::vector<uint32_t> packedMorphSourceVertices{};
+    std::vector<uint32_t> morphDeltaRanges{};
+    std::vector<ClusterMorphDelta> morphDeltas{};
 
     Bounds localBounds{};
 
@@ -305,6 +339,9 @@ struct ClusteredGeometryBuildReport {
     uint64_t packedVertexPositionByteSize = 0;
     uint64_t packedVertexAttributeByteSize = 0;
     uint64_t packedSkinVertexByteSize = 0;
+    uint32_t morphSurfaceCount = 0;
+    uint32_t morphDeltaCount = 0;
+    uint64_t packedMorphByteSize = 0;
     float averageTrianglesPerCluster = 0.0f;
     float triangleInflationRatio = 0.0f;
     float vertexInflationRatio = 0.0f;
