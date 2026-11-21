@@ -1,6 +1,7 @@
 #include "Render3D/Material/HIKARI_MaterialRuntimeBuilder.h"
 
 #include <algorithm>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -284,6 +285,53 @@ bool MaterialRuntimeBuilder::BuildModelMaterialCopy(const ModelAsset& model, uin
     outMaterial.SetAlphaCutoff(source.alphaCutoff);
     outMaterial.SetInheritModelTextures(true);
     return true;
+}
+
+bool MaterialRuntimeBuilder::SetMaterialTexture(Material& material, std::string_view resourceId,
+                                                const AssetGuid& texture, const AssetRegistry& assetRegistry,
+                                                std::string& outError) const {
+    outError.clear();
+    if (assetRegistry.FindAs<TextureAssetDescriptor>(texture) == nullptr) {
+        outError = "texture asset not found: " + texture.value;
+        return false;
+    }
+    bool replaced = false;
+    if (const auto& recipe = material.GetMaterialParameterProjection()) {
+        const std::span<const RuntimeTextureSlot> current = material.GetMaterialProgramResourceBlock();
+        std::vector<RuntimeTextureSlot> resources(current.begin(), current.end());
+        if (RENDER3D::MATERIAL::ReplaceMaterialProgramResource(recipe->program, resourceId, texture, assetRegistry,
+                                                               "runtime", resources)) {
+            material.SetMaterialProgramResourceBlock(std::move(resources));
+            replaced = true;
+        }
+    }
+    constexpr std::string_view kResourcePrefix = "resource.";
+    for (const MaterialTextureUsage usage :
+         {MaterialTextureUsage::BaseColor, MaterialTextureUsage::Normal, MaterialTextureUsage::MetallicRoughness,
+          MaterialTextureUsage::Occlusion, MaterialTextureUsage::Emissive, MaterialTextureUsage::Specular,
+          MaterialTextureUsage::SpecularColor}) {
+        if (!resourceId.starts_with(kResourcePrefix) ||
+            resourceId.substr(kResourcePrefix.size()) != MaterialTextureUsageName(usage)) {
+            continue;
+        }
+        // UV の取り方は今の槽のまま（取り込んだモデルの写しは既定の UV）。
+        MaterialTextureSlotData data{};
+        data.useTexture = true;
+        data.textureAssetGuid = texture;
+        if (material.HasTextureSlot(usage)) {
+            const RuntimeTextureSlot& currentSlot = material.GetTextureSlot(usage);
+            data.texCoord = currentSlot.texCoord;
+            data.uvScale = currentSlot.uvScale;
+            data.uvOffset = currentSlot.uvOffset;
+            data.uvRotation = currentSlot.uvRotation;
+        }
+        material.SetTextureSlot(usage, BuildSlot(data, usage, assetRegistry, "runtime/" + texture.value));
+        replaced = true;
+    }
+    if (!replaced) {
+        outError = "unknown material resource: " + std::string(resourceId);
+    }
+    return replaced;
 }
 
 } // namespace HIKARI

@@ -68,6 +68,19 @@ public:
     // SetMaterialColorOverride の前の色へ戻す。上書きしていない槽は何もせず Success。
     HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult
     ClearMaterialColorOverride(uint32_t materialIndex) const noexcept;
+    // 材質槽 materialIndex の材質の引数を実行時だけ変える（材質グラフの引数 ID、例 "parameter.toonShadowColor"）。
+    // 値は引数の型の成分だけ読む（Float1 は x、色は xyz）。資産と Scene 文書は変えない。引数を持つのは制作時に材質を
+    // 上書きした槽だけで、取り込んだままの槽は Unsupported（色は SetMaterialColorOverride）。知らない ID・槽は
+    // InvalidRequest。
+    HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult SetMaterialParameter(uint32_t materialIndex,
+                                                                            std::string_view parameterId,
+                                                                            GameProjectFloat4 value) const noexcept;
+    // 材質槽 materialIndex の貼り図を実行時だけ差し替える（材質グラフの資源 ID、例 "resource.baseColor"、貼り図は
+    // 貼り図資産の GUID）。制作時の上書きが無い槽は、初めて呼んだ時に取り込んだ材質の写しを作る。貼り図は一度読むと
+    // 覚えるので、使ったことのある貼り図へ戻す時は読み直さない（切り替えを速くしたい貼り図は先に一度当てておく）。
+    // 資源・貼り図・槽が無ければ InvalidRequest。
+    HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult SetMaterialTexture(
+        uint32_t materialIndex, std::string_view resourceId, std::string_view textureAssetGuid) const noexcept;
     // 名前が完全一致する最初のノードの描画可否。アニメーション・衝突・変換は変えない。
     HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult
     SetNodeVisibility(std::string_view nodeName, bool visible,

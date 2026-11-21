@@ -9,6 +9,9 @@
 #include "HIKARI/Project/WorldView.h"
 #include "Render3D/Core/HIKARI_Material.h"
 #include "Render3D/Material/HIKARI_MaterialRuntimeBuilder.h"
+#include "Render3D/Material/Program/HIKARI_MaterialParameterProjection.h"
+#include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
+#include "RenderContracts/Asset/HIKARI_AssetTypes.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "RenderContracts/Model/Policies/HIKARI_ModelMaterialPolicy.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectComponentAccess.h"
@@ -18,6 +21,7 @@
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include "Scene/Components/Rendering/WorldSprite/HIKARI_WorldSpriteComponent.h"
 #include "Scene/Components/Rendering/WorldText/HIKARI_WorldTextComponent.h"
+#include "Scene/HIKARI_RuntimeWorldServices.h"
 
 namespace HIKARI {
 
@@ -35,6 +39,16 @@ GameProjectLightType ToProjectLightType(RENDER3D::LIGHTING::SceneLightType type)
     case RENDER3D::LIGHTING::SceneLightType::Point: break;
     }
     return GameProjectLightType::Point;
+}
+
+// 制作時の上書きが無い槽に、取り込んだ材質の写しを作る（写さない時の描画と同じ見た目。貼り図はモデルから継承）。
+std::unique_ptr<Material> BuildImportedMaterialCopy(const ModelAsset& asset, uint32_t materialIndex) {
+    auto copy = std::make_unique<Material>();
+    if (!MaterialRuntimeBuilder{}.BuildModelMaterialCopy(
+            asset, materialIndex, RENDER3D::MATERIAL::GetRuntimeMaterialProgramRegistry(), *copy)) {
+        return nullptr;
+    }
+    return copy;
 }
 
 bool Finite(GameProjectFloat3 value) noexcept {
@@ -313,12 +327,10 @@ GameProjectWorldResult ModelView::SetMaterialColorOverride(uint32_t materialInde
         if (materialIndex >= asset->materials.size()) {
             return Code::InvalidRequest;
         }
-        // 制作時の上書きが無い槽は、取り込んだ材質の写しから始める（写さない時の描画と同じ見た目）。
         std::unique_ptr<Material> copy{};
         if (model.GetRuntimeMaterialOverride(materialIndex) == nullptr) {
-            copy = std::make_unique<Material>();
-            if (!MaterialRuntimeBuilder{}.BuildModelMaterialCopy(
-                    *asset, materialIndex, RENDER3D::MATERIAL::GetRuntimeMaterialProgramRegistry(), *copy)) {
+            copy = BuildImportedMaterialCopy(*asset, materialIndex);
+            if (copy == nullptr) {
                 return Code::MutationRejected;
             }
         }
@@ -387,6 +399,67 @@ GameProjectWorldResult ModelView::ClearMaterialColorOverride(uint32_t materialIn
         }
         model.ClearRuntimeMaterialColorOverride(materialIndex);
         return Code::Success;
+    });
+}
+
+GameProjectWorldResult ModelView::SetMaterialParameter(uint32_t materialIndex, std::string_view parameterId,
+                                                       GameProjectFloat4 value) const noexcept {
+    return MutateComponent<ModelComponent>(object_, [&](ModelComponent& model) {
+        if (parameterId.empty() || !std::isfinite(value.x) || !std::isfinite(value.y) || !std::isfinite(value.z) ||
+            !std::isfinite(value.w)) {
+            return Code::InvalidRequest;
+        }
+        const ModelAsset* asset = model.GetModelAsset();
+        if (asset == nullptr) {
+            return Code::Unsupported;
+        }
+        if (materialIndex >= asset->materials.size()) {
+            return Code::InvalidRequest;
+        }
+        // 取り込んだ材質の写しは材質程序の引数を持たないので、写しを作らずに断る。
+        Material* material = model.GetRuntimeMaterialOverride(materialIndex);
+        if (material == nullptr || material->GetMaterialParameterProjection() == nullptr) {
+            return Code::Unsupported;
+        }
+        std::string error{};
+        return RENDER3D::MATERIAL::SetMaterialProgramParameter(*material, parameterId,
+                                                               {value.x, value.y, value.z, value.w}, error)
+                   ? Code::Success
+                   : Code::InvalidRequest;
+    });
+}
+
+GameProjectWorldResult ModelView::SetMaterialTexture(uint32_t materialIndex, std::string_view resourceId,
+                                                     std::string_view textureAssetGuid) const noexcept {
+    return MutateComponent<ModelComponent>(object_, [&](ModelComponent& model) {
+        if (resourceId.empty() || textureAssetGuid.empty()) {
+            return Code::InvalidRequest;
+        }
+        const ModelAsset* asset = model.GetModelAsset();
+        const World* world = World::ResolveRuntimeWorld(object_.world.value);
+        const RuntimeAssetContextService* assets =
+            world != nullptr ? world->Services().Find<RuntimeAssetContextService>() : nullptr;
+        if (asset == nullptr || assets == nullptr || assets->assetRegistry == nullptr) {
+            return Code::Unsupported;
+        }
+        const AssetGuid texture{std::string(textureAssetGuid)};
+        if (materialIndex >= asset->materials.size() ||
+            assets->assetRegistry->FindAs<TextureAssetDescriptor>(texture) == nullptr) {
+            return Code::InvalidRequest;
+        }
+        if (model.GetRuntimeMaterialOverride(materialIndex) == nullptr) {
+            std::unique_ptr<Material> copy = BuildImportedMaterialCopy(*asset, materialIndex);
+            if (copy == nullptr) {
+                return Code::MutationRejected;
+            }
+            model.SetRuntimeMaterialOverride(materialIndex, std::move(copy));
+        }
+        Material* material = model.GetRuntimeMaterialOverride(materialIndex);
+        std::string error{};
+        return material != nullptr && MaterialRuntimeBuilder{}.SetMaterialTexture(*material, resourceId, texture,
+                                                                                  *assets->assetRegistry, error)
+                   ? Code::Success
+                   : Code::InvalidRequest;
     });
 }
 

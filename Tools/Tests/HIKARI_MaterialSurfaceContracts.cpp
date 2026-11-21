@@ -779,6 +779,16 @@ void CheckCharacterToonCompilation() {
     Near(block[36].y, 1.47f);
     Near(block[36].z, 0.02f);
 
+    // 実行時の引数の変更：ID で引いて塊を作り直し、他の引数は材質の値のまま、版が進む。知らない ID は断る。
+    Material runtime;
+    runtime.SetMaterialParameterProjection(BuildMaterialParameterProjectionRecipe(parsed.program));
+    const uint64_t revision = runtime.GetRevision();
+    assert(SetMaterialProgramParameter(runtime, "parameter.toonThreshold", {0.12f, 0, 0, 0}, error));
+    Near(runtime.GetMaterialProgramParameterBlock()[30].w, 0.12f);
+    Near(runtime.GetMaterialProgramParameterBlock()[33].z, 0.3f);
+    assert(runtime.GetRevision() != revision);
+    assert(!SetMaterialProgramParameter(runtime, "parameter.unknown", {1, 0, 0, 0}, error) && !error.empty());
+
     // 卡通の節点が無い材質は能力を持たない。
     const auto plain = CompileMaterialAsset(MakeStandardPbrMaterialAssetData());
     assert(plain.success && (plain.program.capabilities & toonBit) == 0u);

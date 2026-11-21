@@ -68,16 +68,15 @@ std::vector<MATH::Vec4> BuildDefaultResponseParameters() {
 
 std::shared_ptr<const MaterialParameterProjectionRecipe> BuildMaterialParameterProjectionRecipe(
     const MaterialProgramIR& program) {
+    if (program.parameters.empty()) {
+        return {};
+    }
     auto recipe = std::make_shared<MaterialParameterProjectionRecipe>();
     for (uint32_t index = 0u; index < program.parameters.size(); ++index) {
         const MaterialProgramParameterBinding& parameter = program.parameters[index];
-        if (parameter.externalBindingId.empty()) {
-            continue;
+        if (!parameter.externalBindingId.empty()) {
+            recipe->bindings.push_back({index, parameter.externalBindingId, parameter.type});
         }
-        recipe->bindings.push_back({index, parameter.externalBindingId, parameter.type});
-    }
-    if (recipe->bindings.empty()) {
-        return {};
     }
     recipe->program = program;
     return recipe;
@@ -114,6 +113,70 @@ bool BuildMaterialProgramParameterBlock(const MaterialProgramIR& program,
     return true;
 }
 
+namespace {
+
+// 項目コードの実行時の上書きを、材質程序の引数の型の値にする。束縛表を先に引くので外部値より優先する。
+std::vector<MaterialProgramParameterValueOverride> CollectRuntimeOverrides(const HIKARI::Material& material,
+                                                                           const MaterialProgramIR& program) {
+    std::vector<MaterialProgramParameterValueOverride> overrides{};
+    for (const HIKARI::Material::ProgramParameterOverride& entry : material.GetMaterialProgramParameterOverrides()) {
+        if (entry.bindingIndex >= program.parameters.size()) {
+            continue;
+        }
+        MaterialValueData value{};
+        value.type = program.parameters[entry.bindingIndex].type;
+        value.numeric = entry.value;
+        value.boolean = entry.value.x != 0.0f;
+        overrides.push_back({entry.bindingIndex, value});
+    }
+    return overrides;
+}
+
+// 引数の塊と殻の設定を上書き込みで作る。
+bool BuildOverriddenParameters(const MaterialProgramIR& program,
+                               std::span<const MaterialProgramParameterValueOverride> overrides,
+                               std::vector<MATH::Vec4>& outParameters, MaterialShellSettings& outShell,
+                               std::string& outError) {
+    if (!BuildMaterialProgramParameterBlock(program, overrides, outParameters, outError)) {
+        return false;
+    }
+    return ResolveMaterialProgramShellSettings(program, outShell, outError, [&](uint32_t binding) {
+        return FindMaterialParameterOverride(overrides, binding);
+    });
+}
+
+} // namespace
+
+bool SetMaterialProgramParameter(HIKARI::Material& material, std::string_view parameterId, const MATH::Vec4& value,
+                                 std::string& outError) {
+    outError.clear();
+    const auto& recipe = material.GetMaterialParameterProjection();
+    if (recipe == nullptr) {
+        outError = "material has no program parameters";
+        return false;
+    }
+    const std::vector<MaterialProgramParameterBinding>& parameters = recipe->program.parameters;
+    const auto found =
+        std::find_if(parameters.begin(), parameters.end(),
+                     [&](const MaterialProgramParameterBinding& p) { return p.parameterId == parameterId; });
+    if (found == parameters.end()) {
+        outError = "unknown material parameter: " + std::string(parameterId);
+        return false;
+    }
+    material.SetMaterialProgramParameterOverride(static_cast<uint32_t>(found - parameters.begin()), value);
+    const std::vector<MaterialProgramParameterValueOverride> overrides =
+        CollectRuntimeOverrides(material, recipe->program);
+    std::vector<MATH::Vec4> block{};
+    MaterialShellSettings shell{};
+    if (!BuildOverriddenParameters(recipe->program, overrides, block, shell, outError)) {
+        return false;
+    }
+    material.SetShellSettings(shell);
+    // 塊を置くと投影済みの印が外れ、外部値の束縛がある材質は次の投影でこの上に重ね直す。
+    material.SetMaterialProgramParameterBlock(std::move(block));
+    return true;
+}
+
 bool ApplyMaterialExternalValues(HIKARI::Material& material, const MaterialExternalValueSnapshot& snapshot,
                                  std::string& outError) {
     outError.clear();
@@ -125,8 +188,8 @@ bool ApplyMaterialExternalValues(HIKARI::Material& material, const MaterialExter
         return false;
     }
 
-    std::vector<MaterialProgramParameterValueOverride> overrides{};
-    overrides.reserve(recipe->bindings.size());
+    std::vector<MaterialProgramParameterValueOverride> overrides = CollectRuntimeOverrides(material, recipe->program);
+    overrides.reserve(overrides.size() + recipe->bindings.size());
     for (const MaterialParameterProjectionBinding& binding : recipe->bindings) {
         const auto value = snapshot.values.find(binding.externalBindingId);
         if (value == snapshot.values.end() || value->second.type != binding.type) {
@@ -136,13 +199,8 @@ bool ApplyMaterialExternalValues(HIKARI::Material& material, const MaterialExter
     }
 
     std::vector<MATH::Vec4> parameters{};
-    if (!BuildMaterialProgramParameterBlock(recipe->program, overrides, parameters, outError)) {
-        return false;
-    }
-    MaterialShellSettings shell;
-    if (!ResolveMaterialProgramShellSettings(recipe->program, shell, outError, [&](uint32_t binding) {
-            return FindMaterialParameterOverride(overrides, binding);
-        })) {
+    MaterialShellSettings shell{};
+    if (!BuildOverriddenParameters(recipe->program, overrides, parameters, shell, outError)) {
         return false;
     }
     material.SetShellSettings(shell);

@@ -4,6 +4,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -26,8 +27,11 @@ struct MaterialParameterProjectionBinding {
     MaterialValueType type = MaterialValueType::Float1;
 };
 
-// Immutable, renderer-domain recipe. It intentionally contains no
-// Runtime/Binding type; composition adapters supply typed overrides.
+// Immutable, renderer-domain recipe: the material instance's own program
+// (with its authored defaults) and its external-value bindings. Every
+// program material with parameters keeps one so runtime parameter changes
+// can rebuild its block. It intentionally contains no Runtime/Binding type;
+// composition adapters supply typed overrides.
 struct MaterialParameterProjectionRecipe {
     MaterialProgramIR program{};
     std::vector<MaterialParameterProjectionBinding> bindings{};
@@ -71,6 +75,12 @@ bool BuildMaterialProgramParameterBlock(const MaterialProgramIR& program,
                                         std::vector<MATH::Vec4>& outParameters, std::string& outError);
 
 bool ApplyMaterialExternalValues(HIKARI::Material& material, const MaterialExternalValueSnapshot& snapshot,
+                                 std::string& outError);
+
+// 項目コードの実行時の変更：材質グラフの引数 ID（"parameter.xxx"）の値を変え、引数の塊を作り直す（版が進む）。
+// 値は引数の型の成分だけ使う（Bool は x != 0）。外部値の束縛がある材質は、次の投影でその上に重ねる。
+// 材質程序の引数を持たない材質・知らない ID は false と理由。
+bool SetMaterialProgramParameter(HIKARI::Material& material, std::string_view parameterId, const MATH::Vec4& value,
                                  std::string& outError);
 
 } // namespace HIKARI::RENDER3D::MATERIAL

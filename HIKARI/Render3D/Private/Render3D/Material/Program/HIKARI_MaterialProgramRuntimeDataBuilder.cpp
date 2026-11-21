@@ -269,6 +269,32 @@ bool RequiresMaterialProgramBlock(const MaterialProgramIR& program) {
            (program.capabilities & kHairShadowCapability) != 0u || !program.featureRequests.empty() ||
            MaterialProgramHasRuntimeExpression(program);
 }
+
+// 資源 index の資源が置かれる枠を順に渡す（応答ノードの枠、式が読む資源は式の枠も）。
+template <class Visit>
+void ForEachMaterialProgramResourceSlot(const MaterialProgramIR& program, Visit&& visit) {
+    MaterialExpressionRuntimeProgram expression{};
+    std::string expressionError{};
+    (void)BuildMaterialExpressionRuntimeProgram(program, expression, expressionError);
+    uint32_t rampIndex = 0u;
+    for (uint32_t index = 0u; index < program.resources.size(); ++index) {
+        const MaterialProgramResourceBinding& resource = program.resources[index];
+        const std::optional<uint32_t> slot = ResolveResourceSlot(resource, rampIndex);
+        if (resource.semantic == MaterialResourceSemantic::Ramp) {
+            ++rampIndex;
+        }
+        if (slot.has_value()) {
+            visit(index, *slot);
+        }
+    }
+    for (const uint32_t bindingIndex : expression.resourceBindingIndices) {
+        const uint32_t slot = kGpuMaterialExpressionResourceBase + bindingIndex;
+        if (bindingIndex < program.resources.size() && slot < kGpuMaterialProgramResourceSlotCount) {
+            visit(bindingIndex, slot);
+        }
+    }
+}
+
 } // namespace
 
 MaterialProgramRuntimeData BuildMaterialProgramRuntimeData(const MaterialProgramIR& program,
@@ -289,31 +315,37 @@ MaterialProgramRuntimeData BuildMaterialProgramRuntimeData(const MaterialProgram
         return data;
     }
     data.parameterProjection = BuildMaterialParameterProjectionRecipe(program);
-    MaterialExpressionRuntimeProgram expression{};
-    std::string expressionError{};
-    (void)BuildMaterialExpressionRuntimeProgram(program, expression, expressionError);
     data.resources.resize(kGpuMaterialProgramResourceSlotCount);
-    uint32_t rampIndex = 0u;
-    for (const MaterialProgramResourceBinding& resource : program.resources) {
-        const std::optional<uint32_t> slot = ResolveResourceSlot(resource, rampIndex);
-        if (resource.semantic == MaterialResourceSemantic::Ramp) {
-            ++rampIndex;
-        }
-        if (!slot.has_value()) {
-            continue;
-        }
-        data.resources[*slot] = BuildResourceSlot(resource, assetRegistry, debugName);
-    }
-    for (const uint32_t bindingIndex : expression.resourceBindingIndices) {
-        if (bindingIndex >= program.resources.size()) {
-            continue;
-        }
-        const uint32_t slot = kGpuMaterialExpressionResourceBase + bindingIndex;
-        if (slot < data.resources.size()) {
-            data.resources[slot] = BuildResourceSlot(program.resources[bindingIndex], assetRegistry, debugName);
-        }
-    }
+    ForEachMaterialProgramResourceSlot(program, [&](uint32_t index, uint32_t slot) {
+        data.resources[slot] = BuildResourceSlot(program.resources[index], assetRegistry, debugName);
+    });
     return data;
+}
+
+bool ReplaceMaterialProgramResource(const MaterialProgramIR& program, std::string_view resourceId,
+                                    const AssetGuid& texture, const AssetRegistry& assetRegistry,
+                                    std::string_view debugName, std::vector<RuntimeTextureSlot>& inOutResources) {
+    const auto found =
+        std::find_if(program.resources.begin(), program.resources.end(),
+                     [&](const MaterialProgramResourceBinding& resource) { return resource.resourceId == resourceId; });
+    if (found == program.resources.end() || IsRampResource(*found)) {
+        return false;
+    }
+    const uint32_t target = static_cast<uint32_t>(found - program.resources.begin());
+    MaterialProgramResourceBinding replaced = *found;
+    replaced.assetGuid = texture;
+    // 貼り図ごとに名前を分け、差し替えて戻す時に読み直さない。
+    const RuntimeTextureSlot slot =
+        BuildResourceSlot(replaced, assetRegistry, std::string(debugName) + "/" + texture.value);
+    inOutResources.resize((std::max)(inOutResources.size(), size_t{kGpuMaterialProgramResourceSlotCount}));
+    bool placed = false;
+    ForEachMaterialProgramResourceSlot(program, [&](uint32_t index, uint32_t resourceSlot) {
+        if (index == target) {
+            inOutResources[resourceSlot] = slot;
+            placed = true;
+        }
+    });
+    return placed;
 }
 
 void ResetGeneratedMaterialRuntimeResources() {

@@ -67,6 +67,14 @@ public:
     void ApplyMaterialParameterProjection(std::vector<MATH::Vec4> values, uint64_t sourceRevision);
     void ApplyMaterialParameterProjection(std::vector<MATH::Vec4> values, uint64_t sourceInstanceId,
                                           uint64_t sourceRevision);
+    // 項目コードが実行時に変えた材質程序の引数（引数の束縛番号と値。型は材質程序の引数の型）。引数の塊を作り直す時と
+    // 外部値の投影の両方がこの上に重ねる。RENDER3D::MATERIAL::SetMaterialProgramParameter が書く。
+    struct ProgramParameterOverride {
+        uint32_t bindingIndex = 0u;
+        MATH::Vec4 value{};
+    };
+    void SetMaterialProgramParameterOverride(uint32_t bindingIndex, const MATH::Vec4& value);
+    std::span<const ProgramParameterOverride> GetMaterialProgramParameterOverrides() const noexcept;
     void SetMaterialProgramResourceBlock(std::vector<RuntimeTextureSlot> values);
     std::span<const RuntimeTextureSlot> GetMaterialProgramResourceBlock() const;
     void SetMaterialProgramInstanceFlags(uint32_t flags);
@@ -156,6 +164,7 @@ private:
     uint64_t materialParameterProjectionInstanceId_ = 0u;
     uint64_t materialParameterProjectionRevision_ = 0u;
     bool materialParameterProjectionApplied_ = false;
+    std::vector<ProgramParameterOverride> materialProgramParameterOverrides_{};
     std::vector<RuntimeTextureSlot> materialProgramResourceBlock_{};
     uint32_t materialProgramInstanceFlags_ = 0u;
     RuntimeMaterialAlphaMode materialAlphaMode_ = RuntimeMaterialAlphaMode::Opaque;

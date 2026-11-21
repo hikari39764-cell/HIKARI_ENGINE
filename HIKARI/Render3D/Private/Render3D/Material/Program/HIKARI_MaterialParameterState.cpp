@@ -1,5 +1,7 @@
 #include "Render3D/Core/HIKARI_Material.h"
 
+#include "Render3D/Material/Program/HIKARI_MaterialParameterProjection.h"
+
 #include <cstring>
 #include <utility>
 
@@ -44,9 +46,24 @@ bool Material::NeedsMaterialParameterProjection(uint64_t sourceRevision) const n
 }
 
 bool Material::NeedsMaterialParameterProjection(uint64_t sourceInstanceId, uint64_t sourceRevision) const noexcept {
-    return materialParameterProjection_ != nullptr &&
+    // 外部値の束縛が無い材質は投影しない（配方は実行時の引数の上書きのためだけに持つ）。
+    return materialParameterProjection_ != nullptr && !materialParameterProjection_->bindings.empty() &&
            (!materialParameterProjectionApplied_ || materialParameterProjectionInstanceId_ != sourceInstanceId ||
             materialParameterProjectionRevision_ != sourceRevision);
+}
+
+void Material::SetMaterialProgramParameterOverride(uint32_t bindingIndex, const MATH::Vec4& value) {
+    for (ProgramParameterOverride& entry : materialProgramParameterOverrides_) {
+        if (entry.bindingIndex == bindingIndex) {
+            entry.value = value;
+            return;
+        }
+    }
+    materialProgramParameterOverrides_.push_back({bindingIndex, value});
+}
+
+std::span<const Material::ProgramParameterOverride> Material::GetMaterialProgramParameterOverrides() const noexcept {
+    return materialProgramParameterOverrides_;
 }
 
 void Material::ApplyMaterialParameterProjection(std::vector<MATH::Vec4> values, uint64_t sourceRevision) {
