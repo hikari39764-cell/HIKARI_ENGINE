@@ -3,6 +3,8 @@
 #include "Gfx/HIKARI_GfxContext.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <optional>
 
@@ -603,6 +605,23 @@ bool RenderMeshLightingFrame(const GFX::Context& graphics, const RenderViewConte
     opaqueResources.visibilityDepthPyramid = screenResult.visibilityDepthPyramid;
     opaqueResources.rayTracedShadow = screenResult.rayTracedShadow;
     opaqueResources.rayScene = raySceneView;
+    // 診断（環境変数 HIKARI_GPUSCENE_TRACE）：モジュールの面へ渡す加速構造と光線追跡の影がこのフレームに有効か。
+    // 変わったフレームだけ記録する（草などモジュールの面が飛ばす光線の費用がフレームで変わる原因を探す）。
+    if (static const bool trace = std::getenv("HIKARI_GPUSCENE_TRACE") != nullptr; trace) {
+        static int lastState = -1;
+        const RAYTRACING::RuntimeRayTracingStats& rayStats = gRuntimeRayScene.GetStats();
+        const int state = (raySceneView.ptr != 0 ? 1 : 0) | (screenResult.rayTracedShadow.IsSampleable() ? 2 : 0) |
+                          (rayStats.reusedTopLevel ? 4 : 0) | (static_cast<int>(rayStats.status) << 3);
+        if (state != lastState) {
+            lastState = state;
+            std::fprintf(
+                stderr,
+                "[RayScene] frame=%llu surfaceRayScene=%d rayShadow=%d reusedTopLevel=%d status=%d instances=%u\n",
+                static_cast<unsigned long long>(frame.frameIndex), raySceneView.ptr != 0 ? 1 : 0,
+                screenResult.rayTracedShadow.IsSampleable() ? 1 : 0, rayStats.reusedTopLevel ? 1 : 0,
+                static_cast<int>(rayStats.status), rayStats.instances);
+        }
+    }
     opaqueResources.opaqueDepthComplete = screenResult.geometryAuxDepthComplete;
     MESHRENDERER::MeshPassResources postOpaqueResources = opaqueResources;
     // 可視率は不透明面の画素のもの。半透明はカスケード影を読む。
