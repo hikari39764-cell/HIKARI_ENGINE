@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Core/Math/HIKARI_Math3D.h"
@@ -58,6 +59,16 @@ struct MaterialSlotId {
     friend bool operator==(const MaterialSlotId&, const MaterialSlotId&) = default;
 };
 
+// 取り込みの拡張（モジュール）が材質に付けた漫反射の応答。node は材質節点の安定名（例 CharacterToon）、parameters は
+// その節点の引数（ID と値）。空なら標準 PBR のまま。実行時は取り込んだ係数の標準 PBR の図にこの節点を足した材質で描く
+// （貼り図は模型から継承し、両面は材質の doubleSided のまま）。
+struct MaterialResponse {
+    std::string node{};
+    std::vector<std::pair<std::string, MATH::Vec4>> parameters{};
+
+    bool Empty() const noexcept { return node.empty(); }
+};
+
 struct MaterialAsset {
     std::string name;
     MaterialSlotId slotId{};
@@ -81,6 +92,7 @@ struct MaterialAsset {
     std::string shaderProfileId = "PBR";
     std::string defaultMaterialFxProfileId;
     uint32_t featureBits = 0;
+    MaterialResponse response{};
 };
 
 struct MaterialImportSourceSlots {

@@ -207,8 +207,10 @@ uint32_t ReadMaterials(const std::filesystem::path& gltfPath, const nlohmann::js
                     }
                 }
                 for (auto it = extensions.begin(); it != extensions.end(); ++it) {
+                    // 厂商の拡張（VRMC_materials_mtoon など）は原文が残り、モジュールの取り込み処理器が扱う。
+                    const bool vendor = !it.key().starts_with("KHR_") && !it.key().starts_with("EXT_");
                     if (it.key() == "KHR_materials_unlit" || it.key() == "KHR_materials_emissive_strength" ||
-                        it.key() == "KHR_materials_specular") {
+                        it.key() == "KHR_materials_specular" || vendor) {
                         continue;
                     }
                     ++asset.importDiagnostics.unsupportedFeatureCount;

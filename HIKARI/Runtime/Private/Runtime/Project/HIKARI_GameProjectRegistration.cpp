@@ -604,6 +604,29 @@ bool ModelImportExtensionOutput::AddExpression(const GameProjectModelExpression&
     }
 }
 
+bool ModelImportExtensionOutput::SetMaterialResponse(const GameProjectModelMaterialResponse& source) noexcept {
+    try {
+        auto* result = ModelImportExtensionAccess::Result(*this);
+        if (result == nullptr || source.structSize < sizeof(GameProjectModelMaterialResponse) || source.version != 1u ||
+            source.node.empty() || (source.parameterCount > 0u && source.parameters == nullptr)) {
+            return false;
+        }
+        MaterialResponse response{std::string(source.node), {}};
+        for (uint32_t index = 0u; index < source.parameterCount; ++index) {
+            const GameProjectMaterialParameterValue& parameter = source.parameters[index];
+            response.parameters.emplace_back(
+                std::string(parameter.id),
+                MATH::Vec4{parameter.value.x, parameter.value.y, parameter.value.z, parameter.value.w});
+        }
+        std::erase_if(result->materialResponses,
+                      [&](const auto& entry) { return entry.first == source.materialIndex; });
+        result->materialResponses.emplace_back(source.materialIndex, std::move(response));
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 bool ModelImportExtensionOutput::SetSpringBones(const GameProjectSpringBoneSetup& source) noexcept {
     try {
         auto* result = ModelImportExtensionAccess::Result(*this);

@@ -116,6 +116,23 @@ struct GameProjectSpringBoneSetup {
     uint32_t chainCount = 0u;
 };
 
+// 材質の引数の値（ID は材質グラフの引数 ID。例 "parameter.toonThreshold"。スカラーは x に入れる）。
+struct GameProjectMaterialParameterValue {
+    std::string_view id{};
+    GameProjectFloat4 value{};
+};
+
+// 取り込んだ材質に付ける漫反射の応答。node は材質節点の安定名（例 "CharacterToon"）。実行時は取り込んだ係数と
+// 貼り図の標準 PBR にこの節点を足した材質で描く（両面は材質の doubleSided のまま、KHR_materials_unlit は外す）。
+struct GameProjectModelMaterialResponse {
+    uint32_t structSize = sizeof(GameProjectModelMaterialResponse);
+    uint32_t version = 1u;
+    uint32_t materialIndex = 0u;
+    std::string_view node{};
+    const GameProjectMaterialParameterValue* parameters = nullptr;
+    uint32_t parameterCount = 0u;
+};
+
 // 処理器が結果を残す先（取り込みの間だけ有効）。表情と摆動骨は引擎の表情・摆動骨の仕組みにそのまま入る。
 // 節点・網目・形態目標の範囲外を指すものは取り込み器が落として診断に残す（模型の取り込みは続ける）。
 class ModelImportExtensionOutput {
@@ -129,6 +146,8 @@ public:
     HIKARI_GAME_PROJECT_SDK_API bool AddExpression(const GameProjectModelExpression& expression) noexcept;
     // 摆動骨を設定する（模型に 1 組。後に呼んだものが置き換える）。形が違えば false。
     HIKARI_GAME_PROJECT_SDK_API bool SetSpringBones(const GameProjectSpringBoneSetup& setup) noexcept;
+    // 材質に漫反射の応答を付ける（同じ材質は後に呼んだものが置き換える）。節点や引数の確かめは取り込み器がする。
+    HIKARI_GAME_PROJECT_SDK_API bool SetMaterialResponse(const GameProjectModelMaterialResponse& response) noexcept;
 
 private:
     friend struct ModelImportExtensionAccess;

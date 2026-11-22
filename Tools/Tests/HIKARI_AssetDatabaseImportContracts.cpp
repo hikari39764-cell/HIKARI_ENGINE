@@ -24,6 +24,7 @@
 #include "Assets/HIKARI_AssetRegistryBuilder.h"
 #include "Scene/Assets/HIKARI_AssetUsageAnalyzer.h"
 #include "Assets/Material/Authoring/HIKARI_MaterialTemplateFactory.h"
+#include "Assets/Material/Compiler/HIKARI_MaterialCompiler.h"
 #include "Assets/Material/HIKARI_MaterialBuiltInAssets.h"
 #include "Core/Content/HIKARI_EngineContentContext.h"
 #include "Editor/Export/Cooking/HIKARI_AssetCooker.h"
@@ -48,6 +49,8 @@
 #include <DirectXTex.h>
 #include "Internal/HIKARI_ContractAssert.h"
 #include "Assets/Material/Serialization/HIKARI_MaterialSourceJson.h"
+#include "Assets/Models/MaterialBindings/HIKARI_ModelMaterialBindingResolver.h"
+#include "RenderContracts/Model/Policies/HIKARI_ModelMaterialPolicy.h"
 #include "Runtime/Assets/HIKARI_BuiltInAssetProviders.h"
 
 namespace {
@@ -609,6 +612,13 @@ void CheckGltfImportExtensions(HIKARI::AssetDatabase& database, const fs::path& 
              springs.springs = {{"Hair", {{0, 0.02f, 1.0f, 0.5f, {0.0f, -2.0f, 0.0f}, 2.0f}, {0, 0.02f}}, {0u, 4u}, -1},
                                 {"Short", {{0, 0.02f}}, {}, -1}};
              outResult.springBones = std::move(springs);
+             // 材質 0 に角色卡通（持たない引数 1 つは落ちる）。無い材質 4 と応答でない節点の応答は丸ごと落ちる。
+             outResult.materialResponses = {{0u,
+                                             {"CharacterToon",
+                                              {{"parameter.toonThreshold", {0.2f, 0.0f, 0.0f, 0.0f}},
+                                               {"parameter.notOwned", {1.0f, 0.0f, 0.0f, 0.0f}}}}},
+                                            {4u, {"CharacterToon", {}}},
+                                            {0u, {"TextureSample", {}}}};
              return true;
          }},
         error));
@@ -641,6 +651,19 @@ void CheckGltfImportExtensions(HIKARI::AssetDatabase& database, const fs::path& 
            springs.springs[0].name == "Hair" && springs.springs[0].joints.size() == 2u &&
            springs.springs[0].colliderGroups == std::vector<uint32_t>{0u} &&
            springs.springs[0].joints[0].gravityDir.y == -1.0f && springs.springs[0].joints[0].dragForce == 1.0f);
+    // 後の応答でない節点は落ち、先の角色卡通が残る。KHR_materials_unlit の印は外れ、標準 PBR に節点を足した図が編訳できる。
+    const HIKARI::MaterialResponse& response = model.materials[0].response;
+    assert(response.node == "CharacterToon" && response.parameters.size() == 1u &&
+           response.parameters[0].first == "parameter.toonThreshold" && response.parameters[0].second.x == 0.2f);
+    assert((model.materials[0].featureBits & HIKARI::MATERIAL_FEATURES::Unlit) == 0u);
+    // 貼り図のある材質でも図は貼り図の標本を持たず（資産が要るので）編訳できる。貼り図は実行時に模型から継承する。
+    model.materials[0].baseColorTexture.textureIndex = 0;
+    const auto responseMaterial = MODELS::BuildImportedResponseMaterial(model.materials[0]);
+    assert(responseMaterial.has_value());
+    const HIKARI::MaterialCompileResult responseCompile = HIKARI::CompileMaterialAsset(*responseMaterial);
+    assert(responseCompile.success &&
+           (responseCompile.program.capabilities &
+            HIKARI::MaterialCapabilityBit(HIKARI::MaterialProgramCapability::CharacterToon)) != 0u);
 
     MODELS::UnregisterModelImportExtensionHandlers("Contract.Module");
     assert(database.ScanAssets(true));
@@ -650,7 +673,7 @@ void CheckGltfImportExtensions(HIKARI::AssetDatabase& database, const fs::path& 
     assert(HIKARI::ReadHmodelFile(database.GetImportedDirectory(guid) / "model.hmodel", model, error));
     assert(model.importExtensions.size() == 1u && model.importExtensions[0].handler.empty() &&
            model.importExtensions[0].moduleData.empty() && !model.importExtensions[0].json.empty() &&
-           model.expressions.empty() && model.springBones.Empty());
+           model.expressions.empty() && model.springBones.Empty() && model.materials[0].response.Empty());
 }
 
 void CheckImportedSpecular(HIKARI::AssetDatabase& database, const fs::path& root) {

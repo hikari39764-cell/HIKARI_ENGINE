@@ -22,6 +22,8 @@ struct ModelImportExtensionResult {
     std::string moduleData{};
     std::vector<ModelExpression> expressions{};
     std::optional<SpringBoneSetup> springBones{};
+    // 材質の番号と漫反射の応答。
+    std::vector<std::pair<uint32_t, MaterialResponse>> materialResponses{};
 };
 
 // 模型の取り込みで glTF の拡張（KHR_ / EXT_ 以外）を処理する者。登録表は工程に 1 つで、モジュールを読んだ側

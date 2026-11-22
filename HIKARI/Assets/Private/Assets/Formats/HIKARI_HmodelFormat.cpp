@@ -16,7 +16,7 @@ constexpr uint32_t kHmodelMagic = 0x4C444D48u; // 'HMDL'
 // 9: 表情（VRM の expression：名前、二値、上書きの仕方、形態目標の組）。
 // 10: 摆動骨（VRM の springBone：碰撞体、碰撞体の組、関節の鎖）。
 // 11: 取り込んだ glTF の拡張の原文と、処理したモジュールの資料。
-constexpr uint32_t kHmodelVersion = 11;
+constexpr uint32_t kHmodelVersion = 12;
 constexpr uint32_t kMaxStringBytes = 16u * 1024u * 1024u;
 constexpr uint32_t kMaxVectorCount = 16u * 1024u * 1024u;
 
@@ -83,6 +83,35 @@ bool ReadTextureSlot(std::ifstream& ifs, TextureSlot& slot) {
            ReadTrivial(ifs, slot.scale) && ReadTrivial(ifs, slot.strength);
 }
 
+bool WriteMaterialResponse(std::ofstream& ofs, const MaterialResponse& response) {
+    if (response.parameters.size() > kMaxVectorCount ||
+        !WriteLengthPrefixedString32<kMaxStringBytes>(ofs, response.node) ||
+        !WriteTrivial(ofs, static_cast<uint32_t>(response.parameters.size()))) {
+        return false;
+    }
+    for (const auto& [id, value] : response.parameters) {
+        if (!WriteLengthPrefixedString32<kMaxStringBytes>(ofs, id) || !WriteTrivial(ofs, value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ReadMaterialResponse(std::ifstream& ifs, MaterialResponse& response) {
+    uint32_t count = 0u;
+    if (!ReadLengthPrefixedString32<kMaxStringBytes>(ifs, response.node) || !ReadTrivial(ifs, count) ||
+        count > kMaxVectorCount) {
+        return false;
+    }
+    response.parameters.resize(count);
+    for (auto& [id, value] : response.parameters) {
+        if (!ReadLengthPrefixedString32<kMaxStringBytes>(ifs, id) || !ReadTrivial(ifs, value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool WriteMaterial(std::ofstream& ofs, const MaterialAsset& material) {
     return WriteLengthPrefixedString32<kMaxStringBytes>(ofs, material.name) &&
            WriteTrivial(ofs, material.slotId.value) && WriteTrivial(ofs, material.baseColorFactor) &&
@@ -97,7 +126,7 @@ bool WriteMaterial(std::ofstream& ofs, const MaterialAsset& material) {
            WriteBoolean8(ofs, material.doubleSided) &&
            WriteLengthPrefixedString32<kMaxStringBytes>(ofs, material.shaderProfileId) &&
            WriteLengthPrefixedString32<kMaxStringBytes>(ofs, material.defaultMaterialFxProfileId) &&
-           WriteTrivial(ofs, material.featureBits);
+           WriteTrivial(ofs, material.featureBits) && WriteMaterialResponse(ofs, material.response);
 }
 
 bool ReadMaterial(std::ifstream& ifs, MaterialAsset& material) {
@@ -113,7 +142,7 @@ bool ReadMaterial(std::ifstream& ifs, MaterialAsset& material) {
            ReadBoolean8(ifs, material.doubleSided) &&
            ReadLengthPrefixedString32<kMaxStringBytes>(ifs, material.shaderProfileId) &&
            ReadLengthPrefixedString32<kMaxStringBytes>(ifs, material.defaultMaterialFxProfileId) &&
-           ReadTrivial(ifs, material.featureBits);
+           ReadTrivial(ifs, material.featureBits) && ReadMaterialResponse(ifs, material.response);
 }
 
 bool WriteMorphTargets(std::ofstream& ofs, const std::vector<MorphTargetDeltas>& targets) {

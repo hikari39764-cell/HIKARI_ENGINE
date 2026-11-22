@@ -21,7 +21,9 @@
 #include "Assets/Importers/Policy/HIKARI_ModelImportPolicy.h"
 #include "Assets/Lighting/HIKARI_LightmapUvGeneration.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
+#include "RenderContracts/Model/Policies/HIKARI_ModelMaterialPolicy.h"
 #include "Assets/Models/Loading/HIKARI_ModelSourceLoader.h"
+#include "Assets/Models/MaterialBindings/HIKARI_ModelMaterialBindingResolver.h"
 #include "Assets/Models/Processing/HIKARI_ModelGeometryPostprocess.h"
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
@@ -204,6 +206,42 @@ void SetExtensionSpringBones(ModelAsset& model, std::string_view extensionName, 
     model.springBones = std::move(setup);
 }
 
+// 処理器が材質に付けた漫反射の応答を入れる。材質の番号・節点・引数の ID を確かめ、通らない応答は丸ごと、
+// 節点の持たない引数は 1 つずつ落とす。応答の付いた材質は光を受けて描くので、KHR_materials_unlit（応答を知らない
+// 閲覧器のための代わり）の印は外す。
+void SetExtensionMaterialResponses(ModelAsset& model, std::string_view extensionName,
+                                   std::vector<std::pair<uint32_t, MaterialResponse>> responses) {
+    if (responses.empty()) {
+        return;
+    }
+    uint32_t applied = 0u;
+    uint32_t dropped = 0u;
+    for (auto& [materialIndex, response] : responses) {
+        std::string error{};
+        if (materialIndex >= model.materials.size()) {
+            error = "material " + std::to_string(materialIndex) + " does not exist";
+        } else {
+            dropped += ASSETS::MODELS::NormalizeImportedMaterialResponse(response, error);
+        }
+        if (!error.empty()) {
+            ++dropped;
+            model.importDiagnostics.messages.push_back("[ImportExtension] " + std::string(extensionName) +
+                                                       " material response dropped: " + error);
+            continue;
+        }
+        MaterialAsset& material = model.materials[materialIndex];
+        material.response = std::move(response);
+        material.featureBits &= ~MATERIAL_FEATURES::Unlit;
+        ++applied;
+    }
+    model.importDiagnostics.messages.push_back("[ImportExtension] " + std::string(extensionName) +
+                                               " materialResponses=" + std::to_string(applied) +
+                                               " dropped=" + std::to_string(dropped));
+    if (dropped > 0u) {
+        ++model.importDiagnostics.unsupportedFeatureCount;
+    }
+}
+
 // 拡張を処理器へ渡す。処理器の無い拡張は原文のまま残す。処理器の失敗は診断に残し、模型の取り込みは続ける。
 void ApplyModelImportExtensions(ModelAsset& model) {
     for (ModelImportExtension& extension : model.importExtensions) {
@@ -236,6 +274,7 @@ void ApplyModelImportExtensions(ModelAsset& model) {
             if (result.springBones) {
                 SetExtensionSpringBones(model, extension.name, *result.springBones);
             }
+            SetExtensionMaterialResponses(model, extension.name, std::move(result.materialResponses));
         } else {
             ++model.importDiagnostics.unsupportedFeatureCount;
             model.importDiagnostics.messages.push_back("[ImportExtension] " + extension.name + " handler " +

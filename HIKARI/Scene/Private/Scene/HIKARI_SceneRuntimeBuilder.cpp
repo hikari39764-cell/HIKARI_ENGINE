@@ -15,6 +15,7 @@
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "RenderContracts/Model/HIKARI_ModelAssetLookup.h"
 #include "RenderContracts/Model/HIKARI_ModelMaterialSlot.h"
+#include "Assets/Material/Compiler/HIKARI_MaterialCompiler.h"
 #include "Assets/Models/MaterialBindings/HIKARI_ModelMaterialBindingResolver.h"
 #include "Assets/Sprite/HIKARI_SpriteAssetStore.h"
 #include "Assets/Sprite/HIKARI_SpriteMaterialStore.h"
@@ -251,8 +252,41 @@ public:
         return material;
     }
 
+    // 取り込み材質に応答（例 CharacterToon）が付いている時の材質：標準 PBR に応答の節点を足した図を編訳して作る。
+    // 貼り図は模型から継承する。図を作れない・編訳できない時は nullptr（取り込み材質のまま描く）。
+    std::unique_ptr<Material> MakeImportedResponse(const ModelAsset& model, uint32_t materialIndex) {
+        const auto key = std::make_pair(&model, materialIndex);
+        const auto found = responses_.find(key);
+        if (found != responses_.end()) {
+            return found->second != nullptr ? std::make_unique<Material>(*found->second) : nullptr;
+        }
+        std::unique_ptr<Material> material{};
+        const MaterialAsset& source = model.materials[materialIndex];
+        if (const std::optional<MaterialAssetData> data = ASSETS::MODELS::BuildImportedResponseMaterial(source)) {
+            const MaterialCompileResult compiled = CompileMaterialAsset(*data);
+            static const AssetRegistry kNoAssets{};
+            auto built = std::make_unique<Material>();
+            if (compiled.success && MaterialRuntimeBuilder{}.BuildRuntimeMaterial(
+                                        *data, compiled, kNoAssets,
+                                        RENDER3D::MATERIAL::GetRuntimeMaterialProgramRegistry(), *built, source.name)) {
+                built->SetInheritModelTextures(true);
+                material = std::move(built);
+            } else {
+                const std::string reason =
+                    compiled.diagnostics.empty()
+                        ? std::string{}
+                        : " " + compiled.diagnostics.front().code + ": " + compiled.diagnostics.front().message;
+                HIKARI_LOG_WARN("[MaterialRuntime][ImportedResponse] " + source.name + " (" + source.response.node +
+                                ") could not be compiled; drawing the imported material." + reason);
+            }
+        }
+        responses_.emplace(key, material != nullptr ? std::make_unique<Material>(*material) : nullptr);
+        return material;
+    }
+
 private:
     std::map<std::pair<const MaterialAssetDescriptor*, bool>, std::unique_ptr<Material>> built_{};
+    std::map<std::pair<const ModelAsset*, uint32_t>, std::unique_ptr<Material>> responses_{};
 };
 
 void BuildModelMaterialOverrides(ModelComponent& modelComponent, const AssetRegistry& assetRegistry,
@@ -301,6 +335,20 @@ void BuildModelMaterialOverrides(ModelComponent& modelComponent, const AssetRegi
     for (const auto& binding : defaults.bindings) {
         if (binding.materialDescriptor != nullptr) {
             (void)applyMaterial(binding.materialIndex, *binding.materialDescriptor, true);
+        }
+    }
+
+    // imported material with a response from an import extension (when no Material Set binding covers the slot)
+    for (uint32_t materialIndex = 0u; materialIndex < modelAsset->materials.size(); ++materialIndex) {
+        if (modelAsset->materials[materialIndex].response.Empty() ||
+            std::any_of(defaults.bindings.begin(), defaults.bindings.end(),
+                        [materialIndex](const ASSETS::MODELS::ResolvedDefaultModelMaterialBinding& binding) {
+                            return binding.materialIndex == materialIndex && binding.materialDescriptor != nullptr;
+                        })) {
+            continue;
+        }
+        if (auto material = materials.MakeImportedResponse(*modelAsset, materialIndex)) {
+            modelComponent.SetRuntimeMaterialOverride(materialIndex, std::move(material));
         }
     }
 
