@@ -33,6 +33,8 @@ SamplerState gPointClamp : register(s2);
 
 // これより遠い画素は影の光線を 1 本だけ飛ばす（m）。
 static const float HIKARI_SHADOW_SINGLE_RAY_METERS = 45.0f;
+// 影の光線の始点を法線方向へずらす量（画面の画素の幅の何倍か）。
+static const float HIKARI_SHADOW_ORIGIN_OFFSET_PIXELS = 1.5f;
 
 // GeometryAux の面の記述にある着色の法線（法線地図・デカール込み）。不透明面の画素は必ず書かれている。
 // 深度の差分の法線は細い物や輪郭で奥の面を拾って向きを誤り、影の中に光が漏れたので使わない。
@@ -73,9 +75,16 @@ void CSMain(uint3 id : SV_DispatchThreadID)
         gVisibility[pixel] = cosine <= 0.0f ? 0.0f : 1.0f;
         return;
     }
-    // 光をかすめる面ほど自分の面に当たりやすいので、始点を法線方向へ多めにずらす。
+    // 始点を法線方向へずらす。深度から戻した位置と簇の LOD の誤差は画面の 1 画素ほどなので、ずらす量は 1 画素が世界で
+    // 占める幅に比例させる（下限 gRayParams.w）。近くは数ミリで済み、髪の重なりや裾が腿に落とす影のような接した影が
+    // 消えない（一律 2 cm だった頃は数センチ以内の遮りを飛び越えていた）。光をかすめる面ほど自分に当たりやすいので多めにする。
     const float distanceToCamera = length(position - gCameraPosition.xyz);
-    const float offset = gRayParams.w * (1.0f + distanceToCamera * 0.02f) * (2.0f - cosine);
+    float3 neighbor;
+    const float pixelWidth =
+        HikariReconstructWorldPosition(uv + float2(gScreenParams.z, 0.0f), depth, gInvViewProj, neighbor)
+        ? length(neighbor - position)
+        : 0.0f;
+    const float offset = max(gRayParams.w, pixelWidth * HIKARI_SHADOW_ORIGIN_OFFSET_PIXELS) * (2.0f - cosine);
     const float sinHalfAngle = sin(gSunCone.w);
     // 遠くの画素は 1 本で足りる。半影は画面で数画素しかなく、CSFilter の 7x7 の均しと時間の積分で埋まる。
     // 森を見渡す画面では大半が遠くの画素で、光線の数がそのまま費用になる。
