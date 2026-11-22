@@ -8,6 +8,7 @@
 
 #include "Gfx/HIKARI_PixProfiler.h"
 #include "Gfx/HIKARI_GpuFrameProfiler.h"
+#include "Gfx/HIKARI_GpuPipelineStatsProfiler.h"
 #include "Render3D/Core/MeshRenderer/Internal/HIKARI_MeshRendererInternal.h"
 #include "Render3D/Extensions/HIKARI_RenderSurfaceRuntime.h"
 #include "Render3D/GpuDriven/HIKARI_GpuDepthVisibilityLayer.h"
@@ -399,6 +400,9 @@ bool RenderSurfaceExtensionsForward(const GFX::Context& graphics, const MeshPass
         return true;
     }
     GFX::GPU_PROFILE::ScopedGpuTimer timer(graphics.cmdList, GFX::GPU_PROFILE::Pass::ModuleSurfaces);
+    // 管線統計（gfxDebug.enableGpuPipelineStats）：モジュールの面の前向きの着色回数も通道ごとに見えるようにする。
+    GFX::GPU_PIPELINE_STATS::ScopedPipelineStats pipelineStats(graphics.cmdList,
+                                                               GFX::GPU_PROFILE::Pass::ModuleSurfaces);
     return RecordSurfaceExtensions(graphics, RenderSurfacePass::Forward, passResources, MeshDrawPassKind::Forward,
                                    false);
 }
