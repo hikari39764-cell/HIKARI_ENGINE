@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <exception>
+#include <execution>
+#include <numeric>
 #include <DetourCommon.h>
 #include <DetourNavMeshBuilder.h>
 #include <Recast.h>
@@ -208,25 +211,6 @@ bool BuildTileData(rcContext& context, const NavigationGeometry& geometry, const
     return true;
 }
 
-bool BuildAndInstallTile(rcContext& context, const NavigationGeometry& geometry, const std::vector<int>& triangles,
-                         int tileX, int tileZ, dtNavMesh& navMesh, bool& outTileBuilt, std::string& outDiagnostic) {
-    TileDataPtr navData;
-    int navDataSize = 0;
-    if (!BuildTileData(context, geometry, triangles, tileX, tileZ, navData, navDataSize, outTileBuilt, outDiagnostic)) {
-        return false;
-    }
-    if (!outTileBuilt) {
-        return true;
-    }
-    const dtStatus status = navMesh.addTile(navData.get(), navDataSize, DT_TILE_FREE_DATA, 0, nullptr);
-    if (dtStatusFailed(status)) {
-        outDiagnostic = "Detour failed to install a terrain tile";
-        return false;
-    }
-    navData.release();
-    return true;
-}
-
 bool BuildNavigation(NavigationGeometry& geometry, NavigationBuildOutput& out, std::string& outDiagnostic) {
     if (geometry.triangles.empty()) {
         outDiagnostic = "scene has no solid walkable terrain geometry";
@@ -281,19 +265,45 @@ bool BuildNavigation(NavigationGeometry& geometry, NavigationBuildOutput& out, s
                       outDiagnostic)) {
         return false;
     }
-    rcContext context(false);
-    uint32_t builtTileCount = 0u;
-    for (int z = 0; z < tilesZ; ++z) {
-        for (int x = 0; x < tilesX; ++x) {
-            bool tileBuilt = false;
-            if (!BuildAndInstallTile(context, geometry, triangleBins[static_cast<std::size_t>(z) * tilesX + x], x, z,
-                                     *navMesh, tileBuilt, outDiagnostic)) {
-                return false;
-            }
-            if (tileBuilt) {
-                ++builtTileCount;
-            }
+    // tile は互いに独立（geometry と bin は読むだけ、rcContext は tile ごと）なので並列に作り、Detour への登録だけ
+    // 元の順番（z, x）で直列に行う。出来上がる navmesh は直列の時と同じ。大きな地形の全量構築は 1 スレッドだと
+    // 20 秒かかっていた。
+    struct BuiltTile {
+        TileDataPtr data{};
+        int size = 0;
+        bool built = false;
+        bool succeeded = false;
+        std::string diagnostic{};
+    };
+    std::vector<BuiltTile> tiles(triangleBins.size());
+    std::vector<std::size_t> order(triangleBins.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::for_each(std::execution::par, order.begin(), order.end(), [&](std::size_t index) {
+        BuiltTile& tile = tiles[index];
+        try {
+            rcContext context(false);
+            tile.succeeded =
+                BuildTileData(context, geometry, triangleBins[index], static_cast<int>(index % tilesX),
+                              static_cast<int>(index / tilesX), tile.data, tile.size, tile.built, tile.diagnostic);
+        } catch (const std::exception& error) {
+            tile.diagnostic = error.what();
         }
+    });
+    uint32_t builtTileCount = 0u;
+    for (BuiltTile& tile : tiles) {
+        if (!tile.succeeded) {
+            outDiagnostic = std::move(tile.diagnostic);
+            return false;
+        }
+        if (!tile.built) {
+            continue;
+        }
+        if (dtStatusFailed(navMesh->addTile(tile.data.get(), tile.size, DT_TILE_FREE_DATA, 0, nullptr))) {
+            outDiagnostic = "Detour failed to install a terrain tile";
+            return false;
+        }
+        tile.data.release();
+        ++builtTileCount;
     }
     if (builtTileCount == 0u) {
         outDiagnostic = "terrain produced no walkable navigation tiles";
