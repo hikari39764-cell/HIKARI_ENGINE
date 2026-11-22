@@ -103,9 +103,28 @@ void DestroyGameSession(void* instance) noexcept {
     }
 }
 
+bool RegisterImportExtensions(void* instance, ImportExtensionCatalog* catalog) noexcept {
+    auto* module = static_cast<GameProjectModuleInstance*>(instance);
+    if (module == nullptr || !module->module || catalog == nullptr) {
+        return false;
+    }
+    try {
+        return module->module->RegisterImportExtensions(*catalog);
+    } catch (...) {
+        return false;
+    }
+}
+
 const GameProjectModuleApi kModuleApi{
-    sizeof(GameProjectModuleApi), kGameProjectModuleAbiVersion, &CreateInstance,     &DestroyInstance, &GetModuleId,
-    &RegisterRuntimeFeatures,     &CreateGameSession,           &DestroyGameSession,
+    sizeof(GameProjectModuleApi),
+    kGameProjectModuleAbiVersion,
+    &CreateInstance,
+    &DestroyInstance,
+    &GetModuleId,
+    &RegisterRuntimeFeatures,
+    &CreateGameSession,
+    &DestroyGameSession,
+    &RegisterImportExtensions,
 };
 
 } // namespace

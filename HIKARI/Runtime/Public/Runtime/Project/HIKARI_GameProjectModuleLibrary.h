@@ -10,6 +10,7 @@
 namespace HIKARI {
 
 class IRuntimeExtension;
+struct ModuleManifest;
 
 } // namespace HIKARI
 
@@ -25,7 +26,8 @@ public:
 
     bool LoadForLaunch(bool allowMissing, std::string& outMessage);
     // 項目に入れた追加モジュールとして読む。ゲームセッションは持たず、登録した Feature は常に有効になる。
-    bool LoadInstalledModule(const std::filesystem::path& modulePath, std::string& outMessage);
+    // 今の引擎と違う界面で編訳した DLL・宣言と違う ID の DLL は読まない。
+    bool LoadInstalledModule(const ModuleManifest& manifest, std::string& outMessage);
 
     bool IsLoaded() const noexcept;
     std::string_view GetModuleId() const noexcept;

@@ -12,8 +12,12 @@
 
 #include <json.hpp>
 
+#include "Assets/Importers/HIKARI_ModelImportExtensions.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
 #include "Core/HIKARI_Logger.h"
+#include "HIKARI/Project/ModelImportExtension.h"
+#include "RenderContracts/Model/HIKARI_ModelAsset.h"
+#include "Runtime/Project/Internal/HIKARI_GameProjectImportExtensions.h"
 #include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
@@ -536,3 +540,82 @@ bool RuntimeFeatureContext::BindComponentSystem(ComponentSystemBinding binding) 
 }
 
 } // namespace HIKARI
+
+namespace HIKARI {
+
+// SDK の取り込み拡張の窓口（コンストラクタは非公開）を引擎側で作る。
+struct ModelImportExtensionAccess {
+    static ImportExtensionCatalog MakeCatalog(std::string_view moduleId) noexcept {
+        return ImportExtensionCatalog(moduleId);
+    }
+    static ModelImportExtensionOutput MakeOutput(std::string& moduleData) noexcept {
+        return ModelImportExtensionOutput(&moduleData);
+    }
+    static std::string_view ModuleId(const ImportExtensionCatalog& catalog) noexcept { return catalog.moduleId_; }
+    static std::string* ModuleData(const ModelImportExtensionOutput& output) noexcept {
+        return static_cast<std::string*>(output.moduleData_);
+    }
+};
+
+void ModelImportExtensionOutput::SetModuleData(std::string_view data) noexcept {
+    try {
+        if (std::string* target = ModelImportExtensionAccess::ModuleData(*this)) {
+            target->assign(data);
+        }
+    } catch (...) {
+    }
+}
+
+bool ImportExtensionCatalog::RegisterModelExtension(const GameProjectModelImportHandlerDesc& desc) noexcept {
+    try {
+        if (desc.structSize < sizeof(GameProjectModelImportHandlerDesc) || desc.handle == nullptr ||
+            desc.extensionName.empty()) {
+            return false;
+        }
+        ASSETS::MODELS::ModelImportExtensionHandlerDesc handler{};
+        handler.extensionName = std::string(desc.extensionName);
+        handler.moduleId = std::string(ModelImportExtensionAccess::ModuleId(*this));
+        handler.handlerVersion = std::string(desc.handlerVersion);
+        handler.handle = [function = desc.handle, userData = desc.userData](
+                             const ModelAsset& model, const ModelImportExtension& extension, std::string& outData) {
+            std::vector<const char*> nodeNames{};
+            std::vector<int32_t> nodeMeshes{};
+            nodeNames.reserve(model.nodes.size());
+            nodeMeshes.reserve(model.nodes.size());
+            for (const ModelNode& node : model.nodes) {
+                nodeNames.push_back(node.name.c_str());
+                nodeMeshes.push_back(node.meshIndex);
+            }
+            GameProjectModelImportExtension view{};
+            view.extensionName = extension.name;
+            view.json = extension.json;
+            view.sourcePath = model.sourcePath;
+            view.nodeCount = static_cast<uint32_t>(model.nodes.size());
+            view.nodeNames = nodeNames.data();
+            view.nodeMeshes = nodeMeshes.data();
+            view.materialCount = static_cast<uint32_t>(model.materials.size());
+            ModelImportExtensionOutput output = ModelImportExtensionAccess::MakeOutput(outData);
+            return function(view, output, userData);
+        };
+        std::string error{};
+        if (!ASSETS::MODELS::RegisterModelImportExtensionHandler(std::move(handler), error)) {
+            HIKARI_LOG_ERROR("[ImportExtension] " + error);
+            return false;
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+} // namespace HIKARI
+
+namespace HIKARI::PROJECT::INTERNAL {
+
+bool RegisterGameProjectImportExtensions(const RUNTIME::GameProjectModuleApi& api, void* instance,
+                                         std::string_view moduleId) noexcept {
+    ImportExtensionCatalog catalog = ModelImportExtensionAccess::MakeCatalog(moduleId);
+    return api.registerImportExtensions(instance, &catalog);
+}
+
+} // namespace HIKARI::PROJECT::INTERNAL

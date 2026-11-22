@@ -463,6 +463,31 @@ GameProjectWorldResult ModelView::SetMaterialTexture(uint32_t materialIndex, std
     });
 }
 
+size_t ModelView::CopyImportExtension(std::string_view extensionName, GameProjectModelImportExtensionPart part,
+                                      char* buffer, size_t capacity) const noexcept {
+    size_t length = 0u;
+    (void)ReadComponent<ModelComponent>(object_, [&](const ModelComponent& model) {
+        const ModelAsset* asset = model.GetModelAsset();
+        if (asset == nullptr) {
+            return false;
+        }
+        const auto found =
+            std::find_if(asset->importExtensions.begin(), asset->importExtensions.end(),
+                         [&](const ModelImportExtension& extension) { return extension.name == extensionName; });
+        if (found == asset->importExtensions.end()) {
+            return false;
+        }
+        const std::string& text =
+            part == GameProjectModelImportExtensionPart::ModuleData ? found->moduleData : found->json;
+        length = text.size();
+        if (buffer != nullptr && capacity >= length) {
+            std::memcpy(buffer, text.data(), length);
+        }
+        return true;
+    });
+    return length;
+}
+
 GameProjectWorldResult ModelView::SetNodeVisibility(std::string_view nodeName, bool visible,
                                                     GameProjectModelNodeVisibilityScope scope) const noexcept {
     return MutateComponent<ModelComponent>(object_, [&](ModelComponent& model) {

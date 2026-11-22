@@ -34,6 +34,7 @@
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
 #include "Assets/Formats/HIKARI_HmodelFormat.h"
+#include "Assets/Importers/HIKARI_ModelImportExtensions.h"
 #include "RenderContracts/Geometry/HIKARI_HcmeshFormat.h"
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Project/HIKARI_ProjectDescriptor.h"
@@ -567,6 +568,60 @@ void CheckGltfMorphTargets(HIKARI::AssetDatabase& database, const fs::path& root
         }
     }
     assert(covered.size() == kVertexCount);
+}
+
+// 厂商の glTF 拡張（KHR_ / EXT_ 以外）は名前ごとにまとめた原文で模型に残り、登録した処理器が模型（節点の名前）と
+// 一緒に呼ばれて資料を残す。処理器が外れた模型は取り込み直しの対象になり、取り込み直すと原文だけが残る。
+void CheckGltfImportExtensions(HIKARI::AssetDatabase& database, const fs::path& root) {
+    namespace MODELS = HIKARI::ASSETS::MODELS;
+    std::ifstream morph(root / "Assets/morph.gltf");
+    nlohmann::json gltf = nlohmann::json::parse(morph);
+    gltf["extensionsUsed"] = {"VRMC_test", "KHR_materials_unlit"};
+    gltf["extensions"] = {{"VRMC_test", {{"humanoid", {{"head", 0}}}}}};
+    gltf["nodes"][0]["extensions"] = {{"VRMC_test", {{"role", "face"}}}};
+    gltf["materials"][0]["extensions"] = {{"KHR_materials_unlit", nlohmann::json::object()}};
+    std::ofstream(root / "Assets/extension.gltf") << gltf.dump();
+
+    std::string error;
+    int calls = 0;
+    assert(MODELS::RegisterModelImportExtensionHandler(
+        {"VRMC_test", "Contract.Module", "1",
+         [&calls](const HIKARI::ModelAsset& model, const HIKARI::ModelImportExtension& extension,
+                  std::string& outData) {
+             ++calls;
+             const nlohmann::json value = nlohmann::json::parse(extension.json);
+             const int head = value["root"]["humanoid"]["head"].get<int>();
+             outData =
+                 model.nodes[static_cast<size_t>(head)].name + "|" + value["nodes"]["0"]["role"].get<std::string>();
+             return true;
+         }},
+        error));
+    // 同じ拡張は別のモジュールが持てない。
+    assert(!MODELS::RegisterModelImportExtensionHandler(
+        {"VRMC_test", "Other.Module", "1",
+         [](const HIKARI::ModelAsset&, const HIKARI::ModelImportExtension&, std::string&) { return true; }},
+        error));
+    assert(database.ScanAssets(true));
+    const auto guid = database.FindByPath("Assets/extension.gltf")->guid;
+    assert(database.ImportAsset(guid) && calls == 1);
+    HIKARI::ModelAsset model;
+    assert(HIKARI::ReadHmodelFile(database.GetImportedDirectory(guid) / "model.hmodel", model, error));
+    assert(model.importExtensions.size() == 1u);
+    const HIKARI::ModelImportExtension& extension = model.importExtensions[0];
+    assert(extension.name == "VRMC_test" && extension.handler == "Contract.Module@1" &&
+           extension.moduleData == "Face|face");
+    const nlohmann::json kept = nlohmann::json::parse(extension.json);
+    assert(kept["root"]["humanoid"]["head"] == 0 && kept["nodes"]["0"]["role"] == "face" &&
+           !kept.contains("materials"));
+
+    MODELS::UnregisterModelImportExtensionHandlers("Contract.Module");
+    assert(database.ScanAssets(true));
+    const HIKARI::AssetRecord* record = database.FindByGuid(guid);
+    assert(record->importOutdated && record->importOutdatedReason == "Import extension handler changed: VRMC_test");
+    assert(database.ImportAsset(guid) && calls == 1);
+    assert(HIKARI::ReadHmodelFile(database.GetImportedDirectory(guid) / "model.hmodel", model, error));
+    assert(model.importExtensions.size() == 1u && model.importExtensions[0].handler.empty() &&
+           model.importExtensions[0].moduleData.empty() && !model.importExtensions[0].json.empty());
 }
 
 void CheckImportedSpecular(HIKARI::AssetDatabase& database, const fs::path& root) {
@@ -1696,6 +1751,7 @@ int main(int argc, char** argv) {
     CheckFbxSkinnedMeshNodes(database, root);
     CheckGltfSkinnedMeshNodes(database, root);
     CheckGltfMorphTargets(database, root);
+    CheckGltfImportExtensions(database, root);
     CheckImportedSpecular(database, root);
     CheckObjDependencies(database, root);
 #endif

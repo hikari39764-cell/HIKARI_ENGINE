@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <mutex>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -31,6 +32,109 @@
 #include "Core/Serialization/Json/HIKARI_JsonMath.h"
 #include "Project/Paths/HIKARI_ProjectPath.h"
 #include "Assets/Importers/HIKARI_TextureImportBackend_DirectXTex.h"
+#include "Assets/Importers/HIKARI_ModelImportExtensions.h"
+
+namespace HIKARI::ASSETS::MODELS {
+namespace {
+
+// 工程に 1 つの拡張処理器の登録表。モジュールを読んだ側が登録し、取り込みの作業線から引く。
+struct ModelImportExtensionRegistry {
+    std::mutex mutex{};
+    std::vector<ModelImportExtensionHandlerDesc> handlers{};
+};
+
+ModelImportExtensionRegistry& ExtensionRegistry() {
+    static ModelImportExtensionRegistry registry{};
+    return registry;
+}
+
+std::string HandlerIdentity(const ModelImportExtensionHandlerDesc& handler) {
+    return handler.moduleId + "@" + handler.handlerVersion;
+}
+
+} // namespace
+
+bool RegisterModelImportExtensionHandler(ModelImportExtensionHandlerDesc desc, std::string& outError) {
+    outError.clear();
+    if (desc.extensionName.empty() || desc.moduleId.empty() || !desc.handle) {
+        outError = "an import extension handler needs an extension name, a module id and a function";
+        return false;
+    }
+    ModelImportExtensionRegistry& registry = ExtensionRegistry();
+    const std::lock_guard lock(registry.mutex);
+    for (ModelImportExtensionHandlerDesc& existing : registry.handlers) {
+        if (existing.extensionName != desc.extensionName) {
+            continue;
+        }
+        if (existing.moduleId != desc.moduleId) {
+            outError = desc.extensionName + " is already handled by " + existing.moduleId;
+            return false;
+        }
+        existing = std::move(desc);
+        return true;
+    }
+    registry.handlers.push_back(std::move(desc));
+    return true;
+}
+
+void UnregisterModelImportExtensionHandlers(std::string_view moduleId) {
+    ModelImportExtensionRegistry& registry = ExtensionRegistry();
+    const std::lock_guard lock(registry.mutex);
+    std::erase_if(registry.handlers,
+                  [moduleId](const ModelImportExtensionHandlerDesc& handler) { return handler.moduleId == moduleId; });
+}
+
+std::string FindModelImportExtensionHandler(std::string_view extensionName) {
+    ModelImportExtensionRegistry& registry = ExtensionRegistry();
+    const std::lock_guard lock(registry.mutex);
+    for (const ModelImportExtensionHandlerDesc& handler : registry.handlers) {
+        if (handler.extensionName == extensionName) {
+            return HandlerIdentity(handler);
+        }
+    }
+    return {};
+}
+
+namespace {
+
+// 拡張を処理器へ渡す。処理器の無い拡張は原文のまま残す。処理器の失敗は診断に残し、模型の取り込みは続ける。
+void ApplyModelImportExtensions(ModelAsset& model) {
+    for (ModelImportExtension& extension : model.importExtensions) {
+        ModelImportExtensionHandlerDesc handler{};
+        {
+            ModelImportExtensionRegistry& registry = ExtensionRegistry();
+            const std::lock_guard lock(registry.mutex);
+            const auto found = std::find_if(registry.handlers.begin(), registry.handlers.end(),
+                                            [&](const ModelImportExtensionHandlerDesc& candidate) {
+                                                return candidate.extensionName == extension.name;
+                                            });
+            if (found == registry.handlers.end()) {
+                continue;
+            }
+            handler = *found;
+        }
+        extension.handler = HandlerIdentity(handler);
+        std::string moduleData{};
+        bool handled = false;
+        try {
+            handled = handler.handle(model, extension, moduleData);
+        } catch (...) {
+            handled = false;
+        }
+        if (handled) {
+            extension.moduleData = std::move(moduleData);
+            model.importDiagnostics.messages.push_back("[ImportExtension] " + extension.name + " handled by " +
+                                                       extension.handler);
+        } else {
+            ++model.importDiagnostics.unsupportedFeatureCount;
+            model.importDiagnostics.messages.push_back("[ImportExtension] " + extension.name + " handler " +
+                                                       extension.handler + " failed; the original JSON is kept");
+        }
+    }
+}
+
+} // namespace
+} // namespace HIKARI::ASSETS::MODELS
 
 namespace HIKARI {
 
@@ -91,6 +195,10 @@ AssetImportResult ModelImporter::Import(const AssetRecord& record, const AssetIm
 
     model.SetName(record.guid.value);
     model.SetSourcePath(record.sourcePath.generic_string());
+    ASSETS::MODELS::ApplyModelImportExtensions(model);
+    for (const ModelImportExtension& extension : model.importExtensions) {
+        result.inputs.extensionHandlers.push_back({extension.name, extension.handler});
+    }
     for (size_t skinIndex = 0u; skinIndex < model.skins.size(); ++skinIndex) {
         const size_t jointCount = model.skins[skinIndex].joints.size();
         if (jointCount > kMaxSkinJointsPerSurface) {

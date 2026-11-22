@@ -6,8 +6,12 @@
 #include <system_error>
 #include <utility>
 
+#include "Assets/Importers/HIKARI_ModelImportExtensions.h"
+#include "Core/HIKARI_Logger.h"
 #include "Core/Paths/HIKARI_ExecutablePath.h"
+#include "Project/HIKARI_ProjectModules.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
+#include "Runtime/Project/Internal/HIKARI_GameProjectImportExtensions.h"
 #include "Scene/Features/HIKARI_RuntimeExtension.h"
 
 namespace HIKARI::RUNTIME {
@@ -65,9 +69,19 @@ bool GameProjectModuleLibrary::LoadForLaunch(bool allowMissing, std::string& out
     return Load(PLATFORM::GetExecutableDirectory() / "HIKARI_GameProject.dll", outMessage);
 }
 
-bool GameProjectModuleLibrary::LoadInstalledModule(const std::filesystem::path& modulePath, std::string& outMessage) {
+bool GameProjectModuleLibrary::LoadInstalledModule(const ModuleManifest& manifest, std::string& outMessage) {
     installedModule_ = true;
-    return Load(modulePath, outMessage);
+    // 今の引擎と違う界面で編訳した DLL は読まない（仮想関数表や構造体の形が合わず、読むと落ちる）。
+    if (!AreModuleLibrariesCurrent(manifest, &outMessage) ||
+        !Load(manifest.directory / manifest.runtimeLibrary, outMessage)) {
+        return false;
+    }
+    if (moduleId_ != manifest.id) {
+        outMessage = "the library reports module id " + moduleId_;
+        Reset();
+        return false;
+    }
+    return true;
 }
 
 bool GameProjectModuleLibrary::Load(const std::filesystem::path& modulePath, std::string& outMessage) {
@@ -105,7 +119,8 @@ bool GameProjectModuleLibrary::Load(const std::filesystem::path& modulePath, std
     if (api == nullptr || api->structSize < sizeof(GameProjectModuleApi) ||
         api->abiVersion != kGameProjectModuleAbiVersion || api->createInstance == nullptr ||
         api->destroyInstance == nullptr || api->getModuleId == nullptr || api->registerRuntimeFeatures == nullptr ||
-        api->createGameSession == nullptr || api->destroyGameSession == nullptr) {
+        api->createGameSession == nullptr || api->destroyGameSession == nullptr ||
+        api->registerImportExtensions == nullptr) {
         outMessage = "GameProject module ABI is incompatible. "
                      "Rebuild the project with this HIKARI engine.";
         FreeLibrary(library);
@@ -132,6 +147,10 @@ bool GameProjectModuleLibrary::Load(const std::filesystem::path& modulePath, std
     modulePath_ = std::move(resolved);
     moduleId_ = moduleId;
     extension_ = std::make_unique<GameProjectModuleExtension>(*api_, instance_, moduleId_, installedModule_);
+    // 模型の取り込みの拡張処理器は工程の登録表へ（編集器の取り込みと無頭の取り込みの両方で使う）。
+    if (!PROJECT::INTERNAL::RegisterGameProjectImportExtensions(*api_, instance_, moduleId_)) {
+        HIKARI_LOG_WARN("[GameProject] " + moduleId_ + ": some import extension handlers were not registered");
+    }
     outMessage.clear();
     return true;
 }
@@ -139,6 +158,9 @@ bool GameProjectModuleLibrary::Load(const std::filesystem::path& modulePath, std
 void GameProjectModuleLibrary::Reset() noexcept {
     DestroyGameSession();
     extension_.reset();
+    if (!moduleId_.empty()) {
+        ASSETS::MODELS::UnregisterModelImportExtensionHandlers(moduleId_);
+    }
     if (api_ != nullptr && instance_ != nullptr && api_->destroyInstance != nullptr) {
         api_->destroyInstance(instance_);
     }

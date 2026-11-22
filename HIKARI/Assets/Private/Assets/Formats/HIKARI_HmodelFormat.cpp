@@ -15,7 +15,8 @@ constexpr uint32_t kHmodelMagic = 0x4C444D48u; // 'HMDL'
 // 8: 図元の形態目標（疎な位置・法線の差分）と、網格の形態目標の名前・既定の重み。
 // 9: 表情（VRM の expression：名前、二値、上書きの仕方、形態目標の組）。
 // 10: 摆動骨（VRM の springBone：碰撞体、碰撞体の組、関節の鎖）。
-constexpr uint32_t kHmodelVersion = 10;
+// 11: 取り込んだ glTF の拡張の原文と、処理したモジュールの資料。
+constexpr uint32_t kHmodelVersion = 11;
 constexpr uint32_t kMaxStringBytes = 16u * 1024u * 1024u;
 constexpr uint32_t kMaxVectorCount = 16u * 1024u * 1024u;
 
@@ -164,6 +165,20 @@ bool ReadStrings(std::ifstream& ifs, std::vector<std::string>& values) {
     values.resize(count);
     return std::all_of(values.begin(), values.end(),
                        [&ifs](std::string& value) { return ReadLengthPrefixedString32<kMaxStringBytes>(ifs, value); });
+}
+
+bool WriteImportExtension(std::ofstream& ofs, const ModelImportExtension& extension) {
+    return WriteLengthPrefixedString32<kMaxStringBytes>(ofs, extension.name) &&
+           WriteLengthPrefixedString32<kMaxStringBytes>(ofs, extension.json) &&
+           WriteLengthPrefixedString32<kMaxStringBytes>(ofs, extension.handler) &&
+           WriteLengthPrefixedString32<kMaxStringBytes>(ofs, extension.moduleData);
+}
+
+bool ReadImportExtension(std::ifstream& ifs, ModelImportExtension& extension) {
+    return ReadLengthPrefixedString32<kMaxStringBytes>(ifs, extension.name) &&
+           ReadLengthPrefixedString32<kMaxStringBytes>(ifs, extension.json) &&
+           ReadLengthPrefixedString32<kMaxStringBytes>(ifs, extension.handler) &&
+           ReadLengthPrefixedString32<kMaxStringBytes>(ifs, extension.moduleData);
 }
 
 bool WritePrimitive(std::ofstream& ofs, const MeshPrimitive& primitive) {
@@ -493,7 +508,8 @@ bool WriteHmodelFile(const std::filesystem::path& path, const ModelAsset& model,
                                      WriteLengthPrefixedString32<kMaxStringBytes>(stream, texture.sourcePath);
                           }) &&
         WriteObjectVector(ofs, model.skins, WriteSkin) && WriteObjectVector(ofs, model.animations, WriteAnimation) &&
-        WriteObjectVector(ofs, model.expressions, WriteExpression) && WriteSpringBones(ofs, model.springBones);
+        WriteObjectVector(ofs, model.expressions, WriteExpression) && WriteSpringBones(ofs, model.springBones) &&
+        WriteObjectVector(ofs, model.importExtensions, WriteImportExtension);
 
     if (!ok || !ofs.good()) {
         outMessage = "[HMODEL] failed while writing: " + path.generic_string();
@@ -535,7 +551,9 @@ bool ReadHmodelFile(const std::filesystem::path& path, ModelAsset& outModel, std
                                      }) &&
                     ReadObjectVector(ifs, model.skins, ReadSkin) &&
                     ReadObjectVector(ifs, model.animations, ReadAnimation) &&
-                    ReadObjectVector(ifs, model.expressions, ReadExpression) && ReadSpringBones(ifs, model.springBones);
+                    ReadObjectVector(ifs, model.expressions, ReadExpression) &&
+                    ReadSpringBones(ifs, model.springBones) &&
+                    ReadObjectVector(ifs, model.importExtensions, ReadImportExtension);
 
     if (!ok || !ifs.good()) {
         outMessage = "[HMODEL] failed while reading: " + path.generic_string();

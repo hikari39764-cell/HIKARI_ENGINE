@@ -7,6 +7,7 @@
 #include "HIKARI/Project/DecalTypes.h"
 #include "HIKARI/Project/GameProjectSdk.h"
 #include "HIKARI/Project/LightTypes.h"
+#include "HIKARI/Project/ModelImportExtension.h"
 #include "HIKARI/Project/PresentationTypes.h"
 #include "HIKARI/Project/WorldSpriteTypes.h"
 #include "HIKARI/Project/WorldTextTypes.h"
@@ -81,6 +82,11 @@ public:
     // 資源・貼り図・槽が無ければ InvalidRequest。
     HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult SetMaterialTexture(
         uint32_t materialIndex, std::string_view resourceId, std::string_view textureAssetGuid) const noexcept;
+    // 模型の取り込みで残った glTF の拡張（例 "VRMC_vrm"、ModelImportExtension.h）の原文か処理器の資料を buffer へ写す
+    // （終わりの 0 は付けない）。戻り値は全体の長さで、capacity が足りなければ写さずに長さだけ返す。無ければ 0。
+    HIKARI_GAME_PROJECT_SDK_API size_t CopyImportExtension(std::string_view extensionName,
+                                                           GameProjectModelImportExtensionPart part, char* buffer,
+                                                           size_t capacity) const noexcept;
     // 名前が完全一致する最初のノードの描画可否。アニメーション・衝突・変換は変えない。
     HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult
     SetNodeVisibility(std::string_view nodeName, bool visible,

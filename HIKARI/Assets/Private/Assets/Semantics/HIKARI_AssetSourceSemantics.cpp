@@ -92,7 +92,8 @@ constexpr std::array<AssetImporterSemantics, static_cast<size_t>(AssetImporterKi
         // 54: HMODEL 9（VRM の表情）。
         // 55: HMODEL 10（VRM の摆動骨）。
         // 56: hcmesh 19（0〜1 に収まる UV を unorm16 で持つ）。
-        56u,
+        // 57: HMODEL 11（glTF の拡張の原文とモジュールの処理器の資料）。
+        57u,
         ".gltf, .glb, .vrm, .obj, .fbx",
     },
     {

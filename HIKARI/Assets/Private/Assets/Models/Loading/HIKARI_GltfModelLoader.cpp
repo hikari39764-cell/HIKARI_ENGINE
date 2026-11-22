@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -106,6 +107,46 @@ bool ReadGltfContainer(const std::filesystem::path& path, GltfContainer& out, st
         return false;
     }
     return true;
+}
+
+} // namespace
+
+namespace {
+
+// KHR_ / EXT_ 以外の拡張（VRM など）を名前ごとにまとめて原文で持つ。標準の拡張は引擎の読み手が扱う。
+void CollectVendorExtensions(const json& root, ModelAsset& asset) {
+    std::map<std::string, json> collected{};
+    const auto vendor = [](const std::string& name) {
+        return name.rfind("KHR_", 0u) != 0u && name.rfind("EXT_", 0u) != 0u;
+    };
+    if (const auto extensions = root.find("extensions"); extensions != root.end() && extensions->is_object()) {
+        for (const auto& [name, value] : extensions->items()) {
+            if (vendor(name)) {
+                collected[name]["root"] = value;
+            }
+        }
+    }
+    for (const char* collection : {"nodes", "meshes", "materials", "skins", "textures", "images", "animations"}) {
+        const auto items = root.find(collection);
+        if (items == root.end() || !items->is_array()) {
+            continue;
+        }
+        for (size_t index = 0u; index < items->size(); ++index) {
+            const json& item = (*items)[index];
+            const auto extensions = item.find("extensions");
+            if (extensions == item.end() || !extensions->is_object()) {
+                continue;
+            }
+            for (const auto& [name, value] : extensions->items()) {
+                if (vendor(name)) {
+                    collected[name][collection][std::to_string(index)] = value;
+                }
+            }
+        }
+    }
+    for (auto& [name, value] : collected) {
+        asset.importExtensions.push_back({name, value.dump(), {}, {}});
+    }
 }
 
 } // namespace
@@ -429,6 +470,7 @@ bool LoadGltfModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* s
     GLTF::ReadAnimations(root, accessors, bufferViews, loadedBuffers, asset);
     GLTF::ReadVrmExpressions(root, asset);
     GLTF::ReadVrmSpringBones(root, asset);
+    CollectVendorExtensions(root, asset);
     // glTF は蒙皮網格の節点の変換を無視する（関節 × 逆バインドで模型空間）。描画は表面の節点も掛けるので焼いて単位にする。
     BakeSkinnedMeshNodes(asset);
     BOUNDS::EnsureModelBounds(asset);

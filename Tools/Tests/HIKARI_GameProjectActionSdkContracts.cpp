@@ -304,7 +304,7 @@ static_assert(kDefaultPresentationModelRequest.attachment.reserved[0] == 0u);
 static_assert(kDefaultPresentationModelRequest.attachment.reserved[1] == 0u);
 static_assert(kDefaultPresentationModelRequest.attachment.reserved[2] == 0u);
 
-static_assert(HIKARI::RUNTIME::kGameProjectModuleAbiVersion == 8u);
+static_assert(HIKARI::RUNTIME::kGameProjectModuleAbiVersion == 9u);
 static_assert(HasAddress(&HIKARI::RUNTIME::IGameProjectModule::CreateGameSession));
 static_assert(HasAddress(&HIKARI::IGameProjectSession::OnGameStarted));
 static_assert(HasAddress(&HIKARI::IGameProjectSession::OnSceneEntered));

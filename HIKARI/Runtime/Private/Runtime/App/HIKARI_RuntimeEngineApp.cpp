@@ -99,12 +99,7 @@ bool RuntimeEngineApp::ComposeInstalledModules(DocumentSceneBase& scene) {
         status.manifest = std::move(manifest);
         const ModuleManifest& loaded = status.manifest;
         auto library = std::make_unique<GameProjectModuleLibrary>();
-        // 今の引擎と違う界面で編訳した DLL は読まない（仮想関数表や構造体の形が合わず、読むと落ちる）。
-        if (!AreModuleLibrariesCurrent(loaded, &status.error) ||
-            !library->LoadInstalledModule(loaded.directory / loaded.runtimeLibrary, status.error)) {
-            HIKARI_LOG_ERROR("[ProjectModules] " + loaded.id + ": " + status.error);
-        } else if (library->GetModuleId() != loaded.id) {
-            status.error = "the library reports module id " + std::string(library->GetModuleId());
+        if (!library->LoadInstalledModule(loaded, status.error)) {
             HIKARI_LOG_ERROR("[ProjectModules] " + loaded.id + ": " + status.error);
         } else if (IRuntimeExtension* extension = library->GetRuntimeExtension();
                    extension == nullptr || !scene.AddBorrowedRuntimeExtension(*extension)) {

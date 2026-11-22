@@ -14,6 +14,16 @@
 
 namespace HIKARI {
 
+// 取り込んだ glTF の拡張（KHR_ / EXT_ 以外、例 VRMC_vrm）。json は拡張が付いていた所だけを集めた
+// {"root": {...}, "nodes": {"3": {...}}, ...}。handler はそれを処理したモジュール（"ID@版"、無ければ空）、
+// moduleData はその処理器が残した資料。処理器の無い拡張も原文のまま残す。
+struct ModelImportExtension {
+    std::string name;
+    std::string json;
+    std::string handler;
+    std::string moduleData;
+};
+
 class ModelAsset {
 public:
     enum class State { Unloaded, Loaded, Failed };
@@ -52,6 +62,7 @@ public:
     std::vector<AnimationClip> animations;
     std::vector<ModelExpression> expressions;
     SpringBoneSetup springBones;
+    std::vector<ModelImportExtension> importExtensions;
     ModelImportDiagnostics importDiagnostics{};
     int defaultSceneRootNode = -1;
     Bounds bounds{};

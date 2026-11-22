@@ -15,9 +15,16 @@ struct AssetImportInputFile {
     std::string digest;
 };
 
+// 取り込みで拡張を処理した者（glTF の拡張名と "モジュール ID@版"、処理器が無ければ空）。今の処理器と違えば取り込み直す。
+struct AssetImportExtensionHandler {
+    std::string extension;
+    std::string handler;
+};
+
 struct AssetImportInputs {
     std::string settings;
     std::vector<AssetImportInputFile> files;
+    std::vector<AssetImportExtensionHandler> extensionHandlers;
 };
 
 struct AssetDependencyDesc {

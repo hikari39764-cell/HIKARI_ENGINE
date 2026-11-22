@@ -261,6 +261,12 @@ bool AssetDatabase::ReadArtifactManifest(const std::filesystem::path& manifestPa
                 if (file.is_object())
                     outManifest.inputs.files.push_back({file.value("path", ""), file.value("digest", "")});
         }
+        if (inputs.contains("extensionHandlers") && inputs["extensionHandlers"].is_array()) {
+            for (const auto& handler : inputs["extensionHandlers"])
+                if (handler.is_object())
+                    outManifest.inputs.extensionHandlers.push_back(
+                        {handler.value("extension", ""), handler.value("handler", "")});
+        }
     }
     return true;
 }
@@ -276,7 +282,12 @@ bool AssetDatabase::WriteArtifactManifest(const AssetRecord& record, const Asset
     auto files = nlohmann::json::array();
     for (const auto& file : inputs.files)
         files.push_back({{"path", file.path}, {"digest", file.digest}});
-    root["inputs"] = {{"settings", inputs.settings}, {"files", std::move(files)}};
+    auto extensionHandlers = nlohmann::json::array();
+    for (const auto& handler : inputs.extensionHandlers)
+        extensionHandlers.push_back({{"extension", handler.extension}, {"handler", handler.handler}});
+    root["inputs"] = {{"settings", inputs.settings},
+                      {"files", std::move(files)},
+                      {"extensionHandlers", std::move(extensionHandlers)}};
 
     std::string writeMessage{};
     if (!SERIALIZATION::JSON::WriteJsonFile(record.artifactManifestPath, root, &writeMessage)) {

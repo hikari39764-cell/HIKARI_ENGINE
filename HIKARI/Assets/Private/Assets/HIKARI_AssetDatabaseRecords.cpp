@@ -1,5 +1,6 @@
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetImportInputs.h"
+#include "Assets/Importers/HIKARI_ModelImportExtensions.h"
 #include "RenderContracts/Geometry/HIKARI_HcmeshFormat.h"
 #include "Assets/Importers/Policy/HIKARI_MaterialImportPolicy.h"
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
@@ -214,6 +215,15 @@ void AssetDatabase::RefreshRecordState(AssetRecord& record) {
                                                        record.importOutdatedReason, nullptr, &inputDigests_);
     if (settingsChanged)
         record.importOutdatedReason = "Import settings changed";
+    // 拡張の処理器が入った・外れた・版が変わった模型は取り込み直す（記録の拡張だけを見る）。
+    const auto handlerChanged = std::find_if(
+        record.artifactManifest.inputs.extensionHandlers.begin(),
+        record.artifactManifest.inputs.extensionHandlers.end(), [](const AssetImportExtensionHandler& handler) {
+            return ASSETS::MODELS::FindModelImportExtensionHandler(handler.extension) != handler.handler;
+        });
+    const bool extensionHandlersChanged = handlerChanged != record.artifactManifest.inputs.extensionHandlers.end();
+    if (extensionHandlersChanged)
+        record.importOutdatedReason = "Import extension handler changed: " + handlerChanged->extension;
 
     const IAssetImporter* importer = importerRegistry_.FindById(record.meta.importerId);
     const bool importerVersionOutdated =
@@ -227,7 +237,8 @@ void AssetDatabase::RefreshRecordState(AssetRecord& record) {
     const bool importerChanged = record.artifactManifest.importerId != record.meta.importerId ||
                                  record.artifactManifest.importerVersion != record.meta.importerVersion;
     record.importOutdated = record.importerMissing || record.artifactMissing || settingsChanged || inputsChanged ||
-                            importerChanged || importerVersionOutdated || needsPrimaryArtifact;
+                            extensionHandlersChanged || importerChanged || importerVersionOutdated ||
+                            needsPrimaryArtifact;
     if (record.artifactMissing || needsPrimaryArtifact)
         record.importOutdatedReason = "Imported artifact is missing";
     if (importerChanged || importerVersionOutdated)
