@@ -64,23 +64,6 @@ void BindCbvCached(const MeshBindingContext& ctx, UINT rootParam, D3D12_GPU_VIRT
     }
 }
 
-void BindSrvCached(const MeshBindingContext& ctx, UINT rootParam, D3D12_GPU_VIRTUAL_ADDRESS address) {
-    if (ctx.cmd == nullptr || rootParam >= kTrackedRootParamCount || address == 0u) {
-        return;
-    }
-    MeshBindingStateCache* cache = ctx.cache;
-    if (cache != nullptr && cache->rootSignature == nullptr) {
-        return;
-    }
-    if (cache != nullptr && cache->cbvAddresses[rootParam] == address) {
-        return;
-    }
-    ctx.cmd->SetGraphicsRootShaderResourceView(rootParam, address);
-    if (cache != nullptr) {
-        cache->cbvAddresses[rootParam] = address;
-    }
-}
-
 bool BindDescriptorTableCached(const MeshBindingContext& ctx, UINT rootParam, D3D12_GPU_DESCRIPTOR_HANDLE handle) {
     if (ctx.cmd == nullptr || rootParam >= kTrackedRootParamCount || handle.ptr == 0) {
         return false;
@@ -122,6 +105,30 @@ void SetPassDescriptor(const MeshBindingContext& ctx, uint32_t MeshPassResourceT
     SetPassResource(ctx, field, GFX::DESCRIPTOR::IndexOf(ctx.graphics->srvHeap, descriptorSize, handle));
 }
 
+// buffer の範囲の SRV をフレームの記述子の環に作り、その番号を表の欄に書く。
+void SetPassBuffer(const MeshBindingContext& ctx, uint32_t MeshPassResourceTable::* field,
+                   const GFX::GpuBufferRange& range) {
+    if (ctx.descriptorRing == nullptr || ctx.graphics == nullptr || !range.IsValid()) {
+        return;
+    }
+    const uint32_t index = ctx.descriptorRing->Srv(*ctx.graphics, range);
+    if (index != UINT32_MAX) {
+        SetPassResource(ctx, field, index);
+    }
+}
+
+// 定数の塊の CBV をフレームの記述子の環に作り、その番号を表の欄に書く。
+void SetPassConstants(const MeshBindingContext& ctx, uint32_t MeshPassResourceTable::* field,
+                      D3D12_GPU_VIRTUAL_ADDRESS address, uint32_t bytes) {
+    if (ctx.descriptorRing == nullptr || ctx.graphics == nullptr || address == 0u) {
+        return;
+    }
+    const uint32_t index = ctx.descriptorRing->Cbv(*ctx.graphics, address, bytes);
+    if (index != UINT32_MAX) {
+        SetPassResource(ctx, field, index);
+    }
+}
+
 void BindRootConstantCached(const MeshBindingContext& ctx, UINT rootParam, uint32_t value) {
     if (ctx.cmd == nullptr || rootParam >= kTrackedRootParamCount) {
         return;
@@ -146,11 +153,10 @@ void BindRootConstantCached(const MeshBindingContext& ctx, UINT rootParam, uint3
 // フレーム全体で共通のリソースをバインドする。これには、カメラ、ライト、シャドウ、スカイ環境の定数バッファが含まれる。ルートシグネチャも設定される。
 void BindFrameCommonResources(const MeshBindingContext& ctx, ID3D12RootSignature* rootSig,
                               D3D12_GPU_VIRTUAL_ADDRESS cameraAddress, D3D12_GPU_VIRTUAL_ADDRESS cullingCameraAddress,
-                              D3D12_GPU_VIRTUAL_ADDRESS lightAddress, D3D12_GPU_VIRTUAL_ADDRESS localLightsAddress,
-                              D3D12_GPU_VIRTUAL_ADDRESS localLightClusterHeadersAddress,
-                              D3D12_GPU_VIRTUAL_ADDRESS localLightClusterIndicesAddress,
-                              D3D12_GPU_VIRTUAL_ADDRESS materialProgramParametersAddress,
-                              D3D12_GPU_VIRTUAL_ADDRESS materialProgramResourcesAddress,
+                              D3D12_GPU_VIRTUAL_ADDRESS lightAddress,
+                              const RENDER3D::LIGHTING::LocalLightListGpuBindings& localLights,
+                              const GFX::GpuBufferRange& materialProgramParameters,
+                              const GFX::GpuBufferRange& materialProgramResources,
                               D3D12_GPU_VIRTUAL_ADDRESS shadowAddress,
                               D3D12_GPU_VIRTUAL_ADDRESS skyEnvironmentAddress) {
     if (ctx.cmd == nullptr || rootSig == nullptr) {
@@ -159,13 +165,14 @@ void BindFrameCommonResources(const MeshBindingContext& ctx, ID3D12RootSignature
 
     BindRootSignatureCached(ctx, rootSig);
     BindCbvCached(ctx, ROOT_PARAM::Camera, cameraAddress);
-    BindCbvCached(ctx, ROOT_PARAM::CullingCamera, cullingCameraAddress);
     BindCbvCached(ctx, ROOT_PARAM::Light, lightAddress);
-    BindSrvCached(ctx, ROOT_PARAM::LocalLights, localLightsAddress);
-    BindSrvCached(ctx, ROOT_PARAM::LocalLightClusterHeaders, localLightClusterHeadersAddress);
-    BindSrvCached(ctx, ROOT_PARAM::LocalLightClusterIndices, localLightClusterIndicesAddress);
-    BindSrvCached(ctx, ROOT_PARAM::MaterialProgramParameters, materialProgramParametersAddress);
-    BindSrvCached(ctx, ROOT_PARAM::MaterialProgramResources, materialProgramResourcesAddress);
+    SetPassConstants(ctx, &MeshPassResourceTable::cullingCamera, cullingCameraAddress,
+                     static_cast<uint32_t>(sizeof(CameraCB)));
+    SetPassBuffer(ctx, &MeshPassResourceTable::localLights, localLights.lights);
+    SetPassBuffer(ctx, &MeshPassResourceTable::localLightClusterHeaders, localLights.clusterHeaders);
+    SetPassBuffer(ctx, &MeshPassResourceTable::localLightClusterIndices, localLights.clusterIndices);
+    SetPassBuffer(ctx, &MeshPassResourceTable::materialProgramParameters, materialProgramParameters);
+    SetPassBuffer(ctx, &MeshPassResourceTable::materialProgramResources, materialProgramResources);
     BindCbvCached(ctx, ROOT_PARAM::ShadowCB, shadowAddress);
     BindCbvCached(ctx, ROOT_PARAM::SkyEnvironment, skyEnvironmentAddress);
     BindMaterialTexturePool(ctx);
@@ -212,8 +219,8 @@ void BindSurfaceGpuSceneControl(const MeshBindingContext& ctx, uint32_t baseInst
     }
 }
 
-void BindSurfaceFeatureData(const MeshBindingContext& ctx, D3D12_GPU_VIRTUAL_ADDRESS featureDataAddress) {
-    BindSrvCached(ctx, ROOT_PARAM::SurfaceFeatureData, featureDataAddress);
+void BindSurfaceFeatureData(const MeshBindingContext& ctx, const GFX::GpuBufferRange& featureData) {
+    SetPassBuffer(ctx, &MeshPassResourceTable::surfaceFeatureData, featureData);
 }
 
 // 海の周波数の 6 連続の記述子。無効な時は旗が 0 で着色器は読まない。
@@ -277,7 +284,7 @@ void BindScreenSpaceTraceResources(const MeshBindingContext& ctx) {
         const UINT descriptorSize =
             ctx.graphics->device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         BindDescriptorTableCached(
-            ctx, ROOT_PARAM::SurfaceExtensionRayScene,
+            ctx, ROOT_PARAM::SurfaceRayScene,
             raySceneValid
                 ? ctx.passResources.rayScene
                 : GFX::DESCRIPTOR::GpuAt(ctx.graphics->srvHeap, descriptorSize,
@@ -301,8 +308,8 @@ void BindScreenSpaceTraceResources(const MeshBindingContext& ctx) {
                     boundTraceValid ? depthPyramid.mipCount : 0u);
 }
 
-void BindSurfaceFeatureFloats(const MeshBindingContext& ctx, D3D12_GPU_VIRTUAL_ADDRESS featureFloatsAddress) {
-    BindSrvCached(ctx, ROOT_PARAM::SurfaceFeatureFloats, featureFloatsAddress);
+void BindSurfaceFeatureFloats(const MeshBindingContext& ctx, const GFX::GpuBufferRange& featureFloats) {
+    SetPassBuffer(ctx, &MeshPassResourceTable::surfaceFeatureFloats, featureFloats);
 }
 
 void BindMaterialTexturePool(const MeshBindingContext& ctx) {
@@ -330,34 +337,12 @@ void BindClusterGeometryPool(const MeshBindingContext& ctx) {
         BindDescriptorTableCached(ctx, ROOT_PARAM::ClusterGeometryPool, clusterPoolSrv);
     }
 }
-// マテリアルに関連するテクスチャセットをバインドする
-void BindMeshletVisibleRanges(const MeshBindingContext& ctx, D3D12_GPU_VIRTUAL_ADDRESS visibleRangeAddress) {
-    if (ctx.cmd == nullptr || visibleRangeAddress == 0 || ROOT_PARAM::MeshletVisibleRanges >= kTrackedRootParamCount) {
-        return;
-    }
-
-    MeshBindingStateCache* cache = ctx.cache;
-    if (cache != nullptr && cache->rootSignature == nullptr) {
-        return;
-    }
-    if (cache != nullptr && cache->cbvAddresses[ROOT_PARAM::MeshletVisibleRanges] == visibleRangeAddress) {
-        return;
-    }
-
-    ctx.cmd->SetGraphicsRootShaderResourceView(ROOT_PARAM::MeshletVisibleRanges, visibleRangeAddress);
-    if (cache != nullptr) {
-        cache->cbvAddresses[ROOT_PARAM::MeshletVisibleRanges] = visibleRangeAddress;
-    }
+void BindMeshletVisibleRanges(const MeshBindingContext& ctx, const GFX::GpuBufferRange& visibleRanges) {
+    SetPassBuffer(ctx, &MeshPassResourceTable::meshletVisibleRanges, visibleRanges);
 }
 
-void BindMeshletDeformationPalettes(const MeshBindingContext& ctx, D3D12_GPU_VIRTUAL_ADDRESS paletteAddress) {
-    if (ctx.cmd == nullptr || paletteAddress == 0u) {
-        return;
-    }
-    ctx.cmd->SetGraphicsRootShaderResourceView(ROOT_PARAM::JointPalette, paletteAddress);
-    if (ctx.cache != nullptr) {
-        ctx.cache->cbvAddresses[ROOT_PARAM::JointPalette] = paletteAddress;
-    }
+void BindMeshletDeformationPalettes(const MeshBindingContext& ctx, const GFX::GpuBufferRange& palettes) {
+    SetPassBuffer(ctx, &MeshPassResourceTable::deformationPalettes, palettes);
 }
 
 void BindMeshletVisibility(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE visibilityTable) {

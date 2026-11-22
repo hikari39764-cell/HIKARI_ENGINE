@@ -756,9 +756,9 @@ RenderTarget2D* ExecuteVolumetricLightingStage(RenderTarget2D& scene) {
         cmd->SetComputeRootDescriptorTable(kInjectLocalShadow,
                                            state.localShadowSrv.ptr ? state.localShadowSrv : state.sceneDepthSrv.gpu);
         if (state.localLights.IsValid()) {
-            cmd->SetComputeRootShaderResourceView(kInjectLights, state.localLights.lights);
-            cmd->SetComputeRootShaderResourceView(kInjectLightClusterHeaders, state.localLights.clusterHeaders);
-            cmd->SetComputeRootShaderResourceView(kInjectLightClusterIndices, state.localLights.clusterIndices);
+            cmd->SetComputeRootShaderResourceView(kInjectLights, state.localLights.lights.address);
+            cmd->SetComputeRootShaderResourceView(kInjectLightClusterHeaders, state.localLights.clusterHeaders.address);
+            cmd->SetComputeRootShaderResourceView(kInjectLightClusterIndices, state.localLights.clusterIndices.address);
         }
         cmd->Dispatch((state.stats.froxelWidth + 7u) / 8u, (state.stats.froxelHeight + 7u) / 8u,
                       state.stats.froxelDepth);

@@ -4,6 +4,7 @@
 #include <d3d12.h>
 
 #include "Gfx/HIKARI_GfxContext.h"
+#include "Gfx/HIKARI_GpuBufferRange.h"
 #include "Render3D/GpuDriven/HIKARI_GpuSceneJointPaletteSnapshot.h"
 
 namespace HIKARI::RENDER3D::GPUDRIVEN {
@@ -14,8 +15,9 @@ struct GpuSceneJointPaletteUploadStats {
     uint64_t snapshotReuseCount = 0u;
 };
 
-D3D12_GPU_VIRTUAL_ADDRESS UploadGpuSceneJointPaletteSnapshot(const GFX::Context& graphics,
-                                                             const GpuSceneJointPaletteSnapshotPtr& snapshot);
+// 行列の並び（ByteAddressBuffer で読む範囲、stride 0）。上げられなければ空。
+GFX::GpuBufferRange UploadGpuSceneJointPaletteSnapshot(const GFX::Context& graphics,
+                                                       const GpuSceneJointPaletteSnapshotPtr& snapshot);
 GpuSceneJointPaletteUploadStats GetGpuSceneJointPaletteUploadStats(const GFX::Context& graphics);
 void FinalizeGpuSceneJointPaletteUploads(const GFX::Context& graphics);
 

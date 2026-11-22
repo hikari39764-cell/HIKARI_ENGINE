@@ -108,9 +108,9 @@ MeshRendererTraditionalIndirectHydrationContext BuildTraditionalIndirectHydratio
 
 bool UploadMeshShaderJointPalettes(const GFX::Context& graphics) {
     MeshFrameResources& frame = GetActiveMeshFrameResources();
-    frame.jointPaletteAddress = RENDER3D::GPUDRIVEN::UploadGpuSceneJointPaletteSnapshot(
+    frame.jointPalettes = RENDER3D::GPUDRIVEN::UploadGpuSceneJointPaletteSnapshot(
         graphics, gMeshRendererState.gpuDrivenSceneSource.meshShaderJointPalettes);
-    return frame.jointPaletteAddress != 0u;
+    return frame.jointPalettes.IsValid();
 }
 
 bool PrepareMeshFrame(const GFX::Context& graphics, const Camera3D& camera, const SceneEnvironment& environment,
@@ -193,10 +193,10 @@ MeshDrawContext BuildDrawContext(const GFX::Context& graphics, bool depthAwarePh
     ctx.materialDataBuffer = frame.materialDataBuffer.Get();
     ctx.objectMapped = frame.objectMapped;
     ctx.objectDataMapped = frame.objectDataMapped;
-    ctx.materialProgramParametersAddress =
-        frame.materialProgramParameterBuffer ? frame.materialProgramParameterBuffer->GetGPUVirtualAddress() : 0u;
-    ctx.materialProgramResourcesAddress =
-        frame.materialProgramResourceBuffer ? frame.materialProgramResourceBuffer->GetGPUVirtualAddress() : 0u;
+    ctx.materialProgramParameters =
+        GFX::WholeBufferRange(frame.materialProgramParameterBuffer.Get(), static_cast<uint32_t>(sizeof(MATH::Vec4)));
+    ctx.materialProgramResources =
+        GFX::WholeBufferRange(frame.materialProgramResourceBuffer.Get(), static_cast<uint32_t>(sizeof(uint32_t)));
     RENDER3D::WATER::WaterSurfaceGpuFrameBuffer* waterSurfaceBuffer = &gMeshRendererState.waterSurfaceGpuFrameBuffer;
     ctx.gpuMaterialRegistry = &gMeshRendererState.gpuMaterialRegistry;
     ctx.objectDataSrv = frame.objectDataSrvGpu;
@@ -218,23 +218,16 @@ MeshDrawContext BuildDrawContext(const GFX::Context& graphics, bool depthAwarePh
                                    : ResolveCullingCameraAddress();
     ctx.lightAddress =
         overrides != nullptr && overrides->lightAddress != 0 ? overrides->lightAddress : frame.view.Bindings().light;
-    ctx.localLightsAddress = overrides != nullptr && overrides->localLightsAddress != 0
-                                 ? overrides->localLightsAddress
-                                 : frame.view.Bindings().localLights.lights;
-    ctx.localLightClusterHeadersAddress = overrides != nullptr && overrides->localLightClusterHeadersAddress != 0
-                                              ? overrides->localLightClusterHeadersAddress
-                                              : frame.view.Bindings().localLights.clusterHeaders;
-    ctx.localLightClusterIndicesAddress = overrides != nullptr && overrides->localLightClusterIndicesAddress != 0
-                                              ? overrides->localLightClusterIndicesAddress
-                                              : frame.view.Bindings().localLights.clusterIndices;
+    ctx.localLights = overrides != nullptr && overrides->localLights.IsValid() ? overrides->localLights
+                                                                               : frame.view.Bindings().localLights;
     ctx.shadowAddress =
         overrides != nullptr && overrides->shadowAddress != 0 ? overrides->shadowAddress : frame.view.Bindings().shadow;
     ctx.skyEnvironmentAddress = overrides != nullptr && overrides->skyEnvironmentAddress != 0
                                     ? overrides->skyEnvironmentAddress
                                     : frame.view.Bindings().skyEnvironment;
-    ctx.surfaceFeatureDataAddress =
-        waterSurfaceBuffer != nullptr ? waterSurfaceBuffer->GetRecordGpuVirtualAddress() : 0u;
-    ctx.surfaceFeatureFloatsAddress = gMeshRendererState.surfaceFeatureFloatGpuBuffer.GetFloatPoolGpuVirtualAddress();
+    ctx.surfaceFeatureData =
+        waterSurfaceBuffer != nullptr ? waterSurfaceBuffer->GetRecordRange() : GFX::GpuBufferRange{};
+    ctx.surfaceFeatureFloats = gMeshRendererState.surfaceFeatureFloatGpuBuffer.GetFloatPoolRange();
     const RENDER3D::WATER::SPECTRUM::OceanSpectrumOutputDescriptorTable& oceanSpectrumTable =
         gMeshRendererState.oceanSpectrumRuntime.GetOutputDescriptorTable();
     const bool waterRequiresOceanSpectrum =
@@ -250,6 +243,7 @@ MeshDrawContext BuildDrawContext(const GFX::Context& graphics, bool depthAwarePh
     ctx.binding.cmd = ctx.cmd;
     ctx.binding.graphics = &graphics;
     ctx.binding.passResourceTableUploads = &frame.passResourceTableUploads;
+    ctx.binding.descriptorRing = &frame.descriptorRing;
     ctx.binding.depthAwarePhase = depthAwarePhase;
     ctx.binding.fallbackTextureHandle = gMeshRendererState.fallbackTextureHandle;
     ctx.binding.fallbackNormalTextureHandle = gMeshRendererState.fallbackNormalTextureHandle;

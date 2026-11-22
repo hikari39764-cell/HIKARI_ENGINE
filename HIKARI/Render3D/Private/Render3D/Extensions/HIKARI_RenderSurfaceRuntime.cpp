@@ -893,10 +893,11 @@ public:
 
         ID3D12GraphicsCommandList* cmd = graphics_.cmdList;
         cmd->SetPipelineState(pipeline);
-        cmd->SetGraphicsRootConstantBufferView(MESHRENDERER::ROOT_PARAM::MeshletVisibleRanges,
+        cmd->SetGraphicsRootConstantBufferView(MESHRENDERER::ROOT_PARAM::SurfaceModuleConstants,
                                                constantAllocation.gpuAddress);
-        cmd->SetGraphicsRootShaderResourceView(MESHRENDERER::ROOT_PARAM::JointPalette, instanceAllocation.gpuAddress);
-        cmd->SetGraphicsRootDescriptorTable(MESHRENDERER::ROOT_PARAM::ClusterGeometryPool, table);
+        cmd->SetGraphicsRootShaderResourceView(MESHRENDERER::ROOT_PARAM::SurfaceModuleResources,
+                                               instanceAllocation.gpuAddress);
+        cmd->SetGraphicsRootDescriptorTable(MESHRENDERER::ROOT_PARAM::SurfaceModuleTextures, table);
         if (meshDraw) {
             ComPtr<ID3D12GraphicsCommandList6> meshCommands{};
             if (FAILED(cmd->QueryInterface(IID_PPV_ARGS(meshCommands.GetAddressOf())))) {

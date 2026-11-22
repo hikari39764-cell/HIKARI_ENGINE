@@ -75,13 +75,11 @@ struct MeshDrawContext {
     D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = 0;
     D3D12_GPU_VIRTUAL_ADDRESS cullingCameraAddress = 0;
     D3D12_GPU_VIRTUAL_ADDRESS lightAddress = 0;
-    D3D12_GPU_VIRTUAL_ADDRESS localLightsAddress = 0;
-    D3D12_GPU_VIRTUAL_ADDRESS localLightClusterHeadersAddress = 0;
-    D3D12_GPU_VIRTUAL_ADDRESS localLightClusterIndicesAddress = 0;
-    D3D12_GPU_VIRTUAL_ADDRESS materialProgramParametersAddress = 0;
-    D3D12_GPU_VIRTUAL_ADDRESS materialProgramResourcesAddress = 0;
-    D3D12_GPU_VIRTUAL_ADDRESS surfaceFeatureDataAddress = 0;
-    D3D12_GPU_VIRTUAL_ADDRESS surfaceFeatureFloatsAddress = 0;
+    RENDER3D::LIGHTING::LocalLightListGpuBindings localLights{};
+    GFX::GpuBufferRange materialProgramParameters{};
+    GFX::GpuBufferRange materialProgramResources{};
+    GFX::GpuBufferRange surfaceFeatureData{};
+    GFX::GpuBufferRange surfaceFeatureFloats{};
     D3D12_GPU_DESCRIPTOR_HANDLE oceanSpectrumTable{};
     uint32_t oceanSpectrumResolution = 0u;
     bool oceanSpectrumValid = false;

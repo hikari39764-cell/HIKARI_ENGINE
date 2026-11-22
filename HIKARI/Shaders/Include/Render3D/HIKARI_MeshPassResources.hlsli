@@ -38,6 +38,18 @@ struct HikariMeshPassResources
     uint screenSpaceDepthPyramidMipCount;
     uint oceanSpectrumValid;
     uint oceanSpectrumResolution;
+    // 以下は buffer の SRV と CBV（C++ の MeshFrameDescriptorRing が通路の束縛の時に作る）。
+    uint cullingCamera;
+    uint localLights;
+    uint localLightClusterHeaders;
+    uint localLightClusterIndices;
+    uint materialProgramParameters;
+    uint materialProgramResources;
+    uint surfaceFeatureData;
+    uint surfaceFeatureFloats;
+    uint meshletVisibleRanges;
+    // 変形の調色板（ByteAddressBuffer）。
+    uint deformationPalettes;
 };
 
 ConstantBuffer<HikariMeshPassResources> gHikariMeshPass : register(b13);

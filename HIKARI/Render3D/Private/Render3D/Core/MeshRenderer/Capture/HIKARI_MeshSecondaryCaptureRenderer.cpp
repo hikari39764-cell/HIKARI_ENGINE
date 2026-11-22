@@ -182,7 +182,7 @@ bool EnsureCaptureResources(SecondaryMeshViewResources& resources, const GFX::Co
             kCaptureTraditionalCommandCapacity) &&
         resources.traditionalCommandStreamBuffer.InitializeSkinnedCommandStream(
             device, GetSkinnedRootSignature(gMeshRendererState.pipelines), ROOT_PARAM::SurfaceGpuSceneControl,
-            ROOT_PARAM::JointPalette);
+            ROOT_PARAM::SkinnedJointPalette);
     resources.clusterGpuDrivenProducer.Attach(resources.clusterGpuDrivenReady ? &resources.clusterGpuCullingPass
                                                                               : nullptr);
     resources.gpuDrivenLayer.Attach(
@@ -294,9 +294,9 @@ bool RenderSecondarySceneCapture(const GFX::Context& graphics, const RENDER3D::R
     std::optional<CPU_PROFILE::ScopedDynamicCpuTimer> partTimer;
     if (prepareFrame) {
         partTimer.emplace(jointsTimer);
-        captureFrame.jointPaletteAddress =
+        captureFrame.jointPalettes =
             RENDER3D::GPUDRIVEN::UploadGpuSceneJointPaletteSnapshot(graphics, sceneSource.meshShaderJointPalettes);
-        if (captureFrame.jointPaletteAddress == 0u) {
+        if (!captureFrame.jointPalettes.IsValid()) {
             ReportCaptureFailure(CaptureFailureStage::FrameResourcesUnavailable);
             return false;
         }
@@ -404,12 +404,10 @@ bool RenderSecondarySceneCapture(const GFX::Context& graphics, const RENDER3D::R
     overrides.cameraAddress = captureFrame.view.Bindings().camera;
     overrides.cullingCameraAddress = overrides.cameraAddress;
     overrides.lightAddress = captureFrame.view.Bindings().light;
-    overrides.localLightsAddress = captureFrame.view.Bindings().localLights.lights;
-    overrides.localLightClusterHeadersAddress = captureFrame.view.Bindings().localLights.clusterHeaders;
-    overrides.localLightClusterIndicesAddress = captureFrame.view.Bindings().localLights.clusterIndices;
+    overrides.localLights = captureFrame.view.Bindings().localLights;
     overrides.shadowAddress = captureFrame.view.Bindings().shadow;
     overrides.skyEnvironmentAddress = captureFrame.view.Bindings().skyEnvironment;
-    overrides.jointPaletteAddress = captureFrame.jointPaletteAddress;
+    overrides.jointPalettes = captureFrame.jointPalettes;
     overrides.surfaceGpuSceneFrameBuffer = &resources.surfaceGpuSceneBuffer;
     overrides.waterSurfaceGpuFrameBuffer = &resources.waterSurfaceGpuFrameBuffer;
     overrides.traditionalCommandStreamBuffer =

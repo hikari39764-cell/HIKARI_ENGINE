@@ -14,6 +14,7 @@
 
 #include "Gfx/HIKARI_GfxContext.h"
 #include "Gfx/HIKARI_DynamicUploadBuffer.h"
+#include "Gfx/HIKARI_GpuBufferRange.h"
 #include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
 #include "Gfx/D3D12/HIKARI_D3D12BufferFactory.h"
 #include "Render3D/Runtime/HIKARI_SceneSurfaceFloatPool.h"
@@ -132,13 +133,28 @@ public:
         return true;
     }
 
-    D3D12_GPU_VIRTUAL_ADDRESS GetRecordGpuVirtualAddress() const {
+    // 今の枠の record と float pool（提出していなければ共有の sentinel）。
+    GFX::GpuBufferRange GetRecordRange() const {
         const FrameSlot* slot = ActiveSlot();
-        return slot != nullptr ? slot->recordAddress : 0u;
+        if (slot == nullptr || slot->recordAddress == 0u) {
+            return {};
+        }
+        ID3D12Resource* const buffer =
+            slot->recordAddress == NeutralRecordAddress() ? neutralBuffer_.Get() : slot->recordBuffer.Get();
+        const uint32_t bytes = buffer == neutralBuffer_.Get() ? static_cast<uint32_t>(sizeof(TRecord))
+                                                              : static_cast<uint32_t>(buffer->GetDesc().Width);
+        return {buffer, slot->recordAddress, bytes, static_cast<uint32_t>(sizeof(TRecord))};
     }
-    D3D12_GPU_VIRTUAL_ADDRESS GetFloatPoolGpuVirtualAddress() const {
+    GFX::GpuBufferRange GetFloatPoolRange() const {
         const FrameSlot* slot = ActiveSlot();
-        return slot != nullptr ? slot->floatAddress : 0u;
+        if (slot == nullptr || slot->floatAddress == 0u) {
+            return {};
+        }
+        ID3D12Resource* const buffer =
+            slot->floatAddress == NeutralFloatAddress() ? neutralBuffer_.Get() : slot->floatBuffer.Get();
+        const uint32_t bytes = buffer == neutralBuffer_.Get() ? static_cast<uint32_t>(sizeof(float))
+                                                              : static_cast<uint32_t>(buffer->GetDesc().Width);
+        return {buffer, slot->floatAddress, bytes, static_cast<uint32_t>(sizeof(float))};
     }
 
 private:

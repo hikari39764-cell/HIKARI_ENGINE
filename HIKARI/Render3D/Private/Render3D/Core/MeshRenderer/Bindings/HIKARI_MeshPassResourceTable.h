@@ -36,8 +36,20 @@ struct MeshPassResourceTable {
     uint32_t screenSpaceDepthPyramidMipCount = 0u;
     uint32_t oceanSpectrumValid = 0u;
     uint32_t oceanSpectrumResolution = 0u;
+    // 以下は buffer の SRV と CBV（MeshFrameDescriptorRing が通路の束縛の時に作る）。
+    uint32_t cullingCamera = 0u;
+    uint32_t localLights = 0u;
+    uint32_t localLightClusterHeaders = 0u;
+    uint32_t localLightClusterIndices = 0u;
+    uint32_t materialProgramParameters = 0u;
+    uint32_t materialProgramResources = 0u;
+    uint32_t surfaceFeatureData = 0u;
+    uint32_t surfaceFeatureFloats = 0u;
+    uint32_t meshletVisibleRanges = 0u;
+    // 変形の調色板（ByteAddressBuffer）。
+    uint32_t deformationPalettes = 0u;
 };
 
-static_assert(sizeof(MeshPassResourceTable) == 25u * sizeof(uint32_t));
+static_assert(sizeof(MeshPassResourceTable) == 35u * sizeof(uint32_t));
 
 } // namespace HIKARI::MESHRENDERER

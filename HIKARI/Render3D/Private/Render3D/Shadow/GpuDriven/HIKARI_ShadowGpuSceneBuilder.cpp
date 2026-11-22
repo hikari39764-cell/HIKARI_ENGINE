@@ -168,7 +168,7 @@ bool PrepareShadowDeformation(ShadowRendererState& state, const GFX::Context& gr
     if (source == nullptr)
         return false;
     frame.meshJointPaletteAddress =
-        RENDER3D::GPUDRIVEN::UploadGpuSceneJointPaletteSnapshot(graphics, source->meshShaderJointPalettes);
+        RENDER3D::GPUDRIVEN::UploadGpuSceneJointPaletteSnapshot(graphics, source->meshShaderJointPalettes).address;
     return frame.meshJointPaletteAddress != 0u &&
            HydrateShadowTraditionalIndirectStream(state, graphics, state.staticTraditionalIndirectStream) &&
            HydrateShadowTraditionalIndirectStream(state, graphics, state.dynamicTraditionalIndirectStream);

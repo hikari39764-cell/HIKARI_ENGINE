@@ -17,7 +17,7 @@ constexpr size_t kDefaultJointPaletteUploadPageSize = 64u * 1024u;
 
 struct CachedSnapshotUpload {
     GpuSceneJointPaletteSnapshotPtr snapshot{};
-    D3D12_GPU_VIRTUAL_ADDRESS gpuAddress = 0u;
+    GFX::GpuBufferRange range{};
 };
 
 struct FrameUploadSlot {
@@ -99,10 +99,10 @@ bool ActivateFrameSlot(FrameUploadSlot& frame, const GFX::Context& graphics) {
 
 } // namespace
 
-D3D12_GPU_VIRTUAL_ADDRESS UploadGpuSceneJointPaletteSnapshot(const GFX::Context& graphics,
-                                                             const GpuSceneJointPaletteSnapshotPtr& snapshot) {
+GFX::GpuBufferRange UploadGpuSceneJointPaletteSnapshot(const GFX::Context& graphics,
+                                                       const GpuSceneJointPaletteSnapshotPtr& snapshot) {
     if (graphics.device == nullptr) {
-        return 0u;
+        return {};
     }
     if (gOwner.ownerDevice != graphics.device || gOwner.ownerDeviceGeneration != graphics.deviceGeneration) {
         FinalizeOwner(nullptr);
@@ -115,42 +115,44 @@ D3D12_GPU_VIRTUAL_ADDRESS UploadGpuSceneJointPaletteSnapshot(const GFX::Context&
             void* mapped = nullptr;
             if (!GFX::D3D12_BUFFER::CreateMappedUploadBuffer(graphics.device, sizeof(MATH::Mat4), gOwner.identity,
                                                              &mapped))
-                return 0u;
+                return {};
             *static_cast<MATH::Mat4*>(mapped) = MATH::Mat4::Identity();
             gOwner.identity->Unmap(0, nullptr);
             GFX::UPLOAD_TRAFFIC::Record(GFX::UPLOAD_TRAFFIC::Owner::JointPalettes, sizeof(MATH::Mat4));
         }
-        return gOwner.identity->GetGPUVirtualAddress();
+        return {gOwner.identity.Get(), gOwner.identity->GetGPUVirtualAddress(), sizeof(MATH::Mat4), 0u};
     }
     if (snapshot->matrices.size() > kMaxGpuSceneJointPaletteMatrixCount) {
-        return 0u;
+        return {};
     }
 
     FrameUploadSlot& frame = gOwner.frames[graphics.frameIndex % GFX::kFrameResourceCount];
     if (!ActivateFrameSlot(frame, graphics)) {
-        return 0u;
+        return {};
     }
     const auto cached =
         std::find_if(frame.cachedSnapshots.begin(), frame.cachedSnapshots.end(),
                      [&](const CachedSnapshotUpload& entry) { return entry.snapshot.get() == snapshot.get(); });
     if (cached != frame.cachedSnapshots.end()) {
         ++frame.stats.snapshotReuseCount;
-        return cached->gpuAddress;
+        return cached->range;
     }
 
-    const DX::UploadAllocation allocation = frame.uploads.Allocate(snapshot->matrices.size() * sizeof(MATH::Mat4));
+    const size_t bytes = snapshot->matrices.size() * sizeof(MATH::Mat4);
+    const DX::UploadAllocation allocation = frame.uploads.Allocate(bytes);
     if (!allocation) {
-        return 0u;
+        return {};
     }
     std::copy(snapshot->matrices.begin(), snapshot->matrices.end(), static_cast<MATH::Mat4*>(allocation.cpuAddress));
     frame.stats.matrixPayloadBytes += static_cast<uint64_t>(snapshot->matrices.size() * sizeof(MATH::Mat4));
+    const GFX::GpuBufferRange range{allocation.resource, allocation.gpuAddress, static_cast<uint32_t>(bytes), 0u};
     try {
-        frame.cachedSnapshots.push_back({snapshot, allocation.gpuAddress});
+        frame.cachedSnapshots.push_back({snapshot, range});
     } catch (...) {
-        return 0u;
+        return {};
     }
     ++frame.stats.snapshotUploadCount;
-    return allocation.gpuAddress;
+    return range;
 }
 
 GpuSceneJointPaletteUploadStats GetGpuSceneJointPaletteUploadStats(const GFX::Context& graphics) {

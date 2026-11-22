@@ -102,10 +102,9 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
 
     constexpr D3D12_SHADER_VISIBILITY kAll = D3D12_SHADER_VISIBILITY_ALL;
     constexpr D3D12_SHADER_VISIBILITY kPixel = D3D12_SHADER_VISIBILITY_PIXEL;
-    // 場面・通路の記述子は通路の索引表（PassResources）が堆の番号で持つ（HIKARI_MeshRootParameters.h）。
+    // 場面・通路の資源は通路の索引表（PassResources）が堆の番号で持つ（HIKARI_MeshRootParameters.h）。
     CD3DX12_ROOT_PARAMETER params[ROOT_PARAM::Count]{};
     params[ROOT_PARAM::Camera].InitAsConstantBufferView(0, 0, kAll);
-    params[ROOT_PARAM::CullingCamera].InitAsConstantBufferView(9, 0, kAll);
     params[ROOT_PARAM::Object].InitAsConstantBufferView(1, 0, kAll);
     params[ROOT_PARAM::Light].InitAsConstantBufferView(2, 0, kAll);
     params[ROOT_PARAM::ShadowCB].InitAsConstantBufferView(4, 0, kPixel);
@@ -115,17 +114,8 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
     params[ROOT_PARAM::ObjectIndex].InitAsConstants(1, 6, 0, kAll);
     params[ROOT_PARAM::MaterialIndex].InitAsConstants(1, 7, 0, kAll);
     params[ROOT_PARAM::TexturePool].InitAsDescriptorTable(1, &materialTexturePoolRange, kAll);
-    params[ROOT_PARAM::JointPalette].InitAsShaderResourceView(0, 3, kAll);
     params[ROOT_PARAM::SurfaceGpuSceneControl].InitAsConstants(4, 8, 0, kAll);
     params[ROOT_PARAM::ClusterGeometryPool].InitAsDescriptorTable(1, &clusterGeometryPoolRange, kAll);
-    params[ROOT_PARAM::MeshletVisibleRanges].InitAsShaderResourceView(18, 0, kAll);
-    params[ROOT_PARAM::LocalLights].InitAsShaderResourceView(0, 5, kPixel);
-    params[ROOT_PARAM::LocalLightClusterHeaders].InitAsShaderResourceView(1, 5, kPixel);
-    params[ROOT_PARAM::LocalLightClusterIndices].InitAsShaderResourceView(2, 5, kPixel);
-    params[ROOT_PARAM::MaterialProgramParameters].InitAsShaderResourceView(0, 6, kAll);
-    params[ROOT_PARAM::MaterialProgramResources].InitAsShaderResourceView(1, 6, kAll);
-    params[ROOT_PARAM::SurfaceFeatureData].InitAsShaderResourceView(0, 7, kAll);
-    params[ROOT_PARAM::SurfaceFeatureFloats].InitAsShaderResourceView(1, 7, kAll);
 
     // 零初期化した上で必要な欄だけを設定する（比較関数・境界色の既定値を持ち込まない）。
     const auto sampler = [](UINT shaderRegister, D3D12_FILTER filter, D3D12_TEXTURE_ADDRESS_MODE addressU,
@@ -167,11 +157,12 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
         return false;
     }
 
-    // Skinned VS/PS は同じ slot を b3 CBV として上書きする。
-    CD3DX12_ROOT_PARAMETER skinnedParams[ROOT_PARAM::Count]{};
+    // Skinned VS/PS は関節の調色板（b3）を後ろに足す。間接描画の引数で描画ごとに替える。
+    CD3DX12_ROOT_PARAMETER skinnedParams[ROOT_PARAM::SkinnedCount]{};
     std::copy(std::begin(params), std::end(params), skinnedParams);
-    skinnedParams[ROOT_PARAM::JointPalette].InitAsConstantBufferView(3, 0, kAll);
+    skinnedParams[ROOT_PARAM::SkinnedJointPalette].InitAsConstantBufferView(3, 0, kAll);
     D3D12_ROOT_SIGNATURE_DESC skinnedRsDesc = rsDesc;
+    skinnedRsDesc.NumParameters = static_cast<UINT>(std::size(skinnedParams));
     skinnedRsDesc.pParameters = skinnedParams;
     if (FAILED(GFX::CreateRootSignature(device, skinnedRsDesc, store.skinnedRootSig.GetAddressOf()))) {
         return false;
@@ -181,14 +172,13 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
     std::copy(std::begin(params), std::end(params), surfaceExtensionParams);
     const CD3DX12_DESCRIPTOR_RANGE surfaceExtensionTextures(D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
                                                             kRenderSurfaceTextureSlotCount, 1, 10);
-    surfaceExtensionParams[ROOT_PARAM::JointPalette].InitAsShaderResourceView(0, 10, kAll);
-    surfaceExtensionParams[ROOT_PARAM::MeshletVisibleRanges].InitAsConstantBufferView(3, 0, kAll);
-    surfaceExtensionParams[ROOT_PARAM::ClusterGeometryPool].InitAsDescriptorTable(1, &surfaceExtensionTextures, kAll);
+    surfaceExtensionParams[ROOT_PARAM::SurfaceModuleResources].InitAsShaderResourceView(0, 10, kAll);
+    surfaceExtensionParams[ROOT_PARAM::SurfaceModuleConstants].InitAsConstantBufferView(3, 0, kAll);
+    surfaceExtensionParams[ROOT_PARAM::SurfaceModuleTextures].InitAsDescriptorTable(1, &surfaceExtensionTextures, kAll);
     // 場面の加速構造（t0, space11）。影の光線は mesh 段からも飛ばすので、影の設定（ShadowCB）も全段から読める
     // ようにする（有効かどうかの旗は通路の索引表にある）。
     const CD3DX12_DESCRIPTOR_RANGE surfaceExtensionRayScene(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 11);
-    surfaceExtensionParams[ROOT_PARAM::SurfaceExtensionRayScene].InitAsDescriptorTable(1, &surfaceExtensionRayScene,
-                                                                                       kAll);
+    surfaceExtensionParams[ROOT_PARAM::SurfaceRayScene].InitAsDescriptorTable(1, &surfaceExtensionRayScene, kAll);
     surfaceExtensionParams[ROOT_PARAM::ShadowCB].InitAsConstantBufferView(4, 0, kAll);
     D3D12_ROOT_SIGNATURE_DESC surfaceExtensionRsDesc = rsDesc;
     surfaceExtensionRsDesc.NumParameters = static_cast<UINT>(std::size(surfaceExtensionParams));

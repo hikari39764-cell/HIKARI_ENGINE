@@ -136,8 +136,17 @@ bool MeshViewFrameResources::Publish(const GFX::Context& graphics, const CameraC
         return false;
     for (size_t index = kConstantBlocks; index < blocks.size(); ++index)
         addresses[index] = localLightBuffer_->GetGPUVirtualAddress() + offsets[index];
-    bindings_ = {addresses[0], addresses[1], addresses[2],
-                 addresses[3], addresses[4], {addresses[5], addresses[6], addresses[7], localLightList}};
+    const auto lightRange = [&](size_t index, uint32_t stride) {
+        return GFX::GpuBufferRange{localLightBuffer_.Get(), addresses[index],
+                                   static_cast<uint32_t>(blocks[index].bytes), stride};
+    };
+    bindings_ = {addresses[0],
+                 addresses[1],
+                 addresses[2],
+                 addresses[3],
+                 addresses[4],
+                 {lightRange(5u, sizeof(LocalLightGpuData)), lightRange(6u, sizeof(LocalLightClusterHeader)),
+                  lightRange(7u, sizeof(uint32_t)), localLightList}};
     return true;
 }
 

@@ -4,6 +4,16 @@
 #include "Include/Lighting/HIKARI_LocalLightContract.hlsli"
 
 // 光源の記録の後ろにデカールの記録（HIKARI_LocalDecals.hlsli）が続く。
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+HIKARI_MESH_PASS_RESOURCE(StructuredBuffer<HikariLocalLightGpuData>, HikariMeshPassLocalLights, localLights)
+// (index 列の先頭, 光源数 | デカール数 << 16)。index 列は光源の後ろにデカールが続く。
+HIKARI_MESH_PASS_RESOURCE(StructuredBuffer<uint2>, HikariMeshPassLocalLightClusterHeaders, localLightClusterHeaders)
+HIKARI_MESH_PASS_RESOURCE(StructuredBuffer<uint>, HikariMeshPassLocalLightClusterIndices, localLightClusterIndices)
+#define gHikariLocalLights HikariMeshPassLocalLights()
+#define gHikariLocalLightClusterHeaders HikariMeshPassLocalLightClusterHeaders()
+#define gHikariLocalLightClusterIndices HikariMeshPassLocalLightClusterIndices()
+#else
 StructuredBuffer<HikariLocalLightGpuData>
     gHikariLocalLights : register(t0, space5);
 // (index 列の先頭, 光源数 | デカール数 << 16)。index 列は光源の後ろにデカールが続く。
@@ -11,6 +21,7 @@ StructuredBuffer<uint2>
     gHikariLocalLightClusterHeaders : register(t1, space5);
 StructuredBuffer<uint>
     gHikariLocalLightClusterIndices : register(t2, space5);
+#endif
 
 uint HikariResolveLocalLightDepthSliceFromLogDistance(
     float logDistance)

@@ -50,8 +50,16 @@ static const uint HIKARI_PROGRAM_RESOURCE_HAIR_SHADOW = 7u;
 static const uint HIKARI_PROGRAM_RESOURCE_RAMP2 = 8u;
 static const uint HIKARI_PROGRAM_RESOURCE_RAMP3 = 9u;
 
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+HIKARI_MESH_PASS_RESOURCE(StructuredBuffer<float4>, HikariMeshPassMaterialProgramParameters, materialProgramParameters)
+HIKARI_MESH_PASS_RESOURCE(StructuredBuffer<uint>, HikariMeshPassMaterialProgramResources, materialProgramResources)
+#define gMaterialProgramParameters HikariMeshPassMaterialProgramParameters()
+#define gMaterialProgramResources HikariMeshPassMaterialProgramResources()
+#else
 StructuredBuffer<float4> gMaterialProgramParameters : register(t0, space6);
 StructuredBuffer<uint> gMaterialProgramResources : register(t1, space6);
+#endif
 
 // Fixed field order shared by every material-program evaluator.
 struct HikariMaterialSurfaceData

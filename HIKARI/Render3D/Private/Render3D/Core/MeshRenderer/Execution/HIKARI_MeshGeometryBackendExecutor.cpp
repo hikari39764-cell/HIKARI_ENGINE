@@ -6,6 +6,7 @@
 #include <limits>
 #include <vector>
 
+#include "Render3D/Cluster/HIKARI_ClusterGpuCullingPass.h"
 #include "Render3D/Core/MeshRenderer/Bindings/HIKARI_MeshResourceBindings.h"
 #include "Render3D/Core/MeshRenderer/Pipeline/HIKARI_MeshPipelineStore.h"
 #include "Render3D/Core/MeshRenderer/Pipeline/HIKARI_MeshVariantResolver.h"
@@ -40,13 +41,14 @@ bool ExecuteMeshletDrawFrame(const GFX::Context& graphics, const MeshPassResourc
     MeshDrawContext drawCtx = BuildDrawContext(graphics, depthAwarePhase, passKind, passResources, bindingOverrides);
     drawCtx.binding.cache = &bindingCache;
     BindSurfaceRecordFrameResources(drawCtx);
-    BindMeshletVisibleRanges(drawCtx.binding, visibleRangeBuffer->GetGPUVirtualAddress());
+    BindMeshletVisibleRanges(
+        drawCtx.binding,
+        GFX::WholeBufferRange(visibleRangeBuffer, RENDER3D::CLUSTER::ClusterGpuCullingPass::kVisibleRangeBytes));
     const MeshFrameResources& frame = GetActiveMeshFrameResources();
-    D3D12_GPU_VIRTUAL_ADDRESS jointPaletteAddress = frame.jointPaletteAddress;
-    if (bindingOverrides != nullptr && bindingOverrides->jointPaletteAddress != 0u) {
-        jointPaletteAddress = bindingOverrides->jointPaletteAddress;
-    }
-    BindMeshletDeformationPalettes(drawCtx.binding, jointPaletteAddress);
+    const GFX::GpuBufferRange& jointPalettes = bindingOverrides != nullptr && bindingOverrides->jointPalettes.IsValid()
+                                                   ? bindingOverrides->jointPalettes
+                                                   : frame.jointPalettes;
+    BindMeshletDeformationPalettes(drawCtx.binding, jointPalettes);
 
     const auto& visibilityDepth = passResources.visibilityDepthPyramid;
     const bool occlusionValid = gpuPass == RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque &&
@@ -254,16 +256,15 @@ bool ExecuteTraditionalDrawFrame(const GFX::Context& graphics, const MeshPassRes
 
     if (skinnedStream && drawCtx.skinnedRootSig != nullptr) {
         BindFrameCommonResources(drawCtx.binding, drawCtx.skinnedRootSig, drawCtx.cameraAddress,
-                                 drawCtx.cullingCameraAddress, drawCtx.lightAddress, drawCtx.localLightsAddress,
-                                 drawCtx.localLightClusterHeadersAddress, drawCtx.localLightClusterIndicesAddress,
-                                 drawCtx.materialProgramParametersAddress, drawCtx.materialProgramResourcesAddress,
+                                 drawCtx.cullingCameraAddress, drawCtx.lightAddress, drawCtx.localLights,
+                                 drawCtx.materialProgramParameters, drawCtx.materialProgramResources,
                                  drawCtx.shadowAddress, drawCtx.skyEnvironmentAddress);
         BindObjectDataBuffer(drawCtx.binding, drawCtx.objectDataSrv);
         BindMaterialDataBuffer(drawCtx.binding, drawCtx.materialDataSrv);
         BindSurfaceGpuSceneBuffer(drawCtx.binding, drawCtx.surfaceGpuSceneSrv);
         BindSurfaceGpuSceneControl(drawCtx.binding, 0u, false);
-        BindSurfaceFeatureData(drawCtx.binding, drawCtx.surfaceFeatureDataAddress);
-        BindSurfaceFeatureFloats(drawCtx.binding, drawCtx.surfaceFeatureFloatsAddress);
+        BindSurfaceFeatureData(drawCtx.binding, drawCtx.surfaceFeatureData);
+        BindSurfaceFeatureFloats(drawCtx.binding, drawCtx.surfaceFeatureFloats);
         BindShadowMap(drawCtx.binding);
         if (passKind == MeshDrawPassKind::Forward) {
             BindSkyCube(drawCtx.binding);

@@ -4,6 +4,7 @@
 #include <span>
 
 #include <d3d12.h>
+#include "Gfx/HIKARI_GpuBufferRange.h"
 #include "Render3D/Lighting/HIKARI_LightingProviderContract.h"
 #include "Render3D/Lighting/HIKARI_LocalLightGpuData.h"
 
@@ -63,13 +64,14 @@ struct LocalLightListView {
     uint32_t spotLightCount = 0u;
 };
 
+// 常駐 buffer の中の記録・分簇の表頭・索引。根の SRV は address を、記述子は範囲を使う。
 struct LocalLightListGpuBindings {
-    D3D12_GPU_VIRTUAL_ADDRESS lights = 0u;
-    D3D12_GPU_VIRTUAL_ADDRESS clusterHeaders = 0u;
-    D3D12_GPU_VIRTUAL_ADDRESS clusterIndices = 0u;
+    GFX::GpuBufferRange lights{};
+    GFX::GpuBufferRange clusterHeaders{};
+    GFX::GpuBufferRange clusterIndices{};
     LocalLightListView view{};
 
-    bool IsValid() const noexcept { return lights != 0u && clusterHeaders != 0u && clusterIndices != 0u; }
+    bool IsValid() const noexcept { return lights.IsValid() && clusterHeaders.IsValid() && clusterIndices.IsValid(); }
 };
 
 struct LocalLightShadowAssignment {

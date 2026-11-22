@@ -36,7 +36,8 @@ bool RuntimeRayTracingScene::State::DeformAndRefit(const GFX::Context& graphics,
     }
     deformedRefreshed = !jobs.empty();
     const D3D12_GPU_VIRTUAL_ADDRESS palettes =
-        jobs.empty() ? 0 : GPUDRIVEN::UploadGpuSceneJointPaletteSnapshot(graphics, source.meshShaderJointPalettes);
+        jobs.empty() ? 0
+                     : GPUDRIVEN::UploadGpuSceneJointPaletteSnapshot(graphics, source.meshShaderJointPalettes).address;
     if (!deformation.Dispatch(graphics, jobs, palettes))
         return false;
     for (auto& [key, entry] : deformed) {

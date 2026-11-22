@@ -231,15 +231,14 @@ MaterialTextureHandles ToMaterialTextureHandles(const ResolvedMaterialTextures& 
 
 void BindSurfaceRecordFrameResourcesInternal(const MeshDrawContext& ctx) {
     BindFrameCommonResources(ctx.binding, ctx.staticRootSig, ctx.cameraAddress, ctx.cullingCameraAddress,
-                             ctx.lightAddress, ctx.localLightsAddress, ctx.localLightClusterHeadersAddress,
-                             ctx.localLightClusterIndicesAddress, ctx.materialProgramParametersAddress,
-                             ctx.materialProgramResourcesAddress, ctx.shadowAddress, ctx.skyEnvironmentAddress);
+                             ctx.lightAddress, ctx.localLights, ctx.materialProgramParameters,
+                             ctx.materialProgramResources, ctx.shadowAddress, ctx.skyEnvironmentAddress);
     BindObjectDataBuffer(ctx.binding, ctx.objectDataSrv);
     BindMaterialDataBuffer(ctx.binding, ctx.materialDataSrv);
     BindSurfaceGpuSceneBuffer(ctx.binding, ctx.surfaceGpuSceneSrv);
     BindSurfaceGpuSceneControl(ctx.binding, 0u, false);
-    BindSurfaceFeatureData(ctx.binding, ctx.surfaceFeatureDataAddress);
-    BindSurfaceFeatureFloats(ctx.binding, ctx.surfaceFeatureFloatsAddress);
+    BindSurfaceFeatureData(ctx.binding, ctx.surfaceFeatureData);
+    BindSurfaceFeatureFloats(ctx.binding, ctx.surfaceFeatureFloats);
     BindOceanSpectrumData(ctx.binding, ctx.oceanSpectrumTable, ctx.oceanSpectrumValid, ctx.oceanSpectrumResolution);
     BindShadowMap(ctx.binding);
     if (ctx.passKind == MeshDrawPassKind::Forward) {

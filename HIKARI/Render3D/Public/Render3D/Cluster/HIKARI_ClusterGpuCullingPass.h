@@ -34,6 +34,8 @@ public:
     const ClusterGpuCullingPassStats& GetStats() const;
     const ClusterGpuCullingPassStats::PassOutputStats& GetPassStats(ClusterGpuCullingPassKind passKind) const;
     ID3D12Resource* GetVisibleRangeBuffer() const;
+    // 可視範囲の buffer の一要素の大きさ（HLSL の HikariMeshletVisibleRange）。
+    static constexpr uint32_t kVisibleRangeBytes = 80u;
     ID3D12Resource* GetMeshletDispatchArgumentBuffer() const;
     ID3D12Resource* GetCounterBuffer() const;
     ID3D12CommandSignature* GetMeshletDispatchCommandSignature() const;
@@ -66,7 +68,7 @@ private:
         uint32_t reserved1 = 0;
     };
 
-    static_assert(sizeof(GpuVisibleRange) == 80u);
+    static_assert(sizeof(GpuVisibleRange) == kVisibleRangeBytes);
 
     struct GpuIndirectMeshletDispatchArgument {
         uint32_t rootConstants[4]{};

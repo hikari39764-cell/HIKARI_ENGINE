@@ -37,7 +37,7 @@ namespace HIKARI::MESHRENDERER {
 
 struct SecondaryMeshViewFrameResources {
     MeshViewFrameResources view{};
-    D3D12_GPU_VIRTUAL_ADDRESS jointPaletteAddress = 0;
+    GFX::GpuBufferRange jointPalettes{};
 
     bool IsReady() const { return view.IsInitialized(); }
 };

@@ -54,8 +54,15 @@ struct HikariWaterSurfaceGpuData
     HikariWaterSurfaceWaveGpuData waves[HIKARI_WATER_SURFACE_WAVE_COUNT];
 };
 
-// ROOT_PARAM::SurfaceFeatureData (t0, space7)。index 0 は常に無効な中立 sentinel。
+// 面の機能の記録。index 0 は常に無効な中立 sentinel。
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+HIKARI_MESH_PASS_RESOURCE(StructuredBuffer<HikariWaterSurfaceGpuData>, HikariMeshPassWaterSurfaceData,
+                          surfaceFeatureData)
+#define gWaterSurfaceData HikariMeshPassWaterSurfaceData()
+#else
 StructuredBuffer<HikariWaterSurfaceGpuData> gWaterSurfaceData : register(t0, space7);
+#endif
 
 struct HikariWaterWaveParams
 {

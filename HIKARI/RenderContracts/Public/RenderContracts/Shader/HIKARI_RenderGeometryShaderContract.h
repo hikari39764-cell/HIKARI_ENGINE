@@ -41,15 +41,16 @@ inline constexpr std::string_view kClusterRayTracingRootLayoutCanonical =
     "Pipeline(Compute)|Flags(None)";
 
 inline constexpr std::string_view kMeshGraphicsRootLayoutId = "HIKARI.RenderGeometry.MeshGraphics.Root";
-inline constexpr uint32_t kMeshGraphicsRootLayoutVersion = 11u;
+inline constexpr uint32_t kMeshGraphicsRootLayoutVersion = 12u;
 inline constexpr std::string_view kMeshGraphicsRootLayoutHash =
-    "a5c4537fba7d19f6a68c6883d8db25f8a9b73ba8c0e323151dd435a0286b02ed";
+    "732cd6f6b37c36cc8eafcfb397a5f35788ca2b3e01ac465c2dccadb0341844f1";
 inline constexpr std::string_view kMeshGraphicsRootLayoutCanonical =
-    "HIKARI.RenderGeometry.MeshGraphics.Root.v11|MeshletDispatchControl(Base,Pass,Bucket,RangeCount)|"
-    "Grid(MaxX65535)|RootParameters(21)|DwordCost(40)|PassResourceTable(CBV(b13,space0),Uint32(25))|"
-    "ASVisibility(PassResourceTable(Depth,Counters,Query,HistoryDepth),"
-    "QueryBytes(144,viewProj+control+historyViewProj))|"
-    "VisibleRangeBytes(80)|PayloadBytes(832)|JointPaletteVariant(StaticSRV(t0,space3),SkinnedCBV(b3,space0))|"
+    "HIKARI.RenderGeometry.MeshGraphics.Root.v12|MeshletDispatchControl(Base,Pass,Bucket,RangeCount)|"
+    "Grid(MaxX65535)|RootParameters(11)|DwordCost(20)|PassResourceTable(CBV(b13,space0),Uint32(35))|"
+    "ASVisibility(PassResourceTable(Depth,Counters,Query,HistoryDepth),QueryBytes(144,"
+    "viewProj+control+historyViewProj))|"
+    "CullingCamera(PassResourceTable(CBV))|VisibleRangeBytes(80)|PayloadBytes(832)|"
+    "JointPaletteVariant(StaticPassResourceTable(ByteAddress),SkinnedCBV(b3,space0))|"
     "SurfaceControlAlias(b8,TraditionalSurfaceGpuScene(Base,Enabled,ShellCount,ShellLodBits),MeshletDrawControl)|"
     "ClusterGeometryTable(SRV(t0,space1,count1024))|StaticSamplers(s0,s1,s2,s3,s4)|"
     "Pipeline(Graphics,Amplification,Mesh)|Flags(AllowInputAssembler,CbvSrvUavHeapDirectlyIndexed)";
@@ -419,24 +420,17 @@ inline bool IsRenderGeometryBindingAllowed(RenderGeometryRootLayout layout,
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 3u, 0u) ||
                (binding.registerSpace == 6u && binding.registerIndex <= 1u && binding.count == 1u);
     case RenderGeometryRootLayout::MeshGraphics:
-        // 場面・通路の資源は通路の索引表（b13）が記述子の堆の番号で持ち、register では結ばない。
+        // 場面・通路の資源は通路の索引表（b13）が記述子の堆の番号で持ち、register で結ぶのは視点と描画の定数と
+        // 二つの記述子の表だけ（b3 は蒙皮の頂点着色器の根だけにある）。
         if (binding.kind == Kind::ConstantBuffer) {
-            return binding.registerSpace == 0u && (binding.registerIndex <= 9u || binding.registerIndex == 13u) &&
+            return binding.registerSpace == 0u && (binding.registerIndex <= 8u || binding.registerIndex == 13u) &&
                    binding.count == 1u;
         }
         if (binding.kind == Kind::Sampler) {
             return binding.registerSpace == 0u && binding.registerIndex <= 4u && binding.count == 1u;
         }
-        if (binding.kind != Kind::ShaderResource) {
-            return false;
-        }
-        return MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 0u, 18u) ||
-               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 0u, 20u, 3968u) ||
-               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 1u, 0u, 1024u) ||
-               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 3u, 0u) ||
-               (binding.registerSpace == 5u && binding.registerIndex <= 2u && binding.count == 1u) ||
-               (binding.registerSpace == 6u && binding.registerIndex <= 1u && binding.count == 1u) ||
-               (binding.registerSpace == 7u && binding.registerIndex <= 1u && binding.count == 1u);
+        return MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 0u, 20u, 3968u) ||
+               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 1u, 0u, 1024u);
     case RenderGeometryRootLayout::TraditionalCommand:
         return MatchesRenderGeometryBinding(binding, Kind::ConstantBuffer, 0u, 0u) ||
                (binding.kind == Kind::ShaderResource && binding.registerSpace == 0u && binding.registerIndex <= 1u &&

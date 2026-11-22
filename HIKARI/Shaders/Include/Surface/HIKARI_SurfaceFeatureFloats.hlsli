@@ -1,9 +1,14 @@
 #ifndef HIKARI_SURFACE_FEATURE_FLOATS_INCLUDED
 #define HIKARI_SURFACE_FEATURE_FLOATS_INCLUDED
 
-// ROOT_PARAM::SurfaceFeatureFloats (t1, space7)。水面 coverage などの面の field を並べる
-// 単一 float pool。offset 0 は 4 個の zero を指す neutral 値。
-StructuredBuffer<float> gSurfaceFeatureFloats : register(t1, space7);
+// 水面 coverage などの面の field を並べる単一 float pool。offset 0 は 4 個の zero を指す neutral 値。
+// 網格の通路の索引表から引く（MeshGraphics の程序と模块表面だけが含む）。
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if !defined(HIKARI_BINDLESS_MESH_PASS)
+#error HIKARI_SurfaceFeatureFloats.hlsli は網格の通路の索引表（HIKARI_BINDLESS_MESH_PASS）で編む。
+#endif
+HIKARI_MESH_PASS_RESOURCE(StructuredBuffer<float>, HikariMeshPassSurfaceFeatureFloats, surfaceFeatureFloats)
+#define gSurfaceFeatureFloats HikariMeshPassSurfaceFeatureFloats()
 
 // 正方形格子 (gridResolution+1)^2 の field を uv で双線形サンプルする。
 // uv は [0,1] へ丸め、端は外側の頂点を繰り返す。

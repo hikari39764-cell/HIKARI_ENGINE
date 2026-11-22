@@ -100,12 +100,10 @@ struct MeshFrameBindingOverrides {
     D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = 0;
     D3D12_GPU_VIRTUAL_ADDRESS cullingCameraAddress = 0;
     D3D12_GPU_VIRTUAL_ADDRESS lightAddress = 0;
-    D3D12_GPU_VIRTUAL_ADDRESS localLightsAddress = 0;
-    D3D12_GPU_VIRTUAL_ADDRESS localLightClusterHeadersAddress = 0;
-    D3D12_GPU_VIRTUAL_ADDRESS localLightClusterIndicesAddress = 0;
+    RENDER3D::LIGHTING::LocalLightListGpuBindings localLights{};
     D3D12_GPU_VIRTUAL_ADDRESS shadowAddress = 0;
     D3D12_GPU_VIRTUAL_ADDRESS skyEnvironmentAddress = 0;
-    D3D12_GPU_VIRTUAL_ADDRESS jointPaletteAddress = 0;
+    GFX::GpuBufferRange jointPalettes{};
     RENDER3D::GPUDRIVEN::SurfaceGpuSceneFrameBuffer* surfaceGpuSceneFrameBuffer = nullptr;
     RENDER3D::WATER::WaterSurfaceGpuFrameBuffer* waterSurfaceGpuFrameBuffer = nullptr;
     RENDER3D::GPUDRIVEN::GpuTraditionalCommandStreamBuffer* traditionalCommandStreamBuffer = nullptr;

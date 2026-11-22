@@ -7,7 +7,13 @@
 // 面の塊は [関節行列 × jointPaletteMatrixCount][形態目標の重みの塊]。重みの塊は uint の列で
 // [形態目標の表面の数 n][表面ごとの（重みの byte 位置、目標の数）× n][重み …]（位置は塊の先頭から。
 // C++ は GpuScenePoseBuilder::BuildMorphWeightBlock）。
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+HIKARI_MESH_PASS_RESOURCE(ByteAddressBuffer, HikariMeshPassDeformationPalettes, deformationPalettes)
+#define gGpuDeformationPalettes HikariMeshPassDeformationPalettes()
+#else
 ByteAddressBuffer gGpuDeformationPalettes : register(t0, space3);
+#endif
 
 float4x4 HikariLoadGpuDeformationMatrix(uint byteOffset)
 {

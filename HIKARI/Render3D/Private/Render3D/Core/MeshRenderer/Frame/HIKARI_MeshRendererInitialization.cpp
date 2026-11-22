@@ -96,7 +96,7 @@ bool EnsureInitialized(const GFX::Context& graphics) {
             "[MeshRenderer][WARN] GPU Traditional Command Stream draw buffer initialization failed. GPU-compacted surface stream will be unavailable.");
     } else if (!gMeshRendererState.traditionalCommandStreamBuffer.InitializeSkinnedCommandStream(
                    device, GetSkinnedRootSignature(gMeshRendererState.pipelines), ROOT_PARAM::SurfaceGpuSceneControl,
-                   ROOT_PARAM::JointPalette)) {
+                   ROOT_PARAM::SkinnedJointPalette)) {
         DEBUGLOG::PushRenderError(
             "[MeshRenderer][WARN] Surface skinned indirect command signature initialization failed. Skinned GPU-driven indirect stream will be unavailable.");
     }

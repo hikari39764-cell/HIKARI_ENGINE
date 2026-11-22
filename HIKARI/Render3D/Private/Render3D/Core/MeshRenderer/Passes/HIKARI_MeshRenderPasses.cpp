@@ -176,9 +176,9 @@ RENDER3D::SurfaceLightingBindings ResolveSurfaceLightingBindings() {
     lighting.light = view.light;
     lighting.shadow = view.shadow;
     lighting.skyEnvironment = view.skyEnvironment;
-    lighting.localLights = view.localLights.lights;
-    lighting.localLightHeaders = view.localLights.clusterHeaders;
-    lighting.localLightIndices = view.localLights.clusterIndices;
+    lighting.localLights = view.localLights.lights.address;
+    lighting.localLightHeaders = view.localLights.clusterHeaders.address;
+    lighting.localLightIndices = view.localLights.clusterIndices.address;
     lighting.shadowMap = SHADOW::GetDirectionalShadowSrv();
     lighting.irradiance = ResolveIblIrradianceSrv(gMeshRendererState.fallbackTextureHandle);
     lighting.prefiltered = ResolveIblPrefilteredSrv(gMeshRendererState.fallbackTextureHandle);

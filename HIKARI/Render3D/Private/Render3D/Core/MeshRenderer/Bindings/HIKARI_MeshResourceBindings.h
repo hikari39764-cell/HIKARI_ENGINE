@@ -9,7 +9,10 @@
 #include "Gfx/HIKARI_DynamicUploadBuffer.h"
 #include "Gfx/HIKARI_GfxContext.h"
 #include "Render3D/Core/HIKARI_MeshPassResources.h"
+#include "Gfx/HIKARI_GpuBufferRange.h"
+#include "Render3D/Core/MeshRenderer/Bindings/HIKARI_MeshFrameDescriptorRing.h"
 #include "Render3D/Core/MeshRenderer/Bindings/HIKARI_MeshPassResourceTable.h"
+#include "Render3D/Lighting/HIKARI_LocalLightList.h"
 #include "Render3D/Core/MeshRenderer/Pipeline/HIKARI_MeshRootParameters.h"
 
 namespace HIKARI::MESHRENDERER {
@@ -51,19 +54,19 @@ struct MeshBindingContext {
     int fallbackCubeTextureHandle = -1;
     MeshPassResources passResources{};
     MeshBindingStateCache* cache = nullptr;
-    // 資源の索引表を上げる先（今のフレームの枠の分）。
+    // 資源の索引表を上げる先と、根から外した buffer の記述子を作る環（今のフレームの枠の分）。
     DX::DynamicUploadBuffer* passResourceTableUploads = nullptr;
+    MeshFrameDescriptorRing* descriptorRing = nullptr;
     // モジュールの面の root（surfaceExtensionRootSig）へ張っている。場面の加速構造の枠があるのはこの root だけ。
     bool surfaceExtensionRoot = false;
 };
 
 void BindFrameCommonResources(const MeshBindingContext& ctx, ID3D12RootSignature* rootSig,
                               D3D12_GPU_VIRTUAL_ADDRESS cameraAddress, D3D12_GPU_VIRTUAL_ADDRESS cullingCameraAddress,
-                              D3D12_GPU_VIRTUAL_ADDRESS lightAddress, D3D12_GPU_VIRTUAL_ADDRESS localLightsAddress,
-                              D3D12_GPU_VIRTUAL_ADDRESS localLightClusterHeadersAddress,
-                              D3D12_GPU_VIRTUAL_ADDRESS localLightClusterIndicesAddress,
-                              D3D12_GPU_VIRTUAL_ADDRESS materialProgramParametersAddress,
-                              D3D12_GPU_VIRTUAL_ADDRESS materialProgramResourcesAddress,
+                              D3D12_GPU_VIRTUAL_ADDRESS lightAddress,
+                              const RENDER3D::LIGHTING::LocalLightListGpuBindings& localLights,
+                              const GFX::GpuBufferRange& materialProgramParameters,
+                              const GFX::GpuBufferRange& materialProgramResources,
                               D3D12_GPU_VIRTUAL_ADDRESS shadowAddress, D3D12_GPU_VIRTUAL_ADDRESS skyEnvironmentAddress);
 
 void BindObjectDataBuffer(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE objectDataSrv);
@@ -78,22 +81,22 @@ void BindSurfaceGpuSceneBuffer(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPT
 
 void BindSurfaceGpuSceneControl(const MeshBindingContext& ctx, uint32_t baseInstanceIndex, bool enabled);
 
-void BindSurfaceFeatureData(const MeshBindingContext& ctx, D3D12_GPU_VIRTUAL_ADDRESS featureDataAddress);
+void BindSurfaceFeatureData(const MeshBindingContext& ctx, const GFX::GpuBufferRange& featureData);
 
 void BindOceanSpectrumData(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE spectrumTable, bool valid,
                            uint32_t resolution);
 
 void BindScreenSpaceTraceResources(const MeshBindingContext& ctx);
 
-void BindSurfaceFeatureFloats(const MeshBindingContext& ctx, D3D12_GPU_VIRTUAL_ADDRESS featureFloatsAddress);
+void BindSurfaceFeatureFloats(const MeshBindingContext& ctx, const GFX::GpuBufferRange& featureFloats);
 
 void BindMaterialTexturePool(const MeshBindingContext& ctx);
 
 void BindClusterGeometryPool(const MeshBindingContext& ctx);
 
-void BindMeshletVisibleRanges(const MeshBindingContext& ctx, D3D12_GPU_VIRTUAL_ADDRESS visibleRangeAddress);
+void BindMeshletVisibleRanges(const MeshBindingContext& ctx, const GFX::GpuBufferRange& visibleRanges);
 
-void BindMeshletDeformationPalettes(const MeshBindingContext& ctx, D3D12_GPU_VIRTUAL_ADDRESS paletteAddress);
+void BindMeshletDeformationPalettes(const MeshBindingContext& ctx, const GFX::GpuBufferRange& palettes);
 
 // 網格の可視性の 4 連続の記述子（MeshletRenderBackend::BeginVisibility）の先頭。
 void BindMeshletVisibility(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE visibilityTable);

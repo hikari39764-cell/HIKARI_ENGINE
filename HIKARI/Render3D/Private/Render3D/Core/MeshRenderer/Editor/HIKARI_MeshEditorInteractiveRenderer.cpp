@@ -121,9 +121,9 @@ EditorInteractiveMeshRenderResult RenderEditorInteractiveOpaque(const RENDER3D::
     const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource& sceneSource = settings.sceneSourceOverride != nullptr
                                                                        ? *settings.sceneSourceOverride
                                                                        : gMeshRendererState.gpuDrivenSceneSource;
-    editorFrame.jointPaletteAddress =
+    editorFrame.jointPalettes =
         RENDER3D::GPUDRIVEN::UploadGpuSceneJointPaletteSnapshot(graphics, sceneSource.meshShaderJointPalettes);
-    if (editorFrame.jointPaletteAddress == 0u) {
+    if (!editorFrame.jointPalettes.IsValid()) {
         return EditorInteractiveMeshRenderResult::FrameResourcesUnavailable;
     }
     const uintptr_t sourceIdentity = reinterpret_cast<uintptr_t>(&sceneSource);
@@ -220,12 +220,10 @@ EditorInteractiveMeshRenderResult RenderEditorInteractiveOpaque(const RENDER3D::
     overrides.cameraAddress = editorFrame.view.Bindings().camera;
     overrides.cullingCameraAddress = overrides.cameraAddress;
     overrides.lightAddress = editorFrame.view.Bindings().light;
-    overrides.localLightsAddress = editorFrame.view.Bindings().localLights.lights;
-    overrides.localLightClusterHeadersAddress = editorFrame.view.Bindings().localLights.clusterHeaders;
-    overrides.localLightClusterIndicesAddress = editorFrame.view.Bindings().localLights.clusterIndices;
+    overrides.localLights = editorFrame.view.Bindings().localLights;
     overrides.shadowAddress = editorFrame.view.Bindings().shadow;
     overrides.skyEnvironmentAddress = editorFrame.view.Bindings().skyEnvironment;
-    overrides.jointPaletteAddress = editorFrame.jointPaletteAddress;
+    overrides.jointPalettes = editorFrame.jointPalettes;
     overrides.surfaceGpuSceneFrameBuffer = &gMeshRendererState.editorInteractive.surfaceGpuSceneBuffer;
     overrides.waterSurfaceGpuFrameBuffer = &gMeshRendererState.editorInteractive.waterSurfaceGpuFrameBuffer;
 

@@ -20,6 +20,30 @@ cbuffer CameraCB : register(b0)
     float4 gScreenParams;
 };
 
+// 剔除の相机（通路の索引表の CBV。凍結した相机でも主の相机と同じ並び）。
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+struct HikariMeshletCullingCamera
+{
+    float4x4 viewProj;
+    float4x4 invViewProj;
+    float4 cameraPos;
+    float4 timeParams;
+    float4 simulationTimeParams;
+    float4 screenParams;
+};
+HikariMeshletCullingCamera HikariLoadMeshletCullingCamera()
+{
+    ConstantBuffer<HikariMeshletCullingCamera> camera = ResourceDescriptorHeap[gHikariMeshPass.cullingCamera];
+    return camera;
+}
+#define gCullViewProj (HikariLoadMeshletCullingCamera().viewProj)
+#define gCullInvViewProj (HikariLoadMeshletCullingCamera().invViewProj)
+#define gCullCameraPos (HikariLoadMeshletCullingCamera().cameraPos)
+#define gCullTimeParams (HikariLoadMeshletCullingCamera().timeParams)
+#define gCullSimulationTimeParams (HikariLoadMeshletCullingCamera().simulationTimeParams)
+#define gCullScreenParams (HikariLoadMeshletCullingCamera().screenParams)
+#else
 cbuffer CullingCameraCB : register(b9)
 {
     float4x4 gCullViewProj;
@@ -29,6 +53,7 @@ cbuffer CullingCameraCB : register(b9)
     float4 gCullSimulationTimeParams;
     float4 gCullScreenParams;
 };
+#endif
 
 static const uint HIKARI_CLUSTER_SRV_POOL_BEGIN = HIKARI_RENDER_CLUSTER_GEOMETRY_SRV_BEGIN;
 static const uint HIKARI_CLUSTER_SRV_POOL_COUNT = HIKARI_RENDER_CLUSTER_GEOMETRY_SRV_COUNT;

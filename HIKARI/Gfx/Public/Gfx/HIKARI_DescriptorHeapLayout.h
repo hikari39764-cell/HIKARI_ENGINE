@@ -36,7 +36,12 @@ constexpr UINT kClusterGeometryDescriptorArenaBegin =
     kSystemSrvBegin + kSystemSrvReservedCount + kMeshGpuSceneTableDescriptorCount;
 constexpr UINT kClusterGeometryDescriptorArenaEnd =
     kClusterGeometryDescriptorArenaBegin + kClusterGeometryDescriptorArenaCapacity;
-constexpr UINT kSrvHeapCapacity = kClusterGeometryDescriptorArenaEnd;
+// 網格の通路が一フレームで作る記述子（MESHRENDERER::MeshFrameDescriptorRing）。フレームの枠ごとに一区画。
+constexpr UINT kMeshFrameDescriptorCount = 256u;
+constexpr UINT kMeshFrameDescriptorBegin = kClusterGeometryDescriptorArenaEnd;
+constexpr UINT kMeshFrameDescriptorEnd =
+    kMeshFrameDescriptorBegin + kMeshFrameDescriptorCount * GFX::kFrameResourceCount;
+constexpr UINT kSrvHeapCapacity = kMeshFrameDescriptorEnd;
 
 enum class SystemSrv : UINT {
     SceneColorFrame0 = kSystemSrvBegin + 0,
@@ -250,7 +255,8 @@ static_assert(kClusterGeometryDescriptorArenaCapacity == 1024u);
 static_assert(kClusterGeometryDescriptorArenaCapacity % kClusterGeometryDescriptorCountPerResource == 0u);
 static_assert(kClusterGeometryDescriptorArenaBegin ==
               kSystemSrvBegin + kSystemSrvReservedCount + kMeshGpuSceneTableDescriptorCount);
-static_assert(kClusterGeometryDescriptorArenaEnd == kSrvHeapCapacity);
+static_assert(kClusterGeometryDescriptorArenaEnd == kMeshFrameDescriptorBegin);
+static_assert(kMeshFrameDescriptorEnd == kSrvHeapCapacity);
 static_assert(kSystemSrvBegin < kSrvHeapCapacity);
 static_assert(kSystemSrvDynamicBegin < kSrvHeapCapacity);
 static_assert(kSystemSrvDynamicBegin + kSystemSrvDynamicCount <= kSrvHeapCapacity);
