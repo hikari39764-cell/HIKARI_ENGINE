@@ -247,16 +247,16 @@ bool RenderPanoramaSkyLayer(const GFX::Context& graphics, const Camera3D& camera
 
     ID3D12GraphicsCommandList* cmd = graphics.cmdList;
     GFX::PIX::ScopedGpuEvent event(cmd, GFX::PIX::kColorRender, "PanoramaSkyLayer");
-    cmd->SetGraphicsRootSignature(g.rootSignature.Get());
-    cmd->SetPipelineState(g.pipelineState.Get());
-    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    cmd->SetGraphicsRoot32BitConstants(0u, sizeof(constants) / sizeof(uint32_t), &constants, 0u);
-
+    // 根署名は記述子の堆を番号で直接引く形で作られるので、堆を先に結ぶ（後だと D3D12 の検証でエラーになる）。
     ID3D12DescriptorHeap* srvHeap = graphics.srvHeap != nullptr ? graphics.srvHeap : GetTextureResourceSrvHeap();
     if (srvHeap != nullptr) {
         ID3D12DescriptorHeap* heaps[] = {srvHeap};
         cmd->SetDescriptorHeaps(1u, heaps);
     }
+    cmd->SetGraphicsRootSignature(g.rootSignature.Get());
+    cmd->SetPipelineState(g.pipelineState.Get());
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->SetGraphicsRoot32BitConstants(0u, sizeof(constants) / sizeof(uint32_t), &constants, 0u);
     cmd->SetGraphicsRootDescriptorTable(1u, textureSrv);
     cmd->DrawInstanced(3u, 1u, 0u, 0u);
     return true;

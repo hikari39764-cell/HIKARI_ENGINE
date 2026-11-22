@@ -19,7 +19,7 @@
 #include "Core/HIKARI_Logger.h"
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Text/HIKARI_EnumNames.h"
-#include "Gfx/HIKARI_GfxDebugConfig.h"
+#include "Gfx/HIKARI_GfxDebugConfigFields.h"
 #include "Core/Paths/HIKARI_ExecutablePath.h"
 #include "Project/HIKARI_ProjectContext.h"
 #include "Render3D/Settings/HIKARI_RenderQualityProfileStore.h"
@@ -222,10 +222,12 @@ RuntimeLaunchConfig LoadRuntimeLaunchConfigFromFile(const std::filesystem::path&
     cfg.enableEditorUI = ReadBool(runtime, "enableEditorUI");
     cfg.enableDebugLayer = ReadBool(runtime, "enableDebugLayer");
     cfg.enableDebugCamera = ReadBool(runtime, "enableDebugCamera");
-    // gfxDebug から起動時に取るのはこの 1 項目だけ（調試層は上の enableDebugLayer）。
+    // gfxDebug の節は GfxDebugConfig の項目表で読む（GPU 検証や pipeline 統計など、設備を作る前に決まる項目を含む）。
     if (const nlohmann::json* gfxDebug = JSONREAD::FindMember(runtime, "gfxDebug");
         gfxDebug != nullptr && gfxDebug->is_object()) {
-        cfg.enableGpuPipelineStats = ReadBool(*gfxDebug, "enableGpuPipelineStats");
+        GFX::GfxDebugConfig debugConfig = GFX::GetGfxDebugConfig();
+        JSONFIELDS::ReadLenient(*gfxDebug, debugConfig, GFX::kGfxDebugConfigFields);
+        cfg.gfxDebug = debugConfig;
     }
     cfg.windowTitle = ReadString(runtime, "windowTitle");
     cfg.resizableWindow = ReadBool(runtime, "resizableWindow");
@@ -320,9 +322,13 @@ void ApplyRuntimeLaunchConfig(const RuntimeLaunchConfig& runtimeCfg, RUNTIME::Ho
     if (runtimeCfg.enableDebugLayer) {
         servicesCfg.enableDebugLayer = *runtimeCfg.enableDebugLayer;
     }
-    if (runtimeCfg.enableGpuPipelineStats) {
-        GFX::GfxDebugConfig debugConfig = GFX::GetGfxDebugConfig();
-        debugConfig.enableGpuPipelineStats = *runtimeCfg.enableGpuPipelineStats;
+    // 運行配置に明示された調試層の指定は、GfxDebugConfig の既定（Debug 構成だけ有効）より優先する。
+    // Dx12Core は両方が真の時だけ調試層を入れるので、ここで揃えないと EditorRelease では入れられない。
+    if (runtimeCfg.gfxDebug || runtimeCfg.enableDebugLayer) {
+        GFX::GfxDebugConfig debugConfig = runtimeCfg.gfxDebug.value_or(GFX::GetGfxDebugConfig());
+        if (runtimeCfg.enableDebugLayer) {
+            debugConfig.enableDebugLayer = *runtimeCfg.enableDebugLayer;
+        }
         GFX::SetGfxDebugConfig(debugConfig);
     }
     if (runtimeCfg.enableDebugCamera) {

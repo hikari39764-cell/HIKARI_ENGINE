@@ -268,11 +268,12 @@ void DxRenderer::DrawMeshQuad(float x0, float y0, float u0, float v0, float x1, 
     std::memcpy(cb, &global, sizeof(global));
 
     ID3D12GraphicsCommandList* cmd = g_ctx.cmdList;
+    // 根署名は記述子の堆を番号で直接引く形で作られるので、堆を先に結ぶ（後だと D3D12 の検証でエラーになる）。
+    ID3D12DescriptorHeap* heap = DXTEX::DxTextureManager::GetSrvHeap();
+    cmd->SetDescriptorHeaps(1, &heap);
     cmd->SetGraphicsRootSignature(g_rootSig.Get());
     cmd->SetPipelineState(pipelines->pso.Get());
     cmd->SetGraphicsRootConstantBufferView(0, gpuCB);
-    ID3D12DescriptorHeap* heap = DXTEX::DxTextureManager::GetSrvHeap();
-    cmd->SetDescriptorHeaps(1, &heap);
     cmd->SetGraphicsRootDescriptorTable(1, DXTEX::DxTextureManager::GetSrvGpuHandle(texHandle));
     const D3D12_VERTEX_BUFFER_VIEW vbv{gpuVB, static_cast<UINT>(sizeof(verts)), sizeof(MeshVertex)};
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);

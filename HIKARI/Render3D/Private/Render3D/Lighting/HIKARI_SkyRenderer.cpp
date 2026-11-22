@@ -663,18 +663,18 @@ void Render(const GFX::Context& graphics, const Camera3D& camera, const SceneEnv
     g.atmosphereFrame.lutsReady = atmosphereLutsReady;
     g.atmosphereFrame.usingAnalyticFallback = g.atmosphereFrame.atmosphereEnabled && !atmosphereLutsReady;
 
-    cmd->SetGraphicsRootSignature(g.rootSig.Get());
-    cmd->SetPipelineState(g.pso.Get());
-    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    cmd->SetGraphicsRootConstantBufferView(0, constants.gpu);
-    cmd->SetGraphicsRootConstantBufferView(1, constants.atmosphereGpu);
-
+    // 根署名は記述子の堆を番号で直接引く形で作られるので、堆を先に結ぶ（後だと D3D12 の検証でエラーになる）。
     ID3D12DescriptorHeap* srvHeap =
         graphics.srvHeap != nullptr ? graphics.srvHeap : RENDER3D::GetTextureResourceSrvHeap();
     if (srvHeap != nullptr) {
         ID3D12DescriptorHeap* heaps[] = {srvHeap};
         cmd->SetDescriptorHeaps(1, heaps);
     }
+    cmd->SetGraphicsRootSignature(g.rootSig.Get());
+    cmd->SetPipelineState(g.pso.Get());
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->SetGraphicsRootConstantBufferView(0, constants.gpu);
+    cmd->SetGraphicsRootConstantBufferView(1, constants.atmosphereGpu);
 
     const D3D12_GPU_DESCRIPTOR_HANDLE textureSrv = RENDER3D::GetTextureResourceSrvGpuHandle(texture2DResource);
     if (textureSrv.ptr != 0) {

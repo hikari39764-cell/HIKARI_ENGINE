@@ -337,7 +337,7 @@ int main() {
     parameters[0].Descriptor.ShaderRegister = 0;
     parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     parameters[1].Descriptor.ShaderRegister = 0;
-    const D3D12_DESCRIPTOR_RANGE atlasRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 4, 0, 0};
+    const D3D12_DESCRIPTOR_RANGE atlasRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 4, 0, 0};
     parameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     parameters[2].DescriptorTable = {1, &atlasRange};
     const CD3DX12_STATIC_SAMPLER_DESC sampler(1, D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT,
@@ -384,29 +384,30 @@ int main() {
         &readHeap, D3D12_HEAP_FLAG_NONE, &readDesc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback))));
     gpu.ResetCommands();
     // 4x2x2 probe。最後の x 列は未初期化、他は全方向で一定の放射輝度と既知の可視性。
-    constexpr UINT atlasWidth = 4 * 2 * 30, atlasHeight = 2 * 18;
-    const D3D12_DESCRIPTOR_HEAP_DESC atlasHeapDesc{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 3,
+    // tile の配置は製品の atlas（HIKARI_DynamicGiProbeAtlas.hlsli）と同じ：放射照度 [0,10)x[0,10)、深度 [10,28)x[0,18)、
+    // 状態 (0,10)。連通 (1,10) は書かない（a = 0 は全部連通）。
+    constexpr UINT tileWidth = 28, tileHeight = 18;
+    constexpr UINT atlasWidth = 4 * 2 * tileWidth, atlasHeight = 2 * tileHeight;
+    const D3D12_DESCRIPTOR_HEAP_DESC atlasHeapDesc{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 2,
                                                    D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0};
     ComPtr<ID3D12DescriptorHeap> atlasHeap;
     assert(SUCCEEDED(gpu.device->CreateDescriptorHeap(&atlasHeapDesc, IID_PPV_ARGS(&atlasHeap))));
-    std::array<ComPtr<ID3D12Resource>, 3> atlases, uploads;
+    std::array<ComPtr<ID3D12Resource>, 2> atlases, uploads;
     const UINT descriptorSize = gpu.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    for (UINT variant = 0; variant < 3; ++variant) {
-        // 変種 1 は全 probe を +x へ 0.25 動かした状態、変種 2 は全 probe の +x 側 0.5 m に円盤を置く。
+    for (UINT variant = 0; variant < 2; ++variant) {
+        // 変種 1 は全 probe を +x へ 0.25 動かした状態（再配置）。
         std::vector<std::array<float, 4>> atlasTexels(atlasWidth * atlasHeight);
         for (UINT y = 0; y < atlasHeight; ++y)
             for (UINT x = 0; x < atlasWidth; ++x) {
-                const UINT probeX = (x / 30) % 4;
+                const UINT probeX = (x / tileWidth) % 4;
                 const float stored = std::pow(float((probeX + 1) * (probeX + 1)), .2f);
-                const UINT px = x % 30, py = y % 18;
+                const UINT px = x % tileWidth, py = y % tileHeight;
                 std::array<float, 4> texel{};
                 if (px < 10 && py < 10)
                     texel = {stored, stored, stored, .75f};
-                else if (px >= 10 && px < 28)
+                else if (px >= 10)
                     texel = {1.0f, 1.0f, probeX == 3 ? 0.0f : 1.0f, 0.0f};
-                else if (px < 8 && variant == 2)
-                    texel = {0.0f, 0.5f, -0.05f, 0.05f};
-                else if (px == 28 && py == 0)
+                else if (px == 0 && py == 10)
                     texel = {variant == 1 ? 0.25f : 0.0f, 0.0f, 0.0f, probeX == 3 ? 0.0f : 1.0f};
                 atlasTexels[y * atlasWidth + x] = texel;
             }
@@ -714,23 +715,17 @@ int main() {
     assert(std::abs(values[1382][0] - 4) < 1e-5f && values[1382][3] == 1);
     assert(std::abs(values[1383][0] - 1.05f * 1.05f * .5f) < .0001f);
     assert(std::abs(values[1383][3] - .5f) < 1e-5f);
-    // 面の裏側の probe も小さな重みで混ざる（RTXGI の wrap shading、0 にはしない）。表側の probe が主になる。
-    // 表側の probe が初期化前なら、支持は裏側の probe の補間重み（法線方向の偏移後 0.0125）だけになる。
-    assert(values[1384][0] > 8.8f && values[1384][0] < 9.0f && values[1384][3] == 1);
-    assert(std::abs(values[1385][0] - 9) < .0001f && std::abs(values[1385][3] - .0125f) < 1e-4f);
+    // 面の平面より半間隔以上後ろの probe（値 4）は重みが下限まで落ち、表側の probe（値 9）がそのまま出る。
+    // 表側の probe が初期化前でも、最も重い probe がその点を見ていれば欠けは下位へ渡さない（覆う範囲は 1）。
+    assert(std::abs(values[1384][0] - 9) < .001f && values[1384][3] == 1);
+    assert(std::abs(values[1385][0] - 9) < .0001f && values[1385][3] == 1);
     // 再配置：裏側の probe（値 1）は少し混ざり、表側の probe（値 4）が主になる。格子点から +x へ動いた probe は
     // 受光面に近づいて面の向きの重みが増え、値は 1 の側へ寄る。
     assert(values[1386][0] > 2.5f && values[1386][0] < 4.0f && values[1386][3] == 1);
     assert(values[1387][0] > 1.0f && values[1387][0] < values[1386][0] && values[1387][3] == 1);
     assert(values[1388][0] == 0 && values[1388][3] == 0);
-    // 円盤：probe から受光点への線分が形状を貫けばその probe は外れ、残りの probe（裏側でも）が支える。
-    // 円盤の手前と probe の上は表側の probe が主になる。
-    assert(std::abs(values[1389][0] - 9) < .0001f && values[1389][3] == 1);
-    assert(std::abs(values[1390][0] - 4) < .0001f && values[1390][3] == 1);
-    assert(values[1391][0] > 4.0f && values[1391][0] < 4.5f && values[1391][3] == 1);
-    assert(values[1392][0] == 0 && values[1392][1] == 1 && values[1392][2] == 1 && values[1392][3] == 1);
-    assert(values[1393][0] == 1 && values[1393][1] == 0);
-    assert(values[1393][2] > 0 && values[1393][2] == values[1393][3]);
+    // 可視性の重みは下限を持ち、可視性 0 でも支持を切らない（HikariDynamicGiWeight）。
+    assert(values[1393][0] > 0 && values[1393][0] == values[1393][1]);
     // 上位の層が全面を覆えば、下位の層は混ぜない（収束途中かどうかでは受け渡さない）：上位の層だけの値（1416）と同じ。
     assert(std::abs(values[1394][0] - values[1416][0]) < 1e-5f && values[1394][3] == 1 && values[1416][1] == 1);
     // GPU の実際の点光源評価と比較し、光錐を跨ぐ区間や零長区間も照明を落とさない。

@@ -258,12 +258,16 @@ void VerifyJointPaletteUpload(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu) {
     snapshotB->matrices[0].m[0][3] = 34.0f;
     const GpuSceneJointPaletteSnapshotPtr publishedA = snapshotA;
     const GpuSceneJointPaletteSnapshotPtr publishedB = snapshotB;
-    const D3D12_GPU_VIRTUAL_ADDRESS addressA = UploadGpuSceneJointPaletteSnapshot(context, publishedA);
-    const D3D12_GPU_VIRTUAL_ADDRESS addressAReuse = UploadGpuSceneJointPaletteSnapshot(context, publishedA);
-    const D3D12_GPU_VIRTUAL_ADDRESS addressB = UploadGpuSceneJointPaletteSnapshot(context, publishedB);
+    // 戻り値は buffer の範囲（記述子を作るための資源と長さ付き）。この契約は先頭の address だけを比べる。
+    const auto upload = [&context](const GpuSceneJointPaletteSnapshotPtr& snapshot) {
+        return UploadGpuSceneJointPaletteSnapshot(context, snapshot).address;
+    };
+    const D3D12_GPU_VIRTUAL_ADDRESS addressA = upload(publishedA);
+    const D3D12_GPU_VIRTUAL_ADDRESS addressAReuse = upload(publishedA);
+    const D3D12_GPU_VIRTUAL_ADDRESS addressB = upload(publishedB);
     const GpuSceneJointPaletteSnapshotPtr emptySnapshot{};
-    const D3D12_GPU_VIRTUAL_ADDRESS emptyAddress = UploadGpuSceneJointPaletteSnapshot(context, emptySnapshot);
-    const D3D12_GPU_VIRTUAL_ADDRESS emptyAddressReuse = UploadGpuSceneJointPaletteSnapshot(context, emptySnapshot);
+    const D3D12_GPU_VIRTUAL_ADDRESS emptyAddress = upload(emptySnapshot);
+    const D3D12_GPU_VIRTUAL_ADDRESS emptyAddressReuse = upload(emptySnapshot);
     assert(addressA != 0u && addressA == addressAReuse && addressB != 0u && addressA != addressB);
     assert(emptyAddress != 0u && emptyAddress == emptyAddressReuse && emptyAddress != addressA &&
            emptyAddress != addressB);
@@ -304,14 +308,14 @@ void VerifyJointPaletteUpload(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu) {
     readback->Unmap(0u, nullptr);
 
     context.currentFrameRetireFenceValue = 14u;
-    assert(UploadGpuSceneJointPaletteSnapshot(context, publishedA) == 0u);
+    assert(upload(publishedA) == 0u);
     assert(SUCCEEDED(slotFence->Signal(13u)));
-    assert(UploadGpuSceneJointPaletteSnapshot(context, publishedA) != 0u);
+    assert(upload(publishedA) != 0u);
     context.frameIndex = 1u;
-    assert(UploadGpuSceneJointPaletteSnapshot(context, publishedA) != 0u);
+    assert(upload(publishedA) != 0u);
     context.frameIndex = 2u;
     context.currentFrameRetireFenceValue = 15u;
-    assert(UploadGpuSceneJointPaletteSnapshot(context, publishedA) != 0u);
+    assert(upload(publishedA) != 0u);
 
     gpu.ResetCommands();
     gpu.SubmitAndWait(15u);

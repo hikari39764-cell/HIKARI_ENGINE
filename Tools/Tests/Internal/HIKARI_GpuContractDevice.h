@@ -19,6 +19,9 @@ struct GpuContractDevice final {
     ComPtr<ID3D12CommandAllocator> allocator;
     ComPtr<ID3D12GraphicsCommandList> commands;
     ComPtr<ID3D12Fence> fence;
+    // 製品の根署名（GFX::CreateRootSignature）は記述子の堆を番号で直接引く形で作られるので、根署名を設定する前に
+    // 堆が結ばれている必要がある。製品はフレームの先頭で結ぶ。fixture も ResetCommands で同じ前提を満たす。
+    ComPtr<ID3D12DescriptorHeap> descriptorHeap;
     HANDLE event = nullptr;
 
     explicit GpuContractDevice(ID3D12Device* selectedDevice = nullptr) {
@@ -37,6 +40,9 @@ struct GpuContractDevice final {
                                                    IID_PPV_ARGS(&commands))));
         assert(SUCCEEDED(commands->Close()));
         assert(SUCCEEDED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))));
+        const D3D12_DESCRIPTOR_HEAP_DESC heapDesc{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 16u,
+                                                  D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0u};
+        assert(SUCCEEDED(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&descriptorHeap))));
         event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         assert(event != nullptr);
     }
@@ -46,6 +52,8 @@ struct GpuContractDevice final {
     void ResetCommands() {
         assert(SUCCEEDED(allocator->Reset()));
         assert(SUCCEEDED(commands->Reset(allocator.Get(), nullptr)));
+        ID3D12DescriptorHeap* heaps[]{descriptorHeap.Get()};
+        commands->SetDescriptorHeaps(1u, heaps);
     }
     void SubmitAndWait(uint64_t retireFence) {
         assert(SUCCEEDED(commands->Close()));

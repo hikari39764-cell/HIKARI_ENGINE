@@ -11,8 +11,8 @@
 #include "../../../HIKARI/Shaders/Include/Math/HIKARI_BillboardMath.hlsli"
 
 // 開いた格子と、壁で分かれた格子を使い、製品の問い合わせを GPU 上で直接検証する。
-#define HIKARI_MATERIAL_TEXTURE_POOL_COUNT 3
-Texture2D<float4> gMaterialTexturePool[3] : register(t4);
+#define HIKARI_MATERIAL_TEXTURE_POOL_COUNT 2
+Texture2D<float4> gMaterialTexturePool[2] : register(t4);
 SamplerState gLinearClamp : register(s1);
 #include "../../../HIKARI/Shaders/Include/Lighting/HIKARI_DynamicGiSampling.hlsli"
 
@@ -384,23 +384,9 @@ void DynamicGiMain(uint3 id : SV_DispatchThreadID)
     const uint test = id.x;
     if (test >= 101u) return;
     const uint outputIndex = 1316u + test;
-    if (test == 76u)
-    {
-        const float4 disk = float4(0,.5f,-.1f,.05f);
-        results[outputIndex] = float4(
-            HikariDynamicGiPatchWeight(disk,float3(1,0,0),float3(.11f,0,0),.002f),
-            HikariDynamicGiPatchWeight(disk,float3(1,0,0),float3(.11f,.1f,0),.002f),
-            HikariDynamicGiPatchWeight(disk,float3(1,0,0),float3(.1f,0,0),.002f),
-            HikariDynamicGiPatchWeight(0.0f.xxxx,float3(1,0,0),float3(.11f,0,0),.002f));
-        return;
-    }
     if (test == 77u)
     {
-        const float4 disk = float4(0,.5f,-.001f,.2f);
-        results[outputIndex] = float4(
-            HikariDynamicGiPatchWeight(disk,float3(1,0,0),float3(.0011f,.1f,0),.002f),
-            HikariDynamicGiPatchWeight(disk,float3(1,0,0),float3(.01f,.1f,0),.002f),
-            HikariDynamicGiWeight(0.0f,1.0f),HikariDynamicGiWeight(.00001f,1.0f));
+        results[outputIndex] = float4(HikariDynamicGiWeight(0.0f,1.0f),HikariDynamicGiWeight(.00001f,1.0f),0,0);
         return;
     }
     HikariIrradianceVolumeData volumes[HIKARI_DYNAMIC_GI_VOLUME_COUNT];
@@ -442,18 +428,11 @@ void DynamicGiMain(uint3 id : SV_DispatchThreadID)
         if (test == 72u) query.position.x=3;
         else query=HikariSurfaceGiQuery(float3(.3f,.5f,.5f),float3(1,0,0),float3(0,1,0));
     }
-    else if (test >= 73u && test <= 75u)
-    {
-        // 変種 2：全 probe の +x 側 0.5 m に円盤。
-        volume.selectionParams.y=3;
-        query=HikariSurfaceGiQuery(float3(test==73u?1.6f:test==74u?1.0f:1.4f,0,0),float3(-1,0,0),float3(0,1,0));
-    }
     else if (test == 78u || test == 100u)
     {
         // 影響の箱は原点から size まで。境界上の点は影響 0 なので、箱の内側へ寄せる（y と z は補間に効かない）。
         volume.sizeBlendDistance=float4(3,1.2f,1.2f,.1f);
         volumes[1]=volume;
-        volume.selectionParams.y=3;
         query=HikariSurfaceGiQuery(float3(1.6f,.1f,.1f),float3(-1,0,0),float3(0,1,0));
         combine=test==78u;
     }

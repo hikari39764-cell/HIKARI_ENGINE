@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Gfx/HIKARI_GfxDebugConfig.h"
 #include "Runtime/HIKARI_RuntimeHost.h"
 #include "Render3D/Settings/HIKARI_RenderQualitySettings.h"
 #include "Runtime/Host/HIKARI_HostBootstrapConfig.h"
@@ -45,8 +46,8 @@ struct RuntimeLaunchConfig {
     std::optional<bool> enableEditorUI{};
     // D3D12 デバッグレイヤーの有効/無効
     std::optional<bool> enableDebugLayer{};
-    // GPU pipeline statistics query の有効/無効。未指定なら GfxDebugConfig の既定値を維持する。
-    std::optional<bool> enableGpuPipelineStats{};
+    // runtime.gfxDebug の節（GfxDebugConfig の項目表で読む）。書かれた項目だけが既定値を上書きする。
+    std::optional<GFX::GfxDebugConfig> gfxDebug{};
     // デバッグカメラ（自由飛行カメラ）の有効/無効
     std::optional<bool> enableDebugCamera{};
 

@@ -406,10 +406,11 @@ bool RenderSheet(const Spec& spec, const std::filesystem::path& engineShaderRoot
         if (!gpu.Begin(outError))
             return false;
         ID3D12GraphicsCommandList* commands = gpu.commands.Get();
-        commands->SetGraphicsRootSignature(root.Get());
-        commands->SetPipelineState(pipeline.Get());
+        // 根署名は記述子の堆を番号で直接引く形で作られるので、堆を先に結ぶ（後だと D3D12 の検証でエラーになる）。
         ID3D12DescriptorHeap* heaps[]{srvHeap.Get()};
         commands->SetDescriptorHeaps(1, heaps);
+        commands->SetGraphicsRootSignature(root.Get());
+        commands->SetPipelineState(pipeline.Get());
         commands->SetGraphicsRootConstantBufferView(0, constants->GetGPUVirtualAddress());
         commands->SetGraphicsRootDescriptorTable(1, srvHeap->GetGPUDescriptorHandleForHeapStart());
         const D3D12_VIEWPORT viewport{0.0f, 0.0f, static_cast<float>(sheet.width), static_cast<float>(sheet.height),
