@@ -340,6 +340,7 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphNodeInlineControls(Docum
         drawParameter("parameter.toonShadowColor", "Shadow Color", "ShadowColor");
         drawParameter("parameter.toonFillColor", "Fill Color", "FillColor");
         drawParameter("parameter.toonFillStrength", "Fill Strength", "FillStrength");
+        drawParameter("parameter.toonFillFlatness", "Fill Flatness", "FillFlatness");
         drawParameter("parameter.toonRimColor", "Rim Color", "RimColor");
         drawParameter("parameter.toonRimStrength", "Rim Strength", "RimStrength");
         drawParameter("parameter.toonRimWidth", "Rim Width", "RimWidth");

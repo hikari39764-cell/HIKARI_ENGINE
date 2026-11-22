@@ -748,6 +748,7 @@ void CheckCharacterToonCompilation() {
     set("parameter.toonRimFacingBlend", {0.6f, 0, 0, 0});
     set("parameter.toonFaceSphere", {1.0f, 0, 0, 0});
     set("parameter.toonFaceCenter", {0.0f, 1.47f, 0.02f, 0});
+    set("parameter.toonFillFlatness", {0.25f, 0, 0, 0});
 
     const auto compiled = CompileMaterialAsset(source);
     assert(compiled.success);
@@ -761,7 +762,7 @@ void CheckCharacterToonCompilation() {
     assert(BuildMaterialProgramParameterBlock(parsed.program, {}, block, error));
     assert(block.size() >= kGpuMaterialProgramResponseSlotCount);
     // 30 暗面色 + 閾値、31 明面色 + 幅、32 補光、33 縁の色 + 強さ、34 縁の向き + 閾値、
-    // 35 縁の幅・Blend・影を受ける度合い・頭の球の度合い、36 頭の中心。
+    // 35 縁の幅・Blend・影を受ける度合い・頭の球の度合い、36 頭の中心 + 補光の平らさ。
     Near(block[30].x, 0.50f);
     Near(block[30].w, 0.42f);
     Near(block[31].y, 0.97f);
@@ -778,6 +779,7 @@ void CheckCharacterToonCompilation() {
     Near(block[35].w, 1.0f);
     Near(block[36].y, 1.47f);
     Near(block[36].z, 0.02f);
+    Near(block[36].w, 0.25f);
 
     // 実行時の引数の変更：ID で引いて塊を作り直し、他の引数は材質の値のまま、版が進む。知らない ID は断る。
     Material runtime;

@@ -817,6 +817,7 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
     float shadowVisibility,
     float3 ambientDiffuse,
     float3 ambientSpecular,
+    float3 flatAmbientDiffuse,
     uint receiveShadow)
 {
     HikariMaterialLightingResponse response =
@@ -911,7 +912,8 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
         // IBL の鏡面は足さない。
         response.indirect = HikariCharacterToonFill(
             HikariLoadCharacterToonParameters(materialData),
-            ambientDiffuse);
+            ambientDiffuse,
+            flatAmbientDiffuse);
     }
     else if (usesStylizedDiffuse)
     {

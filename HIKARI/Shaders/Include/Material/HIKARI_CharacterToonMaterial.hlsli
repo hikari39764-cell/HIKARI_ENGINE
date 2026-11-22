@@ -15,7 +15,7 @@ HikariCharacterToonParameters HikariLoadCharacterToonParameters(HikariMeshMateri
     const float4 rimDirection =
         HikariLoadMaterialProgramParameter(materialData, 34u, float4(0.8f, 0.4f, -0.45f, 0.55f));
     const float4 shape = HikariLoadMaterialProgramParameter(materialData, 35u, float4(0.04f, 0.35f, 1.0f, 0.0f));
-    const float4 face = HikariLoadMaterialProgramParameter(materialData, 36u, 0.0f.xxxx);
+    const float4 face = HikariLoadMaterialProgramParameter(materialData, 36u, float4(0.0f, 0.0f, 0.0f, 1.0f));
     HikariCharacterToonParameters toon;
     toon.shadowColor = shadow.rgb;
     toon.threshold = shadow.w;
@@ -32,6 +32,7 @@ HikariCharacterToonParameters HikariLoadCharacterToonParameters(HikariMeshMateri
     toon.receiveShadow = shape.z;
     toon.faceSphere = shape.w;
     toon.faceCenter = face.xyz;
+    toon.fillFlatness = face.w;
     return toon;
 }
 

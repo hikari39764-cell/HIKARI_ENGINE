@@ -269,9 +269,9 @@ bool IsAllowedResponseParameterPin(const MaterialNodeTypeId& typeId, std::string
     case MaterialNodeKind::FaceSdf: return pin == "Softness" || pin == "DirectGain";
     case MaterialNodeKind::CharacterToon:
         return pin == "Threshold" || pin == "Softness" || pin == "LitColor" || pin == "ShadowColor" ||
-               pin == "FillColor" || pin == "FillStrength" || pin == "RimColor" || pin == "RimStrength" ||
-               pin == "RimWidth" || pin == "RimSoftness" || pin == "RimDirection" || pin == "RimFacingBlend" ||
-               pin == "ReceiveShadow" || pin == "FaceSphere" || pin == "FaceCenter";
+               pin == "FillColor" || pin == "FillStrength" || pin == "FillFlatness" || pin == "RimColor" ||
+               pin == "RimStrength" || pin == "RimWidth" || pin == "RimSoftness" || pin == "RimDirection" ||
+               pin == "RimFacingBlend" || pin == "ReceiveShadow" || pin == "FaceSphere" || pin == "FaceCenter";
     case MaterialNodeKind::SkinLighting: return pin == "Wrap" || pin == "Subsurface" || pin == "Tint";
     case MaterialNodeKind::FabricSheen:
         return pin == "Sheen" || pin == "FiberRoughness" || pin == "Power" || pin == "Intensity";

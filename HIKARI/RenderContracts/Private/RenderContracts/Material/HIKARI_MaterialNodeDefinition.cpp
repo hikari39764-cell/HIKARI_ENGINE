@@ -193,7 +193,7 @@ constexpr std::array kCharacterToonInputs{
     Fixed("RimWidth", MaterialValueType::Float1),      Fixed("RimSoftness", MaterialValueType::Float1),
     Fixed("RimDirection", MaterialValueType::Float3),  Fixed("RimFacingBlend", MaterialValueType::Float1),
     Fixed("ReceiveShadow", MaterialValueType::Float1), Fixed("FaceSphere", MaterialValueType::Float1),
-    Fixed("FaceCenter", MaterialValueType::Float3),
+    Fixed("FaceCenter", MaterialValueType::Float3),    Fixed("FillFlatness", MaterialValueType::Float1),
 };
 constexpr std::array kFunctionInputs{Dynamic("Input", false)};
 constexpr std::array kFunctionOutputs{Dynamic("Result", false)};

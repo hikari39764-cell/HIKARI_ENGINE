@@ -99,7 +99,8 @@ constexpr std::array kCharacterToonParameters{
     "parameter.toonShadowColor"sv,   "parameter.toonFillColor"sv,    "parameter.toonFillStrength"sv,
     "parameter.toonRimColor"sv,      "parameter.toonRimStrength"sv,  "parameter.toonRimWidth"sv,
     "parameter.toonRimSoftness"sv,   "parameter.toonRimDirection"sv, "parameter.toonRimFacingBlend"sv,
-    "parameter.toonReceiveShadow"sv, "parameter.toonFaceSphere"sv,   "parameter.toonFaceCenter"sv};
+    "parameter.toonReceiveShadow"sv, "parameter.toonFaceSphere"sv,   "parameter.toonFaceCenter"sv,
+    "parameter.toonFillFlatness"sv};
 constexpr std::array kFabricParameters{"parameter.fabricSheen"sv, "parameter.fiberRoughness"sv,
                                        "parameter.fabricSheenPower"sv, "parameter.fabricSheenIntensity"sv};
 constexpr std::array kHybridParameters{"parameter.directDiffusePbrBlend"sv, "parameter.directSpecularPbrBlend"sv,
@@ -762,6 +763,8 @@ void InitializeReadyMadeMaterialNode(MaterialAssetData& material, MaterialGraphN
         EnsureParameter(graph, "parameter.toonFillColor", "Fill Color",
                         MakeMaterialValue(MaterialValueType::Float3, 1.0f, 1.0f, 1.0f));
         EnsureParameter(graph, "parameter.toonFillStrength", "Fill Strength",
+                        MakeMaterialValue(MaterialValueType::Float1, 1.0f));
+        EnsureParameter(graph, "parameter.toonFillFlatness", "Fill Flatness",
                         MakeMaterialValue(MaterialValueType::Float1, 1.0f));
         EnsureParameter(graph, "parameter.toonRimColor", "Rim Color",
                         MakeMaterialValue(MaterialValueType::Float3, 1.0f, 0.45f, 0.82f));

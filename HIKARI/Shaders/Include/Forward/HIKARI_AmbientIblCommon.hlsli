@@ -71,6 +71,25 @@ float3 HikariResolveSurfaceDiffuseIrradiance(float3 worldPos, float3 geometricNo
 #endif
 }
 
+// 全方向の平均の拡散光 E/pi。6 軸の平均は球面調和の 0 次（2 次までの方向の成分は消える）と同じで法線に依らない。
+// 角色卡通の平らな補光が使う。
+float3 HikariEvaluateAverageDiffuseIrradiance(float3 worldPos, float3 v, float4 surfaceLightmap,
+    float surfaceLightmapWeight, bool sampleProbes = true)
+{
+    const float3 axes[6] = {
+        float3(1.0f, 0.0f, 0.0f), float3(-1.0f, 0.0f, 0.0f),
+        float3(0.0f, 1.0f, 0.0f), float3(0.0f, -1.0f, 0.0f),
+        float3(0.0f, 0.0f, 1.0f), float3(0.0f, 0.0f, -1.0f)};
+    float3 sum = 0.0f.xxx;
+    [unroll] for (uint axis = 0u; axis < 6u; ++axis)
+    {
+        float skyVisibility;
+        sum += HikariResolveSurfaceDiffuseIrradiance(worldPos, axes[axis], axes[axis], v, surfaceLightmap,
+            surfaceLightmapWeight, skyVisibility, sampleProbes);
+    }
+    return sum / 6.0f;
+}
+
 // sampleProbes / sampleReflection を偽にすると、probe の読み出し（上の関数）と環境の鏡面反射を省く。前向きの診断モードが
 // それぞれの費用を測るための引数で、通常の描画は既定の真のまま。
 // nearField は近場の GI（rgb 照り返し E/pi、a 可視性）。探針の間接光は近場で塞がれなかった分だけ届き、塞いだ物の

@@ -582,6 +582,12 @@ float4 main(PSInput input) : SV_TARGET
             surface.specularFactor = specularFactor;
             surface.emissive = emissive;
             surface.occlusion = occlusion;
+            // 角色卡通の平らな補光：基本色 × 全方向の平均の環境光。平らさが 0 の材質と他の風格化は読まない。
+            float3 flatAmbientDiffuse = ambient.diffuse;
+            [branch] if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_CHARACTER_TOON) != 0u &&
+                HikariLoadCharacterToonParameters(materialData).fillFlatness > 0.0f)
+                flatAmbientDiffuse = albedo.rgb * HikariEvaluateAverageDiffuseIrradiance(
+                    input.worldPosWS, v, surfaceLightmap, surfaceLightmapWeight, !costNoLightProbes);
             const HikariMaterialLightingResponse response =
                 HikariEvaluateStylizedMaterial(
                     materialData,
@@ -600,6 +606,7 @@ float4 main(PSInput input) : SV_TARGET
                     shadowVisibility,
                     ambient.diffuse,
                     ambient.specular,
+                    flatAmbientDiffuse,
                     HikariForwardVertexMetaReceiveShadow(input.forwardMeta));
             // 風格化の付加項（縁の光・matcap・布の光沢など）は表示参照の色。露出に依らず同じ明るさで足す。
             shadedColor = response.directDiffuse +

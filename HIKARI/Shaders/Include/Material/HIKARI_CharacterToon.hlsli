@@ -6,7 +6,9 @@
 // 式は Blender の卡通描画の節点と対：
 //   受光の法線 N' = lerp(N, normalize(位置 − 頭の中心), 球面の度合い)（顔の凹凸を受光から消す）
 //   光の量 I = N'·L × lerp(1, 影, 影を受ける度合い)、明るさの重み f = 直線の段（I が閾値から閾値 + 幅）
-//   卡通色 = 基本色 × lerp(暗面色, 明面色, f) + 基本色 × 環境光 × 補光色 × 補光の強さ
+//   卡通色 = 基本色 × lerp(暗面色, 明面色, f) + 補光
+//   補光 = lerp(環境の拡散光, 基本色 × 全方向の平均の環境光, 平らさ) × 補光色 × 補光の強さ
+//     （平らさ 1 で法線に依らない一様な持ち上げ。Blender の Ambient の加算、MToon の GI Equalization と同じ考え）
 //   縁の重み k = 直線の段（facing が縁の閾値から閾値 + 縁の幅）× max(0, N·縁の向き) × 縁の強さ、
 //     facing = 1 − |N·V|^e（Layer Weight の Facing、e は Blend b から b < 0.5 ? 2b : 0.5 / (1 − b)）
 //   表示色 = Screen(卡通色, 縁の色 × k) = c + 縁の色 × k × (1 − c)
@@ -28,6 +30,7 @@ struct HikariCharacterToonParameters
     float receiveShadow; // 1 で投影を受ける、0 で受けない（顔の髪の影や凹凸の影を消す）
     float faceSphere;    // 受光の法線を頭の球へ寄せる度合い。0 で使わない
     float3 faceCenter;   // 頭の中心（模型の束縛姿勢の空間）。頂点と同じ関節で蒙皮して画素へ渡す
+    float fillFlatness;  // 補光を法線に依らない平均の環境光へ寄せる度合い（0 で法線どおり、1 で一様）
 };
 
 // 受光に使う法線。center は蒙皮して世界へ移した頭の中心。
@@ -62,10 +65,12 @@ float3 HikariCharacterToonDiffuseTone(HikariCharacterToonParameters toon, float 
     return primaryLight ? lerp(toon.shadowColor, toon.litColor, lit) : toon.litColor * lit;
 }
 
-// 補光：場面の環境拡散光（基本色を含む）を補光色と強さで染める。
-float3 HikariCharacterToonFill(HikariCharacterToonParameters toon, float3 ambientDiffuse)
+// 補光：場面の環境拡散光（基本色を含む）を補光色と強さで染める。flatAmbientDiffuse は基本色 × 全方向の平均の
+// 環境光（法線・遮蔽・Fresnel に依らない）。
+float3 HikariCharacterToonFill(HikariCharacterToonParameters toon, float3 ambientDiffuse, float3 flatAmbientDiffuse)
 {
-    return ambientDiffuse * toon.fillColor * max(toon.fillStrength, 0.0f);
+    return lerp(ambientDiffuse, flatAmbientDiffuse, saturate(toon.fillFlatness)) * toon.fillColor *
+        max(toon.fillStrength, 0.0f);
 }
 
 // 縁の重み k（0 以上）。

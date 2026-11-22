@@ -70,7 +70,9 @@ void ApplyNamedParameter(std::span<MATH::Vec4> values, const MaterialProgramPara
         values[36].x = value.x;
         values[36].y = value.y;
         values[36].z = value.z;
-    } else if (id == "parametershadowthreshold")
+    } else if (id == "parametertoonfillflatness")
+        values[36].w = value.x;
+    else if (id == "parametershadowthreshold")
         values[0].x = value.x;
     else if (id == "parametershadowsoftness")
         values[0].y = value.x;
@@ -453,6 +455,7 @@ void ApplyConnectedMaterialResponseParameters(const MaterialProgramIR& program, 
             scalar("ReceiveShadow", parameters[35].z);
             scalar("FaceSphere", parameters[35].w);
             rgb("FaceCenter", parameters[36]);
+            scalar("FillFlatness", parameters[36].w);
         } else if (instruction.opcode == MaterialProgramOpcode::SkinLighting) {
             scalar("Wrap", parameters[14].x);
             scalar("Subsurface", parameters[14].y);
