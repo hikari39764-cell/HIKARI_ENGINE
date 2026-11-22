@@ -13,8 +13,9 @@
 namespace HIKARI::RENDER3D::RUNTIME {
 
 namespace {
-// 診断（環境変数 HIKARI_GPUSCENE_TRACE）：GPU のシーンを組み直させる変化（物の出入り、モデル・経路の変化）を、
-// 同期ごとに 6 件まで記録する（どの物が作り直しを起こしているかを探す）。
+// 診断（環境変数 HIKARI_GPUSCENE_TRACE）：GPU のシーンを組み直させる変化（物の出入り、モデル・経路の変化）と、
+// 毎フレームの送り直しを起こす変化（data:* ＝ 変換・材質・面のデータ・姿勢）を、同期ごとに 6 件まで記録する
+// （どの物が作り直しや送り直しを起こしているかを探す）。
 void TraceSceneChange(const char* what, const SceneRenderObjectDesc& desc, uint64_t frame) {
     static const bool enabled = std::getenv("HIKARI_GPUSCENE_TRACE") != nullptr;
     static uint64_t lastFrame = ~0ull;
@@ -29,8 +30,10 @@ void TraceSceneChange(const char* what, const SceneRenderObjectDesc& desc, uint6
     if (++count > 6u) {
         return;
     }
-    std::fprintf(stderr, "[SceneCache] frame=%llu %s id=%llu model=%s visible=%d\n",
+    const MATH::Mat4 world = desc.worldTransform.GetWorldMatrix();
+    std::fprintf(stderr, "[SceneCache] frame=%llu %s id=%llu position=(%.4f, %.4f, %.4f) model=%s visible=%d\n",
                  static_cast<unsigned long long>(frame), what, static_cast<unsigned long long>(desc.id.value),
+                 world.m[3][0], world.m[3][1], world.m[3][2],
                  desc.model != nullptr ? desc.model->sourcePath.c_str() : "-", desc.visible ? 1 : 0);
 }
 std::atomic<uint64_t> gNextObjectLifetimeGeneration{1u};
@@ -326,6 +329,11 @@ void SceneRenderCache::Upsert(const SceneRenderObjectDesc& desc) {
             } else {
                 MarkSurfaceDataDirty();
                 surfaceFloatPoolDirty_ = surfaceFloatPoolDirty_ || dirty.surfaceData;
+                TraceSceneChange(dirty.transform     ? "data:transform"
+                                 : dirty.material    ? "data:material"
+                                 : dirty.surfaceData ? "data:surface"
+                                                     : "data:pose",
+                                 desc, currentSyncFrame_);
             }
         }
         ++frameStats_.updatedCount;

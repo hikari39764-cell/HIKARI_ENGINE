@@ -151,6 +151,8 @@ bool UpdateTemporalExposure(TemporalResourceFrame frame, const COLOR::ExposureFr
     }
     const float safeExposure = COLOR::ResolveTemporalExposure(exposureState);
     state->exposure.target.TransitionColor(D3D12_RESOURCE_STATE_RENDER_TARGET);
+    // 1x1 の対象へ今の露出を「消去」で書く。作成時の消去値（1）と違う値になるので、デバッグ層は毎フレーム
+    // 「clear values do not match」（820）の警告を一度出す。1 texel なので遅くはならない。
     const float clearValue[4] = {safeExposure, safeExposure, safeExposure, safeExposure};
     state->recordingContext.cmdList->ClearRenderTargetView(state->exposure.target.GetRtvHandle(), clearValue, 0,
                                                            nullptr);
