@@ -1,5 +1,7 @@
 #include "HIKARI_AgentTools.h"
 
+#include "HIKARI_AgentCompare.h"
+
 #include <algorithm>
 #include <chrono>
 
@@ -135,6 +137,29 @@ nlohmann::json Schema(nlohmann::json properties, nlohmann::json required = nlohm
     return {{"type", "object"}, {"properties", std::move(properties)}, {"required", std::move(required)}};
 }
 
+std::optional<AgentToolOutcome> InvokeCompare(AgentClient&, const nlohmann::json& arguments, std::string& outError) {
+    // 数と文字列のどちらで来ても文字列にして、確かめは ParseImageCompareOptions に任せる。
+    const auto text = [](const nlohmann::json& value) {
+        return value.is_string() ? value.get<std::string>() : value.dump();
+    };
+    std::string rect;
+    if (const auto found = arguments.find("rect"); found != arguments.end() && found->is_array()) {
+        for (const auto& value : *found) {
+            rect += (rect.empty() ? "" : ",") + text(value);
+        }
+    }
+    const std::string threshold = arguments.contains("threshold") ? text(arguments["threshold"]) : std::string{};
+    ImageCompareOptions options{};
+    if (!ParseImageCompareOptions(arguments.value("a", std::string{}), arguments.value("b", std::string{}),
+                                  arguments.value("mask", std::string{}), arguments.value("out", std::string{}),
+                                  threshold, rect, options, outError)) {
+        return std::nullopt;
+    }
+    AgentToolOutcome outcome{};
+    outcome.result = CompareImages(options, outcome.images);
+    return outcome;
+}
+
 } // namespace
 
 const std::vector<AgentTool>& AgentTools() {
@@ -176,6 +201,22 @@ const std::vector<AgentTool>& AgentTools() {
                  {"rollbackOnError", {{"type", "boolean"}, {"description", "Default true"}}}},
                 {"steps"}),
          InvokeBatch},
+        {"hikari_compare",
+         "Compare two PNG files, or two folders by matching PNG names, without the editor: CIEDE2000 colour "
+         "difference (mean, p95, max), the ratio and bounding box of pixels above the threshold, the largest channel "
+         "difference and a heat map image. Use a mask (white = counted) to measure only the character.",
+         Schema(
+             {{"a", {{"type", "string"}, {"description", "Reference PNG or folder"}}},
+              {"b", {{"type", "string"}, {"description", "Compared PNG or folder"}}},
+              {"mask", {{"type", "string"}, {"description", "Optional PNG; white opaque pixels are counted"}}},
+              {"rect",
+               {{"type", "array"},
+                {"items", {{"type", "integer"}}},
+                {"description", "Optional region [x, y, width, height]"}}},
+              {"threshold", {{"type", "number"}, {"description", "Delta E above this counts as changed, default 1"}}},
+              {"out", {{"type", "string"}, {"description", "Heat map file, or folder for folder inputs"}}}},
+             {"a", "b"}),
+         InvokeCompare},
         {"hikari_capture",
          "Capture what the user currently sees in the editor (their viewport or a workspace preview). Use it only "
          "when asked to look at the user's view. To check your own work, run scene.capture_views with hikari_run: it "

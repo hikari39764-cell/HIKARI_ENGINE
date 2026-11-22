@@ -386,6 +386,7 @@ if(HIKARI_WITH_EDITOR_BUILD)
     add_executable(HIKARI_AgentCli
         "${HIKARI_SOURCE_ROOT}/Tools/Agent/HIKARI_AgentCliMain.cpp"
         "${HIKARI_SOURCE_ROOT}/Tools/Agent/HIKARI_AgentClient.cpp"
+        "${HIKARI_SOURCE_ROOT}/Tools/Agent/HIKARI_AgentCompare.cpp"
         "${HIKARI_SOURCE_ROOT}/Tools/Agent/HIKARI_AgentHeadless.cpp"
         "${HIKARI_SOURCE_ROOT}/Tools/Agent/HIKARI_AgentImage.cpp"
         "${HIKARI_SOURCE_ROOT}/Tools/Agent/HIKARI_AgentMcpServer.cpp"

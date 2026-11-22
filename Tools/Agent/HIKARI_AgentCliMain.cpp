@@ -1,5 +1,6 @@
 // hikari.exe：編集器の本地桥を命令行と MCP から呼ぶ。Claude Code・Codex などの智能体が使う入口。
 #include "HIKARI_AgentClient.h"
+#include "HIKARI_AgentCompare.h"
 #include "HIKARI_AgentHeadless.h"
 #include "HIKARI_AgentMcpServer.h"
 #include "HIKARI_AgentTools.h"
@@ -51,6 +52,9 @@ constexpr const char* kUsage =
     "           [--allow-missing-module] [--perf 300-1500]\n"
     "                               编辑器没开时，用保存的开始场景无头运行一次（同 play background），\n"
     "                               --perf 在这段 tick 里测帧间隔、各 GPU 通道和 CPU 段的耗时（结果的 perf）\n"
+    "  compare <A> <B> [--mask 遮罩.png] [--rect x,y,宽,高] [--threshold ΔE] [--out 热图]\n"
+    "                               比较两张 PNG（或两个文件夹里的同名 PNG）：CIEDE2000 色差的平均、P95、最大，\n"
+    "                               超过阈值（默认 1）的像素比例与包围盒、通道最大差、热图；不需要项目和编辑器\n"
     "  mcp                          作为 MCP 服务器运行（标准输入输出）\n"
     "\n"
     "选项：\n"
@@ -61,9 +65,9 @@ constexpr const char* kUsage =
     "退出码：0 成功，1 操作失败，2 用法错误，3 无法连接编辑器。\n";
 
 // 値を取る選択肢と、値を取らない旗。
-const std::set<std::string> kValueOptions = {"--project",       "--timeout", "--source", "--out",      "--track",
-                                             "--capture",       "--since",   "--level",  "--contains", "--limit",
-                                             "--track-objects", "--quality", "--perf"};
+const std::set<std::string> kValueOptions = {
+    "--project",  "--timeout", "--source",        "--out",     "--track", "--capture", "--since", "--level",
+    "--contains", "--limit",   "--track-objects", "--quality", "--perf",  "--mask",    "--rect",  "--threshold"};
 const std::set<std::string> kFlags = {"--pretty", "--no-pause", "--allow-missing-module"};
 
 std::string ToUtf8(const wchar_t* text) {
@@ -248,6 +252,19 @@ int wmain(int argc, wchar_t** argv) {
         PrintUtf8(result.dump(pretty ? 2 : -1, ' ', false, nlohmann::json::error_handler_t::replace), stdout);
         return result.value("ok", false) ? kExitOk : kExitOperationFailed;
     };
+
+    if (line.positional[0] == "compare") {
+        ImageCompareOptions compare{};
+        std::string error;
+        if (line.positional.size() != 3u ||
+            !ParseImageCompareOptions(line.positional[1], line.positional[2], line.Value("--mask"), line.Value("--out"),
+                                      line.Value("--threshold"), line.Value("--rect"), compare, error)) {
+            PrintUtf8(error.empty() ? std::string(kUsage) : "compare " + error, stderr);
+            return kExitUsage;
+        }
+        std::vector<std::filesystem::path> heatmaps;
+        return print(CompareImages(compare, heatmaps));
+    }
 
     std::filesystem::path project = FromUtf8(line.Value("--project"));
     if (project.empty()) {
