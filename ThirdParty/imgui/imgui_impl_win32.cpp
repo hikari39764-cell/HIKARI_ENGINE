@@ -358,8 +358,11 @@ static void ImGui_ImplWin32_UpdateMouseData()
     //       for docking, the viewport has the _NoInputs flag in order to allow us to find the viewport under), then Dear ImGui is forced to ignore the value reported
     //       by the backend, and use its flawed heuristic to guess the viewport behind.
     // - [X] Win32 backend correctly reports this regardless of another viewport behind focused and dragged from (we need this to find a useful drag and drop target).
+    // HIKARI: Dear ImGui only reads the hovered viewport when multi-viewports are enabled. ::WindowFromPoint sends
+    // WM_NCHITTEST to whatever window is under the cursor (other processes included) and blocked the main thread for
+    // 1-3 ms per frame in headless runs, so skip it when the result is unused.
     ImGuiID mouse_viewport_id = 0;
-    if (has_mouse_screen_pos)
+    if (has_mouse_screen_pos && (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0)
         if (HWND hovered_hwnd = ::WindowFromPoint(mouse_screen_pos))
             if (ImGuiViewport* viewport = ImGui::FindViewportByPlatformHandle((void*)hovered_hwnd))
                 mouse_viewport_id = viewport->ID;
