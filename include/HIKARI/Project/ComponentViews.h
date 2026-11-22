@@ -63,6 +63,13 @@ public:
                                                                                 float opacity,
                                                                                 GameProjectFloat3 emissiveColor,
                                                                                 float emissiveStrength) const noexcept;
+    // 取り込んだ材質の名前から材質槽の番号を引く。無ければ false。
+    HIKARI_GAME_PROJECT_SDK_API bool TryFindMaterialIndex(std::string_view materialName,
+                                                          uint32_t& outMaterialIndex) const noexcept;
+    // 節点の静止姿勢の位置（模型空間。蒙皮の関節は逆バインド行列から）。束縛姿勢の空間で与える材質の値
+    // （例 parameter.toonFaceCenter）を骨から求める時に使う。節点が無ければ false。
+    HIKARI_GAME_PROJECT_SDK_API bool TryGetNodeRestPosition(std::string_view nodeName,
+                                                            GameProjectFloat3& outPosition) const noexcept;
     // 材質槽が今描いている色を読む。outColor の size/version を初期化してから呼ぶ。槽が無ければ false。
     HIKARI_GAME_PROJECT_SDK_API bool TryGetMaterialColor(uint32_t materialIndex,
                                                          GameProjectModelMaterialColor& outColor) const noexcept;

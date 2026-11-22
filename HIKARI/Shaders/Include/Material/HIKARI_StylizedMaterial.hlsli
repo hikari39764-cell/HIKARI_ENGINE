@@ -266,6 +266,47 @@ float3 HikariResolveRampColor(
     return lerp(1.0f.xxx, color, saturate(rampControl.w) * maskWeight);
 }
 
+// 角色卡通の顔の SDF の貼り図を引く。頭の基準（蒙皮した模型の +X を右、+Z を前）の水平面へ光を落とし、光が右から
+// なら u のまま、左からなら u を返す（faceSdfFlipU で逆）。貼り図か頭の基準が無ければ負を返す。
+float HikariSampleCharacterToonFaceSdf(
+    HikariMeshMaterialData materialData,
+    HikariCharacterToonParameters toon,
+    float2 uv,
+    float3 lightDirection,
+    float3 characterRightWS,
+    float3 characterForwardWS,
+    out float forwardLight)
+{
+    forwardLight = 0.0f;
+    const uint descriptorIndex = HikariLoadMaterialProgramResource(
+        materialData,
+        HIKARI_PROGRAM_RESOURCE_FACE_SDF);
+    if (descriptorIndex == HIKARI_INVALID_TEXTURE_DESCRIPTOR_INDEX ||
+        dot(characterRightWS, characterRightWS) < 1.0e-5f)
+    {
+        return -1.0f;
+    }
+    const float3 right = normalize(characterRightWS);
+    float3 forward = characterForwardWS - right * dot(right, characterForwardWS);
+    if (dot(forward, forward) < 1.0e-5f)
+    {
+        return -1.0f;
+    }
+    forward = normalize(forward);
+    const float3 up = normalize(cross(forward, right));
+    float3 planarLight = lightDirection - up * dot(lightDirection, up);
+    planarLight = dot(planarLight, planarLight) > 1.0e-5f ? normalize(planarLight) : forward;
+    forwardLight = dot(planarLight, forward);
+    const bool fromRight = dot(planarLight, right) >= 0.0f;
+    float2 faceUv = uv;
+    faceUv.x = fromRight != (toon.faceSdfFlipU > 0.5f) ? faceUv.x : 1.0f - faceUv.x;
+    return HikariSampleMaterialTexture(
+        descriptorIndex,
+        gLinearClamp,
+        saturate(faceUv),
+        0.5f.xxxx).r;
+}
+
 HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
     HikariMeshMaterialData materialData,
     HikariMaterialSurfaceData surface,
@@ -316,11 +357,24 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
         // 影は光の量 I に入る。放射輝度には掛けない（暗部は暗面色で塗る）。
         const HikariCharacterToonParameters toon =
             HikariLoadCharacterToonParameters(materialData);
-        const float3 tone = HikariCharacterToonDiffuseTone(
+        float lit = HikariCharacterToonLitWeight(
             toon,
             HikariCharacterToonLightAmount(
-                toon, toonLightingNormal, lightDirection, stylizedVisibility),
-            primaryLight);
+                toon, toonLightingNormal, lightDirection, stylizedVisibility));
+        // 主光は顔の SDF が明部を決められる（影を受ける度合いは法線の時と同じく掛ける）。
+        [branch] if (primaryLight && toon.faceSdf > 0.0f)
+        {
+            float forwardLight;
+            const float sdf = HikariSampleCharacterToonFaceSdf(
+                materialData, toon, uv, lightDirection, characterRightWS, characterForwardWS, forwardLight);
+            if (sdf >= 0.0f)
+            {
+                const float shadow = lerp(1.0f, stylizedVisibility, saturate(toon.receiveShadow));
+                lit = lerp(lit, HikariCharacterToonFaceSdfWeight(toon, sdf, forwardLight) * shadow,
+                    saturate(toon.faceSdf));
+            }
+        }
+        const float3 tone = HikariCharacterToonDiffuseTone(toon, lit, primaryLight);
         lobes.diffuse = surface.baseColor * tone * radiance / HIKARI_PI;
     }
     else if (usesStylizedDiffuse)

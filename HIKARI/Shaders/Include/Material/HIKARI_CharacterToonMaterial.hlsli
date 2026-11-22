@@ -4,7 +4,7 @@
 #include "Include/Material/HIKARI_MaterialProgramData.hlsli"
 #include "Include/Material/HIKARI_CharacterToon.hlsli"
 
-// 角色卡通の値は応答の枠 30〜36（C++ の HIKARI_MaterialProgramStaticEvaluator と同じ並び）。
+// 角色卡通の値は応答の枠 30〜37（C++ の HIKARI_MaterialProgramStaticEvaluator と同じ並び）。
 // 画素の着色と、頭の中心を蒙皮する頂点・網目の段の両方が読む。
 HikariCharacterToonParameters HikariLoadCharacterToonParameters(HikariMeshMaterialData materialData)
 {
@@ -16,6 +16,7 @@ HikariCharacterToonParameters HikariLoadCharacterToonParameters(HikariMeshMateri
         HikariLoadMaterialProgramParameter(materialData, 34u, float4(0.8f, 0.4f, -0.45f, 0.55f));
     const float4 shape = HikariLoadMaterialProgramParameter(materialData, 35u, float4(0.04f, 0.35f, 1.0f, 0.0f));
     const float4 face = HikariLoadMaterialProgramParameter(materialData, 36u, float4(0.0f, 0.0f, 0.0f, 1.0f));
+    const float4 faceSdf = HikariLoadMaterialProgramParameter(materialData, 37u, float4(0.0f, 0.02f, 0.0f, 0.0f));
     HikariCharacterToonParameters toon;
     toon.shadowColor = shadow.rgb;
     toon.threshold = shadow.w;
@@ -33,6 +34,10 @@ HikariCharacterToonParameters HikariLoadCharacterToonParameters(HikariMeshMateri
     toon.faceSphere = shape.w;
     toon.faceCenter = face.xyz;
     toon.fillFlatness = face.w;
+    toon.faceSdf = faceSdf.x;
+    toon.faceSdfSoftness = faceSdf.y;
+    toon.faceSdfOffset = faceSdf.z;
+    toon.faceSdfFlipU = faceSdf.w;
     return toon;
 }
 

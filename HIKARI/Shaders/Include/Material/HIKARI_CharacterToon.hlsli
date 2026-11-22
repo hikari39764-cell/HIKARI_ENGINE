@@ -12,6 +12,8 @@
 //   縁の重み k = 直線の段（facing が縁の閾値から閾値 + 縁の幅）× max(0, N·縁の向き) × 縁の強さ、
 //     facing = 1 − |N·V|^e（Layer Weight の Facing、e は Blend b から b < 0.5 ? 2b : 0.5 / (1 − b)）
 //   表示色 = Screen(卡通色, 縁の色 × k) = c + 縁の色 × k × (1 − c)
+// 顔の SDF（貼り図がある時、主光だけ）：f = lerp(f, smoothstep(t − w, t + w, sdf) × 影, 度合い)、
+//   t = saturate(0.5 + ずらし − 正面の光 × 0.5)（光が真正面で 0、真横で 0.5、背後で 1）
 // 縁の光は受光の法線でなく本来の法線 N を使う（Blender も縁は形の法線）。
 struct HikariCharacterToonParameters
 {
@@ -31,6 +33,10 @@ struct HikariCharacterToonParameters
     float faceSphere;    // 受光の法線を頭の球へ寄せる度合い。0 で使わない
     float3 faceCenter;   // 頭の中心（模型の束縛姿勢の空間）。頂点と同じ関節で蒙皮して画素へ渡す
     float fillFlatness;  // 補光を法線に依らない平均の環境光へ寄せる度合い（0 で法線どおり、1 で一様）
+    float faceSdf;         // 主光の明部を顔の SDF の貼り図で決める度合い（0 で使わない）
+    float faceSdfSoftness; // SDF の境の幅
+    float faceSdfOffset;   // SDF の閾値のずらし
+    float faceSdfFlipU;    // 1 で貼り図の左右を逆に読む（描き方の向きの違いを合わせる）
 };
 
 // 受光に使う法線。center は蒙皮して世界へ移した頭の中心。
@@ -57,11 +63,19 @@ float HikariCharacterToonLitWeight(HikariCharacterToonParameters toon, float lig
     return saturate((lightAmount - toon.threshold) / max(toon.softness, 0.0001f));
 }
 
-// 光源一つぶんの拡散の色の係数（放射輝度と 1/π を掛ける前）。主光は暗部も暗面色で塗り、
-// 局所光は明部だけを足して暗面色を二重に足さない。
-float3 HikariCharacterToonDiffuseTone(HikariCharacterToonParameters toon, float lightAmount, bool primaryLight)
+// 顔の SDF の明部の重み。sdf は光の来る側で左右を合わせて引いた貼り図の値、forwardLight は頭の水平面へ落とした
+// 光と顔の正面の内積。
+float HikariCharacterToonFaceSdfWeight(HikariCharacterToonParameters toon, float sdf, float forwardLight)
 {
-    const float lit = HikariCharacterToonLitWeight(toon, lightAmount);
+    const float threshold = saturate(0.5f + toon.faceSdfOffset - forwardLight * 0.5f);
+    const float width = max(toon.faceSdfSoftness, 0.0001f);
+    return smoothstep(threshold - width, threshold + width, sdf);
+}
+
+// 光源一つぶんの拡散の色の係数（放射輝度と 1/π を掛ける前）。lit は明部の重み f。主光は暗部も暗面色で塗り、
+// 局所光は明部だけを足して暗面色を二重に足さない。
+float3 HikariCharacterToonDiffuseTone(HikariCharacterToonParameters toon, float lit, bool primaryLight)
+{
     return primaryLight ? lerp(toon.shadowColor, toon.litColor, lit) : toon.litColor * lit;
 }
 

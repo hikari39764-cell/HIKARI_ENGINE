@@ -100,7 +100,10 @@ constexpr std::array kCharacterToonParameters{
     "parameter.toonRimColor"sv,      "parameter.toonRimStrength"sv,  "parameter.toonRimWidth"sv,
     "parameter.toonRimSoftness"sv,   "parameter.toonRimDirection"sv, "parameter.toonRimFacingBlend"sv,
     "parameter.toonReceiveShadow"sv, "parameter.toonFaceSphere"sv,   "parameter.toonFaceCenter"sv,
-    "parameter.toonFillFlatness"sv};
+    "parameter.toonFillFlatness"sv,  "parameter.toonFaceSdf"sv,      "parameter.toonFaceSdfSoftness"sv,
+    "parameter.toonFaceSdfOffset"sv, "parameter.toonFaceSdfFlipU"sv};
+// 顔の SDF の貼り図（任意。無ければ法線と球の受光のまま）。実行時に ModelView::SetMaterialTexture で差し替えられる。
+constexpr std::array kCharacterToonResources{"resource.faceSdf"sv};
 constexpr std::array kFabricParameters{"parameter.fabricSheen"sv, "parameter.fiberRoughness"sv,
                                        "parameter.fabricSheenPower"sv, "parameter.fabricSheenIntensity"sv};
 constexpr std::array kHybridParameters{"parameter.directDiffusePbrBlend"sv, "parameter.directSpecularPbrBlend"sv,
@@ -287,10 +290,12 @@ const MaterialNodeSemanticContract& GetMaterialNodeSemanticContract(MaterialNode
         "Key-light N.L with cast shadow, scene ambient diffuse, view direction and the displayed colors",
         "A cel diffuse response (shadow color below the threshold, lit color above), tinted ambient fill and a "
         "screen-blended directional rim; specular and IBL specular are off; faces may light from a sphere around "
-        "the skinned head center and ignore cast shadows",
-        "Uses the displayed threshold, colors and rim settings",
+        "the skinned head center and ignore cast shadows, or take the key-light lit area from a face SDF texture",
+        "Uses the displayed threshold, colors and rim settings; without a face SDF texture the SDF settings do "
+        "nothing",
         "Unsupported destinations fail compilation",
-        MaterialNodeResourcePolicy::GeneratedDefault};
+        MaterialNodeResourcePolicy::OptionalAuthoredOverride,
+        "resource.faceSdf"};
     static constexpr MaterialNodeSemanticContract kHybrid{
         "PBR Surface / Diffuse Response",
         "Upstream NPR diffuse plus direct diffuse/specular and indirect PBR blend weights",
@@ -458,6 +463,7 @@ std::span<const std::string_view> GetMaterialNodeOwnedResourceIds(MaterialNodeKi
     case MaterialNodeKind::MatCap: return EmptyBindings();
     case MaterialNodeKind::AnisotropicHair: return EmptyBindings();
     case MaterialNodeKind::FaceSdf: return AsSpan(kFaceResources);
+    case MaterialNodeKind::CharacterToon: return AsSpan(kCharacterToonResources);
     case MaterialNodeKind::EyeLighting: return EmptyBindings();
     case MaterialNodeKind::CorneaHighlight: return EmptyBindings();
     case MaterialNodeKind::SkinLighting: return EmptyBindings();
@@ -784,6 +790,15 @@ void InitializeReadyMadeMaterialNode(MaterialAssetData& material, MaterialGraphN
                         MakeMaterialValue(MaterialValueType::Float1, 0.0f));
         EnsureParameter(graph, "parameter.toonFaceCenter", "Face Center (bind pose)",
                         MakeMaterialValue(MaterialValueType::Float3, 0.0f, 0.0f, 0.0f));
+        EnsureParameter(graph, "parameter.toonFaceSdf", "Face SDF", MakeMaterialValue(MaterialValueType::Float1, 0.0f));
+        EnsureParameter(graph, "parameter.toonFaceSdfSoftness", "Face SDF Softness",
+                        MakeMaterialValue(MaterialValueType::Float1, 0.02f));
+        EnsureParameter(graph, "parameter.toonFaceSdfOffset", "Face SDF Offset",
+                        MakeMaterialValue(MaterialValueType::Float1, 0.0f));
+        EnsureParameter(graph, "parameter.toonFaceSdfFlipU", "Face SDF Flip U",
+                        MakeMaterialValue(MaterialValueType::Float1, 0.0f));
+        EnsureResource(graph, "resource.faceSdf", "Face SDF", MaterialResourceType::Texture2D,
+                       MaterialResourceSemantic::FaceSdf);
         break;
     case MaterialNodeKind::SkinLighting:
         node.displayName = ReadyMadeMaterialNodeDisplayName(node.kind);

@@ -355,6 +355,60 @@ GameProjectWorldResult ModelView::SetMaterialColorOverride(uint32_t materialInde
     });
 }
 
+bool ModelView::TryFindMaterialIndex(std::string_view materialName, uint32_t& outMaterialIndex) const noexcept {
+    return ReadComponent<ModelComponent>(object_, [&](const ModelComponent& model) {
+        const ModelAsset* asset = model.GetModelAsset();
+        if (asset == nullptr) {
+            return false;
+        }
+        for (uint32_t index = 0u; index < asset->materials.size(); ++index) {
+            if (asset->materials[index].name == materialName) {
+                outMaterialIndex = index;
+                return true;
+            }
+        }
+        return false;
+    });
+}
+
+bool ModelView::TryGetNodeRestPosition(std::string_view nodeName, GameProjectFloat3& outPosition) const noexcept {
+    return ReadComponent<ModelComponent>(object_, [&](const ModelComponent& model) {
+        const ModelAsset* asset = model.GetModelAsset();
+        if (asset == nullptr) {
+            return false;
+        }
+        const auto node = std::find_if(asset->nodes.begin(), asset->nodes.end(),
+                                       [&](const ModelNode& candidate) { return candidate.name == nodeName; });
+        if (node == asset->nodes.end()) {
+            return false;
+        }
+        const int nodeIndex = static_cast<int>(node - asset->nodes.begin());
+        // 蒙皮の関節は逆バインド行列（頂点と同じ空間）を正にする。
+        for (const SkeletonAsset& skin : asset->skins) {
+            for (const SkeletonJoint& joint : skin.joints) {
+                if (joint.nodeIndex == nodeIndex) {
+                    const MATH::Vec3 position = MATH::TransformPoint(MATH::Inverse(joint.inverseBindMatrix), {});
+                    outPosition = {position.x, position.y, position.z};
+                    return true;
+                }
+            }
+        }
+        MATH::Mat4 world = MATH::Mat4::Identity();
+        for (int index = nodeIndex; index >= 0 && static_cast<size_t>(index) < asset->nodes.size();
+             index = asset->nodes[static_cast<size_t>(index)].parent) {
+            const ModelNode& current = asset->nodes[static_cast<size_t>(index)];
+            const MATH::Mat4 local =
+                current.hasLocalMatrix ? current.localMatrix
+                                       : MATH::Mat4::TRS(current.localTransform.position,
+                                                         current.localTransform.rotation, current.localTransform.scale);
+            world = local * world;
+        }
+        const MATH::Vec3 position = MATH::TransformPoint(world, {});
+        outPosition = {position.x, position.y, position.z};
+        return true;
+    });
+}
+
 bool ModelView::TryGetMaterialColor(uint32_t materialIndex, GameProjectModelMaterialColor& outColor) const noexcept {
     if (outColor.structSize != sizeof(GameProjectModelMaterialColor) || outColor.version != 1u) {
         return false;

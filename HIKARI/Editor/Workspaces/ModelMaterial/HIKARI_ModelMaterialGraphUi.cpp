@@ -135,7 +135,7 @@ NodeInlineLayoutSpec ResolveNodeInlineLayoutSpec(const MaterialNodeTypeId& typeI
                : kind == MaterialNodeKind::CorneaHighlight ? NodeInlineLayoutSpec{12u, 24.0f}
                                                            : NodeInlineLayoutSpec{5u, 0.0f};
     case MaterialNodeKind::HybridLighting: return {4u, 0.0f};
-    case MaterialNodeKind::CharacterToon: return {15u, 0.0f};
+    case MaterialNodeKind::CharacterToon: return {21u, 0.0f};
     case MaterialNodeKind::Outline: return {5u, 0.0f};
     case MaterialNodeKind::HairShadow: return {4u, 0.0f};
     default: return {};

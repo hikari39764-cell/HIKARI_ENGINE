@@ -350,6 +350,11 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphNodeInlineControls(Docum
         drawParameter("parameter.toonReceiveShadow", "Receive Shadow", "ReceiveShadow");
         drawParameter("parameter.toonFaceSphere", "Face Sphere Normal", "FaceSphere");
         drawParameter("parameter.toonFaceCenter", "Face Center (bind pose)", "FaceCenter");
+        drawTexture("resource.faceSdf", "Face SDF");
+        drawParameter("parameter.toonFaceSdf", "Face SDF", "FaceSdf");
+        drawParameter("parameter.toonFaceSdfSoftness", "Face SDF Softness", "FaceSdfSoftness");
+        drawParameter("parameter.toonFaceSdfOffset", "Face SDF Offset", "FaceSdfOffset");
+        drawParameter("parameter.toonFaceSdfFlipU", "Face SDF Flip U", "FaceSdfFlipU");
     } else if (node.kind == MaterialNodeKind::SkinLighting) {
         ImGui::TextDisabled(TEXT::Localize("editor.ui.optional.thickness.texture.sample.r.mask.fad5ae").c_str());
         drawParameter("parameter.skinWrap", "Light Wrap", "Wrap");
