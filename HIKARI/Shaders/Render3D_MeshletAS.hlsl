@@ -38,18 +38,43 @@ ByteAddressBuffer gClusterGeometryPool[HIKARI_CLUSTER_SRV_POOL_COUNT] : register
 
 #if !defined(HIKARI_MESHLET_DISABLE_OCCLUSION)
 #include "Include/Depth/HIKARI_DepthOcclusion.hlsli"
-Texture2D<float> gMeshletOcclusionDepth : register(t19);
-// GeometryAux の二段目だけが読む前フレームの階層（一段目はこれを t19 で読む）。
-Texture2D<float> gMeshletHistoryDepth : register(t3, space8);
-cbuffer MeshletOcclusionQuery : register(b12)
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+// 網格の可視性の 4 連続の記述子（MeshletRenderBackend::BeginVisibility）：遮蔽深度、計数、問い合わせ、前フレームの深度。
+struct HikariMeshletOcclusionQuery
 {
-    float4x4 gMeshletOcclusionViewProj;
-    uint gMeshletVisibilityControl; // 下位 8 bit: t19 の mip 数、次の 8 bit: 前フレームの mip 数、bit 30: 二段目、bit 31: 計数
-    uint3 gMeshletOcclusionPadding;
-    float4x4 gMeshletHistoryViewProj;
+    float4x4 occlusionViewProj;
+    uint visibilityControl; // 下位 8 bit: 遮蔽深度の mip 数、次の 8 bit: 前フレームの mip 数、bit 30: 二段目、bit 31: 計数
+    uint3 padding;
+    float4x4 historyViewProj;
 };
+Texture2D<float> HikariMeshletOcclusionDepth()
+{
+    Texture2D<float> depth = ResourceDescriptorHeap[gHikariMeshPass.meshletVisibility];
+    return depth;
+}
+RWByteAddressBuffer HikariMeshletVisibilityCounters()
+{
+    RWByteAddressBuffer counters = ResourceDescriptorHeap[gHikariMeshPass.meshletVisibility + 1u];
+    return counters;
+}
+HikariMeshletOcclusionQuery HikariLoadMeshletOcclusionQuery()
+{
+    ConstantBuffer<HikariMeshletOcclusionQuery> query = ResourceDescriptorHeap[gHikariMeshPass.meshletVisibility + 2u];
+    return query;
+}
+// GeometryAux の二段目だけが読む前フレームの階層（一段目はこれを遮蔽深度で読む）。
+Texture2D<float> HikariMeshletHistoryDepth()
+{
+    Texture2D<float> depth = ResourceDescriptorHeap[gHikariMeshPass.meshletVisibility + 3u];
+    return depth;
+}
+#define gMeshletOcclusionDepth HikariMeshletOcclusionDepth()
+#define gMeshletHistoryDepth HikariMeshletHistoryDepth()
+#define gMeshletVisibilityCounters HikariMeshletVisibilityCounters()
+#define gMeshletOcclusionViewProj (HikariLoadMeshletOcclusionQuery().occlusionViewProj)
+#define gMeshletVisibilityControl (HikariLoadMeshletOcclusionQuery().visibilityControl)
+#define gMeshletHistoryViewProj (HikariLoadMeshletOcclusionQuery().historyViewProj)
 static const uint HIKARI_MESHLET_VISIBILITY_SECOND_PHASE = 0x40000000u;
-RWByteAddressBuffer gMeshletVisibilityCounters : register(u0, space8);
 
 void HikariMeshletAsRecordCount(uint offset, bool predicate)
 {

@@ -2,6 +2,7 @@
 #include "Gfx/HIKARI_GfxContext.h"
 
 #include <algorithm>
+#include <cstring>
 
 #include "Core/HIKARI_Logger.h"
 #include "Gfx/HIKARI_DescriptorHeapLayout.h"
@@ -22,6 +23,8 @@ void ResetRootParamCache(MeshBindingStateCache& cache) {
     }
     std::fill(cache.rootConstants.begin(), cache.rootConstants.end(), 0u);
     std::fill(cache.rootConstantValid.begin(), cache.rootConstantValid.end(), false);
+    // 資源の索引表の中身は根に依らないので残し、張り直しだけを求める。
+    cache.passResourceTableBound = false;
 }
 
 void BindRootSignatureCached(const MeshBindingContext& ctx, ID3D12RootSignature* rootSig) {
@@ -98,61 +101,25 @@ bool BindDescriptorTableCached(const MeshBindingContext& ctx, UINT rootParam, D3
     return true;
 }
 
-void BindObjectDataBufferCached(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE handle) {
-    if (ctx.cmd == nullptr || handle.ptr == 0) {
-        return;
-    }
-
+void SetPassResource(const MeshBindingContext& ctx, uint32_t MeshPassResourceTable::* field, uint32_t value) {
     MeshBindingStateCache* cache = ctx.cache;
-    if (cache != nullptr && cache->rootSignature == nullptr) {
+    if (cache == nullptr || cache->passResourceTable.*field == value) {
         return;
     }
-    if (cache != nullptr && cache->descriptorTables[ROOT_PARAM::ObjectData].ptr == handle.ptr) {
-        return;
-    }
-
-    ctx.cmd->SetGraphicsRootDescriptorTable(ROOT_PARAM::ObjectData, handle);
-    if (cache != nullptr) {
-        cache->descriptorTables[ROOT_PARAM::ObjectData] = handle;
-    }
+    cache->passResourceTable.*field = value;
+    cache->passResourceTableDirty = true;
 }
 
-void BindMaterialDataBufferCached(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE handle) {
-    if (ctx.cmd == nullptr || handle.ptr == 0) {
+// 着色器から見える堆の記述子を、その堆の番号で表の欄に書く。
+void SetPassDescriptor(const MeshBindingContext& ctx, uint32_t MeshPassResourceTable::* field,
+                       D3D12_GPU_DESCRIPTOR_HANDLE handle) {
+    if (handle.ptr == 0 || ctx.graphics == nullptr || ctx.graphics->device == nullptr ||
+        ctx.graphics->srvHeap == nullptr) {
         return;
     }
-
-    MeshBindingStateCache* cache = ctx.cache;
-    if (cache != nullptr && cache->rootSignature == nullptr) {
-        return;
-    }
-    if (cache != nullptr && cache->descriptorTables[ROOT_PARAM::MaterialData].ptr == handle.ptr) {
-        return;
-    }
-
-    ctx.cmd->SetGraphicsRootDescriptorTable(ROOT_PARAM::MaterialData, handle);
-    if (cache != nullptr) {
-        cache->descriptorTables[ROOT_PARAM::MaterialData] = handle;
-    }
-}
-
-void BindSurfaceGpuSceneBufferCached(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE handle) {
-    if (ctx.cmd == nullptr || handle.ptr == 0 || ROOT_PARAM::SurfaceGpuScene >= kTrackedRootParamCount) {
-        return;
-    }
-
-    MeshBindingStateCache* cache = ctx.cache;
-    if (cache != nullptr && cache->rootSignature == nullptr) {
-        return;
-    }
-    if (cache != nullptr && cache->descriptorTables[ROOT_PARAM::SurfaceGpuScene].ptr == handle.ptr) {
-        return;
-    }
-
-    ctx.cmd->SetGraphicsRootDescriptorTable(ROOT_PARAM::SurfaceGpuScene, handle);
-    if (cache != nullptr) {
-        cache->descriptorTables[ROOT_PARAM::SurfaceGpuScene] = handle;
-    }
+    const UINT descriptorSize =
+        ctx.graphics->device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    SetPassResource(ctx, field, GFX::DESCRIPTOR::IndexOf(ctx.graphics->srvHeap, descriptorSize, handle));
 }
 
 void BindRootConstantCached(const MeshBindingContext& ctx, UINT rootParam, uint32_t value) {
@@ -206,7 +173,7 @@ void BindFrameCommonResources(const MeshBindingContext& ctx, ID3D12RootSignature
 }
 
 void BindObjectDataBuffer(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE objectDataSrv) {
-    BindObjectDataBufferCached(ctx, objectDataSrv);
+    SetPassDescriptor(ctx, &MeshPassResourceTable::objectData, objectDataSrv);
 }
 
 void BindObjectDataIndex(const MeshBindingContext& ctx, uint32_t objectIndex) {
@@ -214,15 +181,20 @@ void BindObjectDataIndex(const MeshBindingContext& ctx, uint32_t objectIndex) {
 }
 
 void BindMaterialDataBuffer(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE materialDataSrv) {
-    BindMaterialDataBufferCached(ctx, materialDataSrv);
+    SetPassDescriptor(ctx, &MeshPassResourceTable::materialData, materialDataSrv);
 }
 
 void BindMaterialDataIndex(const MeshBindingContext& ctx, uint32_t materialIndex) {
     BindRootConstantCached(ctx, ROOT_PARAM::MaterialIndex, materialIndex);
 }
 
+// 面の GPU 場面の SRV と、その直後の大量配置の代理の SRV（SurfaceGpuSceneFrameBuffer が並べて持つ）。
 void BindSurfaceGpuSceneBuffer(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE surfaceGpuSceneSrv) {
-    BindSurfaceGpuSceneBufferCached(ctx, surfaceGpuSceneSrv);
+    SetPassDescriptor(ctx, &MeshPassResourceTable::surfaceGpuScene, surfaceGpuSceneSrv);
+    if (ctx.cache != nullptr && surfaceGpuSceneSrv.ptr != 0) {
+        SetPassResource(ctx, &MeshPassResourceTable::massRenderProxy,
+                        ctx.cache->passResourceTable.surfaceGpuScene + 1u);
+    }
 }
 
 void BindSurfaceGpuSceneControl(const MeshBindingContext& ctx, uint32_t baseInstanceIndex, bool enabled) {
@@ -244,51 +216,15 @@ void BindSurfaceFeatureData(const MeshBindingContext& ctx, D3D12_GPU_VIRTUAL_ADD
     BindSrvCached(ctx, ROOT_PARAM::SurfaceFeatureData, featureDataAddress);
 }
 
+// 海の周波数の 6 連続の記述子。無効な時は旗が 0 で着色器は読まない。
 void BindOceanSpectrumData(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE spectrumTable, bool valid,
                            uint32_t resolution) {
-    if (ctx.cmd == nullptr) {
-        return;
-    }
-
-    // The spectrum sample seam short-circuits when the control flag is
-    // zero. Keep the descriptor-table root parameter legal in that mode
-    // by reusing an already-owned neutral SRV instead of allocating a
-    // second six-descriptor table during an initialization failure.
     const bool outputTableValid = valid && spectrumTable.ptr != 0u;
-    if (spectrumTable.ptr == 0u) {
-        const D3D12_GPU_DESCRIPTOR_HANDLE fallbackSrv =
-            RENDER3D::GetTextureResourceSrvGpuHandleFromBackendHandle(ctx.fallbackTextureHandle);
-        if (fallbackSrv.ptr != 0u) {
-            spectrumTable = fallbackSrv;
-            if (ctx.graphics != nullptr && ctx.graphics->device != nullptr && ctx.graphics->srvHeap != nullptr) {
-                const UINT fallbackIndex =
-                    RENDER3D::GetTextureResourceSrvDescriptorIndexFromBackendHandle(ctx.fallbackTextureHandle);
-                const bool hasSixDescriptorsInHeap =
-                    fallbackIndex != UINT32_MAX && fallbackIndex <= GFX::DESCRIPTOR::kSrvHeapCapacity - 6u;
-                if (!hasSixDescriptorsInHeap) {
-                    spectrumTable = {};
-                }
-            }
-        }
+    if (outputTableValid) {
+        SetPassDescriptor(ctx, &MeshPassResourceTable::oceanSpectrum, spectrumTable);
     }
-    if (spectrumTable.ptr == 0u && ctx.graphics != nullptr && ctx.graphics->device != nullptr &&
-        ctx.graphics->srvHeap != nullptr) {
-        const UINT descriptorSize =
-            ctx.graphics->device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        // The fixed system range starts with six contiguous SRV slots.
-        // Their contents are irrelevant while the control flag is zero,
-        // but the table base remains inside the shader-visible heap.
-        spectrumTable = GFX::DESCRIPTOR::GpuAt(ctx.graphics->srvHeap, descriptorSize,
-                                               GFX::DESCRIPTOR::ToIndex(GFX::DESCRIPTOR::SystemSrv::SceneColorFrame0));
-    }
-    if (spectrumTable.ptr != 0u) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::OceanSpectrumData, spectrumTable);
-    }
-    const uint32_t constants[2] = {outputTableValid ? 1u : 0u, outputTableValid ? resolution : 0u};
-    ctx.cmd->SetGraphicsRoot32BitConstants(ROOT_PARAM::OceanSpectrumControl, 2u, constants, 0u);
-    if (ctx.cache != nullptr) {
-        ctx.cache->rootConstantValid[ROOT_PARAM::OceanSpectrumControl] = false;
-    }
+    SetPassResource(ctx, &MeshPassResourceTable::oceanSpectrumValid, outputTableValid ? 1u : 0u);
+    SetPassResource(ctx, &MeshPassResourceTable::oceanSpectrumResolution, outputTableValid ? resolution : 0u);
 }
 
 void BindScreenSpaceTraceResources(const MeshBindingContext& ctx) {
@@ -325,29 +261,23 @@ void BindScreenSpaceTraceResources(const MeshBindingContext& ctx) {
         traceInputValid || contactDepthValid ? depthPyramid.pyramidSrv : fallbackSrv;
     const D3D12_GPU_DESCRIPTOR_HANDLE packedSurfaceSrv =
         traceInputValid ? ctx.passResources.packedSceneSurface.srv : fallbackSrv;
-    if (depthPyramidSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::ScreenSpaceDepthPyramid, depthPyramidSrv);
-    }
-    if (packedSurfaceSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::ScreenSpacePackedSurface, packedSurfaceSrv);
-    }
+    SetPassDescriptor(ctx, &MeshPassResourceTable::screenSpaceDepthPyramid, depthPyramidSrv);
+    SetPassDescriptor(ctx, &MeshPassResourceTable::screenSpacePackedSurface, packedSurfaceSrv);
     const bool rayShadowValid = ctx.passResources.rayTracedShadow.IsSampleable() &&
                                 ctx.passResources.rayTracedShadow.width == ctx.passResources.sceneDepth.width &&
                                 ctx.passResources.rayTracedShadow.height == ctx.passResources.sceneDepth.height;
     const D3D12_GPU_DESCRIPTOR_HANDLE rayShadowSrv =
         rayShadowValid ? ctx.passResources.rayTracedShadow.srv : fallbackSrv;
-    if (rayShadowSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::RayTracedShadow, rayShadowSrv);
-    }
-    // モジュールの面の root だけが持つ枠：場面の加速構造。無いフレームは旗が 0 で読まれないので、heap の中の
-    // 固定の枠を張っておく（OceanSpectrumData と同じ扱い）。
+    SetPassDescriptor(ctx, &MeshPassResourceTable::rayTracedShadow, rayShadowSrv);
+    // モジュールの面の root だけが持つ枠：場面の加速構造。無いフレームは旗が 0 で読まれないが、記述子の表は
+    // 堆の中を指していなければならないので固定の枠を張っておく。
     const bool raySceneValid = ctx.surfaceExtensionRoot && ctx.passResources.rayScene.ptr != 0;
     if (ctx.surfaceExtensionRoot && ctx.graphics != nullptr && ctx.graphics->device != nullptr &&
         ctx.graphics->srvHeap != nullptr) {
         const UINT descriptorSize =
             ctx.graphics->device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         BindDescriptorTableCached(
-            ctx, ROOT_PARAM::MeshletOcclusionDepth,
+            ctx, ROOT_PARAM::SurfaceExtensionRayScene,
             raySceneValid
                 ? ctx.passResources.rayScene
                 : GFX::DESCRIPTOR::GpuAt(ctx.graphics->srvHeap, descriptorSize,
@@ -361,16 +291,14 @@ void BindScreenSpaceTraceResources(const MeshBindingContext& ctx) {
     constexpr uint32_t kContactDepthValid = 1u << 3;
     constexpr uint32_t kSurfaceRaySceneValid = 1u << 4;
     const bool sceneColorCaptureValid = ctx.passResources.opaqueSceneColor.IsSampleable();
-    const uint32_t constants[2] = {(boundTraceValid ? kDepthTraceValid : 0u) |
-                                       (sceneColorCaptureValid ? kSceneColorCaptureValid : 0u) |
-                                       (rayShadowValid && rayShadowSrv.ptr != 0 ? kRayShadowValid : 0u) |
-                                       (contactDepthValid && depthPyramidSrv.ptr != 0 ? kContactDepthValid : 0u) |
-                                       (raySceneValid ? kSurfaceRaySceneValid : 0u),
-                                   boundTraceValid ? depthPyramid.mipCount : 0u};
-    ctx.cmd->SetGraphicsRoot32BitConstants(ROOT_PARAM::ScreenSpaceTraceControl, 2u, constants, 0u);
-    if (ctx.cache != nullptr) {
-        ctx.cache->rootConstantValid[ROOT_PARAM::ScreenSpaceTraceControl] = false;
-    }
+    SetPassResource(ctx, &MeshPassResourceTable::screenSpaceTraceFlags,
+                    (boundTraceValid ? kDepthTraceValid : 0u) |
+                        (sceneColorCaptureValid ? kSceneColorCaptureValid : 0u) |
+                        (rayShadowValid && rayShadowSrv.ptr != 0 ? kRayShadowValid : 0u) |
+                        (contactDepthValid && depthPyramidSrv.ptr != 0 ? kContactDepthValid : 0u) |
+                        (raySceneValid ? kSurfaceRaySceneValid : 0u));
+    SetPassResource(ctx, &MeshPassResourceTable::screenSpaceDepthPyramidMipCount,
+                    boundTraceValid ? depthPyramid.mipCount : 0u);
 }
 
 void BindSurfaceFeatureFloats(const MeshBindingContext& ctx, D3D12_GPU_VIRTUAL_ADDRESS featureFloatsAddress) {
@@ -432,6 +360,35 @@ void BindMeshletDeformationPalettes(const MeshBindingContext& ctx, D3D12_GPU_VIR
     }
 }
 
+void BindMeshletVisibility(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE visibilityTable) {
+    SetPassDescriptor(ctx, &MeshPassResourceTable::meshletVisibility, visibilityTable);
+}
+
+bool CommitMeshPassResources(const MeshBindingContext& ctx) {
+    MeshBindingStateCache* cache = ctx.cache;
+    if (ctx.cmd == nullptr || cache == nullptr || cache->rootSignature == nullptr) {
+        return false;
+    }
+    if (cache->passResourceTableDirty || cache->committedPassResourceTable == 0u) {
+        if (ctx.passResourceTableUploads == nullptr) {
+            return false;
+        }
+        const DX::UploadAllocation allocation = ctx.passResourceTableUploads->Allocate(sizeof(MeshPassResourceTable));
+        if (!allocation) {
+            return false;
+        }
+        std::memcpy(allocation.cpuAddress, &cache->passResourceTable, sizeof(MeshPassResourceTable));
+        cache->committedPassResourceTable = allocation.gpuAddress;
+        cache->passResourceTableDirty = false;
+        cache->passResourceTableBound = false;
+    }
+    if (!cache->passResourceTableBound) {
+        ctx.cmd->SetGraphicsRootConstantBufferView(ROOT_PARAM::PassResources, cache->committedPassResourceTable);
+        cache->passResourceTableBound = true;
+    }
+    return true;
+}
+
 void BindPipelineState(const MeshBindingContext& ctx, ID3D12PipelineState* pso) {
     if (ctx.cmd == nullptr || pso == nullptr) {
         return;
@@ -459,9 +416,7 @@ void BindShadowMap(const MeshBindingContext& ctx) {
     if (shadowSrv.ptr == 0) {
         shadowSrv = RENDER3D::GetTextureResourceSrvGpuHandleFromBackendHandle(ctx.fallbackTextureHandle);
     }
-    if (shadowSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::ShadowMap, shadowSrv);
-    }
+    SetPassDescriptor(ctx, &MeshPassResourceTable::shadowMap, shadowSrv);
 }
 
 // スカイキューブマップを束縛する。
@@ -471,9 +426,7 @@ void BindSkyCube(const MeshBindingContext& ctx) {
     }
 
     const D3D12_GPU_DESCRIPTOR_HANDLE skyCubeSrv = ResolveSkyCubeSrv(ctx.fallbackTextureHandle);
-    if (skyCubeSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::SkyCube, skyCubeSrv);
-    }
+    SetPassDescriptor(ctx, &MeshPassResourceTable::skyCube, skyCubeSrv);
 }
 // シーンの深度テクスチャをバインドする。深度アウェアな描画フェーズの場合、サービスコンテキストからシーン深度SRVを取得し、利用可能であればそれを使用する。そうでない場合は、フォールバックテクスチャが使用される。
 void BindSceneDepth(const MeshBindingContext& ctx) {
@@ -483,9 +436,7 @@ void BindSceneDepth(const MeshBindingContext& ctx) {
 
     const D3D12_GPU_DESCRIPTOR_HANDLE sceneDepthSrv =
         ResolveSceneDepthSrv(ctx.depthAwarePhase, ctx.passResources.sceneDepth, ctx.fallbackTextureHandle);
-    if (sceneDepthSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::SceneDepth, sceneDepthSrv);
-    }
+    SetPassDescriptor(ctx, &MeshPassResourceTable::sceneDepth, sceneDepthSrv);
 }
 // シーンのカラー（アルベド）テクスチャをバインドする。ポストシステムからシーンカラーSRVを取得し、利用可能であればそれを使用する。そうでない場合は、フォールバックテクスチャが使用される。
 void BindSceneColor(const MeshBindingContext& ctx) {
@@ -495,9 +446,7 @@ void BindSceneColor(const MeshBindingContext& ctx) {
 
     const D3D12_GPU_DESCRIPTOR_HANDLE sceneColorSrv =
         ResolveSceneColorSrv(ctx.passResources.opaqueSceneColor, ctx.fallbackTextureHandle);
-    if (sceneColorSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::SceneColor, sceneColorSrv);
-    }
+    SetPassDescriptor(ctx, &MeshPassResourceTable::sceneColor, sceneColorSrv);
 }
 
 void BindIblResources(const MeshBindingContext& ctx) {
@@ -507,20 +456,9 @@ void BindIblResources(const MeshBindingContext& ctx) {
     // IBL resource binding の境界を PIX 上で追えるようにする。
     GFX::PIX::ScopedGpuEvent pixIbl(ctx.cmd, GFX::PIX::kColorRender, "IBL.BindResources");
 
-    const D3D12_GPU_DESCRIPTOR_HANDLE irradianceSrv = ResolveIblIrradianceSrv(ctx.fallbackTextureHandle);
-    if (irradianceSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::IblIrradiance, irradianceSrv);
-    }
-
-    const D3D12_GPU_DESCRIPTOR_HANDLE prefilteredSrv = ResolveIblPrefilteredSrv(ctx.fallbackTextureHandle);
-    if (prefilteredSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::IblPrefiltered, prefilteredSrv);
-    }
-
-    const D3D12_GPU_DESCRIPTOR_HANDLE brdfLutSrv = ResolveIblBrdfLutSrv(ctx.fallbackTextureHandle);
-    if (brdfLutSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::IblBrdfLut, brdfLutSrv);
-    }
+    SetPassDescriptor(ctx, &MeshPassResourceTable::iblIrradiance, ResolveIblIrradianceSrv(ctx.fallbackTextureHandle));
+    SetPassDescriptor(ctx, &MeshPassResourceTable::iblPrefiltered, ResolveIblPrefilteredSrv(ctx.fallbackTextureHandle));
+    SetPassDescriptor(ctx, &MeshPassResourceTable::iblBrdfLut, ResolveIblBrdfLutSrv(ctx.fallbackTextureHandle));
 }
 
 void BindReflectionProbeResources(const MeshBindingContext& ctx) {
@@ -529,16 +467,10 @@ void BindReflectionProbeResources(const MeshBindingContext& ctx) {
     }
     GFX::PIX::ScopedGpuEvent pixProbe(ctx.cmd, GFX::PIX::kColorRender, "ReflectionProbe.BindResources");
 
-    const D3D12_GPU_DESCRIPTOR_HANDLE prefilteredSrv =
-        ResolveReflectionProbePrefilteredSrv(0u, ctx.fallbackCubeTextureHandle);
-    if (prefilteredSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::ReflectionProbePrefiltered, prefilteredSrv);
-    }
-    const D3D12_GPU_DESCRIPTOR_HANDLE secondarySrv =
-        ResolveReflectionProbePrefilteredSrv(1u, ctx.fallbackCubeTextureHandle);
-    if (secondarySrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::ReflectionProbePrefilteredSecondary, secondarySrv);
-    }
+    SetPassDescriptor(ctx, &MeshPassResourceTable::reflectionProbe0,
+                      ResolveReflectionProbePrefilteredSrv(0u, ctx.fallbackCubeTextureHandle));
+    SetPassDescriptor(ctx, &MeshPassResourceTable::reflectionProbe1,
+                      ResolveReflectionProbePrefilteredSrv(1u, ctx.fallbackCubeTextureHandle));
 }
 
 void BindSsao(const MeshBindingContext& ctx) {
@@ -548,9 +480,7 @@ void BindSsao(const MeshBindingContext& ctx) {
 
     const D3D12_GPU_DESCRIPTOR_HANDLE aoSrv =
         ResolveSsaoSrv(ctx.passResources.ambientOcclusion, ctx.passResources.fallbackAoTextureHandle);
-    if (aoSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::Ssao, aoSrv);
-    }
+    SetPassDescriptor(ctx, &MeshPassResourceTable::ssao, aoSrv);
 }
 
 void BindLightProbeResources(const MeshBindingContext& ctx) {
@@ -560,7 +490,7 @@ void BindLightProbeResources(const MeshBindingContext& ctx) {
 
     const D3D12_GPU_DESCRIPTOR_HANDLE shSrv = ResolveLightProbeShSrv(0u);
     if (shSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::LightProbeSh, shSrv);
+        SetPassDescriptor(ctx, &MeshPassResourceTable::lightProbeSh0, shSrv);
     } else {
         static bool sWarnedMissingLightProbeSrv = false;
         if (!sWarnedMissingLightProbeSrv) {
@@ -568,10 +498,7 @@ void BindLightProbeResources(const MeshBindingContext& ctx) {
             sWarnedMissingLightProbeSrv = true;
         }
     }
-    const D3D12_GPU_DESCRIPTOR_HANDLE secondaryShSrv = ResolveLightProbeShSrv(1u);
-    if (secondaryShSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::LightProbeShSecondary, secondaryShSrv);
-    }
+    SetPassDescriptor(ctx, &MeshPassResourceTable::lightProbeSh1, ResolveLightProbeShSrv(1u));
 }
 
 } // namespace HIKARI::MESHRENDERER

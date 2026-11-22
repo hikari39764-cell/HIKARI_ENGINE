@@ -41,18 +41,18 @@ inline constexpr std::string_view kClusterRayTracingRootLayoutCanonical =
     "Pipeline(Compute)|Flags(None)";
 
 inline constexpr std::string_view kMeshGraphicsRootLayoutId = "HIKARI.RenderGeometry.MeshGraphics.Root";
-inline constexpr uint32_t kMeshGraphicsRootLayoutVersion = 10u;
+inline constexpr uint32_t kMeshGraphicsRootLayoutVersion = 11u;
 inline constexpr std::string_view kMeshGraphicsRootLayoutHash =
-    "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352";
+    "a5c4537fba7d19f6a68c6883d8db25f8a9b73ba8c0e323151dd435a0286b02ed";
 inline constexpr std::string_view kMeshGraphicsRootLayoutCanonical =
-    "HIKARI.RenderGeometry.MeshGraphics.Root.v10|MeshletDispatchControl(Base,Pass,Bucket,RangeCount)|Grid(MaxX65535)|"
-    "RootParameters(42)|DwordCost(62)|ASVisibility(Table(t19,u0space8,b12,t3space8),QueryBytes(144,viewProj+control+historyViewProj))|VisibleRangeBytes(80)|PayloadBytes(832)|"
-    "RayTracedShadow(Table(t11,space7))|"
-    "JointPaletteVariant(StaticSRV(t0,space3),SkinnedCBV(b3,space0))|"
+    "HIKARI.RenderGeometry.MeshGraphics.Root.v11|MeshletDispatchControl(Base,Pass,Bucket,RangeCount)|"
+    "Grid(MaxX65535)|RootParameters(21)|DwordCost(40)|PassResourceTable(CBV(b13,space0),Uint32(25))|"
+    "ASVisibility(PassResourceTable(Depth,Counters,Query,HistoryDepth),"
+    "QueryBytes(144,viewProj+control+historyViewProj))|"
+    "VisibleRangeBytes(80)|PayloadBytes(832)|JointPaletteVariant(StaticSRV(t0,space3),SkinnedCBV(b3,space0))|"
     "SurfaceControlAlias(b8,TraditionalSurfaceGpuScene(Base,Enabled,ShellCount,ShellLodBits),MeshletDrawControl)|"
-    "ClusterGeometryTable(SRV(t0,space1,count1024))|"
-    "StaticSamplers(s0,s1,s2,s3,s4)|"
-    "Pipeline(Graphics,Amplification,Mesh)|Flags(AllowInputAssembler)";
+    "ClusterGeometryTable(SRV(t0,space1,count1024))|StaticSamplers(s0,s1,s2,s3,s4)|"
+    "Pipeline(Graphics,Amplification,Mesh)|Flags(AllowInputAssembler,CbvSrvUavHeapDirectlyIndexed)";
 
 inline constexpr std::string_view kTraditionalCommandRootLayoutId = "HIKARI.RenderGeometry.TraditionalCommand.Root";
 inline constexpr uint32_t kTraditionalCommandRootLayoutVersion = 2u;
@@ -419,12 +419,10 @@ inline bool IsRenderGeometryBindingAllowed(RenderGeometryRootLayout layout,
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 3u, 0u) ||
                (binding.registerSpace == 6u && binding.registerIndex <= 1u && binding.count == 1u);
     case RenderGeometryRootLayout::MeshGraphics:
-        if (binding.kind == Kind::UnorderedAccess) {
-            return MatchesRenderGeometryBinding(binding, Kind::UnorderedAccess, 8u, 0u) &&
-                   binding.visibilityMask == (1u << static_cast<uint32_t>(ShaderStage::Amplification));
-        }
+        // 場面・通路の資源は通路の索引表（b13）が記述子の堆の番号で持ち、register では結ばない。
         if (binding.kind == Kind::ConstantBuffer) {
-            return binding.registerSpace == 0u && binding.registerIndex <= 12u && binding.count == 1u;
+            return binding.registerSpace == 0u && (binding.registerIndex <= 9u || binding.registerIndex == 13u) &&
+                   binding.count == 1u;
         }
         if (binding.kind == Kind::Sampler) {
             return binding.registerSpace == 0u && binding.registerIndex <= 4u && binding.count == 1u;
@@ -432,23 +430,13 @@ inline bool IsRenderGeometryBindingAllowed(RenderGeometryRootLayout layout,
         if (binding.kind != Kind::ShaderResource) {
             return false;
         }
-        if (binding.registerSpace == 0u) {
-            return binding.count == 1u &&
-                       (binding.registerIndex == 2u || (binding.registerIndex >= 6u && binding.registerIndex <= 19u)) ||
-                   binding.registerIndex == 20u && binding.count == 3968u;
-        }
-        return MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 1u, 0u, 1024u) ||
-               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 2u, 0u, 9u) ||
+        return MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 0u, 18u) ||
+               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 0u, 20u, 3968u) ||
+               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 1u, 0u, 1024u) ||
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 3u, 0u) ||
-               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 4u, 0u, 9u) ||
                (binding.registerSpace == 5u && binding.registerIndex <= 2u && binding.count == 1u) ||
                (binding.registerSpace == 6u && binding.registerIndex <= 1u && binding.count == 1u) ||
-               (binding.registerSpace == 7u &&
-                (((binding.registerIndex <= 3u || binding.registerIndex == 11u) && binding.count == 1u) ||
-                 ((binding.registerIndex == 5u || binding.registerIndex == 8u) && binding.count == 3u))) ||
-               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 8u, 0u) ||
-               (MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 8u, 3u) &&
-                binding.visibilityMask == (1u << static_cast<uint32_t>(ShaderStage::Amplification)));
+               (binding.registerSpace == 7u && binding.registerIndex <= 1u && binding.count == 1u);
     case RenderGeometryRootLayout::TraditionalCommand:
         return MatchesRenderGeometryBinding(binding, Kind::ConstantBuffer, 0u, 0u) ||
                (binding.kind == Kind::ShaderResource && binding.registerSpace == 0u && binding.registerIndex <= 1u &&

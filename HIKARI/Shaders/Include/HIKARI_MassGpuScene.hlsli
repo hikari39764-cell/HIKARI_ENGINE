@@ -40,8 +40,15 @@ struct HikariMassRenderProxyGpuRecord
     uint reserved;
 };
 
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+HIKARI_MESH_PASS_RESOURCE(StructuredBuffer<HikariMassRenderProxyGpuRecord>, HikariMeshPassMassRenderProxy,
+                          massRenderProxy)
+#define gMassRenderProxyBuffer HikariMeshPassMassRenderProxy()
+#else
 StructuredBuffer<HikariMassRenderProxyGpuRecord>
     gMassRenderProxyBuffer : register(t0, space8);
+#endif
 
 bool HikariIsMassGpuSceneIndex(uint absoluteIndex)
 {

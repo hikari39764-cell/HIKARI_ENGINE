@@ -64,21 +64,29 @@ static const uint HIKARI_FORWARD_COST_SKELETON = 14u;
 #include "Include/Lighting/HIKARI_LocalLightList.hlsli"
 
 
-Texture2D<float> gShadowMap : register(t2);
-Texture2D<float> gSceneDepthTex : register(t7);
-Texture2D gSceneColorTex : register(t8);
+// 前向の資源は網格の通路の索引表から引く（MeshGraphics の程序と模块表面だけが含む）。
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if !defined(HIKARI_BINDLESS_MESH_PASS)
+#error HIKARI_ForwardCommon.hlsli は網格の通路の索引表（HIKARI_BINDLESS_MESH_PASS）で編む。
+#endif
+HIKARI_MESH_PASS_RESOURCE(Texture2D<float>, HikariMeshPassShadowMap, shadowMap)
+HIKARI_MESH_PASS_RESOURCE(Texture2D<float>, HikariMeshPassSceneDepth, sceneDepth)
+HIKARI_MESH_PASS_RESOURCE(Texture2D, HikariMeshPassSceneColor, sceneColor)
 // 近場の GI：rgb 照り返し E/pi（前露出済み）、a 可視性（Post_SSAOPS）。
-Texture2D<float4> gSsaoTex : register(t13);
-// t1 space7 は面の機能の共有 float pool が使うため、screen-space は t2/t3 へ移動。
-Texture2D<float> gScreenSpaceDepthPyramid : register(t2, space7);
-Texture2D<float4> gScreenSpacePackedSurface : register(t3, space7);
+HIKARI_MESH_PASS_RESOURCE(Texture2D<float4>, HikariMeshPassSsao, ssao)
+HIKARI_MESH_PASS_RESOURCE(Texture2D<float>, HikariMeshPassScreenSpaceDepthPyramid, screenSpaceDepthPyramid)
+HIKARI_MESH_PASS_RESOURCE(Texture2D<float4>, HikariMeshPassScreenSpacePackedSurface, screenSpacePackedSurface)
 // 光線追跡の太陽の可視率（現フレーム・描画解像度、1 = 照らされる）。HIKARI_SCREEN_SPACE_RAY_SHADOW_VALID の時だけ読む。
-Texture2D<float> gRayTracedShadow : register(t11, space7);
-cbuffer ScreenSpaceTraceControlCB : register(b10)
-{
-    uint gScreenSpaceTraceFlags;
-    uint gScreenSpaceDepthPyramidMipCount;
-};
+HIKARI_MESH_PASS_RESOURCE(Texture2D<float>, HikariMeshPassRayTracedShadow, rayTracedShadow)
+#define gShadowMap HikariMeshPassShadowMap()
+#define gSceneDepthTex HikariMeshPassSceneDepth()
+#define gSceneColorTex HikariMeshPassSceneColor()
+#define gSsaoTex HikariMeshPassSsao()
+#define gScreenSpaceDepthPyramid HikariMeshPassScreenSpaceDepthPyramid()
+#define gScreenSpacePackedSurface HikariMeshPassScreenSpacePackedSurface()
+#define gRayTracedShadow HikariMeshPassRayTracedShadow()
+#define gScreenSpaceTraceFlags (gHikariMeshPass.screenSpaceTraceFlags)
+#define gScreenSpaceDepthPyramidMipCount (gHikariMeshPass.screenSpaceDepthPyramidMipCount)
 static const uint HIKARI_SCREEN_SPACE_DEPTH_TRACE_VALID = 1u << 0;
 static const uint HIKARI_SCREEN_SPACE_SCENE_COLOR_CAPTURE_VALID = 1u << 1;
 static const uint HIKARI_SCREEN_SPACE_RAY_SHADOW_VALID = 1u << 2;

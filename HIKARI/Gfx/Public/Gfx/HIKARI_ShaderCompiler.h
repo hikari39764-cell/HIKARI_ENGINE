@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <span>
 
 #include "Gfx/HIKARI_D3DBlobCompat.h"
 
@@ -33,12 +34,14 @@ bool SupportsShaderModel(ID3D12Device* device, D3D_SHADER_MODEL minimumModel);
 // その他の相対パスは Project 側の呼び出し規約を維持する。
 std::filesystem::path ResolveShaderSourcePath(const std::filesystem::path& path);
 
-bool CompileShaderFileSm6(const wchar_t* path, const char* entry, const wchar_t* profile, ID3DBlob** outBlob);
+// defines は "NAME=VALUE" の並び（-D で渡し、実行時の編譯の残しの鍵にも入れる）。
+bool CompileShaderFileSm6(const wchar_t* path, const char* entry, const wchar_t* profile, ID3DBlob** outBlob,
+                          std::span<const wchar_t* const> defines = {});
 
 bool CompileShaderFileSm6(const wchar_t* path, const char* entry, ShaderStage stage, ID3DBlob** outBlob);
 
 bool CompileShaderSourceSm6(const char* source, size_t sourceBytes, const wchar_t* virtualName, const char* entry,
-                            const wchar_t* profile, ID3DBlob** outBlob);
+                            const wchar_t* profile, ID3DBlob** outBlob, std::span<const wchar_t* const> defines = {});
 
 bool CompileShaderSourceSm6(const char* source, size_t sourceBytes, const wchar_t* virtualName, const char* entry,
                             ShaderStage stage, ID3DBlob** outBlob);

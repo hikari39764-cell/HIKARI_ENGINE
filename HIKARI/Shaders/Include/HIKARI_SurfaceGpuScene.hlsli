@@ -100,7 +100,14 @@ static const uint HIKARI_SURFACE_GPU_SCENE_RESOURCE_CLUSTER_GEOMETRY_SHADER_VISI
 static const uint HIKARI_SURFACE_GPU_SCENE_RESOURCE_CLUSTER_GEOMETRY_SURFACE_RANGE = 1u << 4;
 static const uint HIKARI_SURFACE_GPU_SCENE_RESOURCE_CLUSTER_GEOMETRY_LOD_RANGES = 1u << 5;
 
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+HIKARI_MESH_PASS_RESOURCE(StructuredBuffer<HikariSurfaceGpuSceneInstance>, HikariMeshPassSurfaceGpuScene,
+                          surfaceGpuScene)
+#define gSurfaceGpuSceneBuffer HikariMeshPassSurfaceGpuScene()
+#else
 StructuredBuffer<HikariSurfaceGpuSceneInstance> gSurfaceGpuSceneBuffer : register(t17);
+#endif
 
 #if !defined(HIKARI_MASS_GPU_SCENE_DISABLED)
 #include "Include/HIKARI_MassGpuScene.hlsli"

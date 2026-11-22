@@ -96,7 +96,8 @@ void ReportCompileError(const std::string& message) {
 }
 
 void AppendCommonArgs(std::vector<LPCWSTR>& args, std::vector<std::wstring>& owned, const wchar_t* sourceName,
-                      const char* entry, const wchar_t* profile, const wchar_t* filePath) {
+                      const char* entry, const wchar_t* profile, const wchar_t* filePath,
+                      std::span<const wchar_t* const> defines) {
     const std::wstring entryW = WidenAscii(entry);
     owned.push_back(sourceName != nullptr ? std::wstring(sourceName) : L"HIKARI_RuntimeShader");
     owned.push_back(entryW);
@@ -126,11 +127,23 @@ void AppendCommonArgs(std::vector<LPCWSTR>& args, std::vector<std::wstring>& own
     args.push_back(DXC_ARG_DEBUG);
     args.push_back(L"-Qembed_debug");
 #endif
+    for (const wchar_t* define : defines) {
+        args.push_back(L"-D");
+        args.push_back(define);
+    }
     // Runtime PSOs must use production-grade DXIL in every C++ build.
     // Unoptimized mesh/amplification shaders can exceed driver-side
     // compilation budgets even though their source is valid. Debug
     // builds retain embedded symbols for PIX and diagnostics.
     args.push_back(DXC_ARG_OPTIMIZATION_LEVEL3);
+}
+
+// 実行時の編譯の残しの鍵に宏を入れる（宏だけが違う編譯を取り違えない）。
+void AppendDefinesToKeyText(std::string& text, std::span<const wchar_t* const> defines) {
+    for (const wchar_t* define : defines) {
+        text.push_back('\n');
+        text.append(NarrowUtf8(define));
+    }
 }
 
 bool CopyDxcBlobToD3DBlob(IDxcBlob* shaderBlob, ID3DBlob** outBlob) {
@@ -277,7 +290,7 @@ void StoreRuntimeShaderCache(uint64_t key, ID3DBlob* blob) {
 }
 
 bool CompileDxcBuffer(const DxcBuffer& source, const wchar_t* sourceName, const char* entry, const wchar_t* profile,
-                      const wchar_t* filePath, ID3DBlob** outBlob) {
+                      const wchar_t* filePath, std::span<const wchar_t* const> defines, ID3DBlob** outBlob) {
     if (outBlob == nullptr) {
         return false;
     }
@@ -292,8 +305,8 @@ bool CompileDxcBuffer(const DxcBuffer& source, const wchar_t* sourceName, const 
     std::vector<LPCWSTR> args;
     std::vector<std::wstring> owned;
     owned.reserve(5);
-    args.reserve(16);
-    AppendCommonArgs(args, owned, sourceName, entry, profile, filePath);
+    args.reserve(16 + defines.size() * 2u);
+    AppendCommonArgs(args, owned, sourceName, entry, profile, filePath, defines);
 
     std::scoped_lock invocationLock(INTERNAL::GetDxcInvocationMutex());
     ComPtr<IDxcResult> result;
@@ -373,7 +386,8 @@ std::filesystem::path ResolveShaderSourcePath(const std::filesystem::path& path)
     return content.Resolve(MakeEngineContentRelativePath(normalized));
 }
 
-bool CompileShaderFileSm6(const wchar_t* path, const char* entry, const wchar_t* profile, ID3DBlob** outBlob) {
+bool CompileShaderFileSm6(const wchar_t* path, const char* entry, const wchar_t* profile, ID3DBlob** outBlob,
+                          std::span<const wchar_t* const> defines) {
     if (path == nullptr) {
         return false;
     }
@@ -395,6 +409,7 @@ bool CompileShaderFileSm6(const wchar_t* path, const char* entry, const wchar_t*
                 const std::wstring siblings = SiblingSourceStamp(source);
                 text.append(reinterpret_cast<const char*>(siblings.data()), siblings.size() * sizeof(wchar_t));
             }
+            AppendDefinesToKeyText(text, defines);
             cacheKey = RuntimeShaderKey(text.data(), text.size(), path, entry, profile);
             if (LoadRuntimeShaderCache(cacheKey, outBlob))
                 return true;
@@ -425,7 +440,7 @@ bool CompileShaderFileSm6(const wchar_t* path, const char* entry, const wchar_t*
     source.Ptr = sourceBlob->GetBufferPointer();
     source.Size = sourceBlob->GetBufferSize();
     source.Encoding = DXC_CP_UTF8;
-    if (!CompileDxcBuffer(source, resolvedPath.c_str(), entry, profile, resolvedPath.c_str(), outBlob))
+    if (!CompileDxcBuffer(source, resolvedPath.c_str(), entry, profile, resolvedPath.c_str(), defines, outBlob))
         return false;
     if (cacheKey != 0)
         StoreRuntimeShaderCache(cacheKey, *outBlob);
@@ -437,20 +452,25 @@ bool CompileShaderFileSm6(const wchar_t* path, const char* entry, ShaderStage st
 }
 
 bool CompileShaderSourceSm6(const char* source, size_t sourceBytes, const wchar_t* virtualName, const char* entry,
-                            const wchar_t* profile, ID3DBlob** outBlob) {
+                            const wchar_t* profile, ID3DBlob** outBlob, std::span<const wchar_t* const> defines) {
     if (source == nullptr || sourceBytes == 0) {
         return false;
     }
 
     const bool cacheable = outBlob != nullptr && !RuntimeShaderCacheDirectory().empty();
-    const uint64_t cacheKey = cacheable ? RuntimeShaderKey(source, sourceBytes, virtualName, entry, profile) : 0;
+    uint64_t cacheKey = 0;
+    if (cacheable) {
+        std::string keyText(source, sourceBytes);
+        AppendDefinesToKeyText(keyText, defines);
+        cacheKey = RuntimeShaderKey(keyText.data(), keyText.size(), virtualName, entry, profile);
+    }
     if (cacheable && LoadRuntimeShaderCache(cacheKey, outBlob))
         return true;
     DxcBuffer buffer{};
     buffer.Ptr = source;
     buffer.Size = sourceBytes;
     buffer.Encoding = DXC_CP_UTF8;
-    if (!CompileDxcBuffer(buffer, virtualName, entry, profile, nullptr, outBlob))
+    if (!CompileDxcBuffer(buffer, virtualName, entry, profile, nullptr, defines, outBlob))
         return false;
     if (cacheable)
         StoreRuntimeShaderCache(cacheKey, *outBlob);

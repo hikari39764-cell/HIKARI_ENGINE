@@ -677,12 +677,16 @@ void PublishRayProxies(RuntimeState& state) {
 // モジュールの着色器の入口を原文から編訳する（#include はそのファイルのフォルダと引擎の着色器フォルダ）。
 // 同じ入口は一度だけ編訳する（頂点側の入口は深度・面・前向きの PSO が共有する）。失敗は nullptr。
 // 束縛が面の root signature に収まるかは、PSO を作る時に D3D12 が確かめる。
+// 模块の面は網格の通路の索引表で場面の資源を引く（MeshGraphics の内置着色器と同じ頭文件）。
+constexpr const wchar_t* kSurfaceShaderDefines[] = {L"HIKARI_BINDLESS_MESH_PASS=1"};
+
 ID3DBlob* CompileEntry(SurfaceProgram& program, const char* entry, const wchar_t* profile) {
     if (const auto found = program.entries.find(entry); found != program.entries.end()) {
         return found->second.Get();
     }
     ComPtr<ID3DBlob> shader{};
-    if (!GFX::CompileShaderFileSm6(program.source.c_str(), entry, profile, shader.GetAddressOf())) {
+    if (!GFX::CompileShaderFileSm6(program.source.c_str(), entry, profile, shader.GetAddressOf(),
+                                   kSurfaceShaderDefines)) {
         HIKARI_LOG_ERROR("[RenderSurface] Module surface shader did not compile: " + TEXT::PathToUtf8(program.source) +
                          " " + entry);
         return nullptr;

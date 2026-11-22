@@ -73,7 +73,11 @@ bool ExecuteMeshletDrawFrame(const GFX::Context& graphics, const MeshPassResourc
                                                    : MeshletVisibilityPhase::Other);
     if (visibilityBinding.table.ptr == 0u)
         return false;
-    graphics.cmdList->SetGraphicsRootDescriptorTable(ROOT_PARAM::MeshletOcclusionDepth, visibilityBinding.table);
+    BindMeshletVisibility(drawCtx.binding, visibilityBinding.table);
+    if (!CommitMeshPassResources(drawCtx.binding)) {
+        meshletBackend.EndVisibility(graphics);
+        return false;
+    }
 
     RENDER3D::MESHLET::MeshletRenderExecutionContext ctx{};
     ctx.commandList = backendContext.commandList;
@@ -233,7 +237,7 @@ bool ExecuteTraditionalDrawFrame(const GFX::Context& graphics, const MeshPassRes
     BindObjectDataIndex(drawCtx.binding, 0u);
     BindMaterialDataIndex(drawCtx.binding, 0u);
     bool executed = false;
-    if (staticStream) {
+    if (staticStream && CommitMeshPassResources(drawCtx.binding)) {
         for (size_t bucketIndex = 0; bucketIndex < staticStream->bucketCount; ++bucketIndex) {
             const VFX::VariantKey& bucketVariant = (*bucketVariants)[bucketIndex];
             ID3D12PipelineState* bucketPso =
@@ -274,7 +278,8 @@ bool ExecuteTraditionalDrawFrame(const GFX::Context& graphics, const MeshPassRes
         }
         BindObjectDataIndex(drawCtx.binding, 0u);
         BindMaterialDataIndex(drawCtx.binding, 0u);
-        for (size_t bucketIndex = 0; bucketIndex < skinnedStream->bucketCount; ++bucketIndex) {
+        const bool committed = CommitMeshPassResources(drawCtx.binding);
+        for (size_t bucketIndex = 0; committed && bucketIndex < skinnedStream->bucketCount; ++bucketIndex) {
             const VFX::VariantKey& bucketVariant = (*bucketVariants)[bucketIndex];
             ID3D12PipelineState* bucketPso =
                 ResolveTraditionalSkinnedPso(graphics, passKind, gpuPass, bucketVariant,

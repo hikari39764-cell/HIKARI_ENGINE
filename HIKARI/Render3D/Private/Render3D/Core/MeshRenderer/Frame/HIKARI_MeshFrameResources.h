@@ -33,6 +33,8 @@ struct MeshFrameResources {
     bool materialUploadNeedsRetry = false;
     bool materialProgramUploadNeedsRetry = false;
     DX::DynamicUploadBuffer traditionalJointPaletteUploads;
+    // 網格の通路の資源の索引表（MeshResourceBindings の CommitMeshPassResources）。
+    DX::DynamicUploadBuffer passResourceTableUploads;
     D3D12_GPU_VIRTUAL_ADDRESS jointPaletteAddress = 0;
 
     ObjectCB* objectMapped = nullptr;

@@ -231,6 +231,11 @@ inline D3D12_GPU_DESCRIPTOR_HANDLE GpuAt(ID3D12DescriptorHeap* heap, UINT descri
     return handle;
 }
 
+// GpuAt の逆：着色器から見える堆の GPU 句柄を堆の番号（ResourceDescriptorHeap[] の添字）へ戻す。
+inline UINT IndexOf(ID3D12DescriptorHeap* heap, UINT descriptorSize, D3D12_GPU_DESCRIPTOR_HANDLE handle) {
+    return static_cast<UINT>((handle.ptr - heap->GetGPUDescriptorHandleForHeapStart().ptr) / descriptorSize);
+}
+
 static_assert(kSystemSrvReservedCount >= kSystemSrvUsedCount + kSystemSrvDynamicCount + kSystemSrvAuxUsedCount);
 static_assert(kUserSrvCount == 3968);
 // Shader-visible absolute indices are mirrored by the HLSL contract.

@@ -31,7 +31,12 @@ struct HikariMeshObjectData
     float4 fxUser[8];
 };
 
-StructuredBuffer<HikariMeshObjectData> gObjectDataBuffer : register(t15);
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if !defined(HIKARI_BINDLESS_MESH_PASS)
+#error HIKARI_MeshObjectData.hlsli は網格の通路の索引表（HIKARI_BINDLESS_MESH_PASS）で編む。
+#endif
+HIKARI_MESH_PASS_RESOURCE(StructuredBuffer<HikariMeshObjectData>, HikariMeshPassObjectData, objectData)
+#define gObjectDataBuffer HikariMeshPassObjectData()
 
 #ifndef HIKARI_SURFACE_GPU_SCENE_CONSUME
 #define HIKARI_SURFACE_GPU_SCENE_CONSUME 1

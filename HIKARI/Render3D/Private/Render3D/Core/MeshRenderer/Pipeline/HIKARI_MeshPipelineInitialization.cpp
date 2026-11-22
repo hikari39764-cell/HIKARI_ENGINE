@@ -96,76 +96,29 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
         range.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, count, baseRegister, space);
         return range;
     };
-    const CD3DX12_DESCRIPTOR_RANGE shadowTextureRange = srvRange(1, 2, 0);
-    const CD3DX12_DESCRIPTOR_RANGE skyCubeTextureRange = srvRange(1, 6, 0);
-    const CD3DX12_DESCRIPTOR_RANGE sceneDepthTextureRange = srvRange(1, 7, 0);
-    const CD3DX12_DESCRIPTOR_RANGE sceneColorTextureRange = srvRange(1, 8, 0);
-    const CD3DX12_DESCRIPTOR_RANGE iblIrradianceRange = srvRange(1, 9, 0);
-    const CD3DX12_DESCRIPTOR_RANGE iblPrefilteredRange = srvRange(1, 10, 0);
-    const CD3DX12_DESCRIPTOR_RANGE iblBrdfLutRange = srvRange(1, 11, 0);
-    const CD3DX12_DESCRIPTOR_RANGE reflectionProbePrefilteredRange = srvRange(1, 12, 0);
-    const CD3DX12_DESCRIPTOR_RANGE reflectionProbePrefilteredSecondaryRange = srvRange(1, 14, 0);
-    const CD3DX12_DESCRIPTOR_RANGE ssaoRange = srvRange(1, 13, 0);
-    // Light probe volume: SH 係数 Texture3D ×9 (t0-t8, space2)。
-    // heap 側は SystemSrv::LightProbeShVolume0..8 の連続スロットに対応する。
-    const CD3DX12_DESCRIPTOR_RANGE lightProbeShRange = srvRange(GFX::DESCRIPTOR::kLightProbeShVolumeTextureCount, 0, 2);
-    const CD3DX12_DESCRIPTOR_RANGE lightProbeShSecondaryRange =
-        srvRange(GFX::DESCRIPTOR::kLightProbeShVolumeTextureCount, 0, 4);
-    const CD3DX12_DESCRIPTOR_RANGE objectDataRange = srvRange(1, 15, 0);
-    const CD3DX12_DESCRIPTOR_RANGE materialDataRange = srvRange(1, 16, 0);
-    CD3DX12_DESCRIPTOR_RANGE surfaceGpuSceneRanges[2]{};
-    surfaceGpuSceneRanges[0].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 17, 0, 0u);
-    surfaceGpuSceneRanges[1].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 8, 1u);
     const CD3DX12_DESCRIPTOR_RANGE materialTexturePoolRange = srvRange(GFX::DESCRIPTOR::kUserSrvCount, 20, 0);
     const CD3DX12_DESCRIPTOR_RANGE clusterGeometryPoolRange =
         srvRange(GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaCapacity, 0, 1);
-    const CD3DX12_DESCRIPTOR_RANGE screenSpaceDepthPyramidRange = srvRange(1, 2, 7);
-    const CD3DX12_DESCRIPTOR_RANGE screenSpacePackedSurfaceRange = srvRange(1, 3, 7);
-    const CD3DX12_DESCRIPTOR_RANGE oceanSpectrumRange = srvRange(6u, 5u, 7u);
-    const CD3DX12_DESCRIPTOR_RANGE rayTracedShadowRange = srvRange(1u, 11u, 7u);
-    CD3DX12_DESCRIPTOR_RANGE meshletOcclusionRanges[4]{};
-    meshletOcclusionRanges[0].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1u, 19u, 0u, 0u);
-    meshletOcclusionRanges[1].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1u, 0u, 8u, 1u);
-    meshletOcclusionRanges[2].Init(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 1u, 12u, 0u, 2u);
-    meshletOcclusionRanges[3].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1u, 3u, 8u, 3u);
 
     constexpr D3D12_SHADER_VISIBILITY kAll = D3D12_SHADER_VISIBILITY_ALL;
     constexpr D3D12_SHADER_VISIBILITY kPixel = D3D12_SHADER_VISIBILITY_PIXEL;
-    // 既存 slot を動かさず、GPU-driven 用のリソースプールを末尾へ追加する。
+    // 場面・通路の記述子は通路の索引表（PassResources）が堆の番号で持つ（HIKARI_MeshRootParameters.h）。
     CD3DX12_ROOT_PARAMETER params[ROOT_PARAM::Count]{};
     params[ROOT_PARAM::Camera].InitAsConstantBufferView(0, 0, kAll);
     params[ROOT_PARAM::CullingCamera].InitAsConstantBufferView(9, 0, kAll);
     params[ROOT_PARAM::Object].InitAsConstantBufferView(1, 0, kAll);
     params[ROOT_PARAM::Light].InitAsConstantBufferView(2, 0, kAll);
-    params[ROOT_PARAM::ShadowMap].InitAsDescriptorTable(1, &shadowTextureRange, kPixel);
     params[ROOT_PARAM::ShadowCB].InitAsConstantBufferView(4, 0, kPixel);
     // 環境と探針は大量配置と草の mesh shader も読む（光は頂点か meshlet ごとに決める）。
     params[ROOT_PARAM::SkyEnvironment].InitAsConstantBufferView(5, 0, kAll);
-    params[ROOT_PARAM::SkyCube].InitAsDescriptorTable(1, &skyCubeTextureRange, kPixel);
-    params[ROOT_PARAM::SceneDepth].InitAsDescriptorTable(1, &sceneDepthTextureRange, kPixel);
-    params[ROOT_PARAM::SceneColor].InitAsDescriptorTable(1, &sceneColorTextureRange, kPixel);
-    params[ROOT_PARAM::IblIrradiance].InitAsDescriptorTable(1, &iblIrradianceRange, kAll);
-    params[ROOT_PARAM::IblPrefiltered].InitAsDescriptorTable(1, &iblPrefilteredRange, kPixel);
-    params[ROOT_PARAM::IblBrdfLut].InitAsDescriptorTable(1, &iblBrdfLutRange, kPixel);
-    params[ROOT_PARAM::ReflectionProbePrefiltered].InitAsDescriptorTable(1, &reflectionProbePrefilteredRange, kPixel);
-    params[ROOT_PARAM::Ssao].InitAsDescriptorTable(1, &ssaoRange, kPixel);
-    params[ROOT_PARAM::LightProbeSh].InitAsDescriptorTable(1, &lightProbeShRange, kAll);
-    params[ROOT_PARAM::ReflectionProbePrefilteredSecondary].InitAsDescriptorTable(
-        1, &reflectionProbePrefilteredSecondaryRange, kPixel);
-    params[ROOT_PARAM::LightProbeShSecondary].InitAsDescriptorTable(1, &lightProbeShSecondaryRange, kAll);
-    params[ROOT_PARAM::ObjectData].InitAsDescriptorTable(1, &objectDataRange, kAll);
+    params[ROOT_PARAM::PassResources].InitAsConstantBufferView(13, 0, kAll);
     params[ROOT_PARAM::ObjectIndex].InitAsConstants(1, 6, 0, kAll);
-    params[ROOT_PARAM::MaterialData].InitAsDescriptorTable(1, &materialDataRange, kAll);
     params[ROOT_PARAM::MaterialIndex].InitAsConstants(1, 7, 0, kAll);
     params[ROOT_PARAM::TexturePool].InitAsDescriptorTable(1, &materialTexturePoolRange, kAll);
     params[ROOT_PARAM::JointPalette].InitAsShaderResourceView(0, 3, kAll);
-    params[ROOT_PARAM::SurfaceGpuScene].InitAsDescriptorTable(static_cast<UINT>(std::size(surfaceGpuSceneRanges)),
-                                                              surfaceGpuSceneRanges, kAll);
     params[ROOT_PARAM::SurfaceGpuSceneControl].InitAsConstants(4, 8, 0, kAll);
     params[ROOT_PARAM::ClusterGeometryPool].InitAsDescriptorTable(1, &clusterGeometryPoolRange, kAll);
     params[ROOT_PARAM::MeshletVisibleRanges].InitAsShaderResourceView(18, 0, kAll);
-    params[ROOT_PARAM::MeshletOcclusionDepth].InitAsDescriptorTable(4u, meshletOcclusionRanges,
-                                                                    D3D12_SHADER_VISIBILITY_AMPLIFICATION);
     params[ROOT_PARAM::LocalLights].InitAsShaderResourceView(0, 5, kPixel);
     params[ROOT_PARAM::LocalLightClusterHeaders].InitAsShaderResourceView(1, 5, kPixel);
     params[ROOT_PARAM::LocalLightClusterIndices].InitAsShaderResourceView(2, 5, kPixel);
@@ -173,12 +126,6 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
     params[ROOT_PARAM::MaterialProgramResources].InitAsShaderResourceView(1, 6, kAll);
     params[ROOT_PARAM::SurfaceFeatureData].InitAsShaderResourceView(0, 7, kAll);
     params[ROOT_PARAM::SurfaceFeatureFloats].InitAsShaderResourceView(1, 7, kAll);
-    params[ROOT_PARAM::ScreenSpaceDepthPyramid].InitAsDescriptorTable(1, &screenSpaceDepthPyramidRange, kPixel);
-    params[ROOT_PARAM::ScreenSpacePackedSurface].InitAsDescriptorTable(1, &screenSpacePackedSurfaceRange, kPixel);
-    params[ROOT_PARAM::ScreenSpaceTraceControl].InitAsConstants(2, 10, 0, kPixel);
-    params[ROOT_PARAM::OceanSpectrumData].InitAsDescriptorTable(1u, &oceanSpectrumRange, kAll);
-    params[ROOT_PARAM::OceanSpectrumControl].InitAsConstants(2u, 11u, 0u, kAll);
-    params[ROOT_PARAM::RayTracedShadow].InitAsDescriptorTable(1u, &rayTracedShadowRange, kPixel);
 
     // 零初期化した上で必要な欄だけを設定する（比較関数・境界色の既定値を持ち込まない）。
     const auto sampler = [](UINT shaderRegister, D3D12_FILTER filter, D3D12_TEXTURE_ADDRESS_MODE addressU,
@@ -214,7 +161,8 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
     rsDesc.pParameters = params;
     rsDesc.NumStaticSamplers = static_cast<UINT>(std::size(staticSamplers));
     rsDesc.pStaticSamplers = staticSamplers;
-    rsDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+    rsDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT |
+                   D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED;
     if (FAILED(GFX::CreateRootSignature(device, rsDesc, store.rootSig.GetAddressOf()))) {
         return false;
     }
@@ -229,21 +177,21 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
         return false;
     }
 
-    CD3DX12_ROOT_PARAMETER surfaceExtensionParams[ROOT_PARAM::Count]{};
+    CD3DX12_ROOT_PARAMETER surfaceExtensionParams[ROOT_PARAM::SurfaceExtensionCount]{};
     std::copy(std::begin(params), std::end(params), surfaceExtensionParams);
     const CD3DX12_DESCRIPTOR_RANGE surfaceExtensionTextures(D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
                                                             kRenderSurfaceTextureSlotCount, 1, 10);
     surfaceExtensionParams[ROOT_PARAM::JointPalette].InitAsShaderResourceView(0, 10, kAll);
     surfaceExtensionParams[ROOT_PARAM::MeshletVisibleRanges].InitAsConstantBufferView(3, 0, kAll);
     surfaceExtensionParams[ROOT_PARAM::ClusterGeometryPool].InitAsDescriptorTable(1, &surfaceExtensionTextures, kAll);
-    // モジュールの面は amplification 段を持たないので、その枠を場面の加速構造（t0, space11）に使う。影の光線は
-    // mesh 段からも飛ばすので、有効かどうかの旗（ScreenSpaceTraceControl）と影の設定（ShadowCB）も全段から読める
-    // ようにする。
+    // 場面の加速構造（t0, space11）。影の光線は mesh 段からも飛ばすので、影の設定（ShadowCB）も全段から読める
+    // ようにする（有効かどうかの旗は通路の索引表にある）。
     const CD3DX12_DESCRIPTOR_RANGE surfaceExtensionRayScene(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 11);
-    surfaceExtensionParams[ROOT_PARAM::MeshletOcclusionDepth].InitAsDescriptorTable(1, &surfaceExtensionRayScene, kAll);
-    surfaceExtensionParams[ROOT_PARAM::ScreenSpaceTraceControl].InitAsConstants(2, 10, 0, kAll);
+    surfaceExtensionParams[ROOT_PARAM::SurfaceExtensionRayScene].InitAsDescriptorTable(1, &surfaceExtensionRayScene,
+                                                                                       kAll);
     surfaceExtensionParams[ROOT_PARAM::ShadowCB].InitAsConstantBufferView(4, 0, kAll);
     D3D12_ROOT_SIGNATURE_DESC surfaceExtensionRsDesc = rsDesc;
+    surfaceExtensionRsDesc.NumParameters = static_cast<UINT>(std::size(surfaceExtensionParams));
     surfaceExtensionRsDesc.pParameters = surfaceExtensionParams;
     // 頂点着色器が高さ図を標本化する。通常の面の標本器は画素着色器だけに見せている。
     D3D12_STATIC_SAMPLER_DESC surfaceExtensionSamplers[std::size(staticSamplers)]{};

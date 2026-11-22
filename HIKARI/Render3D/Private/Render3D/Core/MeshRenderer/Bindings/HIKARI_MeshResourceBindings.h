@@ -6,14 +6,17 @@
 
 #include <d3d12.h>
 
+#include "Gfx/HIKARI_DynamicUploadBuffer.h"
 #include "Gfx/HIKARI_GfxContext.h"
 #include "Render3D/Core/HIKARI_MeshPassResources.h"
+#include "Render3D/Core/MeshRenderer/Bindings/HIKARI_MeshPassResourceTable.h"
 #include "Render3D/Core/MeshRenderer/Pipeline/HIKARI_MeshRootParameters.h"
 
 namespace HIKARI::MESHRENDERER {
 
-constexpr UINT kTrackedRootParamCount = ROOT_PARAM::Count;
+constexpr UINT kTrackedRootParamCount = ROOT_PARAM::SurfaceExtensionCount;
 
+// 一つの通路の束縛の状態。資源の索引表は根に依らないので、根を替えても中身を保ち、張り直すだけにする。
 struct MeshBindingStateCache {
     ID3D12RootSignature* rootSignature = nullptr;
     ID3D12PipelineState* pipelineState = nullptr;
@@ -21,6 +24,11 @@ struct MeshBindingStateCache {
     std::array<D3D12_GPU_DESCRIPTOR_HANDLE, kTrackedRootParamCount> descriptorTables{};
     std::array<uint32_t, kTrackedRootParamCount> rootConstants{};
     std::array<bool, kTrackedRootParamCount> rootConstantValid{};
+    MeshPassResourceTable passResourceTable{};
+    // 最後に上げた表の位置。表を書き換えたら上げ直し、根を替えたら張り直す。
+    D3D12_GPU_VIRTUAL_ADDRESS committedPassResourceTable = 0u;
+    bool passResourceTableDirty = true;
+    bool passResourceTableBound = false;
 };
 
 struct MaterialTextureHandles {
@@ -43,6 +51,8 @@ struct MeshBindingContext {
     int fallbackCubeTextureHandle = -1;
     MeshPassResources passResources{};
     MeshBindingStateCache* cache = nullptr;
+    // 資源の索引表を上げる先（今のフレームの枠の分）。
+    DX::DynamicUploadBuffer* passResourceTableUploads = nullptr;
     // モジュールの面の root（surfaceExtensionRootSig）へ張っている。場面の加速構造の枠があるのはこの root だけ。
     bool surfaceExtensionRoot = false;
 };
@@ -84,6 +94,13 @@ void BindClusterGeometryPool(const MeshBindingContext& ctx);
 void BindMeshletVisibleRanges(const MeshBindingContext& ctx, D3D12_GPU_VIRTUAL_ADDRESS visibleRangeAddress);
 
 void BindMeshletDeformationPalettes(const MeshBindingContext& ctx, D3D12_GPU_VIRTUAL_ADDRESS paletteAddress);
+
+// 網格の可視性の 4 連続の記述子（MeshletRenderBackend::BeginVisibility）の先頭。
+void BindMeshletVisibility(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE visibilityTable);
+
+// 資源の索引表を上げて PassResources（b13）へ張る。描画・ExecuteIndirect の前に、その通路の束縛を
+// 済ませてから呼ぶ。上げられなければ false（描かない）。
+bool CommitMeshPassResources(const MeshBindingContext& ctx);
 
 void BindPipelineState(const MeshBindingContext& ctx, ID3D12PipelineState* pso);
 

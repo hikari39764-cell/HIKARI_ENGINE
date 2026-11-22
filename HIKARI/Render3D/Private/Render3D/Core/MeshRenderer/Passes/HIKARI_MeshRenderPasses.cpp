@@ -377,6 +377,9 @@ static bool RecordSurfaceExtensions(const GFX::Context& graphics, RenderSurfaceP
     drawCtx.staticRootSig = rootSignature;
     drawCtx.binding.surfaceExtensionRoot = true;
     BindSurfaceRecordFrameResources(drawCtx);
+    if (!CommitMeshPassResources(drawCtx.binding)) {
+        return false;
+    }
     RENDER3D::SURFACE_EXTENSIONS::RecordInput input{};
     input.pass = pass;
     input.geometryFeatureMask = featureMask;

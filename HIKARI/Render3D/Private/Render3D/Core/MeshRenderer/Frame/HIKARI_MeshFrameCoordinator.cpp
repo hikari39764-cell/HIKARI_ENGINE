@@ -249,6 +249,7 @@ MeshDrawContext BuildDrawContext(const GFX::Context& graphics, bool depthAwarePh
     ctx.passKind = passKind;
     ctx.binding.cmd = ctx.cmd;
     ctx.binding.graphics = &graphics;
+    ctx.binding.passResourceTableUploads = &frame.passResourceTableUploads;
     ctx.binding.depthAwarePhase = depthAwarePhase;
     ctx.binding.fallbackTextureHandle = gMeshRendererState.fallbackTextureHandle;
     ctx.binding.fallbackNormalTextureHandle = gMeshRendererState.fallbackNormalTextureHandle;

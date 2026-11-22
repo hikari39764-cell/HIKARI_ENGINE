@@ -9,6 +9,11 @@ float4 HikariSampleLightProbeCoefficient(
     uint coefficientIndex,
     float3 uvw)
 {
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+    return providerSlot == 0u
+        ? HikariLightProbeShVolume0(coefficientIndex).SampleLevel(gLinearWrap, uvw, 0.0f)
+        : HikariLightProbeShVolume1(coefficientIndex).SampleLevel(gLinearWrap, uvw, 0.0f);
+#else
     return providerSlot == 0u
         ? gLightProbeShVolume0[coefficientIndex].SampleLevel(
             gLinearWrap,
@@ -18,6 +23,7 @@ float4 HikariSampleLightProbeCoefficient(
             gLinearWrap,
             uvw,
             0.0f);
+#endif
 }
 
 // 焼き込み volume の可視性は probe から受光点への方向距離。atlas は probe ごとに 16x16 の八面体。
@@ -40,9 +46,15 @@ float HikariLightProbeVisibility(HikariIrradianceVolumeData volume, uint3 probeC
 
 float4 HikariLoadLightProbeCoefficient(uint providerSlot, uint coefficientIndex, uint3 coordinate)
 {
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+    return providerSlot == 0u
+        ? HikariLightProbeShVolume0(coefficientIndex).Load(int4(coordinate, 0))
+        : HikariLightProbeShVolume1(coefficientIndex).Load(int4(coordinate, 0));
+#else
     return providerSlot == 0u
         ? gLightProbeShVolume0[coefficientIndex].Load(int4(coordinate, 0))
         : gLightProbeShVolume1[coefficientIndex].Load(int4(coordinate, 0));
+#endif
 }
 
 // 焼き込み volume：面上の点は深度 moment の誤差で自分の面に遮られたと判定される。視線を主に法線を少し混ぜた向き（面の表）へ

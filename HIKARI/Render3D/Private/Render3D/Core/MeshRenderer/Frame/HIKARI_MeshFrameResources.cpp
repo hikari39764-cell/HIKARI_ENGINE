@@ -123,7 +123,9 @@ bool MeshFrameResourceStore::Initialize(ID3D12Device* device, ID3D12DescriptorHe
             !frame.materialUploads.Init(device, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
                                         GFX::UPLOAD_TRAFFIC::Owner::Materials) ||
             !frame.traditionalJointPaletteUploads.Init(device, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
-                                                       GFX::UPLOAD_TRAFFIC::Owner::JointPalettes)) {
+                                                       GFX::UPLOAD_TRAFFIC::Owner::JointPalettes) ||
+            !frame.passResourceTableUploads.Init(device, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
+                                                 GFX::UPLOAD_TRAFFIC::Owner::PassConstants)) {
             return false;
         }
         frame.materialUploadNeedsRetry = false;
@@ -169,6 +171,7 @@ bool MeshFrameResourceStore::Initialize(ID3D12Device* device, ID3D12DescriptorHe
 void MeshFrameResourceStore::Activate(uint32_t frameIndex) {
     activeFrameIndex_ = frameIndex % GFX::kFrameResourceCount;
     Active().materialUploads.ResetForFrame(GFX::GetCurrentContext().currentFrameRetireFenceValue);
+    Active().passResourceTableUploads.ResetForFrame(GFX::GetCurrentContext().currentFrameRetireFenceValue);
 }
 
 bool MeshFrameResourceStore::HasActiveDrawResources() const {

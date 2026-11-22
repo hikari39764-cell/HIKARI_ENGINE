@@ -72,17 +72,47 @@ cbuffer SkyEnvironmentCB : register(b5, HIKARI_ENVIRONMENT_REGISTER_SPACE)
 #define gSsaoSpecularStrength gAmbientSamplingParams.z
 #define gSurfaceLightmapEnabled gAmbientSamplingParams.w
 
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+HIKARI_MESH_PASS_RESOURCE(TextureCube, HikariMeshPassSkyCube, skyCube)
+HIKARI_MESH_PASS_RESOURCE(TextureCube, HikariMeshPassIblIrradiance, iblIrradiance)
+HIKARI_MESH_PASS_RESOURCE(TextureCube, HikariMeshPassIblPrefiltered, iblPrefiltered)
+HIKARI_MESH_PASS_RESOURCE(Texture2D, HikariMeshPassIblBrdfLut, iblBrdfLut)
+HIKARI_MESH_PASS_RESOURCE(TextureCube, HikariMeshPassReflectionProbe0, reflectionProbe0)
+HIKARI_MESH_PASS_RESOURCE(TextureCube, HikariMeshPassReflectionProbe1, reflectionProbe1)
+#define gSkyCube HikariMeshPassSkyCube()
+#define gIblIrradianceTex HikariMeshPassIblIrradiance()
+#define gIblPrefilteredTex HikariMeshPassIblPrefiltered()
+#define gIblBrdfLutTex HikariMeshPassIblBrdfLut()
+#define gReflectionProbePrefilteredTex0 HikariMeshPassReflectionProbe0()
+#define gReflectionProbePrefilteredTex1 HikariMeshPassReflectionProbe1()
+#else
 TextureCube gSkyCube : register(t6, HIKARI_ENVIRONMENT_REGISTER_SPACE);
 TextureCube gIblIrradianceTex : register(t9, HIKARI_ENVIRONMENT_REGISTER_SPACE);
 TextureCube gIblPrefilteredTex : register(t10, HIKARI_ENVIRONMENT_REGISTER_SPACE);
 Texture2D gIblBrdfLutTex : register(t11, HIKARI_ENVIRONMENT_REGISTER_SPACE);
 TextureCube gReflectionProbePrefilteredTex0 : register(t12, HIKARI_ENVIRONMENT_REGISTER_SPACE);
 TextureCube gReflectionProbePrefilteredTex1 : register(t14, HIKARI_ENVIRONMENT_REGISTER_SPACE);
+#endif
 // Light probe volume: SH9 係数を係数ごとに 1 枚の Texture3D (RGB=係数) に
 // 焼き、hardware trilinear で係数を補間する。9 枚は root param LightProbeSh の
 // descriptor table として連続確保される。
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+// 主・副の光探針の SH 係数 coefficientIndex 番目（番号は一様。どちらを使うかは呼び出し側が画素ごとに選ぶ）。
+Texture3D<float4> HikariLightProbeShVolume0(uint coefficientIndex)
+{
+    Texture3D<float4> volume = ResourceDescriptorHeap[gHikariMeshPass.lightProbeSh0 + coefficientIndex];
+    return volume;
+}
+Texture3D<float4> HikariLightProbeShVolume1(uint coefficientIndex)
+{
+    Texture3D<float4> volume = ResourceDescriptorHeap[gHikariMeshPass.lightProbeSh1 + coefficientIndex];
+    return volume;
+}
+#else
 Texture3D<float4> gLightProbeShVolume0[9] : register(t0, space2);
 Texture3D<float4> gLightProbeShVolume1[9] : register(t0, space4);
+#endif
 
 #include "Sky/HIKARI_EquirectangularSampling.hlsli"
 #include "Sky/HIKARI_SkyRadiance.hlsli"

@@ -69,7 +69,13 @@ struct HikariMeshMaterialData
     float4 subsurface;    // x 次表面散乱の強さ, y 散乱半径 [m]
 };
 
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+HIKARI_MESH_PASS_RESOURCE(StructuredBuffer<HikariMeshMaterialData>, HikariMeshPassMaterialData, materialData)
+#define gMaterialDataBuffer HikariMeshPassMaterialData()
+#else
 StructuredBuffer<HikariMeshMaterialData> gMaterialDataBuffer : register(t16);
+#endif
 
 #if !defined(HIKARI_MESH_MATERIAL_DATA_EXTERNAL_INDEX_CB)
 cbuffer MaterialIndexCB : register(b7)

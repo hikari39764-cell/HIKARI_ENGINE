@@ -10,7 +10,17 @@ static const float HIKARI_OCEAN_SPECTRUM_WIND_SCALE = 64.0f;
 static const float HIKARI_OCEAN_SPECTRUM_CAPILLARY_SCALE = 12.0f;
 static const float HIKARI_OCEAN_SPECTRUM_CANONICAL_WIND_ANGLE = -0.48f;
 
-// One contiguous root table owned by OceanSpectrumRuntime.
+// OceanSpectrumRuntime が持つ 6 連続の記述子（変位 3 段、傾き 3 段）。
+#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+Texture2D<float4> HikariOceanSpectrumTexture(uint index)
+{
+    Texture2D<float4> texture = ResourceDescriptorHeap[gHikariMeshPass.oceanSpectrum + index];
+    return texture;
+}
+#define gOceanSpectrumValid (gHikariMeshPass.oceanSpectrumValid)
+#define gOceanSpectrumResolution (gHikariMeshPass.oceanSpectrumResolution)
+#else
 Texture2D<float4> gOceanSpectrumDisplacement[3] : register(t5, space7);
 Texture2D<float4> gOceanSpectrumSlope[3] : register(t8, space7);
 
@@ -19,6 +29,7 @@ cbuffer HikariOceanSpectrumControl : register(b11)
     uint gOceanSpectrumValid;
     uint gOceanSpectrumResolution;
 };
+#endif
 
 struct HikariOceanSpectrumSample
 {
@@ -53,6 +64,9 @@ float4 HikariOceanSpectrumLoadDisplacement(uint cascade, int2 coord)
     const uint2 wrapped = HikariOceanSpectrumWrap(
         coord,
         gOceanSpectrumResolution);
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+    return HikariOceanSpectrumTexture(min(cascade, 2u)).Load(int3(wrapped, 0));
+#else
     if (cascade == 0u)
     {
         return gOceanSpectrumDisplacement[0].Load(int3(wrapped, 0));
@@ -62,6 +76,7 @@ float4 HikariOceanSpectrumLoadDisplacement(uint cascade, int2 coord)
         return gOceanSpectrumDisplacement[1].Load(int3(wrapped, 0));
     }
     return gOceanSpectrumDisplacement[2].Load(int3(wrapped, 0));
+#endif
 }
 
 float4 HikariOceanSpectrumLoadSlope(uint cascade, int2 coord)
@@ -69,6 +84,9 @@ float4 HikariOceanSpectrumLoadSlope(uint cascade, int2 coord)
     const uint2 wrapped = HikariOceanSpectrumWrap(
         coord,
         gOceanSpectrumResolution);
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+    return HikariOceanSpectrumTexture(3u + min(cascade, 2u)).Load(int3(wrapped, 0));
+#else
     if (cascade == 0u)
     {
         return gOceanSpectrumSlope[0].Load(int3(wrapped, 0));
@@ -78,6 +96,7 @@ float4 HikariOceanSpectrumLoadSlope(uint cascade, int2 coord)
         return gOceanSpectrumSlope[1].Load(int3(wrapped, 0));
     }
     return gOceanSpectrumSlope[2].Load(int3(wrapped, 0));
+#endif
 }
 
 float4 HikariOceanSpectrumSampleBilinear(
