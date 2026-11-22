@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "HIKARI/Project/GameProjectSdk.h"
+#include "HIKARI/Project/ValueTypes.h"
 
 namespace HIKARI {
 
@@ -34,7 +35,89 @@ enum class GameProjectModelImportExtensionPart : uint32_t {
     ModuleData = 1, // 処理器が SetModuleData で残した資料（処理器が無ければ空）
 };
 
-// 処理器が結果を残す先（取り込みの間だけ有効）。
+// 表情の形態目標の組。網目は取り込んだ模型の網目番号（節点からは GameProjectModelImportExtension::nodeMeshes で引く）。
+struct GameProjectModelExpressionBind {
+    uint32_t meshIndex = 0u;
+    uint32_t targetIndex = 0u;
+    float weight = 1.0f;
+};
+
+// 表情が瞬き・視線・口の表情をどう抑えるか（VRM 1.0 の overrideBlink / overrideLookAt / overrideMouth と同じ）。
+enum class GameProjectExpressionOverride : uint32_t {
+    None = 0,
+    Block = 1,
+    Blend = 2,
+};
+
+// 表情（VRM の preset 名 happy・blink・aa など、または作者の名前）。実行時は ModelView::SetExpressionWeight で動かす。
+struct GameProjectModelExpression {
+    uint32_t structSize = sizeof(GameProjectModelExpression);
+    uint32_t version = 1u;
+    std::string_view name{};
+    uint32_t isBinary = 0u;
+    GameProjectExpressionOverride overrideBlink = GameProjectExpressionOverride::None;
+    GameProjectExpressionOverride overrideLookAt = GameProjectExpressionOverride::None;
+    GameProjectExpressionOverride overrideMouth = GameProjectExpressionOverride::None;
+    const GameProjectModelExpressionBind* binds = nullptr;
+    uint32_t bindCount = 0u;
+};
+
+// 摆動骨（VRM 1.0 の VRMC_springBone と同じ形）。座標は節点の局所空間、重力の向きは世界空間（+Y 上）。
+enum class GameProjectSpringColliderShape : uint32_t {
+    Sphere = 0,
+    Capsule = 1,
+};
+
+struct GameProjectSpringCollider {
+    int32_t node = -1;
+    GameProjectSpringColliderShape shape = GameProjectSpringColliderShape::Sphere;
+    GameProjectFloat3 offset{};
+    float radius = 0.0f;
+    // 胶囊のもう一端（節点の局所空間）。球では使わない。
+    GameProjectFloat3 tail{};
+};
+
+struct GameProjectSpringColliderGroup {
+    std::string_view name{};
+    // 上の碰撞体の番号。
+    const uint32_t* colliders = nullptr;
+    uint32_t colliderCount = 0u;
+};
+
+// 鎖の関節 1 つ。関節 i は関節 i + 1 を尾として回る（最後の関節は尾の位置だけを与える）。
+struct GameProjectSpringJoint {
+    int32_t node = -1;
+    float hitRadius = 0.0f;
+    float stiffness = 1.0f;
+    float gravityPower = 0.0f;
+    GameProjectFloat3 gravityDir{0.0f, -1.0f, 0.0f};
+    float dragForce = 0.5f;
+};
+
+struct GameProjectSpringChain {
+    std::string_view name{};
+    const GameProjectSpringJoint* joints = nullptr;
+    uint32_t jointCount = 0u;
+    // 上の碰撞体の組の番号。
+    const uint32_t* colliderGroups = nullptr;
+    uint32_t colliderGroupCount = 0u;
+    // 揺れを計る空間の節点（-1 は世界空間）。
+    int32_t center = -1;
+};
+
+struct GameProjectSpringBoneSetup {
+    uint32_t structSize = sizeof(GameProjectSpringBoneSetup);
+    uint32_t version = 1u;
+    const GameProjectSpringCollider* colliders = nullptr;
+    uint32_t colliderCount = 0u;
+    const GameProjectSpringColliderGroup* colliderGroups = nullptr;
+    uint32_t colliderGroupCount = 0u;
+    const GameProjectSpringChain* chains = nullptr;
+    uint32_t chainCount = 0u;
+};
+
+// 処理器が結果を残す先（取り込みの間だけ有効）。表情と摆動骨は引擎の表情・摆動骨の仕組みにそのまま入る。
+// 節点・網目・形態目標の範囲外を指すものは取り込み器が落として診断に残す（模型の取り込みは続ける）。
 class ModelImportExtensionOutput {
 public:
     ModelImportExtensionOutput(const ModelImportExtensionOutput&) = delete;
@@ -42,12 +125,16 @@ public:
 
     // 処理の結果をモジュールの資料として模型に残す（文字列。実行時に ModelView::CopyImportExtension で読む）。
     HIKARI_GAME_PROJECT_SDK_API void SetModuleData(std::string_view data) noexcept;
+    // 表情を足す（同じ名前は後のものが置き換える）。形が違えば false。
+    HIKARI_GAME_PROJECT_SDK_API bool AddExpression(const GameProjectModelExpression& expression) noexcept;
+    // 摆動骨を設定する（模型に 1 組。後に呼んだものが置き換える）。形が違えば false。
+    HIKARI_GAME_PROJECT_SDK_API bool SetSpringBones(const GameProjectSpringBoneSetup& setup) noexcept;
 
 private:
     friend struct ModelImportExtensionAccess;
-    explicit ModelImportExtensionOutput(void* moduleData) noexcept : moduleData_(moduleData) {}
+    explicit ModelImportExtensionOutput(void* result) noexcept : result_(result) {}
 
-    void* moduleData_ = nullptr;
+    void* result_ = nullptr;
 };
 
 // 処理器。false を返すと取り込みの診断に失敗として残る（模型の取り込み自体は続ける）。

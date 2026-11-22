@@ -21,7 +21,6 @@
 #include "Assets/Models/Loading/Gltf/HIKARI_GltfMaterialReader.h"
 #include "Assets/Models/Loading/Gltf/HIKARI_GltfMorphTargetReader.h"
 #include "Assets/Models/Loading/Gltf/HIKARI_GltfSceneReader.h"
-#include "Assets/Models/Loading/Gltf/HIKARI_GltfVrmReader.h"
 #include "Assets/Models/Processing/HIKARI_ModelGeometryPostprocess.h"
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
 
@@ -113,15 +112,15 @@ bool ReadGltfContainer(const std::filesystem::path& path, GltfContainer& out, st
 
 namespace {
 
-// KHR_ / EXT_ 以外の拡張（VRM など）を名前ごとにまとめて原文で持つ。標準の拡張は引擎の読み手が扱う。
+// KHR_ / EXT_ 以外（厂商）の拡張。核心は読まず、原文を残してモジュールの取り込み処理器へ渡す。
+bool IsVendorExtension(std::string_view name) { return !name.starts_with("KHR_") && !name.starts_with("EXT_"); }
+
+// 厂商の拡張（VRM など）を名前ごとにまとめて原文で持つ。標準の拡張は引擎の読み手が扱う。
 void CollectVendorExtensions(const json& root, ModelAsset& asset) {
     std::map<std::string, json> collected{};
-    const auto vendor = [](const std::string& name) {
-        return name.rfind("KHR_", 0u) != 0u && name.rfind("EXT_", 0u) != 0u;
-    };
     if (const auto extensions = root.find("extensions"); extensions != root.end() && extensions->is_object()) {
         for (const auto& [name, value] : extensions->items()) {
-            if (vendor(name)) {
+            if (IsVendorExtension(name)) {
                 collected[name]["root"] = value;
             }
         }
@@ -138,7 +137,7 @@ void CollectVendorExtensions(const json& root, ModelAsset& asset) {
                 continue;
             }
             for (const auto& [name, value] : extensions->items()) {
-                if (vendor(name)) {
+                if (IsVendorExtension(name)) {
                     collected[name][collection][std::to_string(index)] = value;
                 }
             }
@@ -225,9 +224,9 @@ bool LoadGltfModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* s
                 continue;
             }
             const std::string extension = extensionNode.get<std::string>();
-            // VRMC_vrm は表情だけ読む（読まない部分は ReadVrmExpressions が診断に残す）。
+            // 厂商の拡張（VRMC_vrm など）は原文を残してモジュールの処理器へ渡す（CollectVendorExtensions）。
             if (extension == "KHR_materials_unlit" || extension == "KHR_materials_emissive_strength" ||
-                extension == "KHR_materials_specular" || extension == "VRMC_vrm" || extension == "VRMC_springBone") {
+                extension == "KHR_materials_specular" || IsVendorExtension(extension)) {
                 continue;
             }
             ++asset.importDiagnostics.unsupportedFeatureCount;
@@ -468,8 +467,6 @@ bool LoadGltfModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* s
     }
 
     GLTF::ReadAnimations(root, accessors, bufferViews, loadedBuffers, asset);
-    GLTF::ReadVrmExpressions(root, asset);
-    GLTF::ReadVrmSpringBones(root, asset);
     CollectVendorExtensions(root, asset);
     // glTF は蒙皮網格の節点の変換を無視する（関節 × 逆バインドで模型空間）。描画は表面の節点も掛けるので焼いて単位にする。
     BakeSkinnedMeshNodes(asset);

@@ -1,8 +1,13 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
+
+#include "RenderContracts/Model/HIKARI_AnimationAssetTypes.h"
+#include "RenderContracts/Model/HIKARI_ModelAssetTypes.h"
 
 namespace HIKARI {
 class ModelAsset;
@@ -11,11 +16,19 @@ struct ModelImportExtension;
 
 namespace HIKARI::ASSETS::MODELS {
 
+// 処理器が返す結果。成功なら moduleData は模型に残り、表情と摆動骨は範囲を確かめてから模型へ入る
+// （範囲外の組・節点・碰撞体は落として診断に残す）。
+struct ModelImportExtensionResult {
+    std::string moduleData{};
+    std::vector<ModelExpression> expressions{};
+    std::optional<SpringBoneSetup> springBones{};
+};
+
 // 模型の取り込みで glTF の拡張（KHR_ / EXT_ 以外）を処理する者。登録表は工程に 1 つで、モジュールを読んだ側
 // （Runtime の GameProjectModuleLibrary）が登録し、模型の取り込み器が拡張ごとに呼ぶ。
-// model は読み取りだけ（節点と材質の番号は glTF と同じ）。成功なら outModuleData が模型に残る。
-using ModelImportExtensionHandler =
-    std::function<bool(const ModelAsset& model, const ModelImportExtension& extension, std::string& outModuleData)>;
+// model は読み取りだけ（節点と材質の番号は glTF と同じ）。
+using ModelImportExtensionHandler = std::function<bool(const ModelAsset& model, const ModelImportExtension& extension,
+                                                       ModelImportExtensionResult& outResult)>;
 
 struct ModelImportExtensionHandlerDesc {
     std::string extensionName{};

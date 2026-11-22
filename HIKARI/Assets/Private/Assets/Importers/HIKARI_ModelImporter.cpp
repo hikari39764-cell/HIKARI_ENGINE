@@ -97,6 +97,113 @@ std::string FindModelImportExtensionHandler(std::string_view extensionName) {
 
 namespace {
 
+// 処理器が出した表情を模型へ入れる。網目・形態目標の範囲外と重みが有限でない組は落とし、同じ名前は置き換える。
+void AddExtensionExpressions(ModelAsset& model, std::string_view extensionName,
+                             std::vector<ModelExpression> expressions) {
+    if (expressions.empty()) {
+        return;
+    }
+    uint32_t dropped = 0u;
+    for (ModelExpression& expression : expressions) {
+        std::erase_if(expression.morphTargetBinds, [&](const ExpressionMorphBind& bind) {
+            const bool valid = bind.meshIndex < model.meshes.size() &&
+                               bind.targetIndex < model.meshes[bind.meshIndex].morphTargetNames.size() &&
+                               std::isfinite(bind.weight);
+            dropped += valid ? 0u : 1u;
+            return !valid;
+        });
+        const auto existing =
+            std::find_if(model.expressions.begin(), model.expressions.end(),
+                         [&](const ModelExpression& candidate) { return candidate.name == expression.name; });
+        if (existing != model.expressions.end()) {
+            *existing = std::move(expression);
+        } else {
+            model.expressions.push_back(std::move(expression));
+        }
+    }
+    model.importDiagnostics.messages.push_back("[ImportExtension] " + std::string(extensionName) +
+                                               " expressions=" + std::to_string(model.expressions.size()) +
+                                               " droppedMorphBinds=" + std::to_string(dropped));
+    if (dropped > 0u) {
+        ++model.importDiagnostics.unsupportedFeatureCount;
+    }
+}
+
+bool IsFiniteNonNegative(float value) { return std::isfinite(value) && value >= 0.0f; }
+
+// 処理器が出した摆動骨を模型へ入れる。節点の範囲外・半径などが負か有限でない碰撞体と関節、無い碰撞体や組への
+// 参照を落とし（落とした碰撞体の後ろは番号を詰める）、関節が 2 つ未満の鎖は入れない。
+void SetExtensionSpringBones(ModelAsset& model, std::string_view extensionName, const SpringBoneSetup& source) {
+    const int nodeCount = static_cast<int>(model.nodes.size());
+    uint32_t dropped = 0u;
+    SpringBoneSetup setup{};
+    std::vector<int> colliderRemap{};
+    for (const SpringBoneCollider& collider : source.colliders) {
+        if (collider.node < 0 || collider.node >= nodeCount || !IsFiniteNonNegative(collider.radius)) {
+            colliderRemap.push_back(-1);
+            ++dropped;
+            continue;
+        }
+        colliderRemap.push_back(static_cast<int>(setup.colliders.size()));
+        setup.colliders.push_back(collider);
+    }
+    for (const SpringBoneColliderGroup& sourceGroup : source.colliderGroups) {
+        SpringBoneColliderGroup group{sourceGroup.name, {}};
+        for (const uint32_t member : sourceGroup.colliders) {
+            if (member >= colliderRemap.size() || colliderRemap[member] < 0) {
+                ++dropped;
+                continue;
+            }
+            group.colliders.push_back(static_cast<uint32_t>(colliderRemap[member]));
+        }
+        setup.colliderGroups.push_back(std::move(group));
+    }
+    for (const SpringBoneChain& sourceChain : source.springs) {
+        SpringBoneChain chain{sourceChain.name, {}, {}, sourceChain.center};
+        if (chain.center >= nodeCount) {
+            chain.center = -1;
+            ++dropped;
+        }
+        for (SpringBoneJoint joint : sourceChain.joints) {
+            if (joint.node < 0 || joint.node >= nodeCount || !IsFiniteNonNegative(joint.hitRadius) ||
+                !IsFiniteNonNegative(joint.stiffness) || !IsFiniteNonNegative(joint.gravityPower) ||
+                !std::isfinite(joint.dragForce)) {
+                ++dropped;
+                continue;
+            }
+            const float length = MATH::Length(joint.gravityDir);
+            joint.gravityDir = std::isfinite(length) && length > 1.0e-6f ? joint.gravityDir * (1.0f / length)
+                                                                         : MATH::Vec3{0.0f, -1.0f, 0.0f};
+            joint.dragForce = std::clamp(joint.dragForce, 0.0f, 1.0f);
+            chain.joints.push_back(joint);
+        }
+        for (const uint32_t group : sourceChain.colliderGroups) {
+            if (group >= setup.colliderGroups.size()) {
+                ++dropped;
+                continue;
+            }
+            chain.colliderGroups.push_back(group);
+        }
+        if (chain.joints.size() < 2u) {
+            ++dropped;
+            continue;
+        }
+        setup.springs.push_back(std::move(chain));
+    }
+    size_t jointCount = 0u;
+    for (const SpringBoneChain& chain : setup.springs) {
+        jointCount += chain.joints.size();
+    }
+    model.importDiagnostics.messages.push_back(
+        "[ImportExtension] " + std::string(extensionName) + " springs=" + std::to_string(setup.springs.size()) +
+        " joints=" + std::to_string(jointCount) + " colliders=" + std::to_string(setup.colliders.size()) +
+        " dropped=" + std::to_string(dropped));
+    if (dropped > 0u) {
+        ++model.importDiagnostics.unsupportedFeatureCount;
+    }
+    model.springBones = std::move(setup);
+}
+
 // 拡張を処理器へ渡す。処理器の無い拡張は原文のまま残す。処理器の失敗は診断に残し、模型の取り込みは続ける。
 void ApplyModelImportExtensions(ModelAsset& model) {
     for (ModelImportExtension& extension : model.importExtensions) {
@@ -114,17 +221,21 @@ void ApplyModelImportExtensions(ModelAsset& model) {
             handler = *found;
         }
         extension.handler = HandlerIdentity(handler);
-        std::string moduleData{};
+        ModelImportExtensionResult result{};
         bool handled = false;
         try {
-            handled = handler.handle(model, extension, moduleData);
+            handled = handler.handle(model, extension, result);
         } catch (...) {
             handled = false;
         }
         if (handled) {
-            extension.moduleData = std::move(moduleData);
+            extension.moduleData = std::move(result.moduleData);
             model.importDiagnostics.messages.push_back("[ImportExtension] " + extension.name + " handled by " +
                                                        extension.handler);
+            AddExtensionExpressions(model, extension.name, std::move(result.expressions));
+            if (result.springBones) {
+                SetExtensionSpringBones(model, extension.name, *result.springBones);
+            }
         } else {
             ++model.importDiagnostics.unsupportedFeatureCount;
             model.importDiagnostics.messages.push_back("[ImportExtension] " + extension.name + " handler " +

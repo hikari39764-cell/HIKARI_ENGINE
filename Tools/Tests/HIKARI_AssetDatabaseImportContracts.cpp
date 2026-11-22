@@ -571,7 +571,8 @@ void CheckGltfMorphTargets(HIKARI::AssetDatabase& database, const fs::path& root
 }
 
 // 厂商の glTF 拡張（KHR_ / EXT_ 以外）は名前ごとにまとめた原文で模型に残り、登録した処理器が模型（節点の名前）と
-// 一緒に呼ばれて資料を残す。処理器が外れた模型は取り込み直しの対象になり、取り込み直すと原文だけが残る。
+// 一緒に呼ばれて資料・表情・摆動骨を残す（範囲外の組・節点・碰撞体は落ちる）。処理器が外れた模型は取り込み直しの
+// 対象になり、取り込み直すと原文だけが残り、表情も摆動骨も無くなる（核心は VRM を読まない）。
 void CheckGltfImportExtensions(HIKARI::AssetDatabase& database, const fs::path& root) {
     namespace MODELS = HIKARI::ASSETS::MODELS;
     std::ifstream morph(root / "Assets/morph.gltf");
@@ -587,20 +588,36 @@ void CheckGltfImportExtensions(HIKARI::AssetDatabase& database, const fs::path& 
     assert(MODELS::RegisterModelImportExtensionHandler(
         {"VRMC_test", "Contract.Module", "1",
          [&calls](const HIKARI::ModelAsset& model, const HIKARI::ModelImportExtension& extension,
-                  std::string& outData) {
+                  MODELS::ModelImportExtensionResult& outResult) {
              ++calls;
              const nlohmann::json value = nlohmann::json::parse(extension.json);
              const int head = value["root"]["humanoid"]["head"].get<int>();
-             outData =
+             outResult.moduleData =
                  model.nodes[static_cast<size_t>(head)].name + "|" + value["nodes"]["0"]["role"].get<std::string>();
+             // 網目 0 の形態目標は 2 つ。目標 5 と網目 3 の組は落ちる。
+             outResult.expressions.push_back({"happy",
+                                              true,
+                                              HIKARI::ExpressionOverrideMode::Block,
+                                              HIKARI::ExpressionOverrideMode::None,
+                                              HIKARI::ExpressionOverrideMode::None,
+                                              {{0u, 1u, 0.5f}, {0u, 5u, 1.0f}, {3u, 0u, 1.0f}}});
+             // 節点は 1 つ。節点 7 の碰撞体、無い組 4、関節 1 つの鎖は落ち、重力の向きは正規化される。
+             HIKARI::SpringBoneSetup springs{};
+             springs.colliders = {{0, HIKARI::SpringBoneColliderShape::Sphere, {}, 0.1f, {}},
+                                  {7, HIKARI::SpringBoneColliderShape::Sphere, {}, 0.1f, {}}};
+             springs.colliderGroups = {{"Body", {0u, 1u}}};
+             springs.springs = {{"Hair", {{0, 0.02f, 1.0f, 0.5f, {0.0f, -2.0f, 0.0f}, 2.0f}, {0, 0.02f}}, {0u, 4u}, -1},
+                                {"Short", {{0, 0.02f}}, {}, -1}};
+             outResult.springBones = std::move(springs);
              return true;
          }},
         error));
     // 同じ拡張は別のモジュールが持てない。
-    assert(!MODELS::RegisterModelImportExtensionHandler(
-        {"VRMC_test", "Other.Module", "1",
-         [](const HIKARI::ModelAsset&, const HIKARI::ModelImportExtension&, std::string&) { return true; }},
-        error));
+    assert(
+        !MODELS::RegisterModelImportExtensionHandler({"VRMC_test", "Other.Module", "1",
+                                                      [](const HIKARI::ModelAsset&, const HIKARI::ModelImportExtension&,
+                                                         MODELS::ModelImportExtensionResult&) { return true; }},
+                                                     error));
     assert(database.ScanAssets(true));
     const auto guid = database.FindByPath("Assets/extension.gltf")->guid;
     assert(database.ImportAsset(guid) && calls == 1);
@@ -613,6 +630,17 @@ void CheckGltfImportExtensions(HIKARI::AssetDatabase& database, const fs::path& 
     const nlohmann::json kept = nlohmann::json::parse(extension.json);
     assert(kept["root"]["humanoid"]["head"] == 0 && kept["nodes"]["0"]["role"] == "face" &&
            !kept.contains("materials"));
+    assert(model.expressions.size() == 1u && model.expressions[0].name == "happy" && model.expressions[0].isBinary &&
+           model.expressions[0].overrideBlink == HIKARI::ExpressionOverrideMode::Block &&
+           model.expressions[0].morphTargetBinds.size() == 1u &&
+           model.expressions[0].morphTargetBinds[0].targetIndex == 1u &&
+           model.expressions[0].morphTargetBinds[0].weight == 0.5f);
+    const HIKARI::SpringBoneSetup& springs = model.springBones;
+    assert(springs.colliders.size() == 1u && springs.colliderGroups.size() == 1u &&
+           springs.colliderGroups[0].colliders == std::vector<uint32_t>{0u} && springs.springs.size() == 1u &&
+           springs.springs[0].name == "Hair" && springs.springs[0].joints.size() == 2u &&
+           springs.springs[0].colliderGroups == std::vector<uint32_t>{0u} &&
+           springs.springs[0].joints[0].gravityDir.y == -1.0f && springs.springs[0].joints[0].dragForce == 1.0f);
 
     MODELS::UnregisterModelImportExtensionHandlers("Contract.Module");
     assert(database.ScanAssets(true));
@@ -621,7 +649,8 @@ void CheckGltfImportExtensions(HIKARI::AssetDatabase& database, const fs::path& 
     assert(database.ImportAsset(guid) && calls == 1);
     assert(HIKARI::ReadHmodelFile(database.GetImportedDirectory(guid) / "model.hmodel", model, error));
     assert(model.importExtensions.size() == 1u && model.importExtensions[0].handler.empty() &&
-           model.importExtensions[0].moduleData.empty() && !model.importExtensions[0].json.empty());
+           model.importExtensions[0].moduleData.empty() && !model.importExtensions[0].json.empty() &&
+           model.expressions.empty() && model.springBones.Empty());
 }
 
 void CheckImportedSpecular(HIKARI::AssetDatabase& database, const fs::path& root) {

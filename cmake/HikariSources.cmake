@@ -884,7 +884,6 @@ set(HIKARI_EDITOR_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Assets/Private/Assets/Models/Loading/Gltf/HIKARI_GltfMaterialReader.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Assets/Private/Assets/Models/Loading/Gltf/HIKARI_GltfMorphTargetReader.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Assets/Private/Assets/Models/Loading/Gltf/HIKARI_GltfSceneReader.cpp"
-    "${HIKARI_SOURCE_ROOT}/HIKARI/Assets/Private/Assets/Models/Loading/Gltf/HIKARI_GltfVrmReader.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Assets/Private/Assets/Models/Loading/HIKARI_ObjModelLoader.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Assets/Private/Assets/Models/Loading/Obj/HIKARI_ObjMaterialLibrary.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/App/HIKARI_EditorEngineApp.cpp"

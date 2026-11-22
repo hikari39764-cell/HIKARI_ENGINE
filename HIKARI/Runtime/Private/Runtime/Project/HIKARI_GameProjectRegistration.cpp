@@ -548,21 +548,107 @@ struct ModelImportExtensionAccess {
     static ImportExtensionCatalog MakeCatalog(std::string_view moduleId) noexcept {
         return ImportExtensionCatalog(moduleId);
     }
-    static ModelImportExtensionOutput MakeOutput(std::string& moduleData) noexcept {
-        return ModelImportExtensionOutput(&moduleData);
+    static ModelImportExtensionOutput MakeOutput(ASSETS::MODELS::ModelImportExtensionResult& result) noexcept {
+        return ModelImportExtensionOutput(&result);
     }
     static std::string_view ModuleId(const ImportExtensionCatalog& catalog) noexcept { return catalog.moduleId_; }
-    static std::string* ModuleData(const ModelImportExtensionOutput& output) noexcept {
-        return static_cast<std::string*>(output.moduleData_);
+    static ASSETS::MODELS::ModelImportExtensionResult* Result(const ModelImportExtensionOutput& output) noexcept {
+        return static_cast<ASSETS::MODELS::ModelImportExtensionResult*>(output.result_);
     }
 };
 
+namespace {
+
+MATH::Vec3 ToVec3(const GameProjectFloat3& value) noexcept { return {value.x, value.y, value.z}; }
+
+ExpressionOverrideMode ToOverride(GameProjectExpressionOverride value) noexcept {
+    switch (value) {
+    case GameProjectExpressionOverride::Block: return ExpressionOverrideMode::Block;
+    case GameProjectExpressionOverride::Blend: return ExpressionOverrideMode::Blend;
+    default: return ExpressionOverrideMode::None;
+    }
+}
+
+} // namespace
+
 void ModelImportExtensionOutput::SetModuleData(std::string_view data) noexcept {
     try {
-        if (std::string* target = ModelImportExtensionAccess::ModuleData(*this)) {
-            target->assign(data);
+        if (auto* result = ModelImportExtensionAccess::Result(*this)) {
+            result->moduleData.assign(data);
         }
     } catch (...) {
+    }
+}
+
+bool ModelImportExtensionOutput::AddExpression(const GameProjectModelExpression& source) noexcept {
+    try {
+        auto* result = ModelImportExtensionAccess::Result(*this);
+        if (result == nullptr || source.structSize < sizeof(GameProjectModelExpression) || source.version != 1u ||
+            source.name.empty() || (source.bindCount > 0u && source.binds == nullptr)) {
+            return false;
+        }
+        ModelExpression expression{};
+        expression.name = std::string(source.name);
+        expression.isBinary = source.isBinary != 0u;
+        expression.overrideBlink = ToOverride(source.overrideBlink);
+        expression.overrideLookAt = ToOverride(source.overrideLookAt);
+        expression.overrideMouth = ToOverride(source.overrideMouth);
+        for (uint32_t index = 0u; index < source.bindCount; ++index) {
+            const GameProjectModelExpressionBind& bind = source.binds[index];
+            expression.morphTargetBinds.push_back({bind.meshIndex, bind.targetIndex, bind.weight});
+        }
+        result->expressions.push_back(std::move(expression));
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool ModelImportExtensionOutput::SetSpringBones(const GameProjectSpringBoneSetup& source) noexcept {
+    try {
+        auto* result = ModelImportExtensionAccess::Result(*this);
+        if (result == nullptr || source.structSize < sizeof(GameProjectSpringBoneSetup) || source.version != 1u ||
+            (source.colliderCount > 0u && source.colliders == nullptr) ||
+            (source.colliderGroupCount > 0u && source.colliderGroups == nullptr) ||
+            (source.chainCount > 0u && source.chains == nullptr)) {
+            return false;
+        }
+        SpringBoneSetup setup{};
+        for (uint32_t index = 0u; index < source.colliderCount; ++index) {
+            const GameProjectSpringCollider& collider = source.colliders[index];
+            setup.colliders.push_back({collider.node,
+                                       collider.shape == GameProjectSpringColliderShape::Capsule
+                                           ? SpringBoneColliderShape::Capsule
+                                           : SpringBoneColliderShape::Sphere,
+                                       ToVec3(collider.offset), collider.radius, ToVec3(collider.tail)});
+        }
+        for (uint32_t index = 0u; index < source.colliderGroupCount; ++index) {
+            const GameProjectSpringColliderGroup& group = source.colliderGroups[index];
+            if (group.colliderCount > 0u && group.colliders == nullptr) {
+                return false;
+            }
+            setup.colliderGroups.push_back(
+                {std::string(group.name), {group.colliders, group.colliders + group.colliderCount}});
+        }
+        for (uint32_t index = 0u; index < source.chainCount; ++index) {
+            const GameProjectSpringChain& chain = source.chains[index];
+            if ((chain.jointCount > 0u && chain.joints == nullptr) ||
+                (chain.colliderGroupCount > 0u && chain.colliderGroups == nullptr)) {
+                return false;
+            }
+            SpringBoneChain target{std::string(chain.name), {}, {}, chain.center};
+            for (uint32_t joint = 0u; joint < chain.jointCount; ++joint) {
+                const GameProjectSpringJoint& item = chain.joints[joint];
+                target.joints.push_back({item.node, item.hitRadius, item.stiffness, item.gravityPower,
+                                         ToVec3(item.gravityDir), item.dragForce});
+            }
+            target.colliderGroups.assign(chain.colliderGroups, chain.colliderGroups + chain.colliderGroupCount);
+            setup.springs.push_back(std::move(target));
+        }
+        result->springBones = std::move(setup);
+        return true;
+    } catch (...) {
+        return false;
     }
 }
 
@@ -576,8 +662,9 @@ bool ImportExtensionCatalog::RegisterModelExtension(const GameProjectModelImport
         handler.extensionName = std::string(desc.extensionName);
         handler.moduleId = std::string(ModelImportExtensionAccess::ModuleId(*this));
         handler.handlerVersion = std::string(desc.handlerVersion);
-        handler.handle = [function = desc.handle, userData = desc.userData](
-                             const ModelAsset& model, const ModelImportExtension& extension, std::string& outData) {
+        handler.handle = [function = desc.handle,
+                          userData = desc.userData](const ModelAsset& model, const ModelImportExtension& extension,
+                                                    ASSETS::MODELS::ModelImportExtensionResult& outResult) {
             std::vector<const char*> nodeNames{};
             std::vector<int32_t> nodeMeshes{};
             nodeNames.reserve(model.nodes.size());
@@ -594,7 +681,7 @@ bool ImportExtensionCatalog::RegisterModelExtension(const GameProjectModelImport
             view.nodeNames = nodeNames.data();
             view.nodeMeshes = nodeMeshes.data();
             view.materialCount = static_cast<uint32_t>(model.materials.size());
-            ModelImportExtensionOutput output = ModelImportExtensionAccess::MakeOutput(outData);
+            ModelImportExtensionOutput output = ModelImportExtensionAccess::MakeOutput(outResult);
             return function(view, output, userData);
         };
         std::string error{};
