@@ -136,8 +136,8 @@ bool ResolveShaders(ID3D12Device* device, bool meshPipeline, ASSETS::SHADER::Sha
     };
     return resolve(meshPipeline ? "WorldSpriteMS" : "WorldSpriteVS",
                    meshPipeline ? ASSETS::SHADER::ShaderStage::Mesh : ASSETS::SHADER::ShaderStage::Vertex,
-                   meshPipeline ? "ms_6_5" : "vs_6_0", outMesh) &&
-           resolve(pixelEntry, ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0", outPixel);
+                   meshPipeline ? "ms_6_6" : "vs_6_6", outMesh) &&
+           resolve(pixelEntry, ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6", outPixel);
 }
 
 bool CreatePipelineState(ID3D12Device* device, ID3D12Device2* device2, bool meshPipeline,

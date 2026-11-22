@@ -1467,7 +1467,7 @@
           "id": "FinalizePageTaskDispatchCS",
           "stage": "Compute",
           "entry": "FinalizePageTaskDispatchCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         }
       ],
       "contract": {
@@ -1478,7 +1478,7 @@
         "rootLayoutVersion": 4,
         "rootLayoutHash": "1fe0139728af1f8b1ec1264854b389d779e1d6a3eae7c1af8eef412b04b60d60",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -1501,7 +1501,7 @@
           "id": "CullPageTasksCS",
           "stage": "Compute",
           "entry": "CullPageTasksCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         }
       ],
       "contract": {
@@ -1512,7 +1512,7 @@
         "rootLayoutVersion": 4,
         "rootLayoutHash": "1fe0139728af1f8b1ec1264854b389d779e1d6a3eae7c1af8eef412b04b60d60",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -1535,7 +1535,7 @@
           "id": "FinalizeMeshletDispatchCS",
           "stage": "Compute",
           "entry": "FinalizeMeshletDispatchCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         }
       ],
       "contract": {
@@ -1546,7 +1546,7 @@
         "rootLayoutVersion": 4,
         "rootLayoutHash": "1fe0139728af1f8b1ec1264854b389d779e1d6a3eae7c1af8eef412b04b60d60",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -1569,7 +1569,7 @@
           "id": "Main",
           "stage": "Compute",
           "entry": "main",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         }
       ],
       "contract": {
@@ -1580,7 +1580,7 @@
         "rootLayoutVersion": 1,
         "rootLayoutHash": "6d1ca3b9897f9c559932321f5383aaa2df1932d7ade4269a9ffd2e539ba65750",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -1603,7 +1603,7 @@
           "id": "SortTransparentRangesCS",
           "stage": "Compute",
           "entry": "SortTransparentRangesCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         }
       ],
       "contract": {
@@ -1614,7 +1614,7 @@
         "rootLayoutVersion": 4,
         "rootLayoutHash": "1fe0139728af1f8b1ec1264854b389d779e1d6a3eae7c1af8eef412b04b60d60",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -1637,7 +1637,7 @@
           "id": "ExpandPageTasksCS",
           "stage": "Compute",
           "entry": "ExpandPageTasksCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         }
       ],
       "contract": {
@@ -1648,7 +1648,7 @@
         "rootLayoutVersion": 4,
         "rootLayoutHash": "1fe0139728af1f8b1ec1264854b389d779e1d6a3eae7c1af8eef412b04b60d60",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2062,7 +2062,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2073,7 +2073,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2096,7 +2096,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2107,7 +2107,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2130,7 +2130,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2141,7 +2141,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2164,7 +2164,7 @@
           "id": "Main",
           "stage": "Vertex",
           "entry": "main",
-          "profile": "vs_6_0"
+          "profile": "vs_6_6"
         }
       ],
       "contract": {
@@ -2175,7 +2175,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2203,7 +2203,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2214,7 +2214,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2237,7 +2237,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2248,7 +2248,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2276,7 +2276,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2287,7 +2287,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2315,7 +2315,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2326,7 +2326,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2354,7 +2354,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2365,7 +2365,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2393,7 +2393,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2404,7 +2404,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2432,7 +2432,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2443,7 +2443,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2471,7 +2471,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2482,7 +2482,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2510,7 +2510,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2521,7 +2521,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2549,7 +2549,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2560,7 +2560,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2588,7 +2588,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2599,7 +2599,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2627,7 +2627,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2638,7 +2638,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2666,7 +2666,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2677,7 +2677,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2705,7 +2705,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2716,7 +2716,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2748,7 +2748,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2759,7 +2759,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2787,7 +2787,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2798,7 +2798,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2826,7 +2826,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2837,7 +2837,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2869,7 +2869,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2880,7 +2880,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2912,7 +2912,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2923,7 +2923,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2951,7 +2951,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -2962,7 +2962,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -2998,7 +2998,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -3009,7 +3009,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -3045,7 +3045,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -3056,7 +3056,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -3088,7 +3088,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -3099,7 +3099,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -3127,7 +3127,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -3138,7 +3138,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -3161,7 +3161,7 @@
           "id": "CompactGpuTraditionalCommandStreamCS",
           "stage": "Compute",
           "entry": "CompactGpuTraditionalCommandStreamCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         }
       ],
       "contract": {
@@ -3172,7 +3172,7 @@
         "rootLayoutVersion": 2,
         "rootLayoutHash": "9be672b776faa4a182cd3b769dc5f84fb64590207f02f810f90d37b6b33714bb",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -3222,7 +3222,7 @@
           "id": "Main",
           "stage": "Amplification",
           "entry": "main",
-          "profile": "as_6_5"
+          "profile": "as_6_6"
         }
       ],
       "contract": {
@@ -3233,7 +3233,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3256,7 +3256,7 @@
           "id": "Main",
           "stage": "Mesh",
           "entry": "main",
-          "profile": "ms_6_5"
+          "profile": "ms_6_6"
         }
       ],
       "contract": {
@@ -3267,7 +3267,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3295,7 +3295,7 @@
           "id": "Main",
           "stage": "Amplification",
           "entry": "main",
-          "profile": "as_6_5"
+          "profile": "as_6_6"
         }
       ],
       "contract": {
@@ -3306,7 +3306,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3334,7 +3334,7 @@
           "id": "Main",
           "stage": "Amplification",
           "entry": "main",
-          "profile": "as_6_5"
+          "profile": "as_6_6"
         }
       ],
       "contract": {
@@ -3345,7 +3345,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3368,7 +3368,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -3379,7 +3379,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -3402,7 +3402,7 @@
           "id": "Main",
           "stage": "Mesh",
           "entry": "main",
-          "profile": "ms_6_5"
+          "profile": "ms_6_6"
         }
       ],
       "contract": {
@@ -3413,7 +3413,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3441,7 +3441,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -3452,7 +3452,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -3475,7 +3475,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -3486,7 +3486,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -3509,7 +3509,7 @@
           "id": "Main",
           "stage": "Mesh",
           "entry": "main",
-          "profile": "ms_6_5"
+          "profile": "ms_6_6"
         }
       ],
       "contract": {
@@ -3520,7 +3520,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3543,7 +3543,7 @@
           "id": "Main",
           "stage": "Mesh",
           "entry": "main",
-          "profile": "ms_6_5"
+          "profile": "ms_6_6"
         }
       ],
       "contract": {
@@ -3554,7 +3554,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3582,7 +3582,7 @@
           "id": "Main",
           "stage": "Mesh",
           "entry": "main",
-          "profile": "ms_6_5"
+          "profile": "ms_6_6"
         }
       ],
       "contract": {
@@ -3593,7 +3593,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3621,7 +3621,7 @@
           "id": "Main",
           "stage": "Amplification",
           "entry": "main",
-          "profile": "as_6_5"
+          "profile": "as_6_6"
         }
       ],
       "contract": {
@@ -3632,7 +3632,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3664,7 +3664,7 @@
           "id": "Main",
           "stage": "Amplification",
           "entry": "main",
-          "profile": "as_6_5"
+          "profile": "as_6_6"
         }
       ],
       "contract": {
@@ -3675,7 +3675,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3707,7 +3707,7 @@
           "id": "Main",
           "stage": "Amplification",
           "entry": "main",
-          "profile": "as_6_5"
+          "profile": "as_6_6"
         }
       ],
       "contract": {
@@ -3718,7 +3718,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3741,7 +3741,7 @@
           "id": "Main",
           "stage": "Amplification",
           "entry": "main",
-          "profile": "as_6_5"
+          "profile": "as_6_6"
         }
       ],
       "contract": {
@@ -3752,7 +3752,7 @@
         "rootLayoutVersion": 3,
         "rootLayoutHash": "1887bfabc0c5281533f281b14f8cb7bb02220874db15262a4aff902b5e5cdead",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3775,7 +3775,7 @@
           "id": "Main",
           "stage": "Mesh",
           "entry": "main",
-          "profile": "ms_6_5"
+          "profile": "ms_6_6"
         }
       ],
       "contract": {
@@ -3786,7 +3786,7 @@
         "rootLayoutVersion": 3,
         "rootLayoutHash": "1887bfabc0c5281533f281b14f8cb7bb02220874db15262a4aff902b5e5cdead",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3809,7 +3809,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -3820,7 +3820,7 @@
         "rootLayoutVersion": 3,
         "rootLayoutHash": "1887bfabc0c5281533f281b14f8cb7bb02220874db15262a4aff902b5e5cdead",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -3848,7 +3848,7 @@
           "id": "Main",
           "stage": "Amplification",
           "entry": "main",
-          "profile": "as_6_5"
+          "profile": "as_6_6"
         }
       ],
       "contract": {
@@ -3859,7 +3859,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3891,7 +3891,7 @@
           "id": "Main",
           "stage": "Amplification",
           "entry": "main",
-          "profile": "as_6_5"
+          "profile": "as_6_6"
         }
       ],
       "contract": {
@@ -3902,7 +3902,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3934,7 +3934,7 @@
           "id": "Main",
           "stage": "Amplification",
           "entry": "main",
-          "profile": "as_6_5"
+          "profile": "as_6_6"
         }
       ],
       "contract": {
@@ -3945,7 +3945,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -3977,7 +3977,7 @@
           "id": "Main",
           "stage": "Amplification",
           "entry": "main",
-          "profile": "as_6_5"
+          "profile": "as_6_6"
         }
       ],
       "contract": {
@@ -3988,7 +3988,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -4011,7 +4011,7 @@
           "id": "Main",
           "stage": "Mesh",
           "entry": "main",
-          "profile": "ms_6_5"
+          "profile": "ms_6_6"
         }
       ],
       "contract": {
@@ -4022,7 +4022,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -4045,7 +4045,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -4056,7 +4056,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4100,19 +4100,19 @@
           "id": "BuildDrawArgsCS",
           "stage": "Compute",
           "entry": "BuildDrawArgsCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         },
         {
           "id": "CompactDrawCS",
           "stage": "Compute",
           "entry": "CompactDrawCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         },
         {
           "id": "ResetDrawCS",
           "stage": "Compute",
           "entry": "ResetDrawCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         }
       ],
       "contract": {
@@ -4123,7 +4123,7 @@
         "rootLayoutVersion": 2,
         "rootLayoutHash": "b721e743343700916a7db6b60e59422b67d0e6374510bde1deb51e3105a1acfb",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4146,25 +4146,25 @@
           "id": "ParticleAS",
           "stage": "Amplification",
           "entry": "ParticleAS",
-          "profile": "as_6_5"
+          "profile": "as_6_6"
         },
         {
           "id": "ParticlePS",
           "stage": "Pixel",
           "entry": "ParticlePS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         },
         {
           "id": "ParticleShapeMS",
           "stage": "Mesh",
           "entry": "ParticleShapeMS",
-          "profile": "ms_6_5"
+          "profile": "ms_6_6"
         },
         {
           "id": "ParticleSpriteMS",
           "stage": "Mesh",
           "entry": "ParticleSpriteMS",
-          "profile": "ms_6_5"
+          "profile": "ms_6_6"
         }
       ],
       "contract": {
@@ -4175,7 +4175,7 @@
         "rootLayoutVersion": 6,
         "rootLayoutHash": "8f7c7143b75f14d13098cf0be479a864a9eecea82d9a60a9b6e1c307ff70992f",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -4198,13 +4198,13 @@
           "id": "ParticlePS",
           "stage": "Pixel",
           "entry": "ParticlePS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         },
         {
           "id": "ParticleVS",
           "stage": "Vertex",
           "entry": "ParticleVS",
-          "profile": "vs_6_0"
+          "profile": "vs_6_6"
         }
       ],
       "contract": {
@@ -4215,7 +4215,7 @@
         "rootLayoutVersion": 6,
         "rootLayoutHash": "8f7c7143b75f14d13098cf0be479a864a9eecea82d9a60a9b6e1c307ff70992f",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4238,37 +4238,37 @@
           "id": "CollisionDepthCS",
           "stage": "Compute",
           "entry": "CollisionDepthCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         },
         {
           "id": "EventClearCS",
           "stage": "Compute",
           "entry": "EventClearCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         },
         {
           "id": "EventSpawnCS",
           "stage": "Compute",
           "entry": "EventSpawnCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         },
         {
           "id": "ResetCS",
           "stage": "Compute",
           "entry": "ResetCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         },
         {
           "id": "SpawnCS",
           "stage": "Compute",
           "entry": "SpawnCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         },
         {
           "id": "UpdateCS",
           "stage": "Compute",
           "entry": "UpdateCS",
-          "profile": "cs_6_0"
+          "profile": "cs_6_6"
         }
       ],
       "contract": {
@@ -4279,7 +4279,7 @@
         "rootLayoutVersion": 5,
         "rootLayoutHash": "a18f3782d8771da18d57fa192f2f20e706681c714641496c92545084a08b56cd",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4302,7 +4302,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -4313,7 +4313,7 @@
         "rootLayoutVersion": 3,
         "rootLayoutHash": "1887bfabc0c5281533f281b14f8cb7bb02220874db15262a4aff902b5e5cdead",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4336,7 +4336,7 @@
           "id": "Main",
           "stage": "Vertex",
           "entry": "main",
-          "profile": "vs_6_0"
+          "profile": "vs_6_6"
         }
       ],
       "contract": {
@@ -4347,7 +4347,7 @@
         "rootLayoutVersion": 3,
         "rootLayoutHash": "1887bfabc0c5281533f281b14f8cb7bb02220874db15262a4aff902b5e5cdead",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4370,7 +4370,7 @@
           "id": "Main",
           "stage": "Vertex",
           "entry": "main",
-          "profile": "vs_6_0"
+          "profile": "vs_6_6"
         }
       ],
       "contract": {
@@ -4381,7 +4381,7 @@
         "rootLayoutVersion": 3,
         "rootLayoutHash": "1887bfabc0c5281533f281b14f8cb7bb02220874db15262a4aff902b5e5cdead",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4404,7 +4404,7 @@
           "id": "Main",
           "stage": "Vertex",
           "entry": "main",
-          "profile": "vs_6_0"
+          "profile": "vs_6_6"
         }
       ],
       "contract": {
@@ -4415,7 +4415,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4438,7 +4438,7 @@
           "id": "Main",
           "stage": "Vertex",
           "entry": "main",
-          "profile": "vs_6_0"
+          "profile": "vs_6_6"
         }
       ],
       "contract": {
@@ -4449,7 +4449,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4514,7 +4514,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -4525,7 +4525,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4553,7 +4553,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -4564,7 +4564,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4587,7 +4587,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -4598,7 +4598,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4626,7 +4626,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -4637,7 +4637,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4660,7 +4660,7 @@
           "id": "Main",
           "stage": "Vertex",
           "entry": "main",
-          "profile": "vs_6_0"
+          "profile": "vs_6_6"
         }
       ],
       "contract": {
@@ -4671,7 +4671,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4694,7 +4694,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -4705,7 +4705,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4932,7 +4932,7 @@
           "id": "Main",
           "stage": "Pixel",
           "entry": "main",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -4943,7 +4943,7 @@
         "rootLayoutVersion": 10,
         "rootLayoutHash": "7ee4a623b4eadec4c1751d4f1d7ef46dc5aa8b68563dbac97981fb925e892352",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -4966,37 +4966,37 @@
           "id": "WorldSpriteDepthOfFieldPS",
           "stage": "Pixel",
           "entry": "WorldSpriteDepthOfFieldPS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         },
         {
           "id": "WorldSpriteDepthPS",
           "stage": "Pixel",
           "entry": "WorldSpriteDepthPS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         },
         {
           "id": "WorldSpriteMS",
           "stage": "Mesh",
           "entry": "WorldSpriteMS",
-          "profile": "ms_6_5"
+          "profile": "ms_6_6"
         },
         {
           "id": "WorldSpritePS",
           "stage": "Pixel",
           "entry": "WorldSpritePS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         },
         {
           "id": "WorldSpriteSurfaceFeaturePS",
           "stage": "Pixel",
           "entry": "WorldSpriteSurfaceFeaturePS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         },
         {
           "id": "WorldSpriteSurfacePS",
           "stage": "Pixel",
           "entry": "WorldSpriteSurfacePS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -5007,7 +5007,7 @@
         "rootLayoutVersion": 5,
         "rootLayoutHash": "28b3180ebac7fb772905401be74bd0fed4dc99633fe26ce1b89d8f2e18801f8b",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }
@@ -5030,37 +5030,37 @@
           "id": "WorldSpriteDepthOfFieldPS",
           "stage": "Pixel",
           "entry": "WorldSpriteDepthOfFieldPS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         },
         {
           "id": "WorldSpriteDepthPS",
           "stage": "Pixel",
           "entry": "WorldSpriteDepthPS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         },
         {
           "id": "WorldSpritePS",
           "stage": "Pixel",
           "entry": "WorldSpritePS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         },
         {
           "id": "WorldSpriteSurfaceFeaturePS",
           "stage": "Pixel",
           "entry": "WorldSpriteSurfaceFeaturePS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         },
         {
           "id": "WorldSpriteSurfacePS",
           "stage": "Pixel",
           "entry": "WorldSpriteSurfacePS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         },
         {
           "id": "WorldSpriteVS",
           "stage": "Vertex",
           "entry": "WorldSpriteVS",
-          "profile": "vs_6_0"
+          "profile": "vs_6_6"
         }
       ],
       "contract": {
@@ -5071,7 +5071,7 @@
         "rootLayoutVersion": 5,
         "rootLayoutHash": "28b3180ebac7fb772905401be74bd0fed4dc99633fe26ce1b89d8f2e18801f8b",
         "requiredCaps": {
-          "minimumShaderModel": 60,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 0
         }
@@ -5094,13 +5094,13 @@
           "id": "WorldTextMS",
           "stage": "Mesh",
           "entry": "WorldTextMS",
-          "profile": "ms_6_5"
+          "profile": "ms_6_6"
         },
         {
           "id": "WorldTextPS",
           "stage": "Pixel",
           "entry": "WorldTextPS",
-          "profile": "ps_6_0"
+          "profile": "ps_6_6"
         }
       ],
       "contract": {
@@ -5111,7 +5111,7 @@
         "rootLayoutVersion": 1,
         "rootLayoutHash": "92eedb3f876b85dc0340b6c23ddfeef1db489d233fc3d9a0f4523edbc3e2b222",
         "requiredCaps": {
-          "minimumShaderModel": 65,
+          "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
         }

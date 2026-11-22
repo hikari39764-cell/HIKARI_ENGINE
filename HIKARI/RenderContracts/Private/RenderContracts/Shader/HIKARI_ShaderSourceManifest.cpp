@@ -92,7 +92,8 @@ bool ValidateShaderSourceManifest(const ShaderSourceManifest& manifest, std::str
         return false;
     }
     if ((manifest.requiredCaps.requiredFeatureMask & ~ShaderDeviceFeature::All) != 0u ||
-        (manifest.requiredCaps.minimumShaderModel != 60u && manifest.requiredCaps.minimumShaderModel != 65u) ||
+        (manifest.requiredCaps.minimumShaderModel != 60u && manifest.requiredCaps.minimumShaderModel != 65u &&
+         manifest.requiredCaps.minimumShaderModel != 66u) ||
         (manifest.requiredCaps.minimumRootSignatureVersion != 10u &&
          manifest.requiredCaps.minimumRootSignatureVersion != 11u)) {
         outError = "shader device capability contract is invalid";

@@ -649,8 +649,8 @@ bool EnsurePipeline(StageState& state) {
     if (state.context.currentFrameRetireFenceValue < state.pipelineRetryFence)
         return false;
     state.pipelineRetryFence = state.context.currentFrameRetireFenceValue + 60;
-    if (state.device == nullptr || GFX::QueryShaderDeviceCapabilities(state.device).shaderModel < 60u ||
-        !CreatePassRootSignature(state) || !CreateNoiseRootSignature(state) || !CreateComputeRootSignature(state)) {
+    if (state.device == nullptr || !CreatePassRootSignature(state) || !CreateNoiseRootSignature(state) ||
+        !CreateComputeRootSignature(state)) {
         return false;
     }
     namespace SHADER = ASSETS::SHADER;

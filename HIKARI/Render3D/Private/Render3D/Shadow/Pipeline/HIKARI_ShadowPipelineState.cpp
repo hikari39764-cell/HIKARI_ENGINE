@@ -89,9 +89,9 @@ bool CreateShadowDepthPipelineState(ShadowRendererState& state, const GFX::Conte
             DEBUGLOG::PushRenderError("[Shadow][Shader] " + std::string(program) + ": " + result.diagnostic);
         return result;
     };
-    const auto staticVs = resolve("HIKARI.EngineShader.Render3D_ShadowStaticVS", ShaderStage::Vertex, "vs_6_0");
-    const auto skinnedVs = resolve("HIKARI.EngineShader.Render3D_ShadowSkinnedVS", ShaderStage::Vertex, "vs_6_0");
-    const auto ps = resolve("HIKARI.EngineShader.Render3D_ShadowAlphaPS", ShaderStage::Pixel, "ps_6_0");
+    const auto staticVs = resolve("HIKARI.EngineShader.Render3D_ShadowStaticVS", ShaderStage::Vertex, "vs_6_6");
+    const auto skinnedVs = resolve("HIKARI.EngineShader.Render3D_ShadowSkinnedVS", ShaderStage::Vertex, "vs_6_6");
+    const auto ps = resolve("HIKARI.EngineShader.Render3D_ShadowAlphaPS", ShaderStage::Pixel, "ps_6_6");
     if (!staticVs || !skinnedVs || !ps)
         return false;
     const auto bytecode = [](const ShaderAssetResolveResult& shader) {

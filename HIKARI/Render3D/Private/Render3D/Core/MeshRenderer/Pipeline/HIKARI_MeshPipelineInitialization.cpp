@@ -28,11 +28,6 @@ using Microsoft::WRL::ComPtr;
 
 bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
     const GFX::ShaderDeviceCapabilities capabilities = GFX::QueryShaderDeviceCapabilities(device);
-    if (capabilities.shaderModel < 60u) {
-        DEBUGLOG::PushRenderError("[MeshRenderer][ERROR] Shader Model 6.0 is not supported by this device.");
-        return false;
-    }
-
     const ASSETS::SHADER::ShaderAssetContractExpectation contract = ASSETS::SHADER::MakeRenderGeometryShaderContract(
         ASSETS::SHADER::RenderGeometryRootLayout::MeshGraphics,
         {capabilities.shaderModel, capabilities.rootSignatureVersion, capabilities.featureMask});
@@ -49,42 +44,42 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
         return true;
     };
 
-    if (!resolveShader("HIKARI.EngineShader.Render3D_StaticVS", ASSETS::SHADER::ShaderStage::Vertex, "vs_6_0",
+    if (!resolveShader("HIKARI.EngineShader.Render3D_StaticVS", ASSETS::SHADER::ShaderStage::Vertex, "vs_6_6",
                        store.vsShader) ||
-        !resolveShader("HIKARI.EngineShader.Render3D_SkinnedVS", ASSETS::SHADER::ShaderStage::Vertex, "vs_6_0",
+        !resolveShader("HIKARI.EngineShader.Render3D_SkinnedVS", ASSETS::SHADER::ShaderStage::Vertex, "vs_6_6",
                        store.skinnedVsShader) ||
-        !resolveShader("HIKARI.EngineShader.Render3D_StaticPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+        !resolveShader("HIKARI.EngineShader.Render3D_StaticPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                        store.psShader)) {
         return false;
     }
-    if (!resolveShader("HIKARI.EngineShader.Render3D_StaticFxPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+    if (!resolveShader("HIKARI.EngineShader.Render3D_StaticFxPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                        store.materialFxPsShader)) {
         DEBUGLOG::PushRenderError("[MeshRenderer][WARN] Cooked MaterialFx shader is "
                                   "unavailable; affected variants use the base pipeline.");
     }
     const bool waterDepthShaderReady =
-        resolveShader("HIKARI.EngineShader.Render3D_WaterVisibilityPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+        resolveShader("HIKARI.EngineShader.Render3D_WaterVisibilityPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                       store.waterDepthPsShader);
     if (!waterDepthShaderReady) {
         DEBUGLOG::PushRenderError("[MeshRenderer][WARN] Water visibility depth shader is "
                                   "unavailable; volumetric lighting will use opaque SceneDepth.");
     }
-    if (!resolveShader("HIKARI.EngineShader.Render3D_GeometryAuxPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+    if (!resolveShader("HIKARI.EngineShader.Render3D_GeometryAuxPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                        store.geometryPsShader)) {
         return false;
     }
     const bool geometryFeatureMaskShaderReady =
-        resolveShader("HIKARI.EngineShader.Render3D_GeometryAuxFeaturePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+        resolveShader("HIKARI.EngineShader.Render3D_GeometryAuxFeaturePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                       store.geometryFeatureMaskPsShader);
     const bool geometryOutlineShadersReady =
-        resolveShader("HIKARI.EngineShader.Render3D_GeometryOutlineVS", ASSETS::SHADER::ShaderStage::Vertex, "vs_6_0",
+        resolveShader("HIKARI.EngineShader.Render3D_GeometryOutlineVS", ASSETS::SHADER::ShaderStage::Vertex, "vs_6_6",
                       store.geometryOutlineVsShader) &&
         resolveShader("HIKARI.EngineShader.Render3D_SkinnedGeometryOutlineVS", ASSETS::SHADER::ShaderStage::Vertex,
-                      "vs_6_0", store.geometryOutlineSkinnedVsShader) &&
-        resolveShader("HIKARI.EngineShader.Render3D_GeometryOutlinePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+                      "vs_6_6", store.geometryOutlineSkinnedVsShader) &&
+        resolveShader("HIKARI.EngineShader.Render3D_GeometryOutlinePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                       store.geometryOutlinePsShader);
     const bool visibilityOverlayShaderReady =
-        resolveShader("HIKARI.EngineShader.Render3D_VisibilityOverlayPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+        resolveShader("HIKARI.EngineShader.Render3D_VisibilityOverlayPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                       store.visibilityOverlayPsShader);
     if (!geometryFeatureMaskShaderReady || !geometryOutlineShadersReady || !visibilityOverlayShaderReady) {
         DEBUGLOG::PushRenderError("[MeshRenderer][WARN] One or more optional stylized feature "

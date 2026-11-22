@@ -12,24 +12,34 @@ constexpr bool ValidateShaderEntryProfile(Stage stage, std::string_view profile,
     case Stage::Vertex:
         if (profile == "vs_6_0")
             model = 60;
+        else if (profile == "vs_6_6")
+            model = 66;
         break;
     case Stage::Pixel:
         if (profile == "ps_6_0")
             model = 60;
+        else if (profile == "ps_6_6")
+            model = 66;
         break;
     case Stage::Compute:
         if (profile == "cs_6_0")
             model = 60;
         else if (profile == "cs_6_5")
             model = 65;
+        else if (profile == "cs_6_6")
+            model = 66;
         break;
     case Stage::Amplification:
         if (profile == "as_6_5")
             model = 65;
+        else if (profile == "as_6_6")
+            model = 66;
         break;
     case Stage::Mesh:
         if (profile == "ms_6_5")
             model = 65;
+        else if (profile == "ms_6_6")
+            model = 66;
         break;
     case Stage::Geometry:
         if (profile == "gs_6_0")

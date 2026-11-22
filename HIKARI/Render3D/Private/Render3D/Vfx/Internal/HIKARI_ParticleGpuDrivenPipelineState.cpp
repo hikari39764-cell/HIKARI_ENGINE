@@ -44,7 +44,7 @@ bool CreateComputePipeline(ID3D12Device* device, ID3D12RootSignature* rootSignat
                            const ASSETS::SHADER::ShaderAssetContractExpectation& contract, const char* programId,
                            const char* entry, ID3D12PipelineState** output) {
     ASSETS::SHADER::ShaderAssetResolveResult resolved = ASSETS::SHADER::ResolveBuiltinShaderEntry(
-        programId, {entry, ASSETS::SHADER::ShaderStage::Compute, "cs_6_0"}, contract);
+        programId, {entry, ASSETS::SHADER::ShaderStage::Compute, "cs_6_6"}, contract);
     std::string diagnostic{};
     const ASSETS::SHADER::ShaderCookedArtifact* artifact = resolved ? resolved.lease.GetArtifact() : nullptr;
     if (!resolved || artifact == nullptr ||
@@ -392,14 +392,14 @@ bool ParticleGpuDrivenPipelineState::CreateDrawPipelines(ID3D12Device* device) {
     };
     std::array<ASSETS::SHADER::ShaderAssetEntryLease, 2u> meshShaders{};
     ASSETS::SHADER::ShaderAssetEntryLease pixelShader{}, amplificationShader{}, vertexShader{};
-    if (!resolveShader("ParticlePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0", pixelShader))
+    if (!resolveShader("ParticlePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6", pixelShader))
         return false;
     if (usesMeshPipeline_) {
-        if (!resolveShader("ParticleSpriteMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_5", meshShaders[0]) ||
-            !resolveShader("ParticleShapeMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_5", meshShaders[1]) ||
-            !resolveShader("ParticleAS", ASSETS::SHADER::ShaderStage::Amplification, "as_6_5", amplificationShader))
+        if (!resolveShader("ParticleSpriteMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", meshShaders[0]) ||
+            !resolveShader("ParticleShapeMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", meshShaders[1]) ||
+            !resolveShader("ParticleAS", ASSETS::SHADER::ShaderStage::Amplification, "as_6_6", amplificationShader))
             return false;
-    } else if (!resolveShader("ParticleVS", ASSETS::SHADER::ShaderStage::Vertex, "vs_6_0", vertexShader))
+    } else if (!resolveShader("ParticleVS", ASSETS::SHADER::ShaderStage::Vertex, "vs_6_6", vertexShader))
         return false;
 
     ComPtr<ID3D12Device2> device2{};

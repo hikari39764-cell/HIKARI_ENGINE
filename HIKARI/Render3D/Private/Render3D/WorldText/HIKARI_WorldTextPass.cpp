@@ -171,8 +171,8 @@ bool ResolveShaders(ID3D12Device* device, ASSETS::SHADER::ShaderAssetEntryLease&
         outLease = std::move(resolved.lease);
         return true;
     };
-    return resolve("WorldTextMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_5", outMesh) &&
-           resolve("WorldTextPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0", outPixel);
+    return resolve("WorldTextMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", outMesh) &&
+           resolve("WorldTextPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6", outPixel);
 }
 
 float ResolveOutlineFieldWidth(float outlineWidth) noexcept {

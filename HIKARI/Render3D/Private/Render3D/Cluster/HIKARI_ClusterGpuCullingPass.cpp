@@ -127,7 +127,7 @@ bool CreateComputePipelineState(ID3D12Device* device, ID3D12RootSignature* rootS
     }
 
     ASSETS::SHADER::ShaderAssetResolveResult resolved = ASSETS::SHADER::ResolveBuiltinShaderEntry(
-        programId, {entryPoint, ASSETS::SHADER::ShaderStage::Compute, "cs_6_0"}, contract);
+        programId, {entryPoint, ASSETS::SHADER::ShaderStage::Compute, "cs_6_6"}, contract);
     std::string diagnostic{};
     const ASSETS::SHADER::ShaderCookedArtifact* artifact = resolved ? resolved.lease.GetArtifact() : nullptr;
     if (!resolved || artifact == nullptr ||
@@ -304,10 +304,6 @@ bool ClusterGpuCullingPass::EnsurePipeline(ID3D12Device* device) {
         return false;
     }
     const GFX::ShaderDeviceCapabilities capabilities = GFX::QueryShaderDeviceCapabilities(device);
-    if (capabilities.shaderModel < 60u) {
-        ReportWarning("[ClusterGpuCulling][WARN] Shader Model 6.0 is not supported.");
-        return false;
-    }
     const ASSETS::SHADER::ShaderAssetContractExpectation shaderContract =
         ASSETS::SHADER::MakeRenderGeometryShaderContract(
             ASSETS::SHADER::RenderGeometryRootLayout::ClusterCulling,

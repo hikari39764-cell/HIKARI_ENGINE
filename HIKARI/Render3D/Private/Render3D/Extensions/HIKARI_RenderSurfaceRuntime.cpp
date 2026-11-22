@@ -354,7 +354,7 @@ public:
         const std::string entryName(entry);
         ComPtr<ID3DBlob> shader{};
         if (!GFX::CompileShaderSourceSm6(hlslSource.data(), hlslSource.size(), L"ModuleCompute", entryName.c_str(),
-                                         L"cs_6_5", shader.GetAddressOf())) {
+                                         L"cs_6_6", shader.GetAddressOf())) {
             HIKARI_LOG_ERROR("[RenderSurface] Module compute shader did not compile: " + entryName);
             return 0u;
         }
@@ -748,8 +748,8 @@ ID3D12PipelineState* ResolvePipeline(RuntimeState& state, ID3D12RootSignature* r
     }
     state.failedPrograms.emplace(key, true);
 
-    ID3DBlob* const geometry = meshDraw ? CompileEntry(source->second, "SurfaceMS", L"ms_6_5")
-                                        : CompileEntry(source->second, "SurfaceVS", L"vs_6_0");
+    ID3DBlob* const geometry = meshDraw ? CompileEntry(source->second, "SurfaceMS", L"ms_6_6")
+                                        : CompileEntry(source->second, "SurfaceVS", L"vs_6_6");
     if (geometry == nullptr) {
         return nullptr;
     }
@@ -758,7 +758,7 @@ ID3D12PipelineState* ResolvePipeline(RuntimeState& state, ID3D12RootSignature* r
                              : pass != RenderSurfacePass::GeometrySurface ? nullptr
                              : featureMask                                ? "SurfaceGeometryFeaturePS"
                                                                           : "SurfaceGeometryPS";
-    ID3DBlob* const pixel = pixelEntry != nullptr ? CompileEntry(source->second, pixelEntry, L"ps_6_0") : nullptr;
+    ID3DBlob* const pixel = pixelEntry != nullptr ? CompileEntry(source->second, pixelEntry, L"ps_6_6") : nullptr;
     if (pixelEntry != nullptr && pixel == nullptr) {
         return nullptr;
     }

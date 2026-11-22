@@ -573,42 +573,42 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
     bool geometryOutlineShadersReady = true;
     bool visibilityOverlayShaderReady = true;
     if ((pipelineMask_ & MeshletPipelineMask::MainRenderer) != 0u &&
-        !resolveShader("HIKARI.EngineShader.Render3D_MeshletAS", ASSETS::SHADER::ShaderStage::Amplification, "as_6_5",
+        !resolveShader("HIKARI.EngineShader.Render3D_MeshletAS", ASSETS::SHADER::ShaderStage::Amplification, "as_6_6",
                        amplificationShader)) {
         return false;
     }
     if (needsShadowMeshShader &&
         !resolveShader("HIKARI.EngineShader.Render3D_MeshletShadowAS", ASSETS::SHADER::ShaderStage::Amplification,
-                       "as_6_5", shadowAmplificationShader)) {
+                       "as_6_6", shadowAmplificationShader)) {
         return false;
     }
     if (needsForwardMeshShader && !resolveShader("HIKARI.EngineShader.Render3D_MeshletMS",
-                                                 ASSETS::SHADER::ShaderStage::Mesh, "ms_6_5", forwardMeshShader)) {
+                                                 ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", forwardMeshShader)) {
         return false;
     }
     if (needsShadowMeshShader && !resolveShader("HIKARI.EngineShader.Render3D_MeshletShadowMS",
-                                                ASSETS::SHADER::ShaderStage::Mesh, "ms_6_5", shadowMeshShader)) {
+                                                ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", shadowMeshShader)) {
         return false;
     }
     if (needsDepthMeshShader && !resolveShader("HIKARI.EngineShader.Render3D_MeshletDepthMS",
-                                               ASSETS::SHADER::ShaderStage::Mesh, "ms_6_5", depthMeshShader)) {
+                                               ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", depthMeshShader)) {
         return false;
     }
     if (needsWaterVisibilityMeshShader &&
         !resolveShader("HIKARI.EngineShader.Render3D_MeshletWaterVisibilityMS", ASSETS::SHADER::ShaderStage::Mesh,
-                       "ms_6_5", waterVisibilityMeshShader)) {
+                       "ms_6_6", waterVisibilityMeshShader)) {
         waterVisibilityShadersReady = false;
         DEBUGLOG::PushRenderError("[MeshletBackend][WARN] Optional cooked water visibility "
                                   "mesh shader is unavailable; opaque SceneDepth fallback "
                                   "remains active.");
     }
     if (needsGeometryMeshShader && !resolveShader("HIKARI.EngineShader.Render3D_MeshletGeometryAuxMS",
-                                                  ASSETS::SHADER::ShaderStage::Mesh, "ms_6_5", geometryMeshShader)) {
+                                                  ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", geometryMeshShader)) {
         return false;
     }
     if (needsGeometryOutlineMeshShader &&
         !resolveShader("HIKARI.EngineShader.Render3D_MeshletGeometryOutlineMS", ASSETS::SHADER::ShaderStage::Mesh,
-                       "ms_6_5", geometryOutlineMeshShader)) {
+                       "ms_6_6", geometryOutlineMeshShader)) {
         geometryOutlineShadersReady = false;
         pipelineMask_ &= ~MeshletPipelineMask::GeometryOutline;
         DEBUGLOG::PushRenderError("[MeshletBackend][WARN] Optional geometry-outline mesh "
@@ -617,30 +617,30 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
     // Forward は同じ可視範囲を標準 PBR の面と材質 program の面の AS で 2 回 dispatch する。
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardOpaque) &&
         (!resolveShader("HIKARI.EngineShader.Render3D_MeshletStandardAS", ASSETS::SHADER::ShaderStage::Amplification,
-                        "as_6_5", standardAmplificationShader) ||
+                        "as_6_6", standardAmplificationShader) ||
          !resolveShader("HIKARI.EngineShader.Render3D_MeshletProgramAS", ASSETS::SHADER::ShaderStage::Amplification,
-                        "as_6_5", programAmplificationShader) ||
-         !resolveShader(kForwardOpaqueProgramIds[0], ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+                        "as_6_6", programAmplificationShader) ||
+         !resolveShader(kForwardOpaqueProgramIds[0], ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                         forwardPixelShader) ||
-         !resolveShader(kProgramForwardProgramId, ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+         !resolveShader(kProgramForwardProgramId, ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                         programForwardPixelShader))) {
         return false;
     }
     // 水面を含む全経路は depth-aware/transparent だけが使う。
     if ((IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardDepthAware) ||
          IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardTransparent)) &&
-        !resolveShader("HIKARI.EngineShader.Render3D_GpuDrivenSurfacePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+        !resolveShader("HIKARI.EngineShader.Render3D_GpuDrivenSurfacePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                        surfacePixelShader)) {
         return false;
     }
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::Shadow) &&
-        !resolveShader("HIKARI.EngineShader.Render3D_MeshletShadowPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+        !resolveShader("HIKARI.EngineShader.Render3D_MeshletShadowPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                        shadowPixelShader)) {
         return false;
     }
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::WaterVisibility) &&
         !resolveShader("HIKARI.EngineShader.Render3D_MeshletWaterVisibilityPS", ASSETS::SHADER::ShaderStage::Pixel,
-                       "ps_6_0", waterVisibilityPixelShader)) {
+                       "ps_6_6", waterVisibilityPixelShader)) {
         waterVisibilityShadersReady = false;
         DEBUGLOG::PushRenderError("[MeshletBackend][WARN] Optional cooked water visibility "
                                   "pixel shader is unavailable; opaque SceneDepth fallback "
@@ -648,30 +648,30 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
     }
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::GeometryAux) &&
         (!resolveShader("HIKARI.EngineShader.Render3D_MeshletGeneralOpaqueAS",
-                        ASSETS::SHADER::ShaderStage::Amplification, "as_6_5", generalOpaqueAmplificationShader) ||
+                        ASSETS::SHADER::ShaderStage::Amplification, "as_6_6", generalOpaqueAmplificationShader) ||
          !resolveShader("HIKARI.EngineShader.Render3D_MeshletGeneralClipAS", ASSETS::SHADER::ShaderStage::Amplification,
-                        "as_6_5", generalClipAmplificationShader) ||
+                        "as_6_6", generalClipAmplificationShader) ||
          !resolveShader("HIKARI.EngineShader.Render3D_MeshletGeometryAuxOpaquePS", ASSETS::SHADER::ShaderStage::Pixel,
-                        "ps_6_0", geometryOpaquePixelShader))) {
+                        "ps_6_6", geometryOpaquePixelShader))) {
         generalOpaqueAmplificationShader = generalClipAmplificationShader = geometryOpaquePixelShader = {};
         DEBUGLOG::PushRenderError("[MeshletBackend][WARN] GeometryAux coverage-split shaders unavailable; "
                                   "GeometryAux keeps one PSO for every surface.");
     }
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::GeometryAux) &&
         !resolveShader("HIKARI.EngineShader.Render3D_MeshletGeometryAuxPS", ASSETS::SHADER::ShaderStage::Pixel,
-                       "ps_6_0", geometryPixelShader)) {
+                       "ps_6_6", geometryPixelShader)) {
         return false;
     }
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::GeometryAuxFeatureMask) &&
         !resolveShader("HIKARI.EngineShader.Render3D_MeshletGeometryAuxFeaturePS", ASSETS::SHADER::ShaderStage::Pixel,
-                       "ps_6_0", geometryFeatureMaskPixelShader)) {
+                       "ps_6_6", geometryFeatureMaskPixelShader)) {
         geometryFeatureMaskShadersReady = false;
         pipelineMask_ &= ~MeshletPipelineMask::GeometryAuxFeatureMask;
         DEBUGLOG::PushRenderError("[MeshletBackend][WARN] Optional feature-mask pixel shader "
                                   "is unavailable; core Mesh rendering remains active.");
     }
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::GeometryOutline) && geometryOutlineShadersReady &&
-        !resolveShader("HIKARI.EngineShader.Render3D_GeometryOutlinePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+        !resolveShader("HIKARI.EngineShader.Render3D_GeometryOutlinePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                        geometryOutlinePixelShader)) {
         geometryOutlineShadersReady = false;
         pipelineMask_ &= ~MeshletPipelineMask::GeometryOutline;
@@ -679,7 +679,7 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
                                   "shader is unavailable; core Mesh rendering remains active.");
     }
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::VisibilityOverlay) &&
-        !resolveShader("HIKARI.EngineShader.Render3D_VisibilityOverlayPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0",
+        !resolveShader("HIKARI.EngineShader.Render3D_VisibilityOverlayPS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                        visibilityOverlayPixelShader)) {
         visibilityOverlayShaderReady = false;
         pipelineMask_ &= ~MeshletPipelineMask::VisibilityOverlay;
@@ -688,9 +688,9 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
     }
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardOpaque) &&
         (!resolveShader("HIKARI.EngineShader.Render3D_GpuDrivenOpaqueStandardReflectionPS",
-                        ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0", reflectionPixelShader) ||
+                        ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6", reflectionPixelShader) ||
          !resolveShader("HIKARI.EngineShader.Render3D_GpuDrivenOpaqueReflectionPS", ASSETS::SHADER::ShaderStage::Pixel,
-                        "ps_6_0", programReflectionPixelShader))) {
+                        "ps_6_6", programReflectionPixelShader))) {
         reflectionPixelShader = {};
         DEBUGLOG::PushRenderError("[MeshletBackend][SSR] Capture shaders unavailable; environment fallback retained.");
     }
@@ -702,29 +702,29 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
             const char* profile;
             ASSETS::SHADER::ShaderAssetEntryLease* out;
         } lightingPrograms[]{
-            {"HIKARI.EngineShader.Render3D_MeshletStandardProbeAS", ShaderStage::Amplification, "as_6_5",
+            {"HIKARI.EngineShader.Render3D_MeshletStandardProbeAS", ShaderStage::Amplification, "as_6_6",
              &lightingShaders.standardProbeAs},
-            {"HIKARI.EngineShader.Render3D_MeshletStandardLightmapAS", ShaderStage::Amplification, "as_6_5",
+            {"HIKARI.EngineShader.Render3D_MeshletStandardLightmapAS", ShaderStage::Amplification, "as_6_6",
              &lightingShaders.standardLightmapAs},
-            {"HIKARI.EngineShader.Render3D_MeshletProgramProbeAS", ShaderStage::Amplification, "as_6_5",
+            {"HIKARI.EngineShader.Render3D_MeshletProgramProbeAS", ShaderStage::Amplification, "as_6_6",
              &lightingShaders.programProbeAs},
-            {"HIKARI.EngineShader.Render3D_MeshletProgramLightmapAS", ShaderStage::Amplification, "as_6_5",
+            {"HIKARI.EngineShader.Render3D_MeshletProgramLightmapAS", ShaderStage::Amplification, "as_6_6",
              &lightingShaders.programLightmapAs},
-            {"HIKARI.EngineShader.Render3D_MeshletStandardMassAS", ShaderStage::Amplification, "as_6_5",
+            {"HIKARI.EngineShader.Render3D_MeshletStandardMassAS", ShaderStage::Amplification, "as_6_6",
              &lightingShaders.standardMassAs},
-            {"HIKARI.EngineShader.Render3D_MeshletMassMS", ShaderStage::Mesh, "ms_6_5",
+            {"HIKARI.EngineShader.Render3D_MeshletMassMS", ShaderStage::Mesh, "ms_6_6",
              &lightingShaders.standardMassMs},
-            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueStandardMassPS", ShaderStage::Pixel, "ps_6_0",
+            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueStandardMassPS", ShaderStage::Pixel, "ps_6_6",
              &lightingShaders.standardMassPs},
-            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueStandardReflectionMassPS", ShaderStage::Pixel, "ps_6_0",
+            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueStandardReflectionMassPS", ShaderStage::Pixel, "ps_6_6",
              &lightingShaders.standardMassReflectionPs},
-            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueStandardLightmapPS", ShaderStage::Pixel, "ps_6_0",
+            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueStandardLightmapPS", ShaderStage::Pixel, "ps_6_6",
              &lightingShaders.standardLightmapPs},
-            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueLightmapPS", ShaderStage::Pixel, "ps_6_0",
+            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueLightmapPS", ShaderStage::Pixel, "ps_6_6",
              &lightingShaders.programLightmapPs},
-            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueStandardReflectionLightmapPS", ShaderStage::Pixel, "ps_6_0",
+            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueStandardReflectionLightmapPS", ShaderStage::Pixel, "ps_6_6",
              &lightingShaders.standardLightmapReflectionPs},
-            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueReflectionLightmapPS", ShaderStage::Pixel, "ps_6_0",
+            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueReflectionLightmapPS", ShaderStage::Pixel, "ps_6_6",
              &lightingShaders.programLightmapReflectionPs},
         };
         for (const auto& program : lightingPrograms) {
@@ -1051,10 +1051,10 @@ bool MeshletRenderBackend::PrepareForwardVariant(ForwardShadingCostMode mode) {
     const auto caps = GFX::QueryShaderDeviceCapabilities(device_.Get());
     ASSETS::SHADER::ShaderAssetEntryLease amplification, mesh, pixel;
     using Stage = ASSETS::SHADER::ShaderStage;
-    if (!ResolveMeshletShader(caps, "HIKARI.EngineShader.Render3D_MeshletAS", Stage::Amplification, "as_6_5",
+    if (!ResolveMeshletShader(caps, "HIKARI.EngineShader.Render3D_MeshletAS", Stage::Amplification, "as_6_6",
                               amplification) ||
-        !ResolveMeshletShader(caps, "HIKARI.EngineShader.Render3D_MeshletMS", Stage::Mesh, "ms_6_5", mesh) ||
-        !ResolveMeshletShader(caps, kForwardOpaqueProgramIds[index], Stage::Pixel, "ps_6_0", pixel) ||
+        !ResolveMeshletShader(caps, "HIKARI.EngineShader.Render3D_MeshletMS", Stage::Mesh, "ms_6_6", mesh) ||
+        !ResolveMeshletShader(caps, kForwardOpaqueProgramIds[index], Stage::Pixel, "ps_6_6", pixel) ||
         !CreateForwardVariantPipelines(device_.Get(), rootSignature_.Get(), amplification, mesh, pixel, index,
                                        forwardPipelineStates_[index], stats_)) {
         ++stats_.failedForwardVariantCount;
@@ -1070,9 +1070,9 @@ bool MeshletRenderBackend::CreateForwardBucketPipelines(const char* amplificatio
     const auto caps = GFX::QueryShaderDeviceCapabilities(device_.Get());
     ASSETS::SHADER::ShaderAssetEntryLease amplification, mesh, pixel;
     using Stage = ASSETS::SHADER::ShaderStage;
-    if (!ResolveMeshletShader(caps, amplificationId, Stage::Amplification, "as_6_5", amplification) ||
-        !ResolveMeshletShader(caps, "HIKARI.EngineShader.Render3D_MeshletMS", Stage::Mesh, "ms_6_5", mesh) ||
-        !ResolveMeshletShader(caps, pixelId, Stage::Pixel, "ps_6_0", pixel))
+    if (!ResolveMeshletShader(caps, amplificationId, Stage::Amplification, "as_6_6", amplification) ||
+        !ResolveMeshletShader(caps, "HIKARI.EngineShader.Render3D_MeshletMS", Stage::Mesh, "ms_6_6", mesh) ||
+        !ResolveMeshletShader(caps, pixelId, Stage::Pixel, "ps_6_6", pixel))
         return false;
     PipelineBucketArray pipelines{};
     for (size_t i = 0; i < pipelines.size(); ++i) {

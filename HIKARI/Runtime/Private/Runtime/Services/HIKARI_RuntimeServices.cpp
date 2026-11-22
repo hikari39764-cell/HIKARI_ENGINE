@@ -268,14 +268,16 @@ bool Initialize(const char* title, const RUNTIME::HostBootstrapConfig& cfg, std:
     meshShaderRejected = false;
     graphicsCallbacks.acceptDevice = [](ID3D12Device* device, std::string& message) {
         const auto caps = GFX::QueryShaderDeviceCapabilities(device);
-        if (caps.shaderModel < 60) {
-            message = "Shader Model 6.0 is required. Update the graphics driver or select a compatible GPU.";
+        if (caps.shaderModel < GFX::kRequiredShaderModel ||
+            caps.resourceBindingTier < GFX::kRequiredResourceBindingTier) {
+            message = "Shader Model 6.6 and Resource Binding Tier 3 are required. Update the graphics driver or "
+                      "select a compatible GPU.";
             return false;
         }
         if (RENDER3D::GetRenderQualitySettings().geometryPipeline == RENDER3D::GeometryPipelineMode::MeshShader &&
-            (caps.shaderModel < 65 || !(caps.featureMask & GFX::ShaderDeviceFeature::MeshShader))) {
+            !(caps.featureMask & GFX::ShaderDeviceFeature::MeshShader)) {
             message =
-                "This project's Mesh Shader renderer requires Shader Model 6.5 and Mesh Shader support. Update the driver or use a compatible GPU.";
+                "This project's Mesh Shader renderer requires Mesh Shader support. Update the driver or use a compatible GPU.";
             meshShaderRejected = true;
             return false;
         }

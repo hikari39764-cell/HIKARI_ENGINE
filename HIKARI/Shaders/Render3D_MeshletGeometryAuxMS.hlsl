@@ -100,11 +100,13 @@ void main(
 {
     HikariMeshletResolvedCluster resolved =
         HikariResolveMeshletCluster(payload, groupId);
-    SetMeshOutputCounts(resolved.vertexCount, resolved.primitiveCount);
+    // 無効な群は出力数を設定せずに終える（呼ばなければ何も出力しない。valid は負載と群番号だけで決まり群で一様）。
+    // 設定を分岐の前に置くと、最適化が無効側 (0, 0) と有効側の 2 回に分け、SM 6.6 の検証が通らない。
     if (!resolved.valid)
     {
         return;
     }
+    SetMeshOutputCounts(resolved.vertexCount, resolved.primitiveCount);
 
     ByteAddressBuffer geometry =
         gClusterGeometryPool[NonUniformResourceIndex(resolved.clusterGeometryPoolIndex)];

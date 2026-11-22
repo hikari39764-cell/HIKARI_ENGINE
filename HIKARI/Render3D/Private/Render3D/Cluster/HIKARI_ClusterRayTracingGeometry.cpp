@@ -108,7 +108,7 @@ bool ClusterRayTracingGeometryBuilder::EnsurePipeline(const GFX::Context& graphi
         SHADER::MakeRenderGeometryShaderContract(SHADER::RenderGeometryRootLayout::ClusterRayTracing,
                                                  {caps.shaderModel, caps.rootSignatureVersion, caps.featureMask});
     const auto shader = SHADER::ResolveBuiltinShaderEntry("HIKARI.EngineShader.Render3D_ClusterRayTracingCS",
-                                                          {"Main", SHADER::ShaderStage::Compute, "cs_6_0"}, contract);
+                                                          {"Main", SHADER::ShaderStage::Compute, "cs_6_6"}, contract);
     if (!shader) {
         Reset(graphics);
         return false;

@@ -48,11 +48,6 @@ void LogD3D12RuntimeCapabilities(IDXGIAdapter4* adapter, ID3D12Device* device) {
     const std::string adapterName =
         SUCCEEDED(adapter->GetDesc3(&desc)) ? TEXT::PathToUtf8(std::filesystem::path(desc.Description)) : "unknown";
     const ShaderDeviceCapabilities capabilities = QueryShaderDeviceCapabilities(device);
-    D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
-    const uint32_t bindingTier =
-        SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options)))
-            ? static_cast<uint32_t>(options.ResourceBindingTier)
-            : 0u;
     std::wstring corePath(MAX_PATH, L'\0');
     const HMODULE core = GetModuleHandleW(L"D3D12Core.dll");
     const DWORD length =
@@ -60,7 +55,7 @@ void LogD3D12RuntimeCapabilities(IDXGIAdapter4* adapter, ID3D12Device* device) {
     corePath.resize(length);
     std::ostringstream oss;
     oss << "Adapter \"" << adapterName << "\" shaderModel=" << capabilities.shaderModel / 10u << '.'
-        << capabilities.shaderModel % 10u << " resourceBindingTier=" << bindingTier
+        << capabilities.shaderModel % 10u << " resourceBindingTier=" << capabilities.resourceBindingTier
         << " d3d12Core=" << (length != 0u ? TEXT::PathToUtf8(corePath) : std::string("not loaded"));
     HIKARI_LOG_D3D12(oss.str().c_str());
 }

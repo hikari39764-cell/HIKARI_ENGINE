@@ -269,10 +269,10 @@ ID3D12PipelineState* GetOrCreateVariantPso(MeshPipelineStore& store, ID3D12Devic
             ASSETS::SHADER::RenderGeometryRootLayout::MeshGraphics,
             {caps.shaderModel, caps.rootSignatureVersion, caps.featureMask});
         auto base = ASSETS::SHADER::ResolveBuiltinRenderGeometryShaderEntry(
-            "HIKARI.EngineShader.Render3D_StaticReflectionPS", {"Main", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0"},
+            "HIKARI.EngineShader.Render3D_StaticReflectionPS", {"Main", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6"},
             contract);
         auto fx = ASSETS::SHADER::ResolveBuiltinRenderGeometryShaderEntry(
-            "HIKARI.EngineShader.Render3D_StaticFxReflectionPS", {"Main", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_0"},
+            "HIKARI.EngineShader.Render3D_StaticFxReflectionPS", {"Main", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6"},
             contract);
         if (!base || !fx)
             DEBUGLOG::PushRenderError(

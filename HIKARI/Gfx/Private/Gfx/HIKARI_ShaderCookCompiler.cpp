@@ -41,7 +41,8 @@ bool ValidateRequestIdentity(const ShaderCookRequest& request, std::string& outE
     if (!IsContractId(request.engineInterface.id) || request.engineInterface.version == 0u ||
         request.engineInterface.hash.IsZero() || !IsContractId(request.rootLayout.id) ||
         request.rootLayout.version == 0u || request.rootLayout.hash.IsZero() ||
-        (request.requiredCaps.minimumShaderModel != 60u && request.requiredCaps.minimumShaderModel != 65u) ||
+        (request.requiredCaps.minimumShaderModel != 60u && request.requiredCaps.minimumShaderModel != 65u &&
+         request.requiredCaps.minimumShaderModel != 66u) ||
         (request.requiredCaps.minimumRootSignatureVersion != 10u &&
          request.requiredCaps.minimumRootSignatureVersion != 11u) ||
         (request.requiredCaps.requiredFeatureMask & ~ShaderCookDeviceFeature::All) != 0u) {

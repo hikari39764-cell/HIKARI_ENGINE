@@ -166,17 +166,13 @@ bool CreateComputePipelineState(ID3D12Device* device, ID3D12RootSignature* rootS
         return false;
     }
     const GFX::ShaderDeviceCapabilities capabilities = GFX::QueryShaderDeviceCapabilities(device);
-    if (capabilities.shaderModel < 60u) {
-        return false;
-    }
-
     const ASSETS::SHADER::ShaderAssetContractExpectation contract = ASSETS::SHADER::MakeRenderGeometryShaderContract(
         ASSETS::SHADER::RenderGeometryRootLayout::TraditionalCommand,
         {capabilities.shaderModel, capabilities.rootSignatureVersion, capabilities.featureMask});
     ASSETS::SHADER::ShaderAssetResolveResult resolved = ASSETS::SHADER::ResolveBuiltinShaderEntry(
         "HIKARI.EngineShader."
         "Render3D_GpuTraditionalCommandCompactCS",
-        {"CompactGpuTraditionalCommandStreamCS", ASSETS::SHADER::ShaderStage::Compute, "cs_6_0"}, contract);
+        {"CompactGpuTraditionalCommandStreamCS", ASSETS::SHADER::ShaderStage::Compute, "cs_6_6"}, contract);
     std::string diagnostic{};
     const ASSETS::SHADER::ShaderCookedArtifact* artifact = resolved ? resolved.lease.GetArtifact() : nullptr;
     if (!resolved || artifact == nullptr ||

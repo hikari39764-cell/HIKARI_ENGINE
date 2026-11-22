@@ -175,7 +175,7 @@ bool AtmosphereLutOwner::EnsurePipeline(const GFX::Context& context) {
     if (pipelineReady_) {
         return true;
     }
-    if (context.device == nullptr || GFX::QueryShaderDeviceCapabilities(context.device).shaderModel < 60u) {
+    if (context.device == nullptr) {
         return false;
     }
 

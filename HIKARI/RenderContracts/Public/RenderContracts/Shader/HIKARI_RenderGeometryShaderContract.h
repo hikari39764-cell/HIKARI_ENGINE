@@ -329,11 +329,11 @@ inline ShaderAssetContractExpectation MakeRenderGeometryShaderContract(
 
 inline bool IsRenderGeometryStageProfileValid(const ShaderCookedEntry& entry) noexcept {
     switch (entry.entry.stage) {
-    case ShaderStage::Vertex: return entry.entry.profile == "vs_6_0";
-    case ShaderStage::Pixel: return entry.entry.profile == "ps_6_0";
-    case ShaderStage::Compute: return entry.entry.profile == "cs_6_0";
-    case ShaderStage::Amplification: return entry.entry.profile == "as_6_5";
-    case ShaderStage::Mesh: return entry.entry.profile == "ms_6_5";
+    case ShaderStage::Vertex: return entry.entry.profile == "vs_6_6";
+    case ShaderStage::Pixel: return entry.entry.profile == "ps_6_6";
+    case ShaderStage::Compute: return entry.entry.profile == "cs_6_6";
+    case ShaderStage::Amplification: return entry.entry.profile == "as_6_6";
+    case ShaderStage::Mesh: return entry.entry.profile == "ms_6_6";
     default: return false;
     }
 }
@@ -564,7 +564,7 @@ inline bool ValidateRenderGeometryShaderArtifact(const ShaderCookedArtifact& art
         requiresMeshShader = requiresMeshShader || entry.entry.stage == ShaderStage::Amplification ||
                              entry.entry.stage == ShaderStage::Mesh;
     }
-    const uint32_t expectedShaderModel = requiresMeshShader ? 65u : 60u;
+    const uint32_t expectedShaderModel = 66u;
     const uint64_t expectedFeatureMask = requiresMeshShader ? ShaderDeviceFeature::MeshShader : 0u;
     if (expected.engineInterfaceHash.IsZero() || expected.rootLayoutHash.IsZero() ||
         artifact.engineInterfaceId != expected.engineInterfaceId ||
