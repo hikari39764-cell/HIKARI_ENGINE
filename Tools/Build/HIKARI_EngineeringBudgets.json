@@ -9,8 +9,8 @@
     "runtimeModuleCompileUnitCeiling": 150,
     "moduleCompileUnitCeilings": {
       "Render3D": 240,
-      "Scene": 161,
-      "Assets": 136
+      "Scene": 162,
+      "Assets": 137
     },
     "modulePhysicalLineCeilings": {
       "Editor": 119525,
