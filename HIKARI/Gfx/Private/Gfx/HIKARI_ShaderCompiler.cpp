@@ -4,6 +4,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -161,11 +162,12 @@ bool CopyDxcBlobToD3DBlob(IDxcBlob* shaderBlob, ID3DBlob** outBlob) {
     return true;
 }
 
-// 単体ゲームでは、実行時に原文から作ったシェーダーを利用者フォルダーに残し、次の起動では読み直すだけにする
-// （原文の翻訳と dxcompiler の読み込みを省く）。引擎に同梱の原文と翻訳器は実行ファイルと一緒にしか変わらないので、
-// 実行ファイルの大きさと更新時刻を鍵に含める。モジュールの着色器は実行ファイルと別に入れ替わるので、
-// 同じフォルダの原文（取り込まれる .hlsli を含む）の大きさと更新時刻も鍵に含める。
-// 原文を直す開発中のビルドでは使わない（出荷ビルドだけ）。
+// 実行時に原文から作ったシェーダーを利用者フォルダーに残し、次の起動では読み直すだけにする（原文の翻訳と
+// dxcompiler の読み込みを省く）。鍵には実行ファイルの大きさと更新時刻を含める。
+// 出荷ビルド：引擎に同梱の原文と翻訳器は実行ファイルと一緒にしか変わらないので、それで足りる。モジュールの着色器は
+// 実行ファイルと別に入れ替わるので、同じフォルダの原文（取り込まれる .hlsli を含む）の大きさと更新時刻も鍵に含める。
+// 開発用のビルド：引擎の着色器の原文も直されるので、引擎の着色器フォルダ全体の印を全部の鍵に含める（取り込まれる
+// .hlsli を直しても古い結果を拾わない）。これが無い間は起動のたびに 1〜5 秒かけて編み直していた。
 uint64_t Fnv1a(const void* data, size_t size, uint64_t hash = 1469598103934665603ull) {
     const auto* bytes = static_cast<const uint8_t*>(data);
     for (size_t i = 0; i < size; ++i)
@@ -186,11 +188,11 @@ const std::string& ExecutableStamp() {
     return stamp;
 }
 
-// 引擎の着色器フォルダの外にある原文（モジュールの着色器）：そのフォルダの .hlsl / .hlsli 全部の印。
-std::wstring SiblingSourceStamp(const std::filesystem::path& source) {
+// フォルダ（下位を含む）の .hlsl / .hlsli 全部の印（パス・大きさ・更新時刻）。
+std::wstring ShaderFolderStamp(const std::filesystem::path& folder) {
     std::vector<std::wstring> entries{};
     std::error_code error{};
-    for (std::filesystem::recursive_directory_iterator it(source.parent_path(), error), end; !error && it != end;
+    for (std::filesystem::recursive_directory_iterator it(folder, error), end; !error && it != end;
          it.increment(error)) {
         const std::filesystem::path extension = it->path().extension();
         std::error_code entryError{};
@@ -207,14 +209,48 @@ std::wstring SiblingSourceStamp(const std::filesystem::path& source) {
     return stamp;
 }
 
-std::filesystem::path RuntimeShaderCacheDirectory() {
 #if defined(HIKARI_SHIPPING)
+std::filesystem::path RuntimeShaderCacheDirectory() {
     const std::filesystem::path root = PLATFORM::GetHikariRuntimeUserRoot();
     return root.empty() ? std::filesystem::path{} : root / "Cache" / "Shaders";
-#else
-    return {};
-#endif
 }
+#else
+// 開発用のビルドは利用者ごとに 1 か所（項目をまたいで共有する）。原文を直すたびに新しい鍵の結果が増えるので、
+// プロセスで最初に使う時に 30 日より古いものを消す。
+std::filesystem::path RuntimeShaderCacheDirectory() {
+    static const std::filesystem::path directory = [] {
+        const std::filesystem::path root = PLATFORM::GetLocalAppDataDirectory();
+        if (root.empty()) {
+            return std::filesystem::path{};
+        }
+        std::filesystem::path result = root / "HIKARI" / "Editor" / "Cache" / "Shaders";
+        std::error_code error{};
+        const auto expiry = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24 * 30);
+        for (std::filesystem::directory_iterator it(result, error), end; !error && it != end; it.increment(error)) {
+            std::error_code entryError{};
+            if (it->path().extension() == L".dxil" && it->last_write_time(entryError) < expiry && !entryError) {
+                std::filesystem::remove(it->path(), entryError);
+            }
+        }
+        return result;
+    }();
+    return directory;
+}
+
+// 引擎の着色器フォルダ全体の印。起動時は続けて何十本も編むので、1 秒以内の再計算は省く。
+std::wstring EngineShaderFolderStamp() {
+    static std::mutex mutex;
+    static std::wstring stamp;
+    static ULONGLONG computedAt = 0u;
+    std::scoped_lock lock(mutex);
+    const ULONGLONG now = GetTickCount64();
+    if (stamp.empty() || now - computedAt > 1000u) {
+        stamp = ShaderFolderStamp(ResolveShaderSourcePath(L"HIKARI/Shaders"));
+        computedAt = now;
+    }
+    return stamp;
+}
+#endif
 
 uint64_t RuntimeShaderKey(const void* source, size_t sourceBytes, const wchar_t* name, const char* entry,
                           const wchar_t* profile) {
@@ -228,6 +264,10 @@ uint64_t RuntimeShaderKey(const void* source, size_t sourceBytes, const wchar_t*
     key = Fnv1a(ExecutableStamp().data(), ExecutableStamp().size(), key);
 #if defined(_DEBUG)
     key = Fnv1a("debug", 5, key);
+#endif
+#if !defined(HIKARI_SHIPPING)
+    const std::wstring engineStamp = EngineShaderFolderStamp();
+    key = Fnv1a(engineStamp.data(), engineStamp.size() * sizeof(wchar_t), key);
 #endif
     return key;
 }
@@ -251,8 +291,9 @@ bool LoadRuntimeShaderCache(uint64_t key, ID3DBlob** outBlob) {
         return false;
     std::ifstream in(RuntimeShaderCachePath(directory, key), std::ios::binary);
     RuntimeShaderCacheHeader header{};
-    if (!in.read(reinterpret_cast<char*>(&header), sizeof(header)) || header.magic != RuntimeShaderCacheHeader{}.magic ||
-        header.key != key || header.size == 0 || header.size > (64u << 20))
+    if (!in.read(reinterpret_cast<char*>(&header), sizeof(header)) ||
+        header.magic != RuntimeShaderCacheHeader{}.magic || header.key != key || header.size == 0 ||
+        header.size > (64u << 20))
         return false;
     ComPtr<ID3DBlob> blob;
     if (FAILED(D3DCreateBlob(header.size, blob.GetAddressOf())) ||
@@ -406,7 +447,7 @@ bool CompileShaderFileSm6(const wchar_t* path, const char* entry, const wchar_t*
         std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         if (!text.empty()) {
             if (!IsEngineShaderLogicalPath(std::filesystem::path(path).lexically_normal())) {
-                const std::wstring siblings = SiblingSourceStamp(source);
+                const std::wstring siblings = ShaderFolderStamp(source.parent_path());
                 text.append(reinterpret_cast<const char*>(siblings.data()), siblings.size() * sizeof(wchar_t));
             }
             AppendDefinesToKeyText(text, defines);
