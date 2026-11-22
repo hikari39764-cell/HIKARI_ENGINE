@@ -43,7 +43,6 @@ struct GpuDrivenProducerWorkContext {
     ID3D12GraphicsCommandList* commandList = nullptr;
     MATH::Mat4 viewProj{};
     MATH::Vec3 cameraPosition{};
-    D3D12_GPU_DESCRIPTOR_HANDLE geometryPoolSrv{};
     D3D12_GPU_VIRTUAL_ADDRESS surfaceGpuSceneGpuAddress = 0;
     D3D12_GPU_VIRTUAL_ADDRESS massGpuSceneGpuAddress = 0;
     uint32_t massGpuSceneInstanceCount = 0u;

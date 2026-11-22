@@ -41,18 +41,19 @@ inline constexpr std::string_view kClusterRayTracingRootLayoutCanonical =
     "Pipeline(Compute)|Flags(None)";
 
 inline constexpr std::string_view kMeshGraphicsRootLayoutId = "HIKARI.RenderGeometry.MeshGraphics.Root";
-inline constexpr uint32_t kMeshGraphicsRootLayoutVersion = 14u;
+inline constexpr uint32_t kMeshGraphicsRootLayoutVersion = 16u;
 inline constexpr std::string_view kMeshGraphicsRootLayoutHash =
-    "724af2b12f705f186e5448fcf8ce7165023c6bc6708708b5c6c8b2446c7f4b0f";
+    "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772";
 inline constexpr std::string_view kMeshGraphicsRootLayoutCanonical =
-    "HIKARI.RenderGeometry.MeshGraphics.Root.v14|MeshletDispatchControl(Base,Pass,Bucket,RangeCount)|"
-    "Grid(MaxX65535)|RootParameters(15)|DwordCost(26)|PassResourceTable(CBV(b13,space0),Uint32(30))|"
+    "HIKARI.RenderGeometry.MeshGraphics.Root.v16|MeshletDispatchControl(Base,Pass,Bucket,RangeCount)|"
+    "Grid(MaxX65535)|RootParameters(13)|DwordCost(23)|PassResourceTable(CBV(b13,space0),Uint32(30))|"
     "ASVisibility(Table(t19,u0space8,b12,t3space8),QueryBytes(144,viewProj+control+historyViewProj))|"
     "SurfaceGpuSceneTable(t17,t0space8)|"
     "CullingCamera(CBV(b9,space0))|VisibleRanges(SRV(t18,space0))|VisibleRangeBytes(80)|PayloadBytes(832)|"
-    "JointPaletteVariant(StaticPassResourceTable(ByteAddress),SkinnedCBV(b3,space0))|"
+    "SkinnedVariant(ObjectCBV(b1,space0),JointPaletteCBV(b3,space0)),StaticJointPalette(PassResourceTable)|"
     "SurfaceControlAlias(b8,TraditionalSurfaceGpuScene(Base,Enabled,ShellCount,ShellLodBits),MeshletDrawControl)|"
-    "ClusterGeometryTable(SRV(t0,space1,count1024))|StaticSamplers(s0,s1,s2,s3,s4)|"
+    "HeapPools(ClusterGeometry(4986,1024))|MaterialTextureTable(SRV(t20,space0,count3968))|"
+    "StaticSamplers(s0,s1,s2,s3,s4)|"
     "Pipeline(Graphics,Amplification,Mesh)|Flags(AllowInputAssembler,CbvSrvUavHeapDirectlyIndexed)";
 
 inline constexpr std::string_view kTraditionalCommandRootLayoutId = "HIKARI.RenderGeometry.TraditionalCommand.Root";
@@ -67,18 +68,18 @@ inline constexpr std::string_view kTraditionalCommandRootLayoutCanonical =
     "Pipeline(Compute)|Flags(None)";
 
 inline constexpr std::string_view kClusterCullingRootLayoutId = "HIKARI.RenderGeometry.ClusterCulling.Root";
-inline constexpr uint32_t kClusterCullingRootLayoutVersion = 4u;
+inline constexpr uint32_t kClusterCullingRootLayoutVersion = 5u;
 inline constexpr std::string_view kClusterCullingRootLayoutHash =
-    "1fe0139728af1f8b1ec1264854b389d779e1d6a3eae7c1af8eef412b04b60d60";
+    "b2f649a1dbe3e89140bb4dceccb9fc36c13f6bd06ae3ec3aee9a7e1619e63ff5";
 inline constexpr std::string_view kClusterCullingRootLayoutCanonical =
-    "HIKARI.RenderGeometry.ClusterCulling.Root.v4|MeshletDispatchControl(Base,Pass,Bucket,RangeCount)|Grid(MaxX65535)|"
+    "HIKARI.RenderGeometry.ClusterCulling.Root.v5|MeshletDispatchControl(Base,Pass,Bucket,RangeCount)|Grid(MaxX65535)|"
     "0:CBV(b0,space0,All)|1:SRV(t17,space0,All)|"
     "2:UAV(u0,space0,All)|3:UAV(u1,space0,All)|"
-    "4:Table(SRV(t0,space1,count1024),All)|"
-    "5:UAV(u3,space0,All)|6:UAV(u4,space0,All)|"
-    "7:UAV(u5,space0,All)|8:Table(SRV(t18,space0,count1),All)|"
-    "9:UAV(u6,space0,All)|"
-    "10:SRV(t0,space8,All)|MeshletDispatchSlots(PassBucket)|Pipeline(Compute)|Flags(None)";
+    "4:UAV(u3,space0,All)|5:UAV(u4,space0,All)|"
+    "6:UAV(u5,space0,All)|7:Table(SRV(t18,space0,count1),All)|"
+    "8:UAV(u6,space0,All)|"
+    "9:SRV(t0,space8,All)|HeapPools(ClusterGeometry(4986,1024))|MeshletDispatchSlots(PassBucket)|Pipeline(Compute)|"
+    "Flags(CbvSrvUavHeapDirectlyIndexed)";
 
 inline constexpr std::string_view kParticleSimulationRootLayoutId = "HIKARI.RenderGeometry.ParticleSimulation.Root";
 inline constexpr uint32_t kParticleSimulationRootLayoutVersion = 5u;
@@ -157,32 +158,33 @@ inline constexpr std::string_view kWorldTextDrawRootLayoutCanonical = "HIKARI.Re
                                                                       "Pipeline(Mesh,Pixel)|Flags(None)";
 
 inline constexpr std::string_view kShadowGraphicsRootLayoutId = "HIKARI.RenderGeometry.ShadowGraphics.Root";
-inline constexpr uint32_t kShadowGraphicsRootLayoutVersion = 3u;
+inline constexpr uint32_t kShadowGraphicsRootLayoutVersion = 5u;
 inline constexpr std::string_view kShadowGraphicsRootLayoutHash =
-    "1887bfabc0c5281533f281b14f8cb7bb02220874db15262a4aff902b5e5cdead";
-inline constexpr std::string_view kShadowGraphicsRootLayoutCanonical = "HIKARI.RenderGeometry.ShadowGraphics.Root.v3|"
+    "96b355be67043f837ba2fb54b74f730e21d48ec8c9ed4ad5e3a5a42533b0c9e6";
+inline constexpr std::string_view kShadowGraphicsRootLayoutCanonical = "HIKARI.RenderGeometry.ShadowGraphics.Root.v5|"
                                                                        "0:CBV(b0,space0,All)|"
                                                                        "1:CBV(b1,space0,All)|"
                                                                        "2:Table(SRV(t0,space0,count1),Pixel)|"
                                                                        "3:Table(SRV(t16,space0,count1),All)|"
                                                                        "4:Table(SRV(t17,space0,count1),All)|"
                                                                        "5:Constants(b8,space0,count4,All)|"
-                                                                       "6:Table(SRV(t20,space0,count3968),Pixel)|"
-                                                                       "7:Constants(b7,space0,count1,All)|"
-                                                                       "8:Table(SRV(t15,space0,count1),All)|"
-                                                                       "9:Table(SRV(t0,space1,count1024),All)|"
-                                                                       "10:SRV(t18,space0,All)|"
-                                                                       "11:CBV(b9,space0,All)|"
-                                                                       "12:SRV(t0,space3,All)|"
-                                                                       "13:SRV(t0,space6,All)|"
-                                                                       "14:SRV(t1,space6,All)|"
-                                                                       "15:CBV(b10,space0,All)|"
-                                                                       "SkinnedAppend(16:CBV(b3,space0,All))|"
-                                                                       "RootParameters(Static16,Skinned17)|"
-                                                                       "DwordCost(Static27,Skinned29)|"
+                                                                       "6:Constants(b7,space0,count1,All)|"
+                                                                       "7:Table(SRV(t15,space0,count1),All)|"
+                                                                       "8:SRV(t18,space0,All)|"
+                                                                       "9:CBV(b9,space0,All)|"
+                                                                       "10:SRV(t0,space3,All)|"
+                                                                       "11:SRV(t0,space6,All)|"
+                                                                       "12:SRV(t1,space6,All)|"
+                                                                       "13:CBV(b10,space0,All)|"
+                                                                       "14:Table(SRV(t20,space0,count3968),Pixel)|"
+                                                                       "SkinnedAppend(15:CBV(b3,space0,All))|"
+                                                                       "RootParameters(Static15,Skinned16)|"
+                                                                       "DwordCost(Static26,Skinned28)|"
+                                                                       "HeapPools(ClusterGeometry(4986,1024))|"
                                                                        "StaticSampler(s0,LinearWrap,Pixel)|"
                                                                        "Pipeline(Graphics,Amplification,Mesh)|"
-                                                                       "Flags(AllowInputAssembler)";
+                                                                       "Flags(AllowInputAssembler,"
+                                                                       "CbvSrvUavHeapDirectlyIndexed)";
 
 inline std::string_view RenderGeometryRootLayoutId(RenderGeometryRootLayout layout) noexcept {
     switch (layout) {
@@ -416,13 +418,13 @@ inline bool IsRenderGeometryBindingAllowed(RenderGeometryRootLayout layout,
         return (binding.registerSpace == 0u && binding.count == 1u &&
                 (binding.registerIndex == 0u || (binding.registerIndex >= 15u && binding.registerIndex <= 19u))) ||
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 0u, 20u, 3968u) ||
-               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 1u, 0u, 1024u) ||
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 3u, 0u) ||
                (binding.registerSpace == 6u && binding.registerIndex <= 1u && binding.count == 1u);
     case RenderGeometryRootLayout::MeshGraphics:
-        // 場面・通路の資源は通路の索引表（b13）が記述子の堆の番号で持つ。register で結ぶのは視点と描画の定数、
-        // 二つの大きな記述子の表、増幅着色器が読むもの（剔除の相机 b9、可視範囲 t18、面の GPU 場面 t17 と大量配置の
-        // 代理 t0 space8、網格の可視性 t19・u0 space8・b12・t3 space8）だけ（b3 は蒙皮の頂点着色器の根だけにある）。
+        // 場面・通路の資源は通路の索引表（b13）が記述子の堆の番号で持ち、簇の幾何の池は堆から直接引く。register で
+        // 結ぶのは視点と描画の定数、材質テクスチャの表 t20、増幅着色器が読むもの（剔除の相机 b9、可視範囲 t18、面の
+        // GPU 場面 t17 と大量配置の代理 t0 space8、網格の可視性 t19・u0 space8・b12・t3 space8）だけ（b1・b3 は蒙皮の
+        // 頂点着色器の根だけにある）。
         if (binding.kind == Kind::ConstantBuffer) {
             return binding.registerSpace == 0u && (binding.registerIndex <= 9u || binding.registerIndex == 12u ||
                                                    binding.registerIndex == 13u) &&
@@ -438,8 +440,7 @@ inline bool IsRenderGeometryBindingAllowed(RenderGeometryRootLayout layout,
                 binding.registerIndex >= 17u && binding.registerIndex <= 19u) ||
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 8u, 0u) ||
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 8u, 3u) ||
-               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 0u, 20u, 3968u) ||
-               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 1u, 0u, 1024u);
+               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 0u, 20u, 3968u);
     case RenderGeometryRootLayout::TraditionalCommand:
         return MatchesRenderGeometryBinding(binding, Kind::ConstantBuffer, 0u, 0u) ||
                (binding.kind == Kind::ShaderResource && binding.registerSpace == 0u && binding.registerIndex <= 1u &&
@@ -450,7 +451,6 @@ inline bool IsRenderGeometryBindingAllowed(RenderGeometryRootLayout layout,
         return MatchesRenderGeometryBinding(binding, Kind::ConstantBuffer, 0u, 0u) ||
                (binding.kind == Kind::ShaderResource && binding.registerSpace == 0u && binding.registerIndex >= 17u &&
                 binding.registerIndex <= 18u && binding.count == 1u) ||
-               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 1u, 0u, 1024u) ||
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 8u, 0u) ||
                (binding.kind == Kind::UnorderedAccess && binding.registerSpace == 0u &&
                 (binding.registerIndex <= 1u || (binding.registerIndex >= 3u && binding.registerIndex <= 7u)) &&

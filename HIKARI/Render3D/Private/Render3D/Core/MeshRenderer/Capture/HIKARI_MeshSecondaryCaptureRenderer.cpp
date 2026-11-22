@@ -22,7 +22,6 @@
 #include "Render3D/Debug/HIKARI_RenderDebugView.h"
 #include "Render3D/GpuDriven/HIKARI_GpuDrivenWorkBuilder.h"
 #include "Render3D/GpuDriven/HIKARI_GpuSceneJointPaletteUpload.h"
-#include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorAccess.h"
 #include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorPool.h"
 #include "RenderCore/Resources/HIKARI_TextureResourceSystem.h"
 
@@ -378,7 +377,6 @@ bool RenderSecondarySceneCapture(const GFX::Context& graphics, const RENDER3D::R
         work.commandList = graphics.cmdList;
         work.viewProj = cullViewProj;
         work.cameraPosition = camera.GetPosition();
-        work.geometryPoolSrv = RENDER3D::GetClusterGeometryPoolSrvGpuHandle(graphics);
         work.surfaceGpuSceneGpuAddress = resources.surfaceGpuSceneBuffer.GetGpuVirtualAddress();
         work.frame = &gpuDrivenFrame;
         work.passMask =

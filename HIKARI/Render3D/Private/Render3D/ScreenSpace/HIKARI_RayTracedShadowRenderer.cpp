@@ -166,18 +166,19 @@ bool RayTracedShadowRenderer::EnsurePipeline(const GFX::Context& graphics) {
     std::array<CD3DX12_ROOT_PARAMETER, kFilterOutputParameter + 1u> parameters;
     std::array<CD3DX12_DESCRIPTOR_RANGE, RAYTRACING::kRuntimeRayQueryRangeCount + 6u> ranges;
     RAYTRACING::InitRuntimeRayQueryRootParameters(parameters, ranges, kSkyParameter);
-    ranges[3].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 9);
-    ranges[4].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1, 9);
-    ranges[5].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 9);
-    ranges[6].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 2, 9);
-    parameters[kDepthParameter].InitAsDescriptorTable(1, &ranges[3]);
-    parameters[kSurfaceParameter].InitAsDescriptorTable(1, &ranges[4]);
-    parameters[kOutputParameter].InitAsDescriptorTable(1, &ranges[5]);
-    parameters[kFilterInputParameter].InitAsDescriptorTable(1, &ranges[6]);
-    ranges[7].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 3, 9);
-    ranges[8].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 9);
-    parameters[kHistoryParameter].InitAsDescriptorTable(1, &ranges[7]);
-    parameters[kFilterOutputParameter].InitAsDescriptorTable(1, &ranges[8]);
+    constexpr UINT kOwn = RAYTRACING::kRuntimeRayQueryRangeCount;
+    ranges[kOwn + 0u].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 9);
+    ranges[kOwn + 1u].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1, 9);
+    ranges[kOwn + 2u].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 9);
+    ranges[kOwn + 3u].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 2, 9);
+    parameters[kDepthParameter].InitAsDescriptorTable(1, &ranges[kOwn + 0u]);
+    parameters[kSurfaceParameter].InitAsDescriptorTable(1, &ranges[kOwn + 1u]);
+    parameters[kOutputParameter].InitAsDescriptorTable(1, &ranges[kOwn + 2u]);
+    parameters[kFilterInputParameter].InitAsDescriptorTable(1, &ranges[kOwn + 3u]);
+    ranges[kOwn + 4u].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 3, 9);
+    ranges[kOwn + 5u].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 9);
+    parameters[kHistoryParameter].InitAsDescriptorTable(1, &ranges[kOwn + 4u]);
+    parameters[kFilterOutputParameter].InitAsDescriptorTable(1, &ranges[kOwn + 5u]);
     const auto common = RAYTRACING::RuntimeRayQueryStaticSamplers();
     std::array<CD3DX12_STATIC_SAMPLER_DESC, 3> samplers{common[0], common[1], {}};
     samplers[2].Init(2, D3D12_FILTER_MIN_MAG_MIP_POINT, D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
@@ -196,7 +197,7 @@ bool RayTracedShadowRenderer::EnsurePipeline(const GFX::Context& graphics) {
                {"CSFilter", &filterPipeline_, "RayTracedShadow filter pipeline"}};
     for (const auto& stage : stages) {
         Microsoft::WRL::ComPtr<ID3DBlob> shader;
-        if (!GFX::CompileShaderFileSm6(kShaderPath, stage.entry, L"cs_6_5", shader.GetAddressOf())) {
+        if (!GFX::CompileShaderFileSm6(kShaderPath, stage.entry, L"cs_6_6", shader.GetAddressOf())) {
             DEBUGLOG::PushRenderError(
                 "[RayTracedShadow][ERROR] compute shader compile failed; cascade shadows retained.");
             return false;

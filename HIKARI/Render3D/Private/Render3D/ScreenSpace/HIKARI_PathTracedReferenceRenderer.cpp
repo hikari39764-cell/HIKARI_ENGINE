@@ -175,9 +175,9 @@ bool PathTracedReferenceRenderer::EnsurePipelines(const GFX::Context& graphics) 
     Microsoft::WRL::ComPtr<ID3DBlob> trace;
     Microsoft::WRL::ComPtr<ID3DBlob> vertex;
     Microsoft::WRL::ComPtr<ID3DBlob> pixel;
-    if (!GFX::CompileShaderFileSm6(kShaderPath, "CSMain", L"cs_6_5", trace.GetAddressOf()) ||
-        !GFX::CompileShaderFileSm6(kShaderPath, "VSMain", L"vs_6_5", vertex.GetAddressOf()) ||
-        !GFX::CompileShaderFileSm6(kShaderPath, "PSComposite", L"ps_6_5", pixel.GetAddressOf())) {
+    if (!GFX::CompileShaderFileSm6(kShaderPath, "CSMain", L"cs_6_6", trace.GetAddressOf()) ||
+        !GFX::CompileShaderFileSm6(kShaderPath, "VSMain", L"vs_6_6", vertex.GetAddressOf()) ||
+        !GFX::CompileShaderFileSm6(kShaderPath, "PSComposite", L"ps_6_6", pixel.GetAddressOf())) {
         DEBUGLOG::PushRenderError("[PathTracedReference][ERROR] shader compile failed; the Lit image is shown.");
         return false;
     }

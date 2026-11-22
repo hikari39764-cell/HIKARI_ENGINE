@@ -209,8 +209,7 @@ static const uint HIKARI_CLUSTER_CULL_HZB_QUERY_REJECT_NEAR_PLANE = 2u;
 static const uint HIKARI_CLUSTER_CULL_HZB_QUERY_REJECT_OFFSCREEN = 3u;
 static const uint HIKARI_CLUSTER_CULL_HZB_QUERY_FLAG_LARGE_RECT = 1u;
 
-ByteAddressBuffer gClusterGeometryPool[
-    HIKARI_RENDER_CLUSTER_GEOMETRY_SRV_COUNT] : register(t0, space1);
+#include "Include/Render3D/HIKARI_ClusterGeometryPool.hlsli"
 Texture2D<float> gClusterCullHzb : register(t18);
 
 #endif

@@ -178,7 +178,7 @@ GpuDrivenProducerWorkResult ClusterGpuDrivenProducerAdapter::DispatchWork(const 
     // Traditional VS+PS は専用の GpuTraditionalCommandStreamBuffer が所有する。
     // Cluster producer は Mesh Shader 用の候補 Range / Dispatch だけを発行する。
     result.submitted = cullingPass_->Dispatch(context.commandList, context.viewProj, context.cameraPosition,
-                                              context.geometryPoolSrv, context.surfaceGpuSceneGpuAddress,
+                                              context.surfaceGpuSceneGpuAddress,
                                               context.massGpuSceneGpuAddress, rangeCount != 0 ? ranges.data() : nullptr,
                                               rangeCount, depthOcclusion, context.collectCounterReadback);
     return result;

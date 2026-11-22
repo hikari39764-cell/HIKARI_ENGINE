@@ -91,10 +91,6 @@ void BindScreenSpaceTraceResources(const MeshBindingContext& ctx);
 
 void BindSurfaceFeatureFloats(const MeshBindingContext& ctx, const GFX::GpuBufferRange& featureFloats);
 
-void BindMaterialTexturePool(const MeshBindingContext& ctx);
-
-void BindClusterGeometryPool(const MeshBindingContext& ctx);
-
 void BindMeshletVisibleRanges(const MeshBindingContext& ctx, const GFX::GpuBufferRange& visibleRanges);
 
 void BindMeshletDeformationPalettes(const MeshBindingContext& ctx, const GFX::GpuBufferRange& palettes);

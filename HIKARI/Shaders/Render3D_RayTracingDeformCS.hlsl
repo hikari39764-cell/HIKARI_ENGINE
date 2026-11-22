@@ -21,7 +21,7 @@ cbuffer RayTracingDeformJob : register(b0)
     uint2 gJobPadding;
 };
 
-ByteAddressBuffer gDeformGeometry[HIKARI_SHADER_CLUSTER_GEOMETRY_SRV_COUNT] : register(t0, space1);
+#include "Include/Render3D/HIKARI_ClusterGeometryPool.hlsli"
 RWByteAddressBuffer gDeformedVertices : register(u0);
 
 float3 TransformPoint(float3 p)
@@ -41,7 +41,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     const uint vertexIndex = id.x;
     if (vertexIndex >= gVertexCount || gGeometryDescriptor >= HIKARI_SHADER_CLUSTER_GEOMETRY_SRV_COUNT)
         return;
-    ByteAddressBuffer geometry = gDeformGeometry[NonUniformResourceIndex(gGeometryDescriptor)];
+    ByteAddressBuffer geometry = gClusterGeometryPool[NonUniformResourceIndex(gGeometryDescriptor)];
     const HikariClusterGeometryHeader header = HikariLoadClusterGeometryHeader(geometry);
     if (!HikariIsValidClusterGeometryHeader(header) || vertexIndex >= header.vertexCount)
         return;

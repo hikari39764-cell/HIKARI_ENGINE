@@ -230,14 +230,15 @@ struct ScreenSpaceReflectionRenderer::State {
         std::array<CD3DX12_ROOT_PARAMETER, kSky + 7u> parameters;
         std::array<CD3DX12_DESCRIPTOR_RANGE, RAYTRACING::kRuntimeRayQueryRangeCount + 6u> ranges;
         RAYTRACING::InitRuntimeRayQueryRootParameters(parameters, ranges, kSky);
-        ranges[3].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 9);
-        ranges[4].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1, 9);
-        ranges[5].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 2, 9);
-        ranges[6].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 9);
-        ranges[7].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 9);
-        ranges[8].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 3, 9);
+        constexpr UINT kOwn = RAYTRACING::kRuntimeRayQueryRangeCount;
+        ranges[kOwn + 0u].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 9);
+        ranges[kOwn + 1u].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1, 9);
+        ranges[kOwn + 2u].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 2, 9);
+        ranges[kOwn + 3u].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 9);
+        ranges[kOwn + 4u].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 9);
+        ranges[kOwn + 5u].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 3, 9);
         for (UINT i = 0; i < 6u; ++i)
-            parameters[kSky + 1u + i].InitAsDescriptorTable(1, &ranges[3u + i]);
+            parameters[kSky + 1u + i].InitAsDescriptorTable(1, &ranges[kOwn + i]);
         const auto common = RAYTRACING::RuntimeRayQueryStaticSamplers();
         std::array<CD3DX12_STATIC_SAMPLER_DESC, 3> samplers{common[0], common[1], {}};
         samplers[2].Init(2, D3D12_FILTER_MIN_MAG_MIP_POINT, D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
@@ -247,7 +248,7 @@ struct ScreenSpaceReflectionRenderer::State {
         if (!HIKARI_DX_CHECK(GFX::CreateRootSignature(graphics.device, rootDesc, &rayRoot), "SSR ray root creation"))
             return false;
         ComPtr<ID3DBlob> shader;
-        if (!GFX::CompileShaderFileSm6(kRayShaderPath, "CSMain", L"cs_6_5", shader.GetAddressOf())) {
+        if (!GFX::CompileShaderFileSm6(kRayShaderPath, "CSMain", L"cs_6_6", shader.GetAddressOf())) {
             DEBUGLOG::PushRenderError(
                 "[SSR][RayTracing] compute shader compile failed; environment fallback retained.");
             return false;

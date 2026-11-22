@@ -15,13 +15,11 @@ void InitRuntimeRayQueryRootParameters(std::span<CD3DX12_ROOT_PARAMETER> paramet
     parameters[5].InitAsShaderResourceView(1, 6);
     parameters[6].InitAsShaderResourceView(1, 7);
     parameters[7].InitAsShaderResourceView(2, 7);
-    ranges[0].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaCapacity, 0, 1);
-    ranges[1].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, GFX::DESCRIPTOR::kUserSrvCount, 20);
-    ranges[2].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 7);
+    ranges[0].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, GFX::DESCRIPTOR::kUserSrvCount, 20);
+    ranges[1].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 7);
     parameters[8].InitAsDescriptorTable(1, &ranges[0]);
-    parameters[9].InitAsDescriptorTable(1, &ranges[1]);
-    parameters[10].InitAsShaderResourceView(2, 8);
-    parameters[skyParameter].InitAsDescriptorTable(1, &ranges[2]);
+    parameters[9].InitAsShaderResourceView(2, 8);
+    parameters[skyParameter].InitAsDescriptorTable(1, &ranges[1]);
 }
 
 std::array<CD3DX12_STATIC_SAMPLER_DESC, 2> RuntimeRayQueryStaticSamplers() {
@@ -47,11 +45,9 @@ void BindRuntimeRayQueryRoots(ID3D12GraphicsCommandList* commands, const GFX::Co
     commands->SetComputeRootShaderResourceView(7, lighting.lightCdf);
     const UINT stride = graphics.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     commands->SetComputeRootDescriptorTable(
-        8, GFX::DESCRIPTOR::GpuAt(graphics.srvHeap, stride, GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaBegin));
-    commands->SetComputeRootDescriptorTable(
-        9, GFX::DESCRIPTOR::GpuAt(graphics.srvHeap, stride, GFX::DESCRIPTOR::kUserSrvBegin));
+        8, GFX::DESCRIPTOR::GpuAt(graphics.srvHeap, stride, GFX::DESCRIPTOR::kUserSrvBegin));
     // 変形した頂点が無い場面でも有効な番地を束ねる（命中記録が変形を指さなければ読まれない）。
-    commands->SetComputeRootShaderResourceView(10, scene.deformedVertices
+    commands->SetComputeRootShaderResourceView(9, scene.deformedVertices
                                                        ? scene.deformedVertices
                                                        : (scene.hitRecords ? scene.hitRecords : lighting.localLights));
     commands->SetComputeRootDescriptorTable(skyParameter, lighting.sky);

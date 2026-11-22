@@ -168,8 +168,9 @@ void BindFrameCommonResources(const MeshBindingContext& ctx, ID3D12RootSignature
     SetPassBuffer(ctx, &MeshPassResourceTable::materialProgramResources, materialProgramResources);
     BindRootViewCached(ctx, ROOT_PARAM::ShadowCB, shadowAddress, D3D12_ROOT_PARAMETER_TYPE_CBV);
     BindRootViewCached(ctx, ROOT_PARAM::SkyEnvironment, skyEnvironmentAddress, D3D12_ROOT_PARAMETER_TYPE_CBV);
-    BindMaterialTexturePool(ctx);
-    BindClusterGeometryPool(ctx);
+    if (ctx.graphics != nullptr) {
+        BindDescriptorTableCached(ctx, ROOT_PARAM::TexturePool, RENDER3D::GetMaterialTexturePoolSrvGpuHandle(*ctx.graphics));
+    }
 }
 
 void BindObjectDataBuffer(const MeshBindingContext& ctx, D3D12_GPU_DESCRIPTOR_HANDLE objectDataSrv) {
@@ -301,31 +302,6 @@ void BindSurfaceFeatureFloats(const MeshBindingContext& ctx, const GFX::GpuBuffe
     SetPassBuffer(ctx, &MeshPassResourceTable::surfaceFeatureFloats, featureFloats);
 }
 
-void BindMaterialTexturePool(const MeshBindingContext& ctx) {
-    if (ctx.cmd == nullptr) {
-        return;
-    }
-
-    const D3D12_GPU_DESCRIPTOR_HANDLE texturePoolSrv = ctx.graphics != nullptr
-                                                           ? RENDER3D::GetMaterialTexturePoolSrvGpuHandle(*ctx.graphics)
-                                                           : D3D12_GPU_DESCRIPTOR_HANDLE{};
-    if (texturePoolSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::TexturePool, texturePoolSrv);
-    }
-}
-
-void BindClusterGeometryPool(const MeshBindingContext& ctx) {
-    if (ctx.cmd == nullptr) {
-        return;
-    }
-
-    const D3D12_GPU_DESCRIPTOR_HANDLE clusterPoolSrv = ctx.graphics != nullptr
-                                                           ? RENDER3D::GetClusterGeometryPoolSrvGpuHandle(*ctx.graphics)
-                                                           : D3D12_GPU_DESCRIPTOR_HANDLE{};
-    if (clusterPoolSrv.ptr != 0) {
-        BindDescriptorTableCached(ctx, ROOT_PARAM::ClusterGeometryPool, clusterPoolSrv);
-    }
-}
 void BindMeshletVisibleRanges(const MeshBindingContext& ctx, const GFX::GpuBufferRange& visibleRanges) {
     BindRootViewCached(ctx, ROOT_PARAM::MeshletVisibleRanges, visibleRanges.address, D3D12_ROOT_PARAMETER_TYPE_SRV);
 }

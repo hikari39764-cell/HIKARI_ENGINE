@@ -21,8 +21,4 @@ D3D12_GPU_DESCRIPTOR_HANDLE GetMaterialTexturePoolSrvGpuHandle(const GFX::Contex
     return GetTextureResourcePoolSrvGpuHandle(context, GFX::DESCRIPTOR::kUserSrvBegin);
 }
 
-D3D12_GPU_DESCRIPTOR_HANDLE GetClusterGeometryPoolSrvGpuHandle(const GFX::Context& context) {
-    return GetTextureResourcePoolSrvGpuHandle(context, GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaBegin);
-}
-
 } // namespace HIKARI::RENDER3D

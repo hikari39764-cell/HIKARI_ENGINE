@@ -18,7 +18,6 @@
 #include "Render3D/Lighting/HIKARI_IblEnvironment.h"
 #include "Render3D/Lighting/HIKARI_LightProbeVolumeRuntime.h"
 #include "Render3D/Reflection/HIKARI_ReflectionProbeRuntime.h"
-#include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorAccess.h"
 #include "RenderCore/Resources/HIKARI_TextureResourceSystem.h"
 
 namespace HIKARI::MESHRENDERER {
@@ -190,7 +189,6 @@ EditorInteractiveMeshRenderResult RenderEditorInteractiveOpaque(const RENDER3D::
     workContext.commandList = GFX::GetCurrentContext().cmdList;
     workContext.viewProj = cullViewProj;
     workContext.cameraPosition = cameraPosition;
-    workContext.geometryPoolSrv = RENDER3D::GetClusterGeometryPoolSrvGpuHandle(graphics);
     workContext.surfaceGpuSceneGpuAddress =
         gMeshRendererState.editorInteractive.surfaceGpuSceneBuffer.GetGpuVirtualAddress();
     workContext.frame = &gpuDrivenFrame;

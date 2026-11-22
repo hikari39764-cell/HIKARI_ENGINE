@@ -104,10 +104,8 @@ bool CreateShadowDepthPipelineState(ShadowRendererState& state, const GFX::Conte
     const D3D12_DESCRIPTOR_RANGE surfaceGpuSceneRange = MakeSrvRange(1, 17);
     const D3D12_DESCRIPTOR_RANGE objectDataRange = MakeSrvRange(1, 15);
     const D3D12_DESCRIPTOR_RANGE texturePoolRange = MakeSrvRange(GFX::DESCRIPTOR::kUserSrvCount, 20);
-    const D3D12_DESCRIPTOR_RANGE clusterGeometryPoolRange =
-        MakeSrvRange(GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaCapacity, 0, 1);
 
-    D3D12_ROOT_PARAMETER params[PIPELINE::kShadowStaticRootParamMaterialCamera + 1]{};
+    D3D12_ROOT_PARAMETER params[PIPELINE::kShadowStaticRootParamTexturePool + 1]{};
     params[PIPELINE::kShadowStaticRootParamCamera] = MakeRootDescriptor(D3D12_ROOT_PARAMETER_TYPE_CBV, 0);
     params[PIPELINE::kShadowStaticRootParamObject] = MakeRootDescriptor(D3D12_ROOT_PARAMETER_TYPE_CBV, 1);
     params[PIPELINE::kShadowStaticRootParamBaseColorTexture] =
@@ -116,11 +114,8 @@ bool CreateShadowDepthPipelineState(ShadowRendererState& state, const GFX::Conte
     params[PIPELINE::kShadowStaticRootParamSurfaceGpuScene] = MakeRootDescriptorTable(surfaceGpuSceneRange);
     params[PIPELINE::kShadowStaticRootParamSurfaceGpuSceneControl] =
         MakeRootConstants(8, RENDER3D::GPUDRIVEN::kGpuTraditionalCommandStreamRootConstantCount);
-    params[PIPELINE::kShadowStaticRootParamTexturePool] =
-        MakeRootDescriptorTable(texturePoolRange, D3D12_SHADER_VISIBILITY_PIXEL);
     params[PIPELINE::kShadowStaticRootParamMaterialIndex] = MakeRootConstants(7, 1);
     params[PIPELINE::kShadowStaticRootParamObjectData] = MakeRootDescriptorTable(objectDataRange);
-    params[PIPELINE::kShadowStaticRootParamClusterGeometryPool] = MakeRootDescriptorTable(clusterGeometryPoolRange);
     params[PIPELINE::kShadowStaticRootParamMeshletVisibleRanges] =
         MakeRootDescriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 18);
     params[PIPELINE::kShadowStaticRootParamCullingCamera] = MakeRootDescriptor(D3D12_ROOT_PARAMETER_TYPE_CBV, 9);
@@ -131,6 +126,8 @@ bool CreateShadowDepthPipelineState(ShadowRendererState& state, const GFX::Conte
     params[PIPELINE::kShadowStaticRootParamMaterialProgramResources] =
         MakeRootDescriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 1, 6);
     params[PIPELINE::kShadowStaticRootParamMaterialCamera] = MakeRootDescriptor(D3D12_ROOT_PARAMETER_TYPE_CBV, 10);
+    params[PIPELINE::kShadowStaticRootParamTexturePool] =
+        MakeRootDescriptorTable(texturePoolRange, D3D12_SHADER_VISIBILITY_PIXEL);
     D3D12_STATIC_SAMPLER_DESC sampler{};
     sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
     sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;

@@ -1,6 +1,4 @@
 #include "Render3D/Shadow/Internal/HIKARI_ShadowRendererInternal.h"
-#include "Gfx/HIKARI_GfxContext.h"
-
 #include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorAccess.h"
 #include "Render3D/Shadow/Pipeline/HIKARI_ShadowRootParameters.h"
 
@@ -32,14 +30,6 @@ void BindShadowGpuDrivenFrameResources(ShadowRendererState& state, const GFX::Co
         cmd->SetGraphicsRootDescriptorTable(PIPELINE::kShadowStaticRootParamSurfaceGpuScene,
                                             state.surfaceGpuSceneBuffer.GetSrv());
     }
-    const D3D12_GPU_DESCRIPTOR_HANDLE texturePoolSrv = RENDER3D::GetMaterialTexturePoolSrvGpuHandle(graphics);
-    if (texturePoolSrv.ptr != 0) {
-        cmd->SetGraphicsRootDescriptorTable(PIPELINE::kShadowStaticRootParamTexturePool, texturePoolSrv);
-    }
-    const D3D12_GPU_DESCRIPTOR_HANDLE clusterPoolSrv = RENDER3D::GetClusterGeometryPoolSrvGpuHandle(graphics);
-    if (clusterPoolSrv.ptr != 0) {
-        cmd->SetGraphicsRootDescriptorTable(PIPELINE::kShadowStaticRootParamClusterGeometryPool, clusterPoolSrv);
-    }
     if (meshletVisibleRangeBuffer != nullptr) {
         cmd->SetGraphicsRootShaderResourceView(PIPELINE::kShadowStaticRootParamMeshletVisibleRanges,
                                                meshletVisibleRangeBuffer->GetGPUVirtualAddress());
@@ -47,6 +37,10 @@ void BindShadowGpuDrivenFrameResources(ShadowRendererState& state, const GFX::Co
     if (frame.meshJointPaletteAddress != 0u) {
         cmd->SetGraphicsRootShaderResourceView(PIPELINE::kShadowStaticRootParamDeformationPalettes,
                                                frame.meshJointPaletteAddress);
+    }
+    const D3D12_GPU_DESCRIPTOR_HANDLE texturePoolSrv = RENDER3D::GetMaterialTexturePoolSrvGpuHandle(graphics);
+    if (texturePoolSrv.ptr != 0) {
+        cmd->SetGraphicsRootDescriptorTable(PIPELINE::kShadowStaticRootParamTexturePool, texturePoolSrv);
     }
     cmd->SetGraphicsRoot32BitConstant(PIPELINE::kShadowStaticRootParamMaterialIndex, 0u, 0);
 }

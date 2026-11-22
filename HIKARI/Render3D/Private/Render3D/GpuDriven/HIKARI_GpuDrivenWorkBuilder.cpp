@@ -16,7 +16,6 @@ GpuDrivenWorkResult BuildGpuDrivenWork(const GpuDrivenWorkContext& context) {
     dispatchContext.commandList = context.commandList;
     dispatchContext.viewProj = context.viewProj;
     dispatchContext.cameraPosition = context.cameraPosition;
-    dispatchContext.geometryPoolSrv = context.geometryPoolSrv;
     dispatchContext.surfaceGpuSceneGpuAddress = context.surfaceGpuSceneGpuAddress;
     dispatchContext.massGpuSceneGpuAddress = context.massGpuSceneGpuAddress;
     dispatchContext.massGpuSceneInstanceCount = context.massGpuSceneInstanceCount;

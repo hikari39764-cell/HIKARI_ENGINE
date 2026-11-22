@@ -91,21 +91,11 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
         return D3D12_SHADER_BYTECODE{bytes.data(), bytes.size()};
     };
 
-    const auto srvRange = [](UINT count, UINT baseRegister, UINT space) {
-        CD3DX12_DESCRIPTOR_RANGE range{};
-        range.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, count, baseRegister, space);
-        return range;
-    };
-    const CD3DX12_DESCRIPTOR_RANGE materialTexturePoolRange = srvRange(GFX::DESCRIPTOR::kUserSrvCount, 20, 0);
-    const CD3DX12_DESCRIPTOR_RANGE clusterGeometryPoolRange =
-        srvRange(GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaCapacity, 0, 1);
-
     constexpr D3D12_SHADER_VISIBILITY kAll = D3D12_SHADER_VISIBILITY_ALL;
     constexpr D3D12_SHADER_VISIBILITY kPixel = D3D12_SHADER_VISIBILITY_PIXEL;
     // 場面・通路の資源は通路の索引表（PassResources）が堆の番号で持つ（HIKARI_MeshRootParameters.h）。
     CD3DX12_ROOT_PARAMETER params[ROOT_PARAM::Count]{};
     params[ROOT_PARAM::Camera].InitAsConstantBufferView(0, 0, kAll);
-    params[ROOT_PARAM::Object].InitAsConstantBufferView(1, 0, kAll);
     params[ROOT_PARAM::Light].InitAsConstantBufferView(2, 0, kAll);
     params[ROOT_PARAM::ShadowCB].InitAsConstantBufferView(4, 0, kPixel);
     // 環境と探針は大量配置と草の mesh shader も読む（光は頂点か meshlet ごとに決める）。
@@ -113,9 +103,7 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
     params[ROOT_PARAM::PassResources].InitAsConstantBufferView(13, 0, kAll);
     params[ROOT_PARAM::ObjectIndex].InitAsConstants(1, 6, 0, kAll);
     params[ROOT_PARAM::MaterialIndex].InitAsConstants(1, 7, 0, kAll);
-    params[ROOT_PARAM::TexturePool].InitAsDescriptorTable(1, &materialTexturePoolRange, kAll);
     params[ROOT_PARAM::SurfaceGpuSceneControl].InitAsConstants(4, 8, 0, kAll);
-    params[ROOT_PARAM::ClusterGeometryPool].InitAsDescriptorTable(1, &clusterGeometryPoolRange, kAll);
     params[ROOT_PARAM::CullingCamera].InitAsConstantBufferView(9, 0, kAll);
     params[ROOT_PARAM::MeshletVisibleRanges].InitAsShaderResourceView(18, 0, kAll);
     CD3DX12_DESCRIPTOR_RANGE surfaceGpuSceneRanges[2]{};
@@ -128,6 +116,9 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
     meshletVisibilityRanges[2].Init(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 1u, 12u, 0u, 2u);
     meshletVisibilityRanges[3].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1u, 3u, 8u, 3u);
     params[ROOT_PARAM::MeshletVisibility].InitAsDescriptorTable(4u, meshletVisibilityRanges, kAll);
+    CD3DX12_DESCRIPTOR_RANGE materialTexturePoolRange{};
+    materialTexturePoolRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, GFX::DESCRIPTOR::kUserSrvCount, 20u, 0u);
+    params[ROOT_PARAM::TexturePool].InitAsDescriptorTable(1, &materialTexturePoolRange, kAll);
 
     // 零初期化した上で必要な欄だけを設定する（比較関数・境界色の既定値を持ち込まない）。
     const auto sampler = [](UINT shaderRegister, D3D12_FILTER filter, D3D12_TEXTURE_ADDRESS_MODE addressU,
@@ -163,15 +154,15 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
     rsDesc.pParameters = params;
     rsDesc.NumStaticSamplers = static_cast<UINT>(std::size(staticSamplers));
     rsDesc.pStaticSamplers = staticSamplers;
-    rsDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT |
-                   D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED;
+    rsDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
     if (FAILED(GFX::CreateRootSignature(device, rsDesc, store.rootSig.GetAddressOf()))) {
         return false;
     }
 
-    // Skinned VS/PS は関節の調色板（b3）を後ろに足す。間接描画の引数で描画ごとに替える。
+    // Skinned VS/PS は物体の定数（b1）と関節の調色板（b3）を後ろに足す。調色板は間接描画の引数で描画ごとに替える。
     CD3DX12_ROOT_PARAMETER skinnedParams[ROOT_PARAM::SkinnedCount]{};
     std::copy(std::begin(params), std::end(params), skinnedParams);
+    skinnedParams[ROOT_PARAM::SkinnedObject].InitAsConstantBufferView(1, 0, kAll);
     skinnedParams[ROOT_PARAM::SkinnedJointPalette].InitAsConstantBufferView(3, 0, kAll);
     D3D12_ROOT_SIGNATURE_DESC skinnedRsDesc = rsDesc;
     skinnedRsDesc.NumParameters = static_cast<UINT>(std::size(skinnedParams));

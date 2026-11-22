@@ -20,7 +20,7 @@ static const uint HIKARI_MESHLET_MAX_VERTICES =
 static const uint HIKARI_MESHLET_MS_THREAD_COUNT =
     HIKARI_CLUSTER_GEOMETRY_CONFIG_MESHLET_MS_THREAD_COUNT;
 
-ByteAddressBuffer gClusterGeometryPool[HIKARI_CLUSTER_SRV_POOL_COUNT] : register(t0, space1);
+#include "Include/Render3D/HIKARI_ClusterGeometryPool.hlsli"
 
 struct HikariMeshletResolvedCluster
 {

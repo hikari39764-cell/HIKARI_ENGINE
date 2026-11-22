@@ -9,7 +9,6 @@
 #include "Diagnostics/HIKARI_DebugLogBuffer.h"
 #include "Gfx/D3D12/HIKARI_D3D12RootSignature.h"
 #include "Gfx/HIKARI_DXCheck.h"
-#include "Gfx/HIKARI_DescriptorHeapLayout.h"
 #include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
 #include "Gfx/HIKARI_PixProfiler.h"
 #include "Gfx/HIKARI_ShaderCompiler.h"
@@ -54,19 +53,17 @@ bool RuntimeRayTracingDeformation::EnsurePipeline(const GFX::Context& graphics) 
     if (pipelineFailed_ || !GFX::SupportsShaderModel6(graphics.device))
         return false;
     pipelineFailed_ = true;
-    std::array<CD3DX12_ROOT_PARAMETER, 4> parameters;
-    CD3DX12_DESCRIPTOR_RANGE geometry;
-    geometry.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaCapacity, 0, 1);
+    // 簇の幾何の池は記述子の堆から直接引く（HIKARI_ClusterGeometryPool.hlsli）。
+    std::array<CD3DX12_ROOT_PARAMETER, 3> parameters;
     parameters[0].InitAsConstants(kJobConstantCount, 0);
     parameters[1].InitAsShaderResourceView(0, 3); // 骨格の行列（描画と同じ upload arena）
-    parameters[2].InitAsDescriptorTable(1, &geometry);
-    parameters[3].InitAsUnorderedAccessView(0);
+    parameters[2].InitAsUnorderedAccessView(0);
     const CD3DX12_ROOT_SIGNATURE_DESC rootDesc(UINT(parameters.size()), parameters.data());
     if (!HIKARI_DX_CHECK(GFX::CreateRootSignature(graphics.device, rootDesc, root_.GetAddressOf()),
                          "RayTracingDeform root signature"))
         return false;
     Microsoft::WRL::ComPtr<ID3DBlob> shader;
-    if (!GFX::CompileShaderFileSm6(kShaderPath, "CSMain", L"cs_6_5", shader.GetAddressOf())) {
+    if (!GFX::CompileShaderFileSm6(kShaderPath, "CSMain", L"cs_6_6", shader.GetAddressOf())) {
         DEBUGLOG::PushRenderError("[RT][Deform] compute shader compile failed; skinned surfaces stay excluded.");
         return false;
     }
@@ -120,11 +117,8 @@ bool RuntimeRayTracingDeformation::Dispatch(const GFX::Context& graphics,
     commands->SetDescriptorHeaps(1, heaps);
     commands->SetComputeRootSignature(root_.Get());
     commands->SetPipelineState(pipeline_.Get());
-    const UINT stride = graphics.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     commands->SetComputeRootShaderResourceView(1, palettes);
-    commands->SetComputeRootDescriptorTable(
-        2, GFX::DESCRIPTOR::GpuAt(graphics.srvHeap, stride, GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaBegin));
-    commands->SetComputeRootUnorderedAccessView(3, pool_->GetGPUVirtualAddress());
+    commands->SetComputeRootUnorderedAccessView(2, pool_->GetGPUVirtualAddress());
     for (const RuntimeRayTracingDeformJob& job : jobs) {
         if (job.vertexCount == 0)
             continue;

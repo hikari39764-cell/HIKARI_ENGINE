@@ -309,13 +309,6 @@ bool ClusterGpuCullingPass::EnsurePipeline(ID3D12Device* device) {
             ASSETS::SHADER::RenderGeometryRootLayout::ClusterCulling,
             {capabilities.shaderModel, capabilities.rootSignatureVersion, capabilities.featureMask});
 
-    D3D12_DESCRIPTOR_RANGE clusterGeometryPoolRange{};
-    clusterGeometryPoolRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-    clusterGeometryPoolRange.NumDescriptors = GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaCapacity;
-    clusterGeometryPoolRange.BaseShaderRegister = 0;
-    clusterGeometryPoolRange.RegisterSpace = 1;
-    clusterGeometryPoolRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
     D3D12_DESCRIPTOR_RANGE hzbRange{};
     hzbRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     hzbRange.NumDescriptors = 1;
@@ -323,7 +316,7 @@ bool ClusterGpuCullingPass::EnsurePipeline(ID3D12Device* device) {
     hzbRange.RegisterSpace = 0;
     hzbRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-    D3D12_ROOT_PARAMETER params[11]{};
+    D3D12_ROOT_PARAMETER params[10]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     params[0].Descriptor.ShaderRegister = 0;
@@ -340,36 +333,31 @@ bool ClusterGpuCullingPass::EnsurePipeline(ID3D12Device* device) {
     params[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     params[3].Descriptor.ShaderRegister = 1;
 
-    params[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    params[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
     params[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    params[4].DescriptorTable.NumDescriptorRanges = 1;
-    params[4].DescriptorTable.pDescriptorRanges = &clusterGeometryPoolRange;
+    params[4].Descriptor.ShaderRegister = 3;
 
     params[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
     params[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    params[5].Descriptor.ShaderRegister = 3;
+    params[5].Descriptor.ShaderRegister = 4;
 
     params[6].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
     params[6].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    params[6].Descriptor.ShaderRegister = 4;
+    params[6].Descriptor.ShaderRegister = 5;
 
-    params[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+    params[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     params[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    params[7].Descriptor.ShaderRegister = 5;
+    params[7].DescriptorTable.NumDescriptorRanges = 1;
+    params[7].DescriptorTable.pDescriptorRanges = &hzbRange;
 
-    params[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    params[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
     params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    params[8].DescriptorTable.NumDescriptorRanges = 1;
-    params[8].DescriptorTable.pDescriptorRanges = &hzbRange;
+    params[8].Descriptor.ShaderRegister = 6;
 
-    params[9].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+    params[9].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
     params[9].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    params[9].Descriptor.ShaderRegister = 6;
-
-    params[10].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
-    params[10].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    params[10].Descriptor.ShaderRegister = 0;
-    params[10].Descriptor.RegisterSpace = 8;
+    params[9].Descriptor.ShaderRegister = 0;
+    params[9].Descriptor.RegisterSpace = 8;
 
     D3D12_ROOT_SIGNATURE_DESC rootDesc{};
     rootDesc.NumParameters = static_cast<UINT>(std::size(params));
@@ -989,7 +977,6 @@ void ClusterGpuCullingPass::BuildRangeStats(const ClusterGpuCullingSourceRange* 
 
 bool ClusterGpuCullingPass::Dispatch(ID3D12GraphicsCommandList* commandList, const MATH::Mat4& viewProj,
                                      const MATH::Vec3& cameraPosition,
-                                     D3D12_GPU_DESCRIPTOR_HANDLE clusterGeometryPoolSrv,
                                      D3D12_GPU_VIRTUAL_ADDRESS surfaceGpuSceneGpuAddress,
                                      D3D12_GPU_VIRTUAL_ADDRESS massGpuSceneGpuAddress,
                                      const ClusterGpuCullingSourceRange* ranges, size_t rangeCount,
@@ -1001,7 +988,7 @@ bool ClusterGpuCullingPass::Dispatch(ID3D12GraphicsCommandList* commandList, con
     BeginFrame(counterReadbackEnabled);
 
     if (!stats_.initialized || commandList == nullptr || !constantUploads_[activeFrameResourceIndex_].IsInitialized() ||
-        counterResetMapped_ == nullptr || clusterGeometryPoolSrv.ptr == 0 || surfaceGpuSceneGpuAddress == 0 ||
+        counterResetMapped_ == nullptr || surfaceGpuSceneGpuAddress == 0 ||
         ranges == nullptr || rangeCount == 0 || rangeCount > kClusterGpuCullingMaxSourceRangeCount) {
         return false;
     }
@@ -1174,14 +1161,13 @@ bool ClusterGpuCullingPass::Dispatch(ID3D12GraphicsCommandList* commandList, con
     commandList->SetComputeRootShaderResourceView(1, surfaceGpuSceneGpuAddress);
     commandList->SetComputeRootUnorderedAccessView(2, visibleRangeBuffer_->GetGPUVirtualAddress());
     commandList->SetComputeRootUnorderedAccessView(3, counterBuffer_->GetGPUVirtualAddress());
-    commandList->SetComputeRootDescriptorTable(4, clusterGeometryPoolSrv);
-    commandList->SetComputeRootUnorderedAccessView(5, pageTaskBuffer_->GetGPUVirtualAddress());
-    commandList->SetComputeRootUnorderedAccessView(6, dispatchArgumentBuffer_->GetGPUVirtualAddress());
-    commandList->SetComputeRootUnorderedAccessView(7, meshletDispatchArgumentBuffer_->GetGPUVirtualAddress());
-    commandList->SetComputeRootDescriptorTable(8, hzbSrv);
-    commandList->SetComputeRootUnorderedAccessView(9, occlusionHistoryBuffer_->GetGPUVirtualAddress());
-    commandList->SetComputeRootShaderResourceView(10, massGpuSceneGpuAddress != 0u ? massGpuSceneGpuAddress
-                                                                                   : surfaceGpuSceneGpuAddress);
+    commandList->SetComputeRootUnorderedAccessView(4, pageTaskBuffer_->GetGPUVirtualAddress());
+    commandList->SetComputeRootUnorderedAccessView(5, dispatchArgumentBuffer_->GetGPUVirtualAddress());
+    commandList->SetComputeRootUnorderedAccessView(6, meshletDispatchArgumentBuffer_->GetGPUVirtualAddress());
+    commandList->SetComputeRootDescriptorTable(7, hzbSrv);
+    commandList->SetComputeRootUnorderedAccessView(8, occlusionHistoryBuffer_->GetGPUVirtualAddress());
+    commandList->SetComputeRootShaderResourceView(9, massGpuSceneGpuAddress != 0u ? massGpuSceneGpuAddress
+                                                                                  : surfaceGpuSceneGpuAddress);
 
     size_t expandWorkgroupCount = 0;
     {

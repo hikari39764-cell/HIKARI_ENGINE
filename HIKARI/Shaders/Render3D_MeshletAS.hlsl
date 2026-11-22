@@ -34,7 +34,7 @@ static const uint HIKARI_CLUSTER_SRV_POOL_BEGIN = HIKARI_RENDER_CLUSTER_GEOMETRY
 static const uint HIKARI_CLUSTER_SRV_POOL_COUNT = HIKARI_RENDER_CLUSTER_GEOMETRY_SRV_COUNT;
 static const uint HIKARI_CLUSTER_DRAW_BUCKET_DOUBLE_SIDED = 1u;
 
-ByteAddressBuffer gClusterGeometryPool[HIKARI_CLUSTER_SRV_POOL_COUNT] : register(t0, space1);
+#include "Include/Render3D/HIKARI_ClusterGeometryPool.hlsli"
 
 #if !defined(HIKARI_MESHLET_DISABLE_OCCLUSION)
 #include "Include/Depth/HIKARI_DepthOcclusion.hlsli"

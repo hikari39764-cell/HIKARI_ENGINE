@@ -9,7 +9,6 @@
 #include "Gfx/HIKARI_GpuFrameProfiler.h"
 #include "Render3D/Debug/HIKARI_Renderer3D_Debug.h"
 #include "Render3D/GpuDriven/HIKARI_GpuDrivenWorkBuilder.h"
-#include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorAccess.h"
 #include "Render3D/Shadow/HIKARI_ShadowLightFrame.h"
 #include "Render3D/WorldSprite/HIKARI_WorldSpritePass.h"
 
@@ -166,7 +165,6 @@ void BuildShadowGpuDrivenWorkFrame(ShadowRendererState& state, const GFX::Contex
     workContext.commandList = graphics.cmdList;
     workContext.viewProj = state.lightViewProj;
     workContext.cameraPosition = state.lightCullPosition;
-    workContext.geometryPoolSrv = RENDER3D::GetClusterGeometryPoolSrvGpuHandle(graphics);
     workContext.surfaceGpuSceneGpuAddress = state.surfaceGpuSceneBuffer.GetGpuVirtualAddress();
     workContext.frame = &state.gpuDrivenFrame;
     (void)RENDER3D::GPUDRIVEN::BuildGpuDrivenWork(workContext);

@@ -333,10 +333,10 @@ struct DynamicDiffuseGi::State {
             return true;
         // 共通の後に probe atlas の UAV・空・相機 ray の UAV。
         std::array<CD3DX12_ROOT_PARAMETER, kFocusParameter + 1u> parameters;
-        std::array<CD3DX12_DESCRIPTOR_RANGE, 4> ranges;
+        std::array<CD3DX12_DESCRIPTOR_RANGE, RAYTRACING::kRuntimeRayQueryRangeCount + 1u> ranges;
         RAYTRACING::InitRuntimeRayQueryRootParameters(parameters, ranges, kSkyParameter);
-        ranges[3].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0);
-        parameters[kAtlasParameter].InitAsDescriptorTable(1, &ranges[3]);
+        ranges[RAYTRACING::kRuntimeRayQueryRangeCount].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0);
+        parameters[kAtlasParameter].InitAsDescriptorTable(1, &ranges[RAYTRACING::kRuntimeRayQueryRangeCount]);
         parameters[kFocusParameter].InitAsUnorderedAccessView(1);
         const auto samplers = RAYTRACING::RuntimeRayQueryStaticSamplers();
         const CD3DX12_ROOT_SIGNATURE_DESC rootDesc(UINT(parameters.size()), parameters.data(), 2, samplers.data());
@@ -347,19 +347,19 @@ struct DynamicDiffuseGi::State {
         contract.engineInterfaceId = "HIKARI.DynamicDiffuseGi";
         contract.engineInterfaceVersion = 12;
         contract.rootLayoutId = "HIKARI.DynamicDiffuseGi.Root";
-        contract.rootLayoutVersion = 3;
+        contract.rootLayoutVersion = 4;
         if (!HASH::ComputeSha256(
                 "DynamicDiffuseGiCB:576;previous volumes[3],field index;origin,axis spacing,focus origin/direction,priority origin/budget,size/start,blend hysteresis/light change/variability,relocate min front/backface/limit/reach;atlas RGBA16F tile28x18 irradiance^(1/5)+sky oct8 cosine accumulated,moments+active oct16 backface x0.2,state(0,10) offset+active,(0,11) updates/variation/backface/fixed level,(1,10) 26-neighbor connectivity 11/11/4 bits+valid;focus hit heights+horizontal distances u1 x12;shared HCMESH/material query;CloudSolar:64 signed intervals and cumulative T",
                 contract.engineInterfaceHash) ||
             !HASH::ComputeSha256(
-                "CBV(b0);AS(t0,s8);Hits(t1,s8);Materials(t16);Programs(t0,t1,s6);Lights(t1,t2,s7);Geometry(t0,s1,1024);Textures(t20);Deformed(t2,s8);ProbeAtlas(u0);Sky(t0,s7);Focus(u1);Sampler(s0,clamp);Sampler(s1,wrap)",
+                "CBV(b0);AS(t0,s8);Hits(t1,s8);Materials(t16);Programs(t0,t1,s6);Lights(t1,t2,s7);Textures(t20);Deformed(t2,s8);ProbeAtlas(u0);Sky(t0,s7);Focus(u1);Sampler(s0,clamp);Sampler(s1,wrap);HeapGeometry(4986,1024)",
                 contract.rootLayoutHash))
             return false;
         const auto caps = GFX::QueryShaderDeviceCapabilities(graphics.device);
         contract.availableDeviceCaps = {caps.shaderModel, caps.rootSignatureVersion, caps.featureMask};
         const auto shader =
             SHADER::ResolveBuiltinShaderEntry("HIKARI.EngineShader.Render3D_DynamicDiffuseGiCS",
-                                              {"Main", SHADER::ShaderStage::Compute, "cs_6_5"}, contract);
+                                              {"Main", SHADER::ShaderStage::Compute, "cs_6_6"}, contract);
         if (!shader) {
             DEBUGLOG::PushRenderError("Dynamic GI: " + shader.diagnostic);
             return false;

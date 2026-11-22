@@ -6,7 +6,6 @@
 #include "Diagnostics/HIKARI_CpuFrameProfiler.h"
 #include "Render3D/Depth/HIKARI_DepthPyramidLayer.h"
 #include "Render3D/GpuDriven/HIKARI_GpuDrivenWorkBuilder.h"
-#include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorAccess.h"
 #include "RenderCore/Resources/HIKARI_TextureResourceSystem.h"
 
 namespace HIKARI::MESHRENDERER::INTERNAL {
@@ -102,7 +101,6 @@ void BuildGpuDrivenWorkFrame(const GFX::Context& graphics,
     workContext.commandList = graphics.cmdList;
     workContext.viewProj = viewProj;
     workContext.cameraPosition = cameraPosition;
-    workContext.geometryPoolSrv = RENDER3D::GetClusterGeometryPoolSrvGpuHandle(graphics);
     workContext.surfaceGpuSceneGpuAddress = gMeshRendererState.surfaceGpuSceneBuffer.GetGpuVirtualAddress();
     workContext.massGpuSceneGpuAddress = gMeshRendererState.massGpuSceneBuffer.GetGpuVirtualAddress();
     workContext.massGpuSceneInstanceCount = gMeshRendererState.gpuDrivenLayer.GetFrameContext().scene.massInstanceCount;

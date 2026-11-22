@@ -57,7 +57,7 @@ void HikariLoadDeformedRayVertex(HikariRayTracingHitRecord record, uint vertex, 
     value.normal.xyz = asfloat(gRuntimeRayDeformed.Load3(base + count * 12u + vertex * 12u));
     value.tangent = asfloat(gRuntimeRayDeformed.Load4(base + count * 24u + vertex * 16u));
 }
-ByteAddressBuffer gRuntimeRayGeometry[HIKARI_SHADER_CLUSTER_GEOMETRY_SRV_COUNT] : register(t0, space1);
+#include "Include/Render3D/HIKARI_ClusterGeometryPool.hlsli"
 
 struct HikariRaySurface
 {
@@ -121,7 +121,7 @@ bool HikariResolveRayTriangleVertices(HikariRayTracingHitRecord record, uint rec
     if (record.materialIndex == 0xffffffffu || geometry >= HIKARI_SHADER_CLUSTER_GEOMETRY_SRV_COUNT ||
         metadata >= HIKARI_SHADER_CLUSTER_GEOMETRY_SRV_COUNT || recordPrimitive >= record.primitiveCount)
         return false;
-    header = HikariLoadClusterGeometryHeader(gRuntimeRayGeometry[NonUniformResourceIndex(metadata)]);
+    header = HikariLoadClusterGeometryHeader(gClusterGeometryPool[NonUniformResourceIndex(metadata)]);
     if (!HikariIsValidClusterGeometryHeader(header) || record.firstCluster >= header.clusterCount ||
         record.clusterCount > header.clusterCount-record.firstCluster) return false;
     const uint primitive = record.firstPrimitive + recordPrimitive;
@@ -131,13 +131,13 @@ bool HikariResolveRayTriangleVertices(HikariRayTracingHitRecord record, uint rec
     while (lower+1u < upper)
     {
         const uint middle = lower + (upper-lower)/2u;
-        const HikariMeshCluster cluster = HikariLoadMeshCluster(gRuntimeRayGeometry[NonUniformResourceIndex(metadata)], header, middle);
+        const HikariMeshCluster cluster = HikariLoadMeshCluster(gClusterGeometryPool[NonUniformResourceIndex(metadata)], header, middle);
         if (cluster.firstPrimitive <= primitive) lower = middle;
         else upper = middle;
     }
-    const HikariMeshCluster cluster = HikariLoadMeshCluster(gRuntimeRayGeometry[NonUniformResourceIndex(metadata)], header, lower);
+    const HikariMeshCluster cluster = HikariLoadMeshCluster(gClusterGeometryPool[NonUniformResourceIndex(metadata)], header, lower);
     if (primitive < cluster.firstPrimitive || primitive-cluster.firstPrimitive >= cluster.triangleCount) return false;
-    const uint3 local = HikariLoadMeshletPrimitiveIndices(gRuntimeRayGeometry[NonUniformResourceIndex(geometry)], header, primitive);
+    const uint3 local = HikariLoadMeshletPrimitiveIndices(gClusterGeometryPool[NonUniformResourceIndex(geometry)], header, primitive);
     if (any(local >= cluster.vertexCount) || cluster.firstVertex >= header.vertexCount ||
         any(local >= header.vertexCount-cluster.firstVertex)) return false;
     vertices = cluster.firstVertex + local;
@@ -153,9 +153,9 @@ bool HikariLoadRayTriangleUv(HikariRayTracingHitRecord record, uint recordPrimit
     uint geometry;
     uint3 vertices;
     if (!HikariResolveRayTriangleVertices(record, recordPrimitive, header, geometry, vertices)) return false;
-    uv01 = HikariLoadClusterVertexUv(gRuntimeRayGeometry[NonUniformResourceIndex(geometry)], header, vertices.x) * (1.0f-bary.x-bary.y) +
-        HikariLoadClusterVertexUv(gRuntimeRayGeometry[NonUniformResourceIndex(geometry)], header, vertices.y) * bary.x +
-        HikariLoadClusterVertexUv(gRuntimeRayGeometry[NonUniformResourceIndex(geometry)], header, vertices.z) * bary.y;
+    uv01 = HikariLoadClusterVertexUv(gClusterGeometryPool[NonUniformResourceIndex(geometry)], header, vertices.x) * (1.0f-bary.x-bary.y) +
+        HikariLoadClusterVertexUv(gClusterGeometryPool[NonUniformResourceIndex(geometry)], header, vertices.y) * bary.x +
+        HikariLoadClusterVertexUv(gClusterGeometryPool[NonUniformResourceIndex(geometry)], header, vertices.z) * bary.y;
     return all(isfinite(uv01));
 }
 
@@ -175,9 +175,9 @@ bool HikariDecodeRayTriangle(uint recordIndex, uint recordPrimitive, float2 bary
     uint geometry;
     uint3 vertices;
     if (!HikariResolveRayTriangleVertices(record, recordPrimitive, header, geometry, vertices)) return false;
-    HikariClusterVertex a = HikariLoadClusterVertex(gRuntimeRayGeometry[NonUniformResourceIndex(geometry)], header, vertices.x);
-    HikariClusterVertex b = HikariLoadClusterVertex(gRuntimeRayGeometry[NonUniformResourceIndex(geometry)], header, vertices.y);
-    HikariClusterVertex c = HikariLoadClusterVertex(gRuntimeRayGeometry[NonUniformResourceIndex(geometry)], header, vertices.z);
+    HikariClusterVertex a = HikariLoadClusterVertex(gClusterGeometryPool[NonUniformResourceIndex(geometry)], header, vertices.x);
+    HikariClusterVertex b = HikariLoadClusterVertex(gClusterGeometryPool[NonUniformResourceIndex(geometry)], header, vertices.y);
+    HikariClusterVertex c = HikariLoadClusterVertex(gClusterGeometryPool[NonUniformResourceIndex(geometry)], header, vertices.z);
     // 変形した面は位置・法線・接線を world 空間の変形結果で置き換える（UV は元のまま、instance の変換は単位）。
     if ((record.flags & HIKARI_RAY_HIT_DEFORMED) != 0u)
     {
