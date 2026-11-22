@@ -23,7 +23,8 @@ constexpr UINT kTrackedRootParamCount = ROOT_PARAM::SurfaceExtensionCount;
 struct MeshBindingStateCache {
     ID3D12RootSignature* rootSignature = nullptr;
     ID3D12PipelineState* pipelineState = nullptr;
-    std::array<D3D12_GPU_VIRTUAL_ADDRESS, kTrackedRootParamCount> cbvAddresses{};
+    // 根の CBV・SRV に張ったアドレス。
+    std::array<D3D12_GPU_VIRTUAL_ADDRESS, kTrackedRootParamCount> rootViewAddresses{};
     std::array<D3D12_GPU_DESCRIPTOR_HANDLE, kTrackedRootParamCount> descriptorTables{};
     std::array<uint32_t, kTrackedRootParamCount> rootConstants{};
     std::array<bool, kTrackedRootParamCount> rootConstantValid{};

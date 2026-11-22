@@ -41,15 +41,15 @@ inline constexpr std::string_view kClusterRayTracingRootLayoutCanonical =
     "Pipeline(Compute)|Flags(None)";
 
 inline constexpr std::string_view kMeshGraphicsRootLayoutId = "HIKARI.RenderGeometry.MeshGraphics.Root";
-inline constexpr uint32_t kMeshGraphicsRootLayoutVersion = 12u;
+inline constexpr uint32_t kMeshGraphicsRootLayoutVersion = 14u;
 inline constexpr std::string_view kMeshGraphicsRootLayoutHash =
-    "732cd6f6b37c36cc8eafcfb397a5f35788ca2b3e01ac465c2dccadb0341844f1";
+    "724af2b12f705f186e5448fcf8ce7165023c6bc6708708b5c6c8b2446c7f4b0f";
 inline constexpr std::string_view kMeshGraphicsRootLayoutCanonical =
-    "HIKARI.RenderGeometry.MeshGraphics.Root.v12|MeshletDispatchControl(Base,Pass,Bucket,RangeCount)|"
-    "Grid(MaxX65535)|RootParameters(11)|DwordCost(20)|PassResourceTable(CBV(b13,space0),Uint32(35))|"
-    "ASVisibility(PassResourceTable(Depth,Counters,Query,HistoryDepth),QueryBytes(144,"
-    "viewProj+control+historyViewProj))|"
-    "CullingCamera(PassResourceTable(CBV))|VisibleRangeBytes(80)|PayloadBytes(832)|"
+    "HIKARI.RenderGeometry.MeshGraphics.Root.v14|MeshletDispatchControl(Base,Pass,Bucket,RangeCount)|"
+    "Grid(MaxX65535)|RootParameters(15)|DwordCost(26)|PassResourceTable(CBV(b13,space0),Uint32(30))|"
+    "ASVisibility(Table(t19,u0space8,b12,t3space8),QueryBytes(144,viewProj+control+historyViewProj))|"
+    "SurfaceGpuSceneTable(t17,t0space8)|"
+    "CullingCamera(CBV(b9,space0))|VisibleRanges(SRV(t18,space0))|VisibleRangeBytes(80)|PayloadBytes(832)|"
     "JointPaletteVariant(StaticPassResourceTable(ByteAddress),SkinnedCBV(b3,space0))|"
     "SurfaceControlAlias(b8,TraditionalSurfaceGpuScene(Base,Enabled,ShellCount,ShellLodBits),MeshletDrawControl)|"
     "ClusterGeometryTable(SRV(t0,space1,count1024))|StaticSamplers(s0,s1,s2,s3,s4)|"
@@ -420,16 +420,25 @@ inline bool IsRenderGeometryBindingAllowed(RenderGeometryRootLayout layout,
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 3u, 0u) ||
                (binding.registerSpace == 6u && binding.registerIndex <= 1u && binding.count == 1u);
     case RenderGeometryRootLayout::MeshGraphics:
-        // 場面・通路の資源は通路の索引表（b13）が記述子の堆の番号で持ち、register で結ぶのは視点と描画の定数と
-        // 二つの記述子の表だけ（b3 は蒙皮の頂点着色器の根だけにある）。
+        // 場面・通路の資源は通路の索引表（b13）が記述子の堆の番号で持つ。register で結ぶのは視点と描画の定数、
+        // 二つの大きな記述子の表、増幅着色器が読むもの（剔除の相机 b9、可視範囲 t18、面の GPU 場面 t17 と大量配置の
+        // 代理 t0 space8、網格の可視性 t19・u0 space8・b12・t3 space8）だけ（b3 は蒙皮の頂点着色器の根だけにある）。
         if (binding.kind == Kind::ConstantBuffer) {
-            return binding.registerSpace == 0u && (binding.registerIndex <= 8u || binding.registerIndex == 13u) &&
+            return binding.registerSpace == 0u && (binding.registerIndex <= 9u || binding.registerIndex == 12u ||
+                                                   binding.registerIndex == 13u) &&
                    binding.count == 1u;
         }
         if (binding.kind == Kind::Sampler) {
             return binding.registerSpace == 0u && binding.registerIndex <= 4u && binding.count == 1u;
         }
-        return MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 0u, 20u, 3968u) ||
+        if (binding.kind == Kind::UnorderedAccess) {
+            return MatchesRenderGeometryBinding(binding, Kind::UnorderedAccess, 8u, 0u);
+        }
+        return (binding.kind == Kind::ShaderResource && binding.registerSpace == 0u && binding.count == 1u &&
+                binding.registerIndex >= 17u && binding.registerIndex <= 19u) ||
+               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 8u, 0u) ||
+               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 8u, 3u) ||
+               MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 0u, 20u, 3968u) ||
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 1u, 0u, 1024u);
     case RenderGeometryRootLayout::TraditionalCommand:
         return MatchesRenderGeometryBinding(binding, Kind::ConstantBuffer, 0u, 0u) ||

@@ -20,30 +20,6 @@ cbuffer CameraCB : register(b0)
     float4 gScreenParams;
 };
 
-// 剔除の相机（通路の索引表の CBV。凍結した相机でも主の相机と同じ並び）。
-#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
-#if defined(HIKARI_BINDLESS_MESH_PASS)
-struct HikariMeshletCullingCamera
-{
-    float4x4 viewProj;
-    float4x4 invViewProj;
-    float4 cameraPos;
-    float4 timeParams;
-    float4 simulationTimeParams;
-    float4 screenParams;
-};
-HikariMeshletCullingCamera HikariLoadMeshletCullingCamera()
-{
-    ConstantBuffer<HikariMeshletCullingCamera> camera = ResourceDescriptorHeap[gHikariMeshPass.cullingCamera];
-    return camera;
-}
-#define gCullViewProj (HikariLoadMeshletCullingCamera().viewProj)
-#define gCullInvViewProj (HikariLoadMeshletCullingCamera().invViewProj)
-#define gCullCameraPos (HikariLoadMeshletCullingCamera().cameraPos)
-#define gCullTimeParams (HikariLoadMeshletCullingCamera().timeParams)
-#define gCullSimulationTimeParams (HikariLoadMeshletCullingCamera().simulationTimeParams)
-#define gCullScreenParams (HikariLoadMeshletCullingCamera().screenParams)
-#else
 cbuffer CullingCameraCB : register(b9)
 {
     float4x4 gCullViewProj;
@@ -53,7 +29,6 @@ cbuffer CullingCameraCB : register(b9)
     float4 gCullSimulationTimeParams;
     float4 gCullScreenParams;
 };
-#endif
 
 static const uint HIKARI_CLUSTER_SRV_POOL_BEGIN = HIKARI_RENDER_CLUSTER_GEOMETRY_SRV_BEGIN;
 static const uint HIKARI_CLUSTER_SRV_POOL_COUNT = HIKARI_RENDER_CLUSTER_GEOMETRY_SRV_COUNT;
@@ -63,43 +38,18 @@ ByteAddressBuffer gClusterGeometryPool[HIKARI_CLUSTER_SRV_POOL_COUNT] : register
 
 #if !defined(HIKARI_MESHLET_DISABLE_OCCLUSION)
 #include "Include/Depth/HIKARI_DepthOcclusion.hlsli"
-#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
-// 網格の可視性の 4 連続の記述子（MeshletRenderBackend::BeginVisibility）：遮蔽深度、計数、問い合わせ、前フレームの深度。
-struct HikariMeshletOcclusionQuery
+Texture2D<float> gMeshletOcclusionDepth : register(t19);
+// GeometryAux の二段目だけが読む前フレームの階層（一段目はこれを t19 で読む）。
+Texture2D<float> gMeshletHistoryDepth : register(t3, space8);
+cbuffer MeshletOcclusionQuery : register(b12)
 {
-    float4x4 occlusionViewProj;
-    uint visibilityControl; // 下位 8 bit: 遮蔽深度の mip 数、次の 8 bit: 前フレームの mip 数、bit 30: 二段目、bit 31: 計数
-    uint3 padding;
-    float4x4 historyViewProj;
+    float4x4 gMeshletOcclusionViewProj;
+    uint gMeshletVisibilityControl; // 下位 8 bit: t19 の mip 数、次の 8 bit: 前フレームの mip 数、bit 30: 二段目、bit 31: 計数
+    uint3 gMeshletOcclusionPadding;
+    float4x4 gMeshletHistoryViewProj;
 };
-Texture2D<float> HikariMeshletOcclusionDepth()
-{
-    Texture2D<float> depth = ResourceDescriptorHeap[gHikariMeshPass.meshletVisibility];
-    return depth;
-}
-RWByteAddressBuffer HikariMeshletVisibilityCounters()
-{
-    RWByteAddressBuffer counters = ResourceDescriptorHeap[gHikariMeshPass.meshletVisibility + 1u];
-    return counters;
-}
-HikariMeshletOcclusionQuery HikariLoadMeshletOcclusionQuery()
-{
-    ConstantBuffer<HikariMeshletOcclusionQuery> query = ResourceDescriptorHeap[gHikariMeshPass.meshletVisibility + 2u];
-    return query;
-}
-// GeometryAux の二段目だけが読む前フレームの階層（一段目はこれを遮蔽深度で読む）。
-Texture2D<float> HikariMeshletHistoryDepth()
-{
-    Texture2D<float> depth = ResourceDescriptorHeap[gHikariMeshPass.meshletVisibility + 3u];
-    return depth;
-}
-#define gMeshletOcclusionDepth HikariMeshletOcclusionDepth()
-#define gMeshletHistoryDepth HikariMeshletHistoryDepth()
-#define gMeshletVisibilityCounters HikariMeshletVisibilityCounters()
-#define gMeshletOcclusionViewProj (HikariLoadMeshletOcclusionQuery().occlusionViewProj)
-#define gMeshletVisibilityControl (HikariLoadMeshletOcclusionQuery().visibilityControl)
-#define gMeshletHistoryViewProj (HikariLoadMeshletOcclusionQuery().historyViewProj)
 static const uint HIKARI_MESHLET_VISIBILITY_SECOND_PHASE = 0x40000000u;
+RWByteAddressBuffer gMeshletVisibilityCounters : register(u0, space8);
 
 void HikariMeshletAsRecordCount(uint offset, bool predicate)
 {

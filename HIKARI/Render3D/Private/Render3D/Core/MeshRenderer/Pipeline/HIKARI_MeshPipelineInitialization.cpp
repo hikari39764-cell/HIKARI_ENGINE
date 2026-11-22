@@ -116,6 +116,18 @@ bool InitializeMeshPipelines(ID3D12Device* device, MeshPipelineStore& store) {
     params[ROOT_PARAM::TexturePool].InitAsDescriptorTable(1, &materialTexturePoolRange, kAll);
     params[ROOT_PARAM::SurfaceGpuSceneControl].InitAsConstants(4, 8, 0, kAll);
     params[ROOT_PARAM::ClusterGeometryPool].InitAsDescriptorTable(1, &clusterGeometryPoolRange, kAll);
+    params[ROOT_PARAM::CullingCamera].InitAsConstantBufferView(9, 0, kAll);
+    params[ROOT_PARAM::MeshletVisibleRanges].InitAsShaderResourceView(18, 0, kAll);
+    CD3DX12_DESCRIPTOR_RANGE surfaceGpuSceneRanges[2]{};
+    surfaceGpuSceneRanges[0].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1u, 17u, 0u, 0u);
+    surfaceGpuSceneRanges[1].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1u, 0u, 8u, 1u);
+    params[ROOT_PARAM::SurfaceGpuScene].InitAsDescriptorTable(2u, surfaceGpuSceneRanges, kAll);
+    CD3DX12_DESCRIPTOR_RANGE meshletVisibilityRanges[4]{};
+    meshletVisibilityRanges[0].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1u, 19u, 0u, 0u);
+    meshletVisibilityRanges[1].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1u, 0u, 8u, 1u);
+    meshletVisibilityRanges[2].Init(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 1u, 12u, 0u, 2u);
+    meshletVisibilityRanges[3].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1u, 3u, 8u, 3u);
+    params[ROOT_PARAM::MeshletVisibility].InitAsDescriptorTable(4u, meshletVisibilityRanges, kAll);
 
     // 零初期化した上で必要な欄だけを設定する（比較関数・境界色の既定値を持ち込まない）。
     const auto sampler = [](UINT shaderRegister, D3D12_FILTER filter, D3D12_TEXTURE_ADDRESS_MODE addressU,

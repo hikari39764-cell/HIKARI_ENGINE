@@ -25,10 +25,6 @@ struct HikariMeshPassResources
     uint lightProbeSh1;
     uint objectData;
     uint materialData;
-    uint surfaceGpuScene;
-    uint massRenderProxy;
-    // 網格の可視性の 4 連続：遮蔽深度 SRV、計数 UAV、問い合わせ CBV、前フレームの深度 SRV。
-    uint meshletVisibility;
     uint screenSpaceDepthPyramid;
     uint screenSpacePackedSurface;
     uint rayTracedShadow;
@@ -38,8 +34,7 @@ struct HikariMeshPassResources
     uint screenSpaceDepthPyramidMipCount;
     uint oceanSpectrumValid;
     uint oceanSpectrumResolution;
-    // 以下は buffer の SRV と CBV（C++ の MeshFrameDescriptorRing が通路の束縛の時に作る）。
-    uint cullingCamera;
+    // 以下は buffer の SRV（C++ の MeshFrameDescriptorRing が通路の束縛の時に作る）。
     uint localLights;
     uint localLightClusterHeaders;
     uint localLightClusterIndices;
@@ -47,7 +42,6 @@ struct HikariMeshPassResources
     uint materialProgramResources;
     uint surfaceFeatureData;
     uint surfaceFeatureFloats;
-    uint meshletVisibleRanges;
     // 変形の調色板（ByteAddressBuffer）。
     uint deformationPalettes;
 };

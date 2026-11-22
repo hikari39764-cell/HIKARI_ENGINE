@@ -94,13 +94,6 @@ cbuffer MeshletDrawControlCB : register(b8)
     uint gMeshletVisibleRangeCount;
 };
 
-#include "Include/Render3D/HIKARI_MeshPassResources.hlsli"
-#if defined(HIKARI_BINDLESS_MESH_PASS)
-HIKARI_MESH_PASS_RESOURCE(StructuredBuffer<HikariMeshletVisibleRange>, HikariMeshPassMeshletVisibleRanges,
-                          meshletVisibleRanges)
-#define gMeshletVisibleRanges HikariMeshPassMeshletVisibleRanges()
-#else
 StructuredBuffer<HikariMeshletVisibleRange> gMeshletVisibleRanges : register(t18);
-#endif
 
 #endif

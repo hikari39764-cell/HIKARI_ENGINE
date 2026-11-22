@@ -3,15 +3,9 @@
 #include <string>
 
 #include "Core/HIKARI_Logger.h"
-#include "Gfx/D3D12/HIKARI_D3D12BufferAlignment.h"
 #include "Gfx/HIKARI_DescriptorHeapLayout.h"
 
 namespace HIKARI::MESHRENDERER {
-
-namespace {
-// 同じ範囲の CBV と SRV を取り違えない印（SRV の stride は 0 か要素の大きさ）。
-constexpr uint32_t kCbvStride = UINT32_MAX;
-} // namespace
 
 void MeshFrameDescriptorRing::Initialize(uint32_t begin, uint32_t capacity) {
     begin_ = begin;
@@ -79,28 +73,6 @@ uint32_t MeshFrameDescriptorRing::Srv(const GFX::Context& graphics, const GFX::G
     }
     graphics.device->CreateShaderResourceView(range.resource, &desc, cpu);
     entries_.push_back({range.resource, range.address, range.bytes, range.stride, index});
-    return index;
-}
-
-uint32_t MeshFrameDescriptorRing::Cbv(const GFX::Context& graphics, D3D12_GPU_VIRTUAL_ADDRESS address, uint32_t bytes) {
-    if (address == 0u || bytes == 0u) {
-        return UINT32_MAX;
-    }
-    const uint32_t alignedBytes = GFX::AlignD3D12ConstantBufferByteSize(bytes);
-    for (const Entry& entry : entries_) {
-        if (entry.resource == nullptr && entry.address == address && entry.bytes == alignedBytes &&
-            entry.stride == kCbvStride) {
-            return entry.index;
-        }
-    }
-    uint32_t index = 0u;
-    D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
-    if (!Reserve(graphics, index, cpu)) {
-        return UINT32_MAX;
-    }
-    const D3D12_CONSTANT_BUFFER_VIEW_DESC desc{address, alignedBytes};
-    graphics.device->CreateConstantBufferView(&desc, cpu);
-    entries_.push_back({nullptr, address, alignedBytes, kCbvStride, index});
     return index;
 }
 
