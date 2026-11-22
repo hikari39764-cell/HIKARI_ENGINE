@@ -107,6 +107,7 @@ bool ValidateGamePackageBoundary(const std::filesystem::path& packageRoot, const
              std::filesystem::path("HIKARI_GameProject.dll"),
              std::filesystem::path("dxcompiler.dll"),
              std::filesystem::path("dxil.dll"),
+             std::filesystem::path(kD3D12AgilityRuntimePath),
              std::filesystem::path("HIKARI/runtime_config.json"),
              std::filesystem::path("EngineContent/Shaders/Cooked/"
                                    "BuiltinShaderArtifacts.json"),

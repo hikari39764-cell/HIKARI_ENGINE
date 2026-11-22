@@ -243,7 +243,8 @@ foreach ($relativePathValue in $sourceFiles) {
 $bundledDependencyRoots = @(
     'vcpkg_installed/x64-windows',
     'vcpkg_installed_static/x64-windows-static',
-    'ThirdParty/WinPixEventRuntime/bin/x64'
+    'ThirdParty/WinPixEventRuntime/bin/x64',
+    'ThirdParty/D3D12AgilitySDK/bin/x64'
 )
 foreach ($dependencyRoot in $bundledDependencyRoots) {
     Copy-DependencyDirectory `

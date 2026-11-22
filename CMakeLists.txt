@@ -35,6 +35,12 @@ configure_file(
 set_source_files_properties("${CMAKE_BINARY_DIR}/generated/HIKARI_StartupResources.rc"
     PROPERTIES OBJECT_DEPENDS "${HIKARI_SOURCE_ROOT}/HIKARI/Platform/Private/Platform/Resources/HIKARI_StartupLogo.png;${HIKARI_SOURCE_ROOT}/HIKARI/Platform/Private/Platform/Resources/HIKARI_LoadingFont_MPlus12B.ttf;${HIKARI_SOURCE_ROOT}/HIKARI/Platform/Private/Platform/Resources/HIKARI_LoadingFont_K12x10.ttf")
 add_library(HIKARI_StartupResources OBJECT "${CMAKE_BINARY_DIR}/generated/HIKARI_StartupResources.rc")
+add_library(HIKARI_D3D12AgilityExports OBJECT ${HIKARI_D3D12_AGILITY_EXPORT_SOURCES})
+hikari_configure_engine_target(HIKARI_D3D12AgilityExports)
+target_compile_definitions(
+    HIKARI_D3D12AgilityExports
+    PRIVATE
+        HIKARI_D3D12_AGILITY_SDK_VERSION=${HIKARI_D3D12_AGILITY_SDK_VERSION})
 
 file(
     SHA256

@@ -139,6 +139,27 @@
       ]
     },
     {
+      "name": "DirectX 12 Agility SDK",
+      "version": "1.618.3",
+      "kind": "local-runtime-package",
+      "source": "Microsoft.Direct3D.D3D12 NuGet package (build/native/bin/x64)",
+      "versionEvidence": "ThirdParty/D3D12AgilitySDK/microsoft.direct3d.d3d12.nuspec",
+      "licenseEvidence": "ThirdParty/D3D12AgilitySDK/LICENSE.txt",
+      "restore": "Required by every product; D3D12Core.dll ships with games, d3d12SDKLayers.dll only with Debug and EditorRelease. Binary payload is local and integrity-checked.",
+      "artifacts": [
+        {
+          "path": "ThirdParty/D3D12AgilitySDK/bin/x64/D3D12Core.dll",
+          "sha256": "67ED09DB4CDF4AA6E139D542209F53B7728D1CC282304C30859FB27BE42C4543",
+          "required": true
+        },
+        {
+          "path": "ThirdParty/D3D12AgilitySDK/bin/x64/d3d12SDKLayers.dll",
+          "sha256": "F87B9416A240477040C70FBB3F312840248FA43E6748E14E903B2B62B114C039",
+          "required": true
+        }
+      ]
+    },
+    {
       "name": "NVIDIA Streamline",
       "version": "2.12.0",
       "kind": "optional-local-sdk",

@@ -20,9 +20,11 @@
 #include "Gfx/HIKARI_GpuFrameProfiler.h"
 #include "Gfx/HIKARI_GpuPipelineStatsProfiler.h"
 #include "Gfx/HIKARI_PixProfiler.h"
+#include "Gfx/HIKARI_ShaderDeviceCapabilities.h"
 #include "Gfx/HIKARI_UploadTraffic.h"
 #include "Gfx/HIKARI_VideoMemory.h"
 #include "Core/HIKARI_Logger.h"
+#include "Core/Text/HIKARI_UtfPath.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -37,6 +39,30 @@ uint64_t AllocateDeviceGeneration() noexcept {
         generation = gNextDeviceGeneration.fetch_add(1u, std::memory_order_relaxed);
     }
     return generation;
+}
+
+// 選んだ GPU と D3D12 実行時の能力を記録する。D3D12Core.dll の場所で、Agility SDK（実行ファイル横の D3D12/）と
+// OS 内蔵の実行時のどちらが読まれたか分かる。
+void LogD3D12RuntimeCapabilities(IDXGIAdapter4* adapter, ID3D12Device* device) {
+    DXGI_ADAPTER_DESC3 desc{};
+    const std::string adapterName =
+        SUCCEEDED(adapter->GetDesc3(&desc)) ? TEXT::PathToUtf8(std::filesystem::path(desc.Description)) : "unknown";
+    const ShaderDeviceCapabilities capabilities = QueryShaderDeviceCapabilities(device);
+    D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
+    const uint32_t bindingTier =
+        SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options)))
+            ? static_cast<uint32_t>(options.ResourceBindingTier)
+            : 0u;
+    std::wstring corePath(MAX_PATH, L'\0');
+    const HMODULE core = GetModuleHandleW(L"D3D12Core.dll");
+    const DWORD length =
+        core != nullptr ? GetModuleFileNameW(core, corePath.data(), static_cast<DWORD>(corePath.size())) : 0u;
+    corePath.resize(length);
+    std::ostringstream oss;
+    oss << "Adapter \"" << adapterName << "\" shaderModel=" << capabilities.shaderModel / 10u << '.'
+        << capabilities.shaderModel % 10u << " resourceBindingTier=" << bindingTier
+        << " d3d12Core=" << (length != 0u ? TEXT::PathToUtf8(corePath) : std::string("not loaded"));
+    HIKARI_LOG_D3D12(oss.str().c_str());
 }
 
 // バックバッファに対するレターボックスの位置とサイズを計算する。座標とサイズはバックバッファに対するピクセル単位。
@@ -183,6 +209,7 @@ bool Dx12Core::Initialize(HWND hwnd, int w, int h, bool enableDebugLayer, const 
         return false;
     }
     HIKARI_LOG_D3D12("Compatible adapter selected.");
+    LogD3D12RuntimeCapabilities(adapter_.Get(), device_.Get());
     deviceGeneration_ = AllocateDeviceGeneration();
     ConfigureD3D12InfoQueue(device_.Get());
     SetD3D12Name(device_.Get(), L"HIKARI D3D12 Device");

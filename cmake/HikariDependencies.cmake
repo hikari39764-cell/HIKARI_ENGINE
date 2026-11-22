@@ -318,6 +318,29 @@ if(HIKARI_WITH_EDITOR_BUILD)
         "${HIKARI_WINPIX_ROOT}/bin/x64/WinPixEventRuntime.dll")
 endif()
 
+# D3D12 Agility SDK：Windows の版に関係なく同じ D3D12 実行時（Shader Model 6.6 など）を使う。実行ファイルが
+# D3D12SDKVersion / D3D12SDKPath を公開し（HIKARI_D3D12AgilityExports.cpp）、d3d12.dll が実行ファイル横の
+# D3D12/ から D3D12Core.dll を読む。版の数は ThirdParty/D3D12AgilitySDK の DLL（1.618.3）の D3D12_SDK_VERSION。
+set(
+    HIKARI_D3D12_AGILITY_ROOT
+    "${HIKARI_SOURCE_ROOT}/ThirdParty/D3D12AgilitySDK")
+set(HIKARI_D3D12_AGILITY_SDK_VERSION 618)
+set(HIKARI_D3D12_AGILITY_DIRECTORY "D3D12")
+set(
+    HIKARI_D3D12_AGILITY_RUNTIME
+    "${HIKARI_D3D12_AGILITY_ROOT}/bin/x64/D3D12Core.dll")
+# デバッグ層は D3D12Core と同じ版でないと読めない。ゲームには入れない。
+if(NOT HIKARI_PRODUCT STREQUAL "Shipping")
+    list(APPEND
+        HIKARI_D3D12_AGILITY_RUNTIME
+        "${HIKARI_D3D12_AGILITY_ROOT}/bin/x64/d3d12SDKLayers.dll")
+endif()
+foreach(runtime_file IN LISTS HIKARI_D3D12_AGILITY_RUNTIME)
+    hikari_require_dependency_file(
+        "${runtime_file}"
+        "D3D12 Agility SDK runtime")
+endforeach()
+
 set(
     _hikari_streamline_modes
     AUTO

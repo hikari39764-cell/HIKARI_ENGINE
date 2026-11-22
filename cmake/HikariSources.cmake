@@ -864,6 +864,11 @@ set(HIKARI_EDITOR_HOST_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Host/HIKARI_EditorHostMain.cpp"
 )
 
+# D3D12 デバイスを作る実行ファイルだけに入れる（hikari_deploy_d3d12_agility_runtime）。
+set(HIKARI_D3D12_AGILITY_EXPORT_SOURCES
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Gfx/Private/Gfx/HIKARI_D3D12AgilityExports.cpp"
+)
+
 set(HIKARI_LAUNCHER_BOOTSTRAP_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Host/HIKARI_LauncherBootstrap.cpp"
 )

@@ -153,6 +153,25 @@ NativeRuntimeDeploymentResult DeployNativeRuntimeDependencies(const std::filesys
             "Could not enumerate runtime dependencies in " + sourceDirectory.string() + ": " + ec.message();
         return result;
     }
+
+    const std::filesystem::path agilitySource = sourceDirectory / kD3D12AgilityRuntimePath;
+    const std::filesystem::path agilityDestination = outputDirectory / kD3D12AgilityRuntimePath;
+    if (!std::filesystem::is_regular_file(agilitySource, ec) || ec) {
+        result.message = "D3D12 Agility SDK runtime is missing: " + agilitySource.string() +
+                         ". Rebuild/install the paired Shipping runtime.";
+        return result;
+    }
+    std::filesystem::create_directories(agilityDestination.parent_path(), ec);
+    if (!ec) {
+        std::filesystem::copy_file(agilitySource, agilityDestination, std::filesystem::copy_options::overwrite_existing,
+                                   ec);
+    }
+    if (ec) {
+        result.message =
+            "Could not deploy the D3D12 Agility SDK runtime to " + agilityDestination.string() + ": " + ec.message();
+        return result;
+    }
+    ++result.filesCopied;
     result.success = true;
     result.message = "Deployed " + std::to_string(result.filesCopied) + " native runtime DLL(s).";
     return result;

@@ -1,5 +1,21 @@
 include_guard(GLOBAL)
 
+# D3D12 デバイスを作る実行ファイルに Agility SDK の公開記号を入れ、D3D12Core.dll を実行ファイル横の D3D12/ に置く。
+function(hikari_deploy_d3d12_agility_runtime target_name)
+    target_sources("${target_name}" PRIVATE $<TARGET_OBJECTS:HIKARI_D3D12AgilityExports>)
+    add_custom_command(
+        TARGET "${target_name}"
+        POST_BUILD
+        COMMAND
+            "${CMAKE_COMMAND}" -E make_directory
+            "$<TARGET_FILE_DIR:${target_name}>/${HIKARI_D3D12_AGILITY_DIRECTORY}"
+        COMMAND
+            "${CMAKE_COMMAND}" -E copy_if_different
+            ${HIKARI_D3D12_AGILITY_RUNTIME}
+            "$<TARGET_FILE_DIR:${target_name}>/${HIKARI_D3D12_AGILITY_DIRECTORY}"
+        VERBATIM)
+endfunction()
+
 function(hikari_configure_runtime_deployment target_name)
     set(options NO_INSTALL)
     set(one_value_arguments OUTPUT_NAME WORKING_DIRECTORY)
@@ -41,6 +57,7 @@ function(hikari_configure_runtime_deployment target_name)
                 "$<TARGET_FILE_DIR:${target_name}>"
             VERBATIM)
     endforeach()
+    hikari_deploy_d3d12_agility_runtime("${target_name}")
     if(HIKARI_STREAMLINE_FRAME_GENERATION_RUNTIME)
         add_custom_command(
             TARGET "${target_name}"
@@ -100,6 +117,9 @@ function(hikari_configure_runtime_deployment target_name)
                 FILES ${HIKARI_RUNTIME_DEPENDENCIES}
                 DESTINATION "${HIKARI_INSTALL_RUNTIME_PREFIX}.")
         endif()
+        install(
+            FILES ${HIKARI_D3D12_AGILITY_RUNTIME}
+            DESTINATION "${HIKARI_INSTALL_RUNTIME_PREFIX}${HIKARI_D3D12_AGILITY_DIRECTORY}")
         if(HIKARI_STREAMLINE_FRAME_GENERATION_RUNTIME)
             install(
                 FILES ${HIKARI_STREAMLINE_FRAME_GENERATION_RUNTIME}
