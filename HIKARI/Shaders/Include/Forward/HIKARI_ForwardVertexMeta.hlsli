@@ -9,8 +9,14 @@
     nointerpolation float4 massProbeUp : TEXCOORD13; \
     nointerpolation float4 massProbeDown : TEXCOORD14; \
     nointerpolation float2 massProbeSky : TEXCOORD15;
+#define HIKARI_FORWARD_VERTEX_GI_INTERPOLANTS
 #else
 #define HIKARI_FORWARD_MASS_INTERPOLANTS
+// 角色卡通の面が mesh shader で頂点ごとに読んだ環境の拡散光（光照贴图を混ぜる前の E/pi）。vertexGiDiffuse は
+// 頂点の法線の向き（a は空の見える割合）、vertexGiAverage は全方向の平均（a が 1 なら有効。他の面と VS は 0）。
+#define HIKARI_FORWARD_VERTEX_GI_INTERPOLANTS \
+    float4 vertexGiDiffuse : TEXCOORD17; \
+    float4 vertexGiAverage : TEXCOORD18;
 #endif
 
 // DXIL は宣言順で hardware register を割り当てる。未使用の field も省かない。
@@ -34,7 +40,8 @@
     nointerpolation uint surfaceFeatureFlags : TEXCOORD7; \
     float3 surfaceFeatureData : TEXCOORD11; \
     nointerpolation float4 shellLayer : TEXCOORD12; \
-    HIKARI_FORWARD_MASS_INTERPOLANTS
+    HIKARI_FORWARD_MASS_INTERPOLANTS \
+    HIKARI_FORWARD_VERTEX_GI_INTERPOLANTS
 
 struct HikariForwardVertexOutput
 {

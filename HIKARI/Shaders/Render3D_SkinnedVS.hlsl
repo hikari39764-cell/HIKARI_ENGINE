@@ -185,5 +185,8 @@ VSOutput main(VSInput input)
         mul(ResolveJointMatrix(input.joints.z), faceCenter).xyz * input.weights.z +
         mul(ResolveJointMatrix(input.joints.w), faceCenter).xyz * input.weights.w;
     output.characterCenterWS = mul(world, float4(localCharacterCenter, 1.0f)).xyz;
+    // 環境の拡散光を頂点で読むのは mesh shader だけ（無効にして PS が逐画素で読む）。
+    output.vertexGiDiffuse = 0.0f.xxxx;
+    output.vertexGiAverage = 0.0f.xxxx;
     return output;
 }

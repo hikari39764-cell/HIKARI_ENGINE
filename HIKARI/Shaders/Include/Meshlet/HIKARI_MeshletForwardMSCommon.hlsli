@@ -1,5 +1,6 @@
 #include "Include/Surface/HIKARI_SurfacePartition.hlsli"
-#if HIKARI_SURFACE_LIGHTING == HIKARI_SURFACE_LIGHTING_MASS
+// 探針を読む面（大量配置と角色卡通）は動的 GI の探針图集を材質の贴图池から引く。
+#if HIKARI_SURFACE_LIGHTING == HIKARI_SURFACE_LIGHTING_MASS || !defined(HIKARI_GEOMETRY_OUTLINE_VERTEX)
 #define HIKARI_MATERIAL_TEXTURE_POOL_SAMPLING 1
 #endif
 #include "Include/Meshlet/HIKARI_MeshletMSCommon.hlsli"
@@ -42,9 +43,43 @@ void HikariReadMassProbes(float3 center)
     gMassProbeDown = HikariResolveLightProbeDiffuse(center, -up, -up, view, skyDown);
     gMassProbeSky = float2(skyUp, skyDown);
 }
+#elif !defined(HIKARI_GEOMETRY_OUTLINE_VERTEX)
+// 角色卡通の面は環境の拡散光を頂点ごとに読む（頂点の法線の向きと全方向の平均）。画素ごとに読むと 1 画素で
+// 7 回（法線の向き 1 回と平均の 6 軸）になり、前向きの通路の 6 割を占めていた。
+SamplerState gLinearWrap : register(s0);
+SamplerState gLinearClamp : register(s2);
+SamplerState gSkyPanoramaSampler : register(s4);
+#include "Include/Lighting/HIKARI_ViewLightingData.hlsli"
+#include "Include/HIKARI_SkyEnvironmentCommon.hlsli"
+#define HIKARI_MESHLET_VERTEX_GI 1
 #endif
 
 typedef HikariForwardVertexOutput HikariMeshletVertexOut;
+
+#if HIKARI_MESHLET_VERTEX_GI
+// 光照贴图を混ぜる前の値（重み 0）。混ぜるのは PS（HikariResolveSurfaceDiffuseIrradiance）。0 番は頂点の法線、
+// 1–6 番は HikariEvaluateAverageDiffuseIrradiance と同じ 6 軸（向きを幾何法線にも使う）。探針の読み出しは 1 回分の
+// 命令を回す（7 回を展開すると網格着色器が 8 倍に膨らみ、全ての前向きの面の網格着色器に効く）。
+void HikariWriteMeshletVertexGi(inout HikariMeshletVertexOut output)
+{
+    const float3 view = normalize(gCameraPos.xyz - output.worldPosWS);
+    float3 average = 0.0f.xxx;
+    [loop] for (uint direction = 0u; direction < 7u; ++direction)
+    {
+        const uint axis = (direction - 1u) >> 1u;
+        const float3 n = direction == 0u ? output.normalWS :
+            float3(axis == 0u, axis == 1u, axis == 2u) * ((direction & 1u) != 0u ? 1.0f : -1.0f);
+        float skyVisibility;
+        const float3 diffuse = HikariResolveSurfaceDiffuseIrradiance(
+            output.worldPosWS, n, n, view, 0.0f.xxxx, 0.0f, skyVisibility);
+        if (direction == 0u)
+            output.vertexGiDiffuse = float4(diffuse, skyVisibility);
+        else
+            average += diffuse;
+    }
+    output.vertexGiAverage = float4(average / 6.0f, 1.0f);
+}
+#endif
 
 HikariMeshletVertexOut HikariBuildEmptyMeshletVertex()
 {
@@ -178,9 +213,12 @@ void main(
     GroupMemoryBarrierWithGroupSync();
 #endif
 
-    // 頭の中心は材質ごとの定数。網目の群で一度だけ読む。
-    const float3 faceCenter = HikariLoadCharacterToonFaceCenter(
-        HikariGetMeshMaterialData(instance.materialDataIndex));
+    // 頭の中心と角色卡通かどうかは材質ごとの定数。網目の群で一度だけ読む。
+    const HikariMeshMaterialData materialData = HikariGetMeshMaterialData(instance.materialDataIndex);
+    const float3 faceCenter = HikariLoadCharacterToonFaceCenter(materialData);
+#if HIKARI_MESHLET_VERTEX_GI
+    const bool vertexGi = (materialData.instanceFlags & HIKARI_PROGRAM_FLAG_CHARACTER_TOON) != 0u;
+#endif
     for (uint vertexSlot = groupIndex;
          vertexSlot < resolved.vertexCount;
          vertexSlot += HIKARI_MESHLET_MS_THREAD_COUNT)
@@ -203,7 +241,7 @@ void main(
                 localCharacterRight,
                 localCharacterForward,
                 localCharacterCenter);
-            vertices[vertexSlot] =
+            HikariMeshletVertexOut output =
                 HikariBuildMeshletVertex(
                     instance,
                     resolved,
@@ -213,6 +251,11 @@ void main(
                     localCharacterCenter,
                     resolved.visible.gpuSceneInstanceIndex,
                     HikariShellLayer(groupId.y, payload.shellLayerCount, payload.shellLodAmount));
+#if HIKARI_MESHLET_VERTEX_GI
+            [branch] if (vertexGi)
+                HikariWriteMeshletVertexGi(output);
+#endif
+            vertices[vertexSlot] = output;
 #if HIKARI_SURFACE_LIGHTING == HIKARI_SURFACE_LIGHTING_MASS
             vertices[vertexSlot].massProbeUp = gMassProbeUp;
             vertices[vertexSlot].massProbeDown = gMassProbeDown;

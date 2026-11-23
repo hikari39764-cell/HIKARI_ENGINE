@@ -144,7 +144,13 @@ float3 HikariEvaluateSkyDiffuseIrradiance(float3 normal)
 {
     if (gIblHasIrradiance <= 0.5f)
         return 0.0f.xxx;
+#if __SHADER_TARGET_STAGE == __SHADER_STAGE_MESH
+    // 角色卡通の頂点ごとの環境光。網格段の微分は機器が対応しない（RTX 4060 で PSO が作れない）ので最上段で引く。
+    const float3 irradiance =
+        gIblIrradianceTex.SampleLevel(gLinearWrap, HikariSkyEnvironmentDirection(normal), 0.0f).rgb;
+#else
     const float3 irradiance = gIblIrradianceTex.Sample(gLinearWrap, HikariSkyEnvironmentDirection(normal)).rgb;
+#endif
     return HikariApplySkyRadianceScale(irradiance, gSkyTint, gSkyRadianceScale) * max(gSkyLightIntensity, 0.0f);
 }
 
