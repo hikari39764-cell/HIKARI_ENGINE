@@ -83,6 +83,8 @@ static const uint HIKARI_SURFACE_GPU_SCENE_FLAG_FOLIAGE_WIND = 1u << 19;
 static const uint HIKARI_SURFACE_GPU_SCENE_FLAG_MATERIAL_PROGRAM = 1u << 20;
 // 実例に光照贴图がある（拡散の間接光は全面が光照贴图。探針を読まない）。
 static const uint HIKARI_SURFACE_GPU_SCENE_FLAG_LIGHTMAPPED = 1u << 22;
+// 角色卡通の材質（環境の拡散光を mesh shader が頂点ごとに読む。HIKARI_SURFACE_LIGHTING_VERTEX）。
+static const uint HIKARI_SURFACE_GPU_SCENE_FLAG_VERTEX_GI = 1u << 23;
 
 // cook 時の静的 bounds/cone は頂点変形後の形状を保証しない。
 bool HikariSurfaceUsesVertexDeformation(uint flags)

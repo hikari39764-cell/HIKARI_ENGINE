@@ -555,6 +555,9 @@ RUNTIME::SurfaceGpuSceneInstance BuildGpuSceneInstance(const GpuSceneSurfaceReco
     instance.geometryBackend = static_cast<uint32_t>(record.key.geometryBackend);
     if (record.materialOverride != nullptr) {
         instance.materialProgramFlags = record.materialOverride->GetMaterialProgramInstanceFlags();
+        if ((instance.materialProgramFlags & MATERIAL::GPU_MATERIAL_PROGRAM_FLAGS::CharacterToon) != 0u) {
+            instance.flags |= ToInstanceFlag(RUNTIME::SurfaceGpuSceneInstanceFlags::VertexGi);
+        }
     }
     if (const auto* shell = ResolveActiveShellSettings(record)) {
         instance.shellSettings = {static_cast<float>(shell->maxLayers), shell->thickness, shell->lodStartPixels,

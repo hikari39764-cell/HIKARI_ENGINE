@@ -2890,6 +2890,53 @@
       }
     },
     {
+      "assetGuid": "3c15c72958ab4fa2a551adfd9a498d6d",
+      "programId": "HIKARI.EngineShader.Render3D_GpuDrivenOpaqueReflectionVertexGiPS",
+      "source": "Render3D_GpuDrivenOpaqueFullPS.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_REFLECTION_CAPTURE"
+        },
+        {
+          "value": "4",
+          "name": "HIKARI_SURFACE_LIGHTING"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Pixel",
+          "entry": "main",
+          "profile": "ps_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 0
+        }
+      }
+    },
+    {
       "assetGuid": "b622fd3ec76541dca47ac3491fa9e474",
       "programId": "HIKARI.EngineShader.Render3D_GpuDrivenOpaqueSkeletonPS",
       "source": "Render3D_GpuDrivenOpaqueFullPS.hlsl",
@@ -3194,6 +3241,49 @@
         {
           "value": "1",
           "name": "HIKARI_MATERIAL_CLASS"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Pixel",
+          "entry": "main",
+          "profile": "ps_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 0
+        }
+      }
+    },
+    {
+      "assetGuid": "747345f1138544699a19115c964e16f9",
+      "programId": "HIKARI.EngineShader.Render3D_GpuDrivenOpaqueVertexGiPS",
+      "source": "Render3D_GpuDrivenOpaqueFullPS.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "4",
+          "name": "HIKARI_SURFACE_LIGHTING"
         }
       ],
       "entries": [
@@ -3905,6 +3995,53 @@
       }
     },
     {
+      "assetGuid": "40bb700edc57482384fc1824389f11a5",
+      "programId": "HIKARI.EngineShader.Render3D_MeshletProgramVertexGiAS",
+      "source": "Render3D_MeshletAS.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "2",
+          "name": "HIKARI_MATERIAL_CLASS"
+        },
+        {
+          "value": "4",
+          "name": "HIKARI_SURFACE_LIGHTING"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Amplification",
+          "entry": "main",
+          "profile": "as_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 2
+        }
+      }
+    },
+    {
       "assetGuid": "e191c1fb3ee142b4ae1ee295111f7fc4",
       "programId": "HIKARI.EngineShader.Render3D_MeshletShadowAS",
       "source": "Render3D_MeshletShadowAS.hlsl",
@@ -4174,6 +4311,49 @@
           "stage": "Amplification",
           "entry": "main",
           "profile": "as_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 2
+        }
+      }
+    },
+    {
+      "assetGuid": "5e0a942227e54e02b14e7986eb2b5bde",
+      "programId": "HIKARI.EngineShader.Render3D_MeshletVertexGiMS",
+      "source": "Render3D_MeshletMS.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "4",
+          "name": "HIKARI_SURFACE_LIGHTING"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Mesh",
+          "entry": "main",
+          "profile": "ms_6_6"
         }
       ],
       "contract": {

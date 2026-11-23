@@ -44,6 +44,8 @@ enum class SurfaceGpuSceneInstanceFlags : uint32_t {
     StaticTransform = 1u << 21,
     // 実例に光照贴图がある（拡散の間接光は全面が光照贴图）。Forward は探針の命令を持たない PSO で描く。
     Lightmapped = 1u << 22,
+    // 角色卡通の材質。Forward は環境の拡散光を mesh shader が頂点ごとに読む PSO で描く（光照贴图の面を除く）。
+    VertexGi = 1u << 23,
 };
 
 enum class SurfaceGpuSceneResourceFlags : uint32_t {

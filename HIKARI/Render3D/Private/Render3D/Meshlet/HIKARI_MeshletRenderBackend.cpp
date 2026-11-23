@@ -548,6 +548,8 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
             programLightmapAs{};
         ASSETS::SHADER::ShaderAssetEntryLease standardLightmapPs{}, programLightmapPs{}, standardLightmapReflectionPs{},
             programLightmapReflectionPs{};
+        ASSETS::SHADER::ShaderAssetEntryLease programVertexGiAs{}, vertexGiMs{}, programVertexGiPs{},
+            programVertexGiReflectionPs{};
     } lightingShaders{};
     ASSETS::SHADER::ShaderAssetEntryLease shadowPixelShader{};
     ASSETS::SHADER::ShaderAssetEntryLease waterVisibilityPixelShader{};
@@ -726,6 +728,14 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
              &lightingShaders.standardLightmapReflectionPs},
             {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueReflectionLightmapPS", ShaderStage::Pixel, "ps_6_6",
              &lightingShaders.programLightmapReflectionPs},
+            {"HIKARI.EngineShader.Render3D_MeshletProgramVertexGiAS", ShaderStage::Amplification, "as_6_6",
+             &lightingShaders.programVertexGiAs},
+            {"HIKARI.EngineShader.Render3D_MeshletVertexGiMS", ShaderStage::Mesh, "ms_6_6",
+             &lightingShaders.vertexGiMs},
+            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueVertexGiPS", ShaderStage::Pixel, "ps_6_6",
+             &lightingShaders.programVertexGiPs},
+            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueReflectionVertexGiPS", ShaderStage::Pixel, "ps_6_6",
+             &lightingShaders.programVertexGiReflectionPs},
         };
         for (const auto& program : lightingPrograms) {
             if (!resolveShader(program.id, program.stage, program.profile, *program.out)) {
@@ -802,6 +812,8 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
                         createRead(lighting.programProbeAs, programPs, subsurface != 0u, split.programProbe);
                         createRead(lighting.programLightmapAs, lighting.programLightmapReflectionPs, subsurface != 0u,
                                    split.programLightmap);
+                        createRead(lighting.programVertexGiAs, lighting.programVertexGiReflectionPs, subsurface != 0u,
+                                   split.programVertexGi, &lighting.vertexGiMs);
                     }
                 }
                 return pipelines;
@@ -845,6 +857,9 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
                            split.programProbe);
                     create(lighting.programLightmapAs, lighting.programLightmapPs,
                            L"Meshlet Forward MaterialProgram Lightmap ReadDepth PSO", split.programLightmap);
+                    create(lighting.programVertexGiAs, lighting.programVertexGiPs,
+                           L"Meshlet Forward MaterialProgram VertexGi ReadDepth PSO", split.programVertexGi,
+                           &lighting.vertexGiMs);
                 }
                 return pipelines;
             });
@@ -1120,7 +1135,7 @@ void MeshletRenderBackend::Reset() {
                 GFX::RetireD3D12ObjectForCurrentFrame(pipeline, "Meshlet.ReflectionCapturePSO");
     const auto retireSplit = [](LightingSplitPipelines& split, const char* name) {
         for (PipelineBucketArray* pipelines : {&split.standardProbe, &split.standardLightmap, &split.standardMass,
-                                               &split.programProbe, &split.programLightmap})
+                                               &split.programProbe, &split.programLightmap, &split.programVertexGi})
             for (auto& pipeline : *pipelines)
                 GFX::RetireD3D12ObjectForCurrentFrame(pipeline, name);
     };
@@ -1426,6 +1441,8 @@ bool MeshletRenderBackend::Execute(const MeshletRenderExecutionContext& ctx) {
             if (lightingSplit) {
                 submit(lighting.programProbe[bucketIndex].Get(), GFX::GPU_PROFILE::Pass::MeshletForwardMaterialProgram);
                 submit(lighting.programLightmap[bucketIndex].Get(),
+                       GFX::GPU_PROFILE::Pass::MeshletForwardMaterialProgram);
+                submit(lighting.programVertexGi[bucketIndex].Get(),
                        GFX::GPU_PROFILE::Pass::MeshletForwardMaterialProgram);
             } else {
                 submit(programPipeline, GFX::GPU_PROFILE::Pass::MeshletForwardMaterialProgram);

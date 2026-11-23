@@ -206,6 +206,12 @@ void main(uint groupIndex : SV_GroupIndex, uint3 groupId : SV_GroupID)
         (HIKARI_SURFACE_LIGHTING == HIKARI_SURFACE_LIGHTING_MASS))
         visible = (HikariMeshletVisibleRange)0;
 #endif
+#if HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_PROGRAM && HIKARI_SURFACE_LIGHTING != HIKARI_SURFACE_LIGHTING_LIGHTMAP
+    // 角色卡通は環境の拡散光を頂点ごとに読む PSO が描く。材質 program の PROBES は描かない。
+    if (((visible.flags & HIKARI_SURFACE_GPU_SCENE_FLAG_VERTEX_GI) != 0u) !=
+        (HIKARI_SURFACE_LIGHTING == HIKARI_SURFACE_LIGHTING_VERTEX))
+        visible = (HikariMeshletVisibleRange)0;
+#endif
 #endif
     const uint sourceClusterCount = visible.clusterCount;
     const bool candidateLane = groupIndex < min(sourceClusterCount, HIKARI_MESHLET_AS_MAX_CLUSTER_PAYLOAD);

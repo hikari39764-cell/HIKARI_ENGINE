@@ -3,20 +3,21 @@
 
 #include "Include/Surface/HIKARI_SurfacePartition.hlsli"
 
-// 大量配置の面だけが持つ、meshlet ごとの探針の値（rgb と被覆。上向きと下向き）と空の見える割合。
+// mesh shader が読んで PS へ渡す環境の拡散光（光照の分類ごと。HIKARI_SurfacePartition.hlsli）。
+//   MASS   : meshlet ごとの探針の値（rgb と被覆。上向きと下向き）と空の見える割合。
+//   VERTEX : 頂点ごとの拡散光 E/pi。vertexGiDiffuse は頂点の法線の向き（a は空の見える割合）、vertexGiAverage は
+//            全方向の平均。
 #if HIKARI_SURFACE_LIGHTING == HIKARI_SURFACE_LIGHTING_MASS
-#define HIKARI_FORWARD_MASS_INTERPOLANTS \
+#define HIKARI_FORWARD_LIGHTING_INTERPOLANTS \
     nointerpolation float4 massProbeUp : TEXCOORD13; \
     nointerpolation float4 massProbeDown : TEXCOORD14; \
     nointerpolation float2 massProbeSky : TEXCOORD15;
-#define HIKARI_FORWARD_VERTEX_GI_INTERPOLANTS
+#elif HIKARI_SURFACE_LIGHTING == HIKARI_SURFACE_LIGHTING_VERTEX
+#define HIKARI_FORWARD_LIGHTING_INTERPOLANTS \
+    float4 vertexGiDiffuse : TEXCOORD13; \
+    float3 vertexGiAverage : TEXCOORD14;
 #else
-#define HIKARI_FORWARD_MASS_INTERPOLANTS
-// 角色卡通の面が mesh shader で頂点ごとに読んだ環境の拡散光（光照贴图を混ぜる前の E/pi）。vertexGiDiffuse は
-// 頂点の法線の向き（a は空の見える割合）、vertexGiAverage は全方向の平均（a が 1 なら有効。他の面と VS は 0）。
-#define HIKARI_FORWARD_VERTEX_GI_INTERPOLANTS \
-    float4 vertexGiDiffuse : TEXCOORD17; \
-    float4 vertexGiAverage : TEXCOORD18;
+#define HIKARI_FORWARD_LIGHTING_INTERPOLANTS
 #endif
 
 // DXIL は宣言順で hardware register を割り当てる。未使用の field も省かない。
@@ -40,8 +41,7 @@
     nointerpolation uint surfaceFeatureFlags : TEXCOORD7; \
     float3 surfaceFeatureData : TEXCOORD11; \
     nointerpolation float4 shellLayer : TEXCOORD12; \
-    HIKARI_FORWARD_MASS_INTERPOLANTS \
-    HIKARI_FORWARD_VERTEX_GI_INTERPOLANTS
+    HIKARI_FORWARD_LIGHTING_INTERPOLANTS
 
 struct HikariForwardVertexOutput
 {

@@ -32,10 +32,14 @@
 //   LIGHTMAP : 光照贴图の面だけ。
 //   MASS     : 標準材質の大量配置の面だけ。探針は mesh shader が meshlet ごとに読み、PS は読まない（森の視点で前向きの
 //              約 3 割が探針の読み出しだった）。標準材質の PROBES はこの面を描かない。
+//   VERTEX   : 材質 program の角色卡通の面だけ（光照贴图の面を除く）。環境の拡散光は mesh shader が頂点ごとに読み、
+//              PS は探針の命令を持たない（画素ごとに 7 回読み、脸部特写の前向きの 6 割だった）。材質 program の
+//              PROBES はこの面を描かない。AS は面の flag（HIKARI_SURFACE_GPU_SCENE_FLAG_VERTEX_GI）で振り分ける。
 #define HIKARI_SURFACE_LIGHTING_ANY 0
 #define HIKARI_SURFACE_LIGHTING_PROBES 1
 #define HIKARI_SURFACE_LIGHTING_LIGHTMAP 2
 #define HIKARI_SURFACE_LIGHTING_MASS 3
+#define HIKARI_SURFACE_LIGHTING_VERTEX 4
 
 #ifndef HIKARI_SURFACE_LIGHTING
 #define HIKARI_SURFACE_LIGHTING HIKARI_SURFACE_LIGHTING_ANY

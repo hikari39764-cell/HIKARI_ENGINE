@@ -55,7 +55,7 @@ float4 main(PSInput input) : SV_TARGET
     gMassProbeUp = input.massProbeUp;
     gMassProbeDown = input.massProbeDown;
     gMassProbeSky = input.massProbeSky;
-#elif HIKARI_SURFACE_LIGHTING != HIKARI_SURFACE_LIGHTING_LIGHTMAP
+#elif HIKARI_SURFACE_LIGHTING == HIKARI_SURFACE_LIGHTING_VERTEX
     gVertexGiDiffuse = input.vertexGiDiffuse;
     gVertexGiAverage = input.vertexGiAverage;
 #endif

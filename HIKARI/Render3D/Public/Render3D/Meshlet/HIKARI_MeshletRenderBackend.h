@@ -159,16 +159,18 @@ private:
 
     // 深度を読む Forward を光照贴图の有無で分けた PSO。AS が面の flag で可視範囲を振り分け、光照贴图の面の PS は探針を
     // 読む命令を持たない（読まない分岐でも命令があるだけで register を占め、光照贴图だけの教室で前向きが 4 割遅かった）。
-    // 探針の面の PS は分けない PS と同じ。4 組が揃った bucket だけ分けて描く。
+    // 探針の面の PS は分けない PS と同じ。角色卡通の面（programVertexGi）は環境の拡散光を mesh shader が頂点ごとに読み、
+    // PS は探針の命令を持たない。全組が揃った bucket だけ分けて描く。
     struct LightingSplitPipelines {
         PipelineBucketArray standardProbe{};
         PipelineBucketArray standardLightmap{};
         PipelineBucketArray standardMass{};
         PipelineBucketArray programProbe{};
         PipelineBucketArray programLightmap{};
+        PipelineBucketArray programVertexGi{};
         bool IsReady(size_t bucket) const noexcept {
             return standardProbe[bucket] && standardLightmap[bucket] && standardMass[bucket] && programProbe[bucket] &&
-                   programLightmap[bucket];
+                   programLightmap[bucket] && programVertexGi[bucket];
         }
     };
 

@@ -26,11 +26,12 @@ HikariPbrShadingContext HikariBuildForwardPbrShadingContext(
 static float4 gMassProbeUp;
 static float4 gMassProbeDown;
 static float2 gMassProbeSky;
-#elif HIKARI_SURFACE_LIGHTING != HIKARI_SURFACE_LIGHTING_LIGHTMAP
-// 角色卡通の面が mesh shader で頂点ごとに読んだ環境の拡散光（HIKARI_FORWARD_VERTEX_GI_INTERPOLANTS。PS の入口で
-// 頂点の出力から写す）。写さない着色器（mesh shader 自身を含む）では 0 のままで、逐画素で探針を読む。
+#elif HIKARI_SURFACE_LIGHTING == HIKARI_SURFACE_LIGHTING_VERTEX && __SHADER_TARGET_STAGE == __SHADER_STAGE_PIXEL
+// 角色卡通の面の拡散光（mesh shader が頂点ごとに読み、PS の入口で頂点の出力から写す）。値を作る mesh shader 自身は
+// 下の探針の経路を通る。
+#define HIKARI_SURFACE_VERTEX_GI_INPUT 1
 static float4 gVertexGiDiffuse;
-static float4 gVertexGiAverage;
+static float3 gVertexGiAverage;
 #endif
 
 // skyVisibility は空の見える割合（動的 GI と光照贴图が知る。他は 1）。surfaceLightmap.rgb は焼き込んだ E/pi、
@@ -52,6 +53,10 @@ float3 HikariResolveSurfaceDiffuseIrradiance(float3 worldPos, float3 geometricNo
         return massProbes.rgb;
     return massProbes.rgb + (gAmbientColor.rgb * gAmbientIntensity + HikariEvaluateSkyDiffuseIrradiance(n)) *
         (1.0f - massProbes.a);
+#elif defined(HIKARI_SURFACE_VERTEX_GI_INPUT)
+    // 頂点の法線の向きの値を補間したもの（光照贴图の面はこの PSO に来ない）。
+    skyVisibility = gVertexGiDiffuse.a;
+    return gVertexGiDiffuse.rgb;
 #else
     skyVisibility = 1.0f;
     const float weight = saturate(surfaceLightmapWeight);
@@ -62,11 +67,6 @@ float3 HikariResolveSurfaceDiffuseIrradiance(float3 worldPos, float3 geometricNo
     {
         skyVisibility = saturate(surfaceLightmap.a);
         return surfaceLightmap.rgb;
-    }
-    [branch] if (sampleProbes && gVertexGiAverage.a > 0.5f)
-    {
-        skyVisibility = lerp(gVertexGiDiffuse.a, saturate(surfaceLightmap.a), weight);
-        return lerp(gVertexGiDiffuse.rgb, surfaceLightmap.rgb, weight);
     }
     float4 probes = 0.0f.xxxx;
     [branch] if (sampleProbes)
@@ -86,13 +86,9 @@ float3 HikariResolveSurfaceDiffuseIrradiance(float3 worldPos, float3 geometricNo
 float3 HikariEvaluateAverageDiffuseIrradiance(float3 worldPos, float3 v, float4 surfaceLightmap,
     float surfaceLightmapWeight, bool sampleProbes = true)
 {
-#if HIKARI_SURFACE_LIGHTING != HIKARI_SURFACE_LIGHTING_LIGHTMAP && HIKARI_SURFACE_LIGHTING != HIKARI_SURFACE_LIGHTING_MASS
-    [branch] if (sampleProbes && gVertexGiAverage.a > 0.5f)
-    {
-        const float weight = saturate(surfaceLightmapWeight);
-        return weight >= 1.0f ? surfaceLightmap.rgb : lerp(gVertexGiAverage.rgb, surfaceLightmap.rgb, weight);
-    }
-#endif
+#if defined(HIKARI_SURFACE_VERTEX_GI_INPUT)
+    return gVertexGiAverage;
+#else
     const float3 axes[6] = {
         float3(1.0f, 0.0f, 0.0f), float3(-1.0f, 0.0f, 0.0f),
         float3(0.0f, 1.0f, 0.0f), float3(0.0f, -1.0f, 0.0f),
@@ -105,6 +101,7 @@ float3 HikariEvaluateAverageDiffuseIrradiance(float3 worldPos, float3 v, float4 
             surfaceLightmapWeight, skyVisibility, sampleProbes);
     }
     return sum / 6.0f;
+#endif
 }
 
 // sampleProbes / sampleReflection を偽にすると、probe の読み出し（上の関数）と環境の鏡面反射を省く。前向きの診断モードが

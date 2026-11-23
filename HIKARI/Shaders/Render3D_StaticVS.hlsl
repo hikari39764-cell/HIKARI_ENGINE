@@ -108,8 +108,5 @@ VSOutput main(VSInput input)
         HikariGetMeshMaterialData(objectData.materialDataIndex)), 1.0f)).xyz;
     output.surfaceFeatureFlags =
         gUseSurfaceGpuScene != 0u ? surfaceInstance.flags : 0u;
-    // 環境の拡散光を頂点で読むのは mesh shader だけ（無効にして PS が逐画素で読む）。
-    output.vertexGiDiffuse = 0.0f.xxxx;
-    output.vertexGiAverage = 0.0f.xxxx;
     return output;
 }
