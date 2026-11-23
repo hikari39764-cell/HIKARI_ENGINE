@@ -4,50 +4,14 @@
 #include <cstring>
 
 #include "Core/HIKARI_Logger.h"
-#include "Core/Hashing/HIKARI_FnvHash.h"
 #include "Core/Numeric/HIKARI_IntegerConversion.h"
 #include "Render3D/GpuDriven/HIKARI_GpuDrivenSceneSource.h"
 #include "Render3D/GpuDriven/HIKARI_MassGpuScene.h"
 #include "Render3D/GpuDriven/HIKARI_SurfaceGpuSceneFrameBuffer.h"
-#include "Render3D/GpuDriven/CommandStream/HIKARI_GpuTraditionalCommandStreamBuffer.h"
 
 namespace HIKARI::RENDER3D::GPUDRIVEN {
 
 namespace {
-bool HasTraditionalCommandStreamWork(const GpuDrivenSceneSource* source) {
-    if (source == nullptr) {
-        return false;
-    }
-
-    for (const GpuDrivenPassSource& pass : source->passes) {
-        if (pass.traditionalIndirect.HasCommands()) {
-            return true;
-        }
-    }
-    return false;
-}
-
-uint64_t TraditionalCommandInputVersion(const GpuDrivenSceneSource* source) {
-    if (source == nullptr)
-        return 0u;
-    uint64_t hash = HASH::Fnv1aCombine(HASH::kFnv1a64OffsetBasis, source->sourceVersion);
-    // 内容版と GPU 配置の寿命は異なる。パディングや CPU ポインタは含めない。
-    for (const auto& pass : source->passes) {
-        if (pass.traditionalIndirect.commands == nullptr)
-            continue;
-        for (const auto& command : *pass.traditionalIndirect.commands) {
-            const auto& vertex = command.triangleMeshView.vertexBuffer;
-            const auto& index = command.triangleMeshView.indexBuffer;
-            hash = HASH::Fnv1aCombine(hash, vertex.BufferLocation);
-            hash = HASH::Fnv1aCombine(hash, (uint64_t(vertex.SizeInBytes) << 32) | vertex.StrideInBytes);
-            hash = HASH::Fnv1aCombine(hash, index.BufferLocation);
-            hash = HASH::Fnv1aCombine(hash, (uint64_t(index.SizeInBytes) << 32) | uint32_t(index.Format));
-            hash = HASH::Fnv1aCombine(hash, command.jointPaletteGpuAddress);
-        }
-    }
-    return hash;
-}
-
 GpuDrivenPassKind PassFromIndex(size_t index) {
     return static_cast<GpuDrivenPassKind>((std::min)(index, kGpuDrivenPassCount - 1u));
 }
@@ -67,9 +31,7 @@ size_t CountPrimaryInstances(const GpuDrivenPassSource& pass) {
                                             : (pass.instances != nullptr ? pass.instances->size() : 0u);
 }
 
-size_t CountPassInstances(const GpuDrivenPassSource& pass) {
-    return CountPrimaryInstances(pass) + static_cast<size_t>(pass.traditionalIndirect.gpuSceneInstanceCount);
-}
+size_t CountPassInstances(const GpuDrivenPassSource& pass) { return CountPrimaryInstances(pass); }
 
 uint32_t ResolvePassBaseIndex(const GpuDrivenPassSource& pass) {
     return pass.HasPrimaryGpuSceneRange() ? pass.gpuSceneBaseIndex : 0u;
@@ -92,11 +54,6 @@ bool SceneSourceLayoutTilesInstanceBuffer(const GpuDrivenSceneSource& source, si
         const size_t primaryCount = CountPrimaryInstances(pass);
         if (primaryCount != 0u) {
             maxRegionEnd = (std::max)(maxRegionEnd, static_cast<size_t>(pass.gpuSceneBaseIndex) + primaryCount);
-        }
-        const size_t traditionalCount = pass.traditionalIndirect.gpuSceneInstanceCount;
-        if (traditionalCount != 0u) {
-            maxRegionEnd = (std::max)(maxRegionEnd, static_cast<size_t>(pass.traditionalIndirect.gpuSceneBaseIndex) +
-                                                        traditionalCount);
         }
     }
     return maxRegionEnd <= sourceInstanceCount;
@@ -154,17 +111,6 @@ void UploadFullScene(SurfaceGpuSceneFrameBuffer& buffer, const GpuDrivenSceneSou
                 uploadedPrimaryCount = pass.gpuSceneInstanceCount;
             }
         }
-        UploadSceneInstancesAt(buffer, pass.traditionalIndirect.gpuSceneBaseIndex, pass.traditionalIndirect.instances);
-    }
-}
-
-void UploadTraditionalIndirectCommands(GpuTraditionalCommandStreamBuffer& buffer, const GpuDrivenSceneSource& source) {
-    for (const GpuDrivenPassSource& pass : source.passes) {
-        const GpuDrivenTraditionalIndirectView& view = pass.traditionalIndirect;
-        if (view.commands == nullptr || view.commands->empty()) {
-            continue;
-        }
-        buffer.UploadCommandSeeds(view);
     }
 }
 } // namespace
@@ -250,11 +196,10 @@ bool GpuDrivenLayer::Initialize(ID3D12Device* device, ID3D12RootSignature* stati
     (void)staticRootSignature;
     (void)rootConstantParameterIndex;
     (void)rootConstantCount;
-    return sceneBuffer_ != nullptr || traditionalCommandStreamBuffer_ != nullptr || producer_ != nullptr;
+    return sceneBuffer_ != nullptr || producer_ != nullptr;
 }
 
 void GpuDrivenLayer::Attach(SurfaceGpuSceneFrameBuffer* sceneBuffer, MassGpuSceneFrameBuffer* massSceneBuffer,
-                            GpuTraditionalCommandStreamBuffer* traditionalCommandStreamBuffer,
                             IGpuDrivenProducer* producer, WATER::WaterSurfaceGpuFrameBuffer* waterSurfaceBuffer,
                             RUNTIME::SceneSurfaceFloatPoolGpuBuffer* surfaceFeatureFloatBuffer) {
     if (sceneBuffer_ != sceneBuffer) {
@@ -264,7 +209,6 @@ void GpuDrivenLayer::Attach(SurfaceGpuSceneFrameBuffer* sceneBuffer, MassGpuScen
     massSceneBuffer_ = massSceneBuffer;
     waterSurfaceBuffer_ = waterSurfaceBuffer;
     surfaceFeatureFloatBuffer_ = surfaceFeatureFloatBuffer;
-    traditionalCommandStreamBuffer_ = traditionalCommandStreamBuffer;
     producer_ = producer;
     frameContext_.scene.instanceBuffer = sceneBuffer_;
     frameContext_.scene.massInstanceBuffer = massSceneBuffer_;
@@ -275,18 +219,13 @@ void GpuDrivenLayer::ResetFrame() {
     frameContext_.scene.instanceBuffer = sceneBuffer_;
     frameContext_.scene.massInstanceBuffer = massSceneBuffer_;
     frameSource_ = nullptr;
-    traditionalCommandInputVersion_ = 0u;
     sceneUploadStats_ = {};
-    commandFrameStats_ = {};
-    traditionalCommandFrameKey_ = {};
     InitializePassExecutionStates(nullptr);
 }
 
 bool GpuDrivenLayer::BeginFrame(const GpuDrivenSceneSource* source) {
     ResetFrame();
     frameSource_ = source;
-    // BeginFrame で不変 view を受領する。Cascade 毎に全コマンドを再走査しない。
-    traditionalCommandInputVersion_ = TraditionalCommandInputVersion(source);
     frameContext_.stats.sourceInstanceCount = source != nullptr ? source->CountGpuSceneInstances() : 0u;
     InitializePassExecutionStates(source);
     RefreshPassExecutionStates();
@@ -461,135 +400,30 @@ void GpuDrivenLayer::SetBackendAvailability(const GpuDrivenBackendAvailability& 
     RefreshPassExecutionStates();
 }
 
-const GpuDrivenCommandFrameStats& GpuDrivenLayer::BuildCommandFrame(const GpuDrivenCommandFrameDesc& desc) {
-    commandFrameStats_ = {};
-    const bool buildTraditionalStream = HasTraditionalCommandStreamWork(frameSource_);
-
-    TraditionalCommandFrameKey key{};
-    key.valid = true;
-    key.frameIndex = desc.frameIndex;
-    key.screenHeight = desc.screenHeight;
-    key.source = frameSource_;
-    key.sourceVersion = traditionalCommandInputVersion_;
-    key.layoutVersion = frameSource_ != nullptr ? frameSource_->layoutVersion : 0u;
-    key.hasCullViewProj = desc.cullViewProj != nullptr;
-    key.enableSurfaceFrustumCull = desc.enableSurfaceFrustumCull;
-    if (desc.cullViewProj != nullptr) {
-        key.cullViewProj = *desc.cullViewProj;
-        key.renderViewProj = desc.renderViewProj ? *desc.renderViewProj : *desc.cullViewProj;
-    }
-    const bool reuseTraditionalCommands =
-        buildTraditionalStream && traditionalCommandStreamBuffer_ != nullptr && traditionalCommandFrameKey_.valid &&
-        traditionalCommandFrameKey_.frameIndex == key.frameIndex && traditionalCommandFrameKey_.source == key.source &&
-        traditionalCommandFrameKey_.sourceVersion == key.sourceVersion &&
-        traditionalCommandFrameKey_.layoutVersion == key.layoutVersion &&
-        traditionalCommandFrameKey_.screenHeight == key.screenHeight &&
-        traditionalCommandFrameKey_.hasCullViewProj == key.hasCullViewProj &&
-        traditionalCommandFrameKey_.enableSurfaceFrustumCull == key.enableSurfaceFrustumCull &&
-        std::memcmp(&traditionalCommandFrameKey_.cullViewProj, &key.cullViewProj, sizeof(key.cullViewProj)) == 0 &&
-        std::memcmp(&traditionalCommandFrameKey_.renderViewProj, &key.renderViewProj, sizeof(key.renderViewProj)) == 0;
-
-    if (traditionalCommandStreamBuffer_ != nullptr) {
-        traditionalCommandStreamBuffer_->BeginFrame(desc.frameIndex);
-    }
-
-    if (traditionalCommandStreamBuffer_ != nullptr && buildTraditionalStream) {
-        if (!reuseTraditionalCommands && frameSource_ != nullptr) {
-            const bool reusedResidentInput = traditionalCommandStreamBuffer_->PrepareCommandInputs(
-                reinterpret_cast<uintptr_t>(frameSource_), key.layoutVersion, key.sourceVersion);
-            if (!reusedResidentInput) {
-                UploadTraditionalIndirectCommands(*traditionalCommandStreamBuffer_, *frameSource_);
-            }
-            const bool built =
-                desc.cullViewProj != nullptr && traditionalCommandStreamBuffer_->BuildGpuCompactedCommands(
-                                                    desc.commandList, *desc.cullViewProj, key.renderViewProj,
-                                                    desc.screenHeight, desc.enableSurfaceFrustumCull);
-            traditionalCommandFrameKey_ = built ? key : TraditionalCommandFrameKey{};
-        }
-        commandFrameStats_.traditionalCommandStreamStats = traditionalCommandStreamBuffer_->GetStats();
-    } else {
-        if (traditionalCommandStreamBuffer_ != nullptr && !reuseTraditionalCommands) {
-            traditionalCommandStreamBuffer_->ResetFrame();
-        }
-        traditionalCommandFrameKey_ = {};
-    }
-
-    if (desc.publishCommandBuffers) {
-        BuildCommandBuffers();
-        commandFrameStats_.commandFramePublished = true;
-    }
-    return commandFrameStats_;
-}
-
 void GpuDrivenLayer::BuildCommandBuffers() {
-    frameContext_.commands.surfaceDrawIndexedArgs =
-        traditionalCommandStreamBuffer_ != nullptr ? traditionalCommandStreamBuffer_->GetArgumentBuffer() : nullptr;
-    frameContext_.commands.surfaceSkinnedDrawIndexedArgs =
-        traditionalCommandStreamBuffer_ != nullptr ? traditionalCommandStreamBuffer_->GetSkinnedArgumentBuffer()
-                                                   : nullptr;
-    frameContext_.commands.surfaceDrawIndexedCounter =
-        traditionalCommandStreamBuffer_ != nullptr ? traditionalCommandStreamBuffer_->GetCounterBuffer() : nullptr;
-    frameContext_.commands.surfaceDrawIndexedSignature =
-        traditionalCommandStreamBuffer_ != nullptr ? traditionalCommandStreamBuffer_->GetCommandSignature() : nullptr;
-    frameContext_.commands.surfaceSkinnedDrawIndexedSignature =
-        traditionalCommandStreamBuffer_ != nullptr ? traditionalCommandStreamBuffer_->GetSkinnedCommandSignature()
-                                                   : nullptr;
-
-    frameContext_.stats.commandBuildReady = frameContext_.commands.meshDispatchArgs != nullptr ||
-                                            (frameContext_.commands.surfaceDrawIndexedArgs != nullptr &&
-                                             frameContext_.commands.surfaceDrawIndexedCounter != nullptr) ||
-                                            (frameContext_.commands.surfaceSkinnedDrawIndexedArgs != nullptr &&
-                                             frameContext_.commands.surfaceDrawIndexedCounter != nullptr);
+    frameContext_.stats.commandBuildReady = frameContext_.commands.meshDispatchArgs != nullptr;
     RefreshPassExecutionStates();
 }
 
-bool GpuDrivenLayer::IsBackendConsumable(GpuDrivenPassKind pass, GeometryBackendKind backend) const {
-    const GpuDrivenPassExecutionState& state = GetPassExecutionState(pass);
-    switch (backend) {
-    case GeometryBackendKind::GpuDrivenMeshShader: return state.meshShaderConsumable;
-    case GeometryBackendKind::GpuDrivenTraditionalVsPs: return state.traditionalIndirectConsumable;
-    default: return false;
-    }
+bool GpuDrivenLayer::IsMeshShaderConsumable(GpuDrivenPassKind pass) const {
+    return GetPassExecutionState(pass).meshShaderConsumable;
 }
 
 bool GpuDrivenLayer::IsPassGpuReady(GpuDrivenPassKind pass) const {
     return GetPassExecutionState(pass).gpuBackendReady;
 }
 
-GeometryBackendExecutionPlan GpuDrivenLayer::GetPassExecutionPlan(GpuDrivenPassKind pass) const {
-    const GeometryBackendPolicy policy = ResolveGeometryBackendPolicy();
-    GeometryBackendExecutionPlan plan{};
-
-    const bool preferredReady = IsBackendConsumable(pass, policy.preferred);
-    const bool secondaryReady = IsBackendConsumable(pass, policy.secondary);
-    const bool sidecarReady = IsBackendConsumable(pass, GeometryBackendKind::GpuDrivenTraditionalVsPs);
-
-    if (preferredReady)
-        plan.AddGpuBackend(policy.preferred);
-    // sidecar は別の geometry 集合。主 Mesh Shader の仕事がない pass でも欠落させない。
-    if (policy.preferred == GeometryBackendKind::GpuDrivenMeshShader && sidecarReady) {
-        plan.AddGpuBackend(GeometryBackendKind::GpuDrivenTraditionalVsPs);
-    } else if (!preferredReady && !policy.forcePreferredOnly && secondaryReady) {
-        plan.AddGpuBackend(policy.secondary);
-    }
-    return plan;
-}
-
 GeometryBackendContext GpuDrivenLayer::BuildGeometryBackendContext(ID3D12GraphicsCommandList* commandList,
-                                                                   GpuDrivenPassKind pass,
-                                                                   GeometryBackendKind backend) const {
+                                                                   GpuDrivenPassKind pass) const {
     GeometryBackendContext context{};
     context.commandList = commandList;
     context.requestedPass = pass;
     const GpuDrivenPassExecutionState& state = GetPassExecutionState(pass);
     context.pass = state.visibilityPass;
-    context.backend = backend;
     context.scene = &frameContext_.scene;
     context.visibility = &frameContext_.visibility;
     context.commands = &frameContext_.commands;
-    context.drawCommandRange = frameContext_.drawStream.FindRange(pass, backend);
-    context.traditionalIndirect =
-        context.drawCommandRange != nullptr ? context.drawCommandRange->traditionalIndirect : nullptr;
+    context.drawCommandRange = frameContext_.drawStream.FindRange(pass);
     return context;
 }
 
@@ -602,8 +436,6 @@ const GpuDrivenFrameContext& GpuDrivenLayer::GetFrameContext() const { return fr
 const GpuDrivenDrawCommandStream& GpuDrivenLayer::GetDrawCommandStream() const { return frameContext_.drawStream; }
 
 const GpuDrivenSceneUploadStats& GpuDrivenLayer::GetSceneUploadStats() const { return sceneUploadStats_; }
-
-const GpuDrivenCommandFrameStats& GpuDrivenLayer::GetCommandFrameStats() const { return commandFrameStats_; }
 
 void GpuDrivenLayer::InitializePassExecutionStates(const GpuDrivenSceneSource* source) {
     for (size_t passIndex = 0; passIndex < kGpuDrivenPassCount; ++passIndex) {
@@ -628,9 +460,6 @@ void GpuDrivenLayer::InitializePassExecutionStates(const GpuDrivenSceneSource* s
         state.clusterEligible = (surfaceSource && passSource.clusterEligible) || massSource;
         state.sourceInstanceCount = (surfaceSource ? static_cast<size_t>(passSource.gpuSceneInstanceCount) : 0u) +
                                     (massSource ? source->mass->instances.size() : 0u);
-        state.hasTraditionalIndirectCommands = surfaceSource && passSource.traditionalIndirect.HasCommands();
-        state.traditionalIndirectCommandCount = passSource.traditionalIndirect.CommandCount();
-        state.traditionalIndirectInstanceCount = passSource.traditionalIndirect.gpuSceneInstanceCount;
         if (!state.hasSource) {
             state.sourceMode = GpuDrivenPassSourceMode::None;
         }
@@ -664,16 +493,7 @@ void GpuDrivenLayer::RefreshPassExecutionStates() {
         state.meshShaderConsumable = state.sourceInstanceCount != 0 && state.clusterEligible && state.visibilityReady &&
                                      state.commandBuildReady && frameContext_.commands.meshDispatchArgs != nullptr &&
                                      frameContext_.commands.meshDispatchSignature != nullptr && meshPipelineReady;
-        state.traditionalIndirectConsumable = state.hasSource && state.hasTraditionalIndirectCommands &&
-                                              traditionalCommandStreamBuffer_ != nullptr &&
-                                              traditionalCommandStreamBuffer_->HasGpuCompactedCommands() &&
-                                              (frameContext_.commands.surfaceDrawIndexedArgs != nullptr ||
-                                               frameContext_.commands.surfaceSkinnedDrawIndexedArgs != nullptr) &&
-                                              frameContext_.commands.surfaceDrawIndexedCounter != nullptr &&
-                                              (frameContext_.commands.surfaceDrawIndexedSignature != nullptr ||
-                                               frameContext_.commands.surfaceSkinnedDrawIndexedSignature != nullptr) &&
-                                              frameContext_.backendAvailability.traditionalIndirectPipelineReady;
-        state.gpuBackendReady = state.meshShaderConsumable || state.traditionalIndirectConsumable;
+        state.gpuBackendReady = state.meshShaderConsumable;
     }
     RebuildDrawCommandStream();
 }
@@ -696,8 +516,6 @@ void GpuDrivenLayer::RebuildDrawCommandStream() {
             GpuDrivenDrawCommandRange range{};
             range.pass = state.pass;
             range.sourcePass = state.sourcePass;
-            range.backend = GeometryBackendKind::GpuDrivenMeshShader;
-            range.producer = GpuDrivenCommandProducerKind::GpuCommandBuilder;
             range.gpuCommandLayout = &commandLayout;
             range.argumentBuffer = frameContext_.commands.meshDispatchArgs;
             range.commandSignature = frameContext_.commands.meshDispatchSignature;
@@ -708,68 +526,8 @@ void GpuDrivenLayer::RebuildDrawCommandStream() {
             range.gpuSceneBaseIndex = passSource.gpuSceneBaseIndex;
             range.instanceCount = state.sourceInstanceCount;
             range.consumable = true;
-            range.gpuAuthored = true;
             range.gpuCounterBacked = state.gpuCommandCounterBacked;
             range.visibleCommandCountKnown = state.visibleCommandCountKnown;
-            frameContext_.drawStream.SetRange(range);
-        }
-
-        if (state.traditionalIndirectConsumable) {
-            GpuDrivenDrawCommandRange range{};
-            range.pass = state.pass;
-            range.sourcePass = state.sourcePass;
-            range.backend = GeometryBackendKind::GpuDrivenTraditionalVsPs;
-            range.producer = GpuDrivenCommandProducerKind::GpuCompactedIndirect;
-            range.traditionalIndirect = &passSource.traditionalIndirect;
-            range.argumentBuffer = frameContext_.commands.surfaceDrawIndexedArgs;
-            range.skinnedArgumentBuffer = frameContext_.commands.surfaceSkinnedDrawIndexedArgs;
-            range.counterBuffer = frameContext_.commands.surfaceDrawIndexedCounter;
-            range.commandSignature = frameContext_.commands.surfaceDrawIndexedSignature;
-            range.skinnedCommandSignature = frameContext_.commands.surfaceSkinnedDrawIndexedSignature;
-            range.argumentBufferOffset =
-                traditionalCommandStreamBuffer_ != nullptr
-                    ? traditionalCommandStreamBuffer_->GetArgumentBufferOffset(state.sourcePass)
-                    : 0u;
-            range.skinnedArgumentBufferOffset =
-                traditionalCommandStreamBuffer_ != nullptr
-                    ? traditionalCommandStreamBuffer_->GetSkinnedArgumentBufferOffset(state.sourcePass)
-                    : 0u;
-            range.counterBufferOffset = traditionalCommandStreamBuffer_ != nullptr
-                                            ? traditionalCommandStreamBuffer_->GetCommandCounterOffset(state.sourcePass)
-                                            : 0u;
-            range.skinnedCounterBufferOffset =
-                traditionalCommandStreamBuffer_ != nullptr
-                    ? traditionalCommandStreamBuffer_->GetSkinnedCommandCounterOffset(state.sourcePass)
-                    : 0u;
-            range.argumentBucketStride = traditionalCommandStreamBuffer_ != nullptr
-                                             ? traditionalCommandStreamBuffer_->GetArgumentBucketStride()
-                                             : 0u;
-            range.skinnedArgumentBucketStride = traditionalCommandStreamBuffer_ != nullptr
-                                                    ? traditionalCommandStreamBuffer_->GetSkinnedArgumentBucketStride()
-                                                    : 0u;
-            range.counterBucketStride = traditionalCommandStreamBuffer_ != nullptr
-                                            ? traditionalCommandStreamBuffer_->GetCounterBucketStride()
-                                            : 0u;
-            range.commandBucketCapacity = traditionalCommandStreamBuffer_ != nullptr
-                                              ? traditionalCommandStreamBuffer_->GetCommandBucketCapacity()
-                                              : 0u;
-            const size_t traditionalBucketCapacity = traditionalCommandStreamBuffer_ != nullptr
-                                                         ? traditionalCommandStreamBuffer_->GetCommandBucketCount()
-                                                         : 0u;
-            const size_t traditionalBucketCount = passSource.traditionalIndirect.bucketVariants != nullptr
-                                                      ? passSource.traditionalIndirect.bucketVariants->size()
-                                                      : 0u;
-            range.commandBucketCount = (std::min)(traditionalBucketCount, traditionalBucketCapacity);
-            range.gpuSceneBaseIndex = passSource.traditionalIndirect.gpuSceneBaseIndex;
-            range.commandCount = state.traditionalIndirectCommandCount;
-            range.staticCommandCount = passSource.traditionalIndirect.staticCommandCount;
-            range.skinnedCommandCount = passSource.traditionalIndirect.skinnedCommandCount;
-            range.recordCount = range.commandCount;
-            range.instanceCount = state.traditionalIndirectInstanceCount;
-            range.consumable = true;
-            range.gpuAuthored = true;
-            range.gpuCounterBacked = true;
-            range.visibleCommandCountKnown = false;
             frameContext_.drawStream.SetRange(range);
         }
     }

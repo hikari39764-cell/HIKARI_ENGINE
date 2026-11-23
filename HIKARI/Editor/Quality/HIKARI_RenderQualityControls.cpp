@@ -101,8 +101,6 @@ bool DrawRenderSettings() {
 
     if (ImGui::TreeNodeEx(TEXT::Localize("ui.quality.pipeline").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
         if (EDITOR::BeginPropertyTable("QualityPipelineProperties")) {
-            changed |= DrawEnumCombo(TEXT::Localize("ui.quality.geometryBackend").c_str(), settings.geometryPipeline,
-                                     RENDER3D::kGeometryPipelineModeLabels);
             changed |= DrawEnumCombo(TEXT::Localize("ui.quality.forwardCostMode").c_str(), settings.forwardCostMode,
                                      RENDER3D::kForwardShadingCostModeLabels);
             changed |= DrawEnumCombo(TEXT::Localize("ui.quality.lightProbeSampling").c_str(),

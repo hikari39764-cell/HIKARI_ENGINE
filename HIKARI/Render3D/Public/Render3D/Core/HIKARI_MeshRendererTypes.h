@@ -312,10 +312,8 @@ struct MeshRendererDebugStats : MeshRendererFrameCounters {
     size_t materialFxProfileCacheHitCount = 0;
     size_t materialFxProfileCacheMissCount = 0;
     size_t materialFxProfileCacheFailCount = 0;
-    RENDER3D::GPUDRIVEN::GpuTraditionalCommandStreamStats traditionalCommandStream{};
     RENDER3D::GPUDRIVEN::GpuDrivenSceneUploadStats gpuSceneUpload{};
     size_t gpuDrivenCommandStreamGpuCommandCount = 0;
-    size_t gpuDrivenCommandStreamTraditionalCommandCount = 0;
     RENDER3D::CLUSTER::ClusterGpuCullingPassStats clusterGpuCull{};
     size_t depthPrepassOccluderRecordCount = 0;
     size_t depthPrepassRejectedSmallRecordCount = 0;

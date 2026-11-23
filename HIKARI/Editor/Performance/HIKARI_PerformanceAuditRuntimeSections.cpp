@@ -160,9 +160,7 @@ void DrawTemporalTable(const RuntimePerformanceSnapshot& s) {
                   RENDER3D::WindowPresentationModeLabel(renderQuality.windowMode));
         MetricRow("Viewport Scale / VSync / Scene Depth Prepass", "%.2f / %s / %s", renderQuality.viewportScale,
                   renderQuality.vSync ? "on" : "off", renderQuality.sceneDepthPrepass ? "on" : "off");
-        MetricRow("Geometry Pipeline / Forward Cost", "%s / %s",
-                  RENDER3D::GeometryPipelineModeLabel(renderQuality.geometryPipeline),
-                  RENDER3D::ForwardShadingCostModeLabel(renderQuality.forwardCostMode));
+        MetricRow("Forward Cost", "%s", RENDER3D::ForwardShadingCostModeLabel(renderQuality.forwardCostMode));
         MetricRow("AA Mode / DLSS Quality", "%s / %s",
                   RENDER3D::RenderAntiAliasingModeLabel(renderQuality.antiAliasingMode),
                   RENDER3D::DlssQualityModeLabel(renderQuality.dlssQualityMode));

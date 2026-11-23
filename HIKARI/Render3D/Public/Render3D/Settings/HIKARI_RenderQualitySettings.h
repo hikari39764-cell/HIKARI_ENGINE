@@ -39,24 +39,6 @@ inline constexpr TEXT::EnumName<WindowPresentationMode> kWindowPresentationModeN
     {WindowPresentationMode::Fullscreen, "Fullscreen"},
 };
 
-enum class GeometryPipelineMode : uint8_t {
-    MeshShader = 0,
-    TraditionalVsPs,
-    AutoFallback,
-};
-
-inline constexpr TEXT::EnumName<GeometryPipelineMode> kGeometryPipelineModeNames[] = {
-    {GeometryPipelineMode::MeshShader, "MeshShader"},
-    {GeometryPipelineMode::TraditionalVsPs, "TraditionalVsPs"},
-    {GeometryPipelineMode::AutoFallback, "AutoFallback"},
-};
-
-inline constexpr TEXT::EnumName<GeometryPipelineMode> kGeometryPipelineModeLabels[] = {
-    {GeometryPipelineMode::MeshShader, "Mesh Shader"},
-    {GeometryPipelineMode::TraditionalVsPs, "VS + PS"},
-    {GeometryPipelineMode::AutoFallback, "Auto Fallback"},
-};
-
 // 前向き不透明の診断モード。Full は通常の描画（標準 PBR の面は専用 PS、材質 program の面は別 PS）で、それ以外は一般面
 // すべてを描く 1 本の PS から 1 項目だけを省く。GeneralFull は何も省かない同じ PS で、診断モードの差を測る基準にする
 // （Full との差が専用 PS の効果）。SSR / 次表面散乱の capture 中は PSO を切り替えず、capture の PS が mode を
@@ -313,7 +295,6 @@ struct RenderQualitySettings {
     RenderResolutionPreset sceneResolution = RenderResolutionPreset::P1080;
     RenderResolutionPreset windowSize = RenderResolutionPreset::P720;
     WindowPresentationMode windowMode = WindowPresentationMode::Windowed;
-    GeometryPipelineMode geometryPipeline = GeometryPipelineMode::MeshShader;
     ForwardShadingCostMode forwardCostMode = ForwardShadingCostMode::Full;
     LightProbeVolumeSamplingMode lightProbeVolumeSampling = LightProbeVolumeSamplingMode::FastSmooth;
     float viewportScale = 1.0f;
@@ -375,7 +356,6 @@ void SetRenderQualitySettings(const RenderQualitySettings& settings);
 // 表示名（保存名と違うものは表示名の表、同じものは保存名の表から引く）。
 const char* RenderResolutionPresetLabel(RenderResolutionPreset preset);
 const char* WindowPresentationModeLabel(WindowPresentationMode mode);
-const char* GeometryPipelineModeLabel(GeometryPipelineMode mode);
 const char* ForwardShadingCostModeLabel(ForwardShadingCostMode mode);
 const char* LightProbeVolumeSamplingModeLabel(LightProbeVolumeSamplingMode mode);
 const char* RenderAntiAliasingModeLabel(RenderAntiAliasingMode mode);

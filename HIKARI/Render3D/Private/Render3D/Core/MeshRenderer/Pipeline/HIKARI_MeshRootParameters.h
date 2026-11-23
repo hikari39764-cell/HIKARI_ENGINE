@@ -42,11 +42,6 @@ constexpr UINT TexturePool = 12;
 
 constexpr UINT Count = TexturePool + 1;
 
-// 蒙皮の頂点着色器の根だけが持つ枠：物体の定数（b1）と関節の調色板（b3）。調色板は間接描画の引数で描画ごとに替える。
-constexpr UINT SkinnedObject = Count;
-constexpr UINT SkinnedJointPalette = Count + 1;
-constexpr UINT SkinnedCount = SkinnedJointPalette + 1;
-
 // モジュールの面の根だけが持つ枠：模块の資源（t0, space10）、描画の定数（b3）、模块の貼り図の表（t1.., space10）、
 // 場面の加速構造（t0, space11）。
 constexpr UINT SurfaceModuleResources = Count;

@@ -18,7 +18,6 @@
 #include "Render3D/Material/Program/HIKARI_MaterialProgram.h"
 #include "RenderContracts/Model/Policies/HIKARI_ModelMaterialPolicy.h"
 #include "Render3D/Core/MeshRenderer/Data/HIKARI_MeshDrawDataBuilder.h"
-#include "Render3D/Core/MeshRenderer/Pipeline/HIKARI_MeshVariantResolver.h"
 #include "Render3D/Runtime/HIKARI_SurfaceDrawRoute.h"
 #include "Render3D/GpuDriven/HIKARI_GpuSceneSurfaceRecord.h"
 #include "Render3D/GpuDriven/HIKARI_GpuSceneRegistry.h"
@@ -572,7 +571,8 @@ void CheckUvProjection() {
 }
 } // namespace
 
-void CheckTraditionalShadowProjection(const HIKARI::RENDER3D::GPUDRIVEN::GpuSceneSurfaceRecord& sourceRecord) {
+// 影の投影体を静的と動的に分ける（網格着色器の影が読む面の GPU 場面の範囲）。
+void CheckShadowCasterPartition(const HIKARI::RENDER3D::GPUDRIVEN::GpuSceneSurfaceRecord& sourceRecord) {
     using namespace HIKARI;
     using namespace RENDER3D::GPUDRIVEN;
     using namespace RENDER3D::RUNTIME;
@@ -582,28 +582,29 @@ void CheckTraditionalShadowProjection(const HIKARI::RENDER3D::GPUDRIVEN::GpuScen
     records[1].hasRuntimeAnimation = true;
     records[2].castShadow = false;
 
-    GpuSceneRegistry::TraditionalIndirectStream shadowStream;
-    for (uint32_t index = 0; index < 3u; ++index)
-        shadowStream.Append(records, index, SurfaceDrawCommandPass::Shadow);
-    assert(shadowStream.HasCommands() && shadowStream.instances.size() == 3u);
-    assert(SHADOW::INTERNAL::IsPrimaryShadowCaster(shadowStream.instances[0]));
-    assert(SHADOW::INTERNAL::IsPrimaryShadowCaster(shadowStream.instances[1]));
-    assert(!SHADOW::INTERNAL::IsPrimaryShadowCaster(shadowStream.instances[2]));
+    std::vector<SurfaceGpuSceneInstance> instances;
+    std::vector<SurfaceGpuSceneMaterialSource> materials;
+    BuildGpuSceneInstanceList(records, {0u, 1u, 2u}, instances, materials);
+    assert(instances.size() == 3u);
+    // 注册表把面放进影的通路时付ける旗標。
+    for (auto& instance : instances)
+        instance.flags |= static_cast<uint32_t>(SurfaceGpuSceneInstanceFlags::PassShadow);
+    assert(SHADOW::INTERNAL::IsPrimaryShadowCaster(instances[0]));
+    assert(SHADOW::INTERNAL::IsPrimaryShadowCaster(instances[1]));
+    assert(!SHADOW::INTERNAL::IsPrimaryShadowCaster(instances[2]));
 
     GpuDrivenSceneSource scene;
-    shadowStream.Attach(scene.GetPass(GpuDrivenPassKind::Shadow), 0u);
-    scene.sourceInstanceCount = shadowStream.instances.size();
+    GpuDrivenPassSource& shadow = scene.GetPass(GpuDrivenPassKind::Shadow);
+    shadow.instances = &instances;
+    shadow.materialSources = &materials;
+    shadow.gpuSceneInstanceCount = static_cast<uint32_t>(instances.size());
+    scene.sourceInstanceCount = instances.size();
     SHADOW::INTERNAL::ShadowRendererState state;
     state.gpuDrivenSceneSource = &scene;
     assert(SHADOW::INTERNAL::BuildShadowGpuDrivenSceneSources(state));
     assert(state.frameHasStaticShadowWork && state.frameHasDynamicShadowWork);
-    assert(state.staticTraditionalIndirectStream.instances.size() == 1u);
-    assert(state.dynamicTraditionalIndirectStream.instances.size() == 1u);
-
-    GpuSceneRegistry::TraditionalIndirectStream forwardStream;
-    forwardStream.Append(records, 0u, SurfaceDrawCommandPass::Forward);
-    assert(forwardStream.instances.size() == 1u);
-    assert(!SHADOW::INTERNAL::IsPrimaryShadowCaster(forwardStream.instances[0]));
+    assert(state.staticShadowPrimaryInstances.size() == 1u);
+    assert(state.dynamicShadowPrimaryInstances.size() == 1u);
 }
 
 void CheckMaterialFactorProjection() {
@@ -671,10 +672,6 @@ void CheckMaterialFactorProjection() {
     runtime.SetMaterialAlphaMode(RuntimeMaterialAlphaMode::Opaque);
     runtime.SetFeatureBits(MATERIAL_FEATURES::ThinTransparentSurface);
     assert(ResolveMaterialAlphaMode(&model, &runtime) == AlphaMode::Blend);
-    MESHRENDERER::DrawItem drawItem{};
-    drawItem.materialOverride = &runtime;
-    drawItem.variant.depthWrite = true;
-    assert(!MESHRENDERER::ResolvePrimitiveVariant(drawItem, &model).depthWrite);
     runtime.SetMaterialAlphaMode(RuntimeMaterialAlphaMode::Mask);
     values = BuildMaterialFactorProjection(&model, &runtime);
     assert((values.materialFlags & MATERIAL_FEATURES::ThinTransparentSurface) == 0);
@@ -720,7 +717,7 @@ void CheckMaterialFactorProjection() {
         Near(instances[0].shellSettings.x, active ? 4.0f : 0.0f);
         Near(instances[0].shellSettings.y, active ? .125f : 0.0f);
     }
-    CheckTraditionalShadowProjection(RENDER3D::GPUDRIVEN::BuildGpuSceneSurfaceRecord(source, 0));
+    CheckShadowCasterPartition(RENDER3D::GPUDRIVEN::BuildGpuSceneSurfaceRecord(source, 0));
 }
 
 // 角色卡通：現成の節点が作る graph 引数がそのまま応答の枠 30〜35 へ届き、編集した値も写る。

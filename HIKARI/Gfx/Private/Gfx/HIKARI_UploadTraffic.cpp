@@ -35,7 +35,6 @@ constexpr OwnerInfo kOwners[] = {
     {"rayTracingLights", Kind::SceneData, "Ray traced light table and its sampling CDF."},
     {"rayTracingInstances", Kind::SceneData, "Top-level acceleration structure instance descriptions."},
     {"rayTracingHitRecords", Kind::SceneData, "Ray hit records of the runtime ray traced scene."},
-    {"drawCommands", Kind::SceneData, "Traditional indirect draw seeds and payloads."},
     {"geometry", Kind::SceneData, "Mesh and cluster geometry uploads."},
     {"textures", Kind::SceneData, "Texture uploads."},
     {"lightProbes", Kind::SceneData, "Baked light probe volume uploads."},

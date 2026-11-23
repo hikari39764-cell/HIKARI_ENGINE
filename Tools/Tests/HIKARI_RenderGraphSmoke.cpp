@@ -7,8 +7,6 @@
 #include <type_traits>
 
 #include "Render3D/Graph/HIKARI_RenderGraph.h"
-#include "Render3D/GpuDriven/HIKARI_GpuDrivenDrawCommandStream.h"
-#include "Render3D/GpuDriven/HIKARI_GpuDrivenSceneSource.h"
 #include "Render3D/Pipeline/Internal/HIKARI_RenderFrameGraphStageInternal.h"
 #include "Tools/Tests/Internal/HIKARI_ContractAssert.h"
 
@@ -354,35 +352,6 @@ void TestMutationDuringExecuteIsRejected() {
 } // namespace
 
 int main() {
-    using namespace HIKARI::RENDER3D::GPUDRIVEN;
-    GpuDrivenDrawCommandRange range;
-    assert(!range.TraditionalStream(false));
-    std::vector<HIKARI::VFX::VariantKey> variants(2);
-    GpuDrivenTraditionalIndirectView view;
-    view.bucketVariants = &variants;
-    range.traditionalIndirect = &view;
-    range.gpuAuthored = range.gpuCounterBacked = true;
-    range.argumentBuffer = range.counterBuffer = reinterpret_cast<ID3D12Resource*>(uintptr_t{1});
-    range.commandSignature = reinterpret_cast<ID3D12CommandSignature*>(uintptr_t{1});
-    range.argumentBucketStride = 64;
-    range.counterBucketStride = 4;
-    range.commandCount = range.staticCommandCount = 200;
-    range.commandBucketCapacity = 100;
-    range.commandBucketCount = 3;
-    const auto stream = range.TraditionalStream(false);
-    assert(stream && stream->commandLimit == 100 && stream->bucketCount == 2);
-    assert(!range.TraditionalStream(true)); // Static readiness does not imply skinned readiness.
-    range.skinnedArgumentBuffer = range.argumentBuffer;
-    range.skinnedCommandSignature = range.commandSignature;
-    range.skinnedArgumentBucketStride = 128;
-    range.skinnedArgumentBufferOffset = 256;
-    range.skinnedCounterBufferOffset = 32;
-    range.skinnedCommandCount = 12;
-    const auto skinned = range.TraditionalStream(true);
-    assert(skinned && skinned->commandLimit == 12 && skinned->argumentOffset == 256 && skinned->counterOffset == 32 &&
-           skinned->argumentStride == 128);
-    range.counterBucketStride = 0;
-    assert(!range.TraditionalStream(false) && !range.TraditionalStream(true));
     using namespace HIKARI::RENDER3D::PIPELINE::INTERNAL;
     for (uint32_t i = 0; i < static_cast<uint32_t>(HIKARI::GameProjectRenderSurfaceSemantic::Count); ++i) {
         const auto value = static_cast<HIKARI::GameProjectRenderSurfaceSemantic>(i);

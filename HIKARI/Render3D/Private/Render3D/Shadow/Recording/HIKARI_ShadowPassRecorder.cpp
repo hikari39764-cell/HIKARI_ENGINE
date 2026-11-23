@@ -116,7 +116,7 @@ bool UploadShadowGpuSceneFrame(ShadowRendererState& state, const GFX::Context& g
 bool PrepareShadowSourceForDraw(ShadowRendererState& state, const GFX::Context& graphics,
                                 const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource& source) {
     if (!source.HasAnyGpuSceneRanges()) {
-        ResetShadowGpuDrivenWorkFrame(state, graphics);
+        ResetShadowGpuDrivenWorkFrame(state);
         return false;
     }
 
@@ -133,13 +133,13 @@ bool PrepareShadowSourceForDraw(ShadowRendererState& state, const GFX::Context& 
            state.gpuDrivenLayer.CommitSurfaceGpuSceneMaterialFrame(graphics.cmdList);
 }
 
-void ResetShadowGpuDrivenWorkFrame(ShadowRendererState& state, const GFX::Context& graphics) {
+void ResetShadowGpuDrivenWorkFrame(ShadowRendererState& state) {
     state.gpuDrivenFrame.Reset();
     state.clusterGpuDrivenProducer.BeginFrame(false);
     state.gpuDrivenLayer.ImportProducerOutput(state.clusterGpuDrivenProducer.BuildFrameOutput());
     state.meshletRenderBackend.ResetFrame();
     SyncShadowGpuDrivenBackendAvailability(state);
-    UploadShadowIndirectDrawFrame(state, graphics);
+    state.gpuDrivenLayer.BuildCommandBuffers();
 }
 
 void BuildShadowGpuDrivenWorkFrame(ShadowRendererState& state, const GFX::Context& graphics) {
@@ -149,7 +149,7 @@ void BuildShadowGpuDrivenWorkFrame(ShadowRendererState& state, const GFX::Contex
 
     if (!state.activeShadowSceneSource.HasAnyGpuSceneRanges() || !state.surfaceGpuSceneBuffer.GetStats().initialized ||
         state.surfaceGpuSceneBuffer.GetStats().overflowInstanceCount != 0) {
-        ResetShadowGpuDrivenWorkFrame(state, graphics);
+        ResetShadowGpuDrivenWorkFrame(state);
         return;
     }
 
@@ -173,128 +173,41 @@ void BuildShadowGpuDrivenWorkFrame(ShadowRendererState& state, const GFX::Contex
     state.gpuDrivenLayer.BuildCommandBuffers();
     state.meshletRenderBackend.ResetFrame();
     SyncShadowGpuDrivenBackendAvailability(state);
-    UploadShadowIndirectDrawFrame(state, graphics);
-}
-
-void UploadShadowIndirectDrawFrame(ShadowRendererState& state, const GFX::Context& graphics) {
-    RENDER3D::GPUDRIVEN::GpuDrivenCommandFrameDesc commandFrameDesc{};
-    commandFrameDesc.commandList = graphics.cmdList;
-    commandFrameDesc.cullViewProj = &state.lightViewProj;
-    commandFrameDesc.frameIndex = graphics.frameIndex;
-    state.gpuDrivenLayer.BuildCommandFrame(commandFrameDesc);
-
-    const RENDER3D::GPUDRIVEN::GpuTraditionalCommandStreamStats& indirectStats =
-        state.gpuDrivenLayer.GetCommandFrameStats().traditionalCommandStreamStats;
-    state.debugStats.shadowIndirectCapacity = indirectStats.capacity;
-    state.debugStats.shadowIndirectRequestedCommandCount = indirectStats.requestedCommandCount;
-    state.debugStats.shadowIndirectUploadedCommandCount = indirectStats.uploadedCommandCount;
-    state.debugStats.shadowIndirectOverflowCommandCount = indirectStats.overflowCommandCount;
-    state.debugStats.shadowIndirectMissingDrawArgsCommandCount = indirectStats.missingDrawArgsCommandCount;
-    state.debugStats.shadowIndirectArgumentBufferReady = indirectStats.initialized;
-    state.debugStats.shadowIndirectCommandSignatureReady = indirectStats.commandSignatureReady;
-}
-
-bool ExecuteShadowGpuDrivenBackend(ShadowRendererState& state, const GFX::Context& graphics,
-                                   RENDER3D::GPUDRIVEN::GeometryBackendKind backend,
-                                   GFX::GPU_PROFILE::Pass traditionalProfilePass,
-                                   GFX::GPU_PROFILE::Pass meshletProfilePass) {
-    ID3D12GraphicsCommandList* cmd = graphics.cmdList;
-    if (cmd == nullptr) {
-        return false;
-    }
-
-    const RENDER3D::GPUDRIVEN::GpuDrivenPassKind shadowPass = RENDER3D::GPUDRIVEN::GpuDrivenPassKind::Shadow;
-    const RENDER3D::GPUDRIVEN::GeometryBackendContext backendContext =
-        state.gpuDrivenLayer.BuildGeometryBackendContext(cmd, shadowPass, backend);
-
-    if (backend == RENDER3D::GPUDRIVEN::GeometryBackendKind::GpuDrivenTraditionalVsPs) {
-        const RENDER3D::GPUDRIVEN::GpuDrivenDrawCommandRange* range = backendContext.drawCommandRange;
-        if (!range || !state.depthPipelines.IsReady())
-            return false;
-        const auto staticStream = range->TraditionalStream(false);
-        const auto skinnedStream = range->TraditionalStream(true);
-        if (!staticStream && !skinnedStream)
-            return false;
-        const auto* bucketVariants = range->traditionalIndirect->bucketVariants;
-
-        bool executed = false;
-
-        GFX::GPU_PROFILE::ScopedGpuTimer gpuDraw(cmd, traditionalProfilePass);
-        if (staticStream) {
-            BindShadowGpuDrivenFrameResources(state, graphics, cmd, nullptr);
-            for (size_t bucketIndex = 0; bucketIndex < staticStream->bucketCount; ++bucketIndex) {
-                cmd->SetPipelineState(state.depthPipelines.Resolve(false, (*bucketVariants)[bucketIndex].doubleSided));
-                staticStream->Execute(cmd, bucketIndex);
-            }
-            executed = true;
-        }
-
-        if (skinnedStream) {
-            BindShadowGpuDrivenFrameResources(state, graphics, cmd, nullptr, true);
-            for (size_t bucketIndex = 0; bucketIndex < skinnedStream->bucketCount; ++bucketIndex) {
-                cmd->SetPipelineState(state.depthPipelines.Resolve(true, (*bucketVariants)[bucketIndex].doubleSided));
-                skinnedStream->Execute(cmd, bucketIndex);
-            }
-            executed = true;
-        }
-
-        state.debugStats.submittedCasterCount += range->commandCount;
-        state.debugStats.staticCasterDrawCount += range->staticCommandCount;
-        state.debugStats.skinnedCasterDrawCount += range->skinnedCommandCount;
-        state.debugStats.totalPrimitiveCasterDrawCount += range->commandCount;
-        return executed;
-    }
-
-    ID3D12Resource* visibleRangeBuffer =
-        backendContext.visibility != nullptr ? backendContext.visibility->visibleMeshletRangeBuffer : nullptr;
-    BindShadowGpuDrivenFrameResources(state, graphics, cmd, visibleRangeBuffer);
-
-    switch (backend) {
-    case RENDER3D::GPUDRIVEN::GeometryBackendKind::GpuDrivenMeshShader: {
-        if (visibleRangeBuffer == nullptr) {
-            return false;
-        }
-        RENDER3D::MESHLET::MeshletRenderExecutionContext ctx{};
-        ctx.commandList = backendContext.commandList;
-        ctx.pass = backendContext.pass;
-        ctx.visibility = backendContext.visibility;
-        ctx.drawCommandRange = backendContext.drawCommandRange;
-        ctx.pipelineKind = RENDER3D::MESHLET::MeshletPipelineKind::Shadow;
-        ctx.profilePass = meshletProfilePass;
-        const RENDER3D::MESHLET::MeshletRenderBackendStats beforeStats = state.meshletRenderBackend.GetStats();
-        const bool executed = state.meshletRenderBackend.Execute(ctx);
-        const RENDER3D::MESHLET::MeshletRenderBackendStats afterStats = state.meshletRenderBackend.GetStats();
-        AccumulateShadowMeshletStatsDelta(state, beforeStats, afterStats);
-        return executed;
-    }
-    default: return false;
-    }
 }
 
 bool ExecuteShadowGpuDrivenPass(ShadowRendererState& state, const GFX::Context& graphics,
-                                GFX::GPU_PROFILE::Pass traditionalProfilePass,
                                 GFX::GPU_PROFILE::Pass meshletProfilePass) {
+    ID3D12GraphicsCommandList* cmd = graphics.cmdList;
     const RENDER3D::GPUDRIVEN::GpuDrivenPassKind shadowPass = RENDER3D::GPUDRIVEN::GpuDrivenPassKind::Shadow;
     SyncShadowGpuDrivenBackendAvailability(state);
-    if (!state.gpuDrivenLayer.IsPassGpuReady(shadowPass)) {
+    if (cmd == nullptr || !state.gpuDrivenLayer.IsMeshShaderConsumable(shadowPass)) {
         return false;
     }
 
-    const RENDER3D::GPUDRIVEN::GeometryBackendExecutionPlan plan =
-        state.gpuDrivenLayer.GetPassExecutionPlan(shadowPass);
-    bool executed = false;
-    for (size_t i = 0; i < plan.gpuBackendCount; ++i) {
-        if (ExecuteShadowGpuDrivenBackend(state, graphics, plan.gpuBackends[i], traditionalProfilePass,
-                                          meshletProfilePass)) {
-            executed = true;
-        }
+    const RENDER3D::GPUDRIVEN::GeometryBackendContext backendContext =
+        state.gpuDrivenLayer.BuildGeometryBackendContext(cmd, shadowPass);
+    ID3D12Resource* visibleRangeBuffer =
+        backendContext.visibility != nullptr ? backendContext.visibility->visibleMeshletRangeBuffer : nullptr;
+    if (visibleRangeBuffer == nullptr) {
+        return false;
     }
+    BindShadowGpuDrivenFrameResources(state, graphics, cmd, visibleRangeBuffer);
+    RENDER3D::MESHLET::MeshletRenderExecutionContext ctx{};
+    ctx.commandList = backendContext.commandList;
+    ctx.pass = backendContext.pass;
+    ctx.visibility = backendContext.visibility;
+    ctx.drawCommandRange = backendContext.drawCommandRange;
+    ctx.pipelineKind = RENDER3D::MESHLET::MeshletPipelineKind::Shadow;
+    ctx.profilePass = meshletProfilePass;
+    const RENDER3D::MESHLET::MeshletRenderBackendStats beforeStats = state.meshletRenderBackend.GetStats();
+    const bool executed = state.meshletRenderBackend.Execute(ctx);
+    const RENDER3D::MESHLET::MeshletRenderBackendStats afterStats = state.meshletRenderBackend.GetStats();
+    AccumulateShadowMeshletStatsDelta(state, beforeStats, afterStats);
     return executed;
 }
 
 bool RecordShadowView(ShadowRendererState& state, const GFX::Context& graphics, const ShadowLightFrame& frame,
-                      const D3D12_RECT& region, bool clearDepth, GFX::GPU_PROFILE::Pass traditionalProfilePass,
-                      GFX::GPU_PROFILE::Pass meshletProfilePass) {
+                      const D3D12_RECT& region, bool clearDepth, GFX::GPU_PROFILE::Pass meshletProfilePass) {
     if (!UploadShadowCameraConstants(state, graphics, frame, 0u) ||
         !PrepareShadowMapDepthRegion(state, graphics.cmdList, region, clearDepth))
         return false;
@@ -304,7 +217,7 @@ bool RecordShadowView(ShadowRendererState& state, const GFX::Context& graphics, 
     state.lightAnchor = frame.anchor;
     state.lightAnchorGrid = frame.anchorGrid;
     BuildShadowGpuDrivenWorkFrame(state, graphics);
-    return ExecuteShadowGpuDrivenPass(state, graphics, traditionalProfilePass, meshletProfilePass);
+    return ExecuteShadowGpuDrivenPass(state, graphics, meshletProfilePass);
 }
 
 bool RecordWorldSpriteShadowView(ShadowRendererState& state, const GFX::Context& graphics,

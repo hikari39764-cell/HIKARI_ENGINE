@@ -10,11 +10,6 @@
 
 namespace HIKARI::RENDER3D::GPUDRIVEN {
 
-enum class GpuDrivenBackendKind : uint32_t {
-    MeshShader,
-    TraditionalIndirect,
-};
-
 struct GpuSceneRange {
     uint32_t baseIndex = 0;
     uint32_t instanceCount = 0;
@@ -26,7 +21,6 @@ struct GpuSceneRange {
 struct GpuDrivenPassFrame {
     const std::vector<RUNTIME::SurfaceGpuSceneInstance>* instances = nullptr;
     GpuSceneRange gpuSceneRange{};
-    GpuDrivenBackendKind preferredBackend = GpuDrivenBackendKind::MeshShader;
     bool clusterEligible = false;
 
     void Reset();
@@ -47,7 +41,6 @@ struct GpuDrivenPassBuildInput {
     const std::vector<RUNTIME::SurfaceGpuSceneInstance>* instances = nullptr;
     uint32_t gpuSceneBaseIndex = 0;
     uint32_t gpuSceneInstanceCount = 0;
-    GpuDrivenBackendKind preferredBackend = GpuDrivenBackendKind::MeshShader;
     bool clusterEligible = false;
 };
 

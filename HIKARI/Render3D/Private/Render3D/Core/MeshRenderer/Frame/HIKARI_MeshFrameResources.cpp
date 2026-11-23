@@ -122,8 +122,6 @@ bool MeshFrameResourceStore::Initialize(ID3D12Device* device, ID3D12DescriptorHe
         if (!frame.view.Initialize(device) ||
             !frame.materialUploads.Init(device, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
                                         GFX::UPLOAD_TRAFFIC::Owner::Materials) ||
-            !frame.traditionalJointPaletteUploads.Init(device, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
-                                                       GFX::UPLOAD_TRAFFIC::Owner::JointPalettes) ||
             !frame.passResourceTableUploads.Init(device, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
                                                  GFX::UPLOAD_TRAFFIC::Owner::PassConstants)) {
             return false;

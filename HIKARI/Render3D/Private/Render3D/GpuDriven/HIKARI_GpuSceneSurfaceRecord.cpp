@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <string>
 #include <string_view>
+#include <unordered_set>
 
 #include "Core/Hashing/HIKARI_FnvHash.h"
 #include "Core/Math/HIKARI_NormalMatrix.h"
@@ -89,6 +91,19 @@ uint64_t BuildModelKey(const GpuSceneSurfaceRecord& record) {
         return modelPathKey;
     }
     return HashPointer(model);
+}
+
+// 網格シェーダーで描けない面は描かない。理由が分かるように模型ごとに一度だけ書く。
+void ReportUnsupportedSurfaceOnce(const GpuSceneSurfaceRecord& record, bool missingClusterGeometry) {
+    static std::unordered_set<std::string> reported{};
+    const std::string model = record.model != nullptr ? record.model->sourcePath : std::string("<unknown>");
+    if (!reported.insert(model).second) {
+        return;
+    }
+    HIKARI_LOG_WARN("[GpuScene] model " + model +
+                    (missingClusterGeometry ? " is not drawn: it has no clustered geometry (HCMESH); reimport it."
+                                            : " is not drawn: its material uses a custom vertex or pixel shader "
+                                              "that the Mesh Shader renderer does not support."));
 }
 
 uint64_t BuildClusterGeometryKey(const GpuSceneSurfaceRecord& record) {
@@ -366,12 +381,11 @@ GpuSceneResourceKey BuildResourceKey(const GpuSceneSurfaceRecord& record) {
     key.clusterMainlineEligible = key.geometryBackend == RUNTIME::SurfaceGeometryBackend::ClusterGeometry &&
                                   clusterVertexCompatible && clusterPixelCompatible && key.objectDataCompatible &&
                                   (ordinaryMeshletMaterial || materialFxMeshletMaterial || waterSurfaceMeshletMaterial);
-    if (key.clusterMainlineEligible) {
-        key.backendRoute = RUNTIME::SurfaceBackendRoute::MeshShader;
-    } else if (record.skinned) {
-        key.backendRoute = RUNTIME::SurfaceBackendRoute::SkinnedVsPs;
-    } else {
-        key.backendRoute = RUNTIME::SurfaceBackendRoute::StaticVsPs;
+    // 描画は網格シェーダーだけ。描けない面（簇の幾何が無い、網格シェーダーに無い自作の頂点・画素シェーダー）は描かない。
+    key.backendRoute =
+        key.clusterMainlineEligible ? RUNTIME::SurfaceBackendRoute::MeshShader : RUNTIME::SurfaceBackendRoute::Unsupported;
+    if (!key.clusterMainlineEligible) {
+        ReportUnsupportedSurfaceOnce(record, key.geometryBackend != RUNTIME::SurfaceGeometryBackend::ClusterGeometry);
     }
     return key;
 }

@@ -106,10 +106,6 @@ void SyncGpuDrivenSceneMaterialSources(const GFX::Context& graphics, uintptr_t s
                 visitedPrimarySources.push_back(pass.materialSources);
                 prepareMaterialSources(pass.gpuSceneBaseIndex, pass.materialSources, 0u, pass.materialSources->size());
             }
-            prepareMaterialSources(
-                pass.traditionalIndirect.gpuSceneBaseIndex, pass.traditionalIndirect.materialSources, 0u,
-                pass.traditionalIndirect.materialSources != nullptr ? pass.traditionalIndirect.materialSources->size()
-                                                                    : 0u);
         }
     }
 
@@ -136,12 +132,6 @@ void SyncSurfaceGpuSceneMaterialFrame(const GFX::Context& graphics) {
     MeshDrawContext drawCtx = BuildDrawContext(graphics, false, MeshDrawPassKind::Forward, {});
     (void)PrepareSurfaceGpuSceneMaterialSources(drawCtx, mass->materialSources.data(), mass->materialSources.size());
     gMeshRendererState.gpuMaterialRegistry.EndSourceSync();
-}
-
-void UpdateTraditionalCommandStreamStats() {
-    const RENDER3D::GPUDRIVEN::GpuTraditionalCommandStreamStats& indirectStats =
-        gMeshRendererState.gpuDrivenLayer.GetCommandFrameStats().traditionalCommandStreamStats;
-    gMeshRendererState.debugStats.traditionalCommandStream = indirectStats;
 }
 
 } // namespace HIKARI::MESHRENDERER::INTERNAL

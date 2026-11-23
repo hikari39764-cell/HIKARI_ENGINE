@@ -19,7 +19,6 @@ inline constexpr std::string_view kRenderGeometryInterfaceDependency =
 
 enum class RenderGeometryRootLayout : uint8_t {
     MeshGraphics = 0u,
-    TraditionalCommand,
     ClusterCulling,
     ParticleSimulation,
     ParticleCompaction,
@@ -55,17 +54,6 @@ inline constexpr std::string_view kMeshGraphicsRootLayoutCanonical =
     "HeapPools(ClusterGeometry(4986,1024))|MaterialTextureTable(SRV(t20,space0,count3968))|"
     "StaticSamplers(s0,s1,s2,s3,s4)|"
     "Pipeline(Graphics,Amplification,Mesh)|Flags(AllowInputAssembler,CbvSrvUavHeapDirectlyIndexed)";
-
-inline constexpr std::string_view kTraditionalCommandRootLayoutId = "HIKARI.RenderGeometry.TraditionalCommand.Root";
-inline constexpr uint32_t kTraditionalCommandRootLayoutVersion = 2u;
-inline constexpr std::string_view kTraditionalCommandRootLayoutHash =
-    "9be672b776faa4a182cd3b769dc5f84fb64590207f02f810f90d37b6b33714bb";
-inline constexpr std::string_view kTraditionalCommandRootLayoutCanonical =
-    "HIKARI.RenderGeometry.TraditionalCommand.Root.v2|SeedBytes(64)|CullConstantsBytes(160)|"
-    "0:CBV(b0,space0,All)|1:SRV(t0,space0,All)|"
-    "2:UAV(u0,space0,All)|3:SRV(t1,space0,All)|"
-    "4:UAV(u1,space0,All)|5:UAV(u2,space0,All)|"
-    "Pipeline(Compute)|Flags(None)";
 
 inline constexpr std::string_view kClusterCullingRootLayoutId = "HIKARI.RenderGeometry.ClusterCulling.Root";
 inline constexpr uint32_t kClusterCullingRootLayoutVersion = 5u;
@@ -189,7 +177,6 @@ inline constexpr std::string_view kShadowGraphicsRootLayoutCanonical = "HIKARI.R
 inline std::string_view RenderGeometryRootLayoutId(RenderGeometryRootLayout layout) noexcept {
     switch (layout) {
     case RenderGeometryRootLayout::MeshGraphics: return kMeshGraphicsRootLayoutId;
-    case RenderGeometryRootLayout::TraditionalCommand: return kTraditionalCommandRootLayoutId;
     case RenderGeometryRootLayout::ClusterCulling: return kClusterCullingRootLayoutId;
     case RenderGeometryRootLayout::ParticleSimulation: return kParticleSimulationRootLayoutId;
     case RenderGeometryRootLayout::ParticleCompaction: return kParticleCompactionRootLayoutId;
@@ -219,18 +206,10 @@ inline bool TryResolveRenderGeometryProgramRootLayout(std::string_view programId
     if (programId.rfind(prefix, 0u) != 0u) {
         return false;
     }
-    if (programId == "HIKARI.EngineShader.Render3D_ShadowStaticVS" ||
-        programId == "HIKARI.EngineShader.Render3D_ShadowSkinnedVS" ||
-        programId == "HIKARI.EngineShader.Render3D_ShadowAlphaPS" ||
-        programId == "HIKARI.EngineShader.Render3D_MeshletShadowAS" ||
+    if (programId == "HIKARI.EngineShader.Render3D_MeshletShadowAS" ||
         programId == "HIKARI.EngineShader.Render3D_MeshletShadowMS" ||
         programId == "HIKARI.EngineShader.Render3D_MeshletShadowPS") {
         outLayout = RenderGeometryRootLayout::ShadowGraphics;
-        return true;
-    }
-    if (programId == "HIKARI.EngineShader."
-                     "Render3D_GpuTraditionalCommandCompactCS") {
-        outLayout = RenderGeometryRootLayout::TraditionalCommand;
         return true;
     }
     if (programId == "HIKARI.EngineShader.Render3D_ClusterRayTracingCS") {
@@ -273,7 +252,6 @@ inline bool TryResolveRenderGeometryProgramRootLayout(std::string_view programId
 inline std::string_view RenderGeometryRootLayoutHash(RenderGeometryRootLayout layout) noexcept {
     switch (layout) {
     case RenderGeometryRootLayout::MeshGraphics: return kMeshGraphicsRootLayoutHash;
-    case RenderGeometryRootLayout::TraditionalCommand: return kTraditionalCommandRootLayoutHash;
     case RenderGeometryRootLayout::ClusterCulling: return kClusterCullingRootLayoutHash;
     case RenderGeometryRootLayout::ParticleSimulation: return kParticleSimulationRootLayoutHash;
     case RenderGeometryRootLayout::ParticleCompaction: return kParticleCompactionRootLayoutHash;
@@ -289,7 +267,6 @@ inline std::string_view RenderGeometryRootLayoutHash(RenderGeometryRootLayout la
 inline std::string_view RenderGeometryRootLayoutCanonical(RenderGeometryRootLayout layout) noexcept {
     switch (layout) {
     case RenderGeometryRootLayout::MeshGraphics: return kMeshGraphicsRootLayoutCanonical;
-    case RenderGeometryRootLayout::TraditionalCommand: return kTraditionalCommandRootLayoutCanonical;
     case RenderGeometryRootLayout::ClusterCulling: return kClusterCullingRootLayoutCanonical;
     case RenderGeometryRootLayout::ParticleSimulation: return kParticleSimulationRootLayoutCanonical;
     case RenderGeometryRootLayout::ParticleCompaction: return kParticleCompactionRootLayoutCanonical;
@@ -305,7 +282,6 @@ inline std::string_view RenderGeometryRootLayoutCanonical(RenderGeometryRootLayo
 inline constexpr uint32_t RenderGeometryRootLayoutVersion(RenderGeometryRootLayout layout) noexcept {
     switch (layout) {
     case RenderGeometryRootLayout::MeshGraphics: return kMeshGraphicsRootLayoutVersion;
-    case RenderGeometryRootLayout::TraditionalCommand: return kTraditionalCommandRootLayoutVersion;
     case RenderGeometryRootLayout::ClusterCulling: return kClusterCullingRootLayoutVersion;
     case RenderGeometryRootLayout::ParticleSimulation: return kParticleSimulationRootLayoutVersion;
     case RenderGeometryRootLayout::ParticleCompaction: return kParticleCompactionRootLayoutVersion;
@@ -348,8 +324,6 @@ inline bool IsRenderGeometryEntryIdentityValid(std::string_view programId, Rende
     case RenderGeometryRootLayout::MeshGraphics:
     case RenderGeometryRootLayout::ShadowGraphics:
     case RenderGeometryRootLayout::ClusterRayTracing: return id == "Main" && entry.entry.entry == "main";
-    case RenderGeometryRootLayout::TraditionalCommand:
-        return id == "CompactGpuTraditionalCommandStreamCS" && entry.entry.entry == id;
     case RenderGeometryRootLayout::ClusterCulling:
         if (entry.entry.entry != id) {
             return false;
@@ -441,12 +415,6 @@ inline bool IsRenderGeometryBindingAllowed(RenderGeometryRootLayout layout,
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 8u, 0u) ||
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 8u, 3u) ||
                MatchesRenderGeometryBinding(binding, Kind::ShaderResource, 0u, 20u, 3968u);
-    case RenderGeometryRootLayout::TraditionalCommand:
-        return MatchesRenderGeometryBinding(binding, Kind::ConstantBuffer, 0u, 0u) ||
-               (binding.kind == Kind::ShaderResource && binding.registerSpace == 0u && binding.registerIndex <= 1u &&
-                binding.count == 1u) ||
-               (binding.kind == Kind::UnorderedAccess && binding.registerSpace == 0u && binding.registerIndex <= 2u &&
-                binding.count == 1u);
     case RenderGeometryRootLayout::ClusterCulling:
         return MatchesRenderGeometryBinding(binding, Kind::ConstantBuffer, 0u, 0u) ||
                (binding.kind == Kind::ShaderResource && binding.registerSpace == 0u && binding.registerIndex >= 17u &&

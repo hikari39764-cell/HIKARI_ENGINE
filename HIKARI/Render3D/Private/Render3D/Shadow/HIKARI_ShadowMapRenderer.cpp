@@ -110,7 +110,6 @@ void BeginFrame(const GFX::Context& graphics, const SceneEnvironment& environmen
     const auto& casterPass =
         gShadowRendererState.shadowSceneSource.GetPass(RENDER3D::GPUDRIVEN::GpuDrivenPassKind::Shadow);
     includeCasters(casterPass.instances);
-    includeCasters(casterPass.traditionalIndirect.instances);
     if (sprites)
         for (const auto& bounds : sprites->GetShadowCasterBounds()) {
             for (uint32_t i = 0; i < shadowFrames.cascadeCount; ++i)
@@ -166,7 +165,6 @@ void SetGpuDrivenSceneSource(const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource* so
         gShadowRendererState.staticShadowPrimaryMaterialSources.clear();
         gShadowRendererState.dynamicShadowPrimaryInstances.clear();
         gShadowRendererState.dynamicShadowPrimaryMaterialSources.clear();
-        ClearShadowTraditionalIndirectStreams(gShadowRendererState);
         InvalidateShadowSourceCache(gShadowRendererState);
         gShadowRendererState.surfaceGpuSceneBuffer.InvalidateResidency();
         gShadowRendererState.gpuDrivenLayer.ResetFrame();
@@ -178,7 +176,6 @@ void InvalidateSceneCache() {
     gShadowRendererState.staticShadowSceneSource.Reset();
     gShadowRendererState.dynamicShadowSceneSource.Reset();
     gShadowRendererState.activeShadowSceneSource.Reset();
-    ClearShadowTraditionalIndirectStreams(gShadowRendererState);
     // Keep the static depth cache as a candidate.  The next rebuilt static
     // source is checked against its content key before any reuse, allowing a
     // dynamic-only refresh to keep valid static shadows without accepting
@@ -204,7 +201,7 @@ void RenderDirectionalShadowMap(const GFX::Context& graphics) {
     bool shadowDeformationPrepared = false;
 
     const auto renderCascades = [&](const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource& source, bool clearDepth,
-                                    GFX::GPU_PROFILE::Pass traditionalPass, GFX::GPU_PROFILE::Pass meshletPass) {
+                                    GFX::GPU_PROFILE::Pass meshletPass) {
         // Scene / Material は全 Cascade で不変。視点依存の剔除だけを各回記録する。
         if (!shadowDeformationPrepared) {
             if (!PrepareShadowDeformation(gShadowRendererState, graphics)) {
@@ -222,8 +219,7 @@ void RenderDirectionalShadowMap(const GFX::Context& graphics) {
             const LONG left = LONG(cascadeIndex % 2u) * resolution;
             const LONG top = LONG(cascadeIndex / 2u) * resolution;
             if (!RecordShadowView(gShadowRendererState, graphics, cascade,
-                                  {left, top, left + resolution, top + resolution}, clearDepth, traditionalPass,
-                                  meshletPass)) {
+                                  {left, top, left + resolution, top + resolution}, clearDepth, meshletPass)) {
                 renderedAll = false;
             }
         }
@@ -241,7 +237,6 @@ void RenderDirectionalShadowMap(const GFX::Context& graphics) {
     // 静的深度を確立してから動的 caster を重ねる。各提出の upload は不変。
     if (!finalHasDepth && gShadowRendererState.frameHasStaticShadowWork) {
         staticRendered = renderCascades(gShadowRendererState.staticShadowSceneSource, true,
-                                        GFX::GPU_PROFILE::Pass::TraditionalDrawShadowStatic,
                                         GFX::GPU_PROFILE::Pass::MeshletDrawShadowStatic);
         if (staticRendered) {
             finalHasDepth = true;
@@ -258,7 +253,6 @@ void RenderDirectionalShadowMap(const GFX::Context& graphics) {
     bool dynamicSplitFailed = false;
     if (!staticSplitFailed && gShadowRendererState.frameHasDynamicShadowWork) {
         dynamicRendered = renderCascades(gShadowRendererState.dynamicShadowSceneSource, !finalHasDepth,
-                                         GFX::GPU_PROFILE::Pass::TraditionalDrawShadowDynamic,
                                          GFX::GPU_PROFILE::Pass::MeshletDrawShadowDynamic);
         if (dynamicRendered) {
             finalHasDepth = true;
@@ -271,7 +265,6 @@ void RenderDirectionalShadowMap(const GFX::Context& graphics) {
 
     if (staticSplitFailed || dynamicSplitFailed) {
         fallbackRendered = renderCascades(gShadowRendererState.shadowSceneSource, true,
-                                          GFX::GPU_PROFILE::Pass::TraditionalDrawShadowFallback,
                                           GFX::GPU_PROFILE::Pass::MeshletDrawShadowFallback);
         finalHasDepth = fallbackRendered;
         gShadowRendererState.shadowCache.SetFinalMatchesStaticCache(false);

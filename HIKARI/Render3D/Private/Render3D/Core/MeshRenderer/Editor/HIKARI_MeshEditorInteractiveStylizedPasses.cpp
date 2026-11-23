@@ -25,7 +25,7 @@ bool ExecuteEditorMaterialScopedFeaturePasses(const GFX::Context& graphics, cons
     bool allSourcesExecuted = true;
     for (const RENDER3D::GPUDRIVEN::GpuDrivenPassKind sourcePass : kMaterialFeaturePasses) {
         if (!layer.GetPassExecutionState(sourcePass).hasSource ||
-            layer.GetPassExecutionPlan(sourcePass).gpuBackendCount == 0u) {
+            !layer.IsMeshShaderConsumable(sourcePass)) {
             continue;
         }
         hasSource = true;

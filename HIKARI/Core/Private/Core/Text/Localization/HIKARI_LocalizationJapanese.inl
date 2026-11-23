@@ -764,7 +764,7 @@
     {"ui.quality.forwardCostMode", "フォワードコストモード"}, {"ui.quality.frameGeneration", "フレーム生成"},
     {"ui.quality.frameGenerationRestart", "フレーム生成は次にエディタを起動した時に読み込まれます"},
     {"ui.quality.frameMultiplier", "フレーム倍率"}, {"ui.quality.gameWindowMode", "ゲームウィンドウモード"},
-    {"ui.quality.gameWindowSize", "ゲームウィンドウサイズ"}, {"ui.quality.geometryBackend", "ジオメトリバックエンド"},
+    {"ui.quality.gameWindowSize", "ゲームウィンドウサイズ"},
     {"ui.quality.inDurationFormat", "遷入時間: %.3f"}, {"ui.quality.internalRender", "内部レンダー"},
     {"ui.quality.lightProbeSampling", "ライトプローブサンプリング"}, {"ui.quality.lumaReject", "輝度リジェクト"},
     {"ui.quality.outDurationFormat", "遷出時間: %.3f"}, {"ui.quality.pipeline", "パイプライン"},

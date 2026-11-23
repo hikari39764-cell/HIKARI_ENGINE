@@ -15,151 +15,8 @@
 #include "Diagnostics/HIKARI_CpuFrameProfiler.h"
 #include "Render3D/Core/MeshRenderer/Data/HIKARI_MeshDrawDataBuilder.h"
 #include "Render3D/GpuDriven/HIKARI_GpuSceneJointPaletteUpload.h"
-#include "Render3D/GpuDriven/CommandStream/HIKARI_OwnedTraditionalIndirectStream.h"
 
 namespace HIKARI::SHADOW::INTERNAL {
-
-using OwnedShadowTraditionalIndirectStream = RENDER3D::GPUDRIVEN::OwnedTraditionalIndirectStream;
-
-void ClearShadowTraditionalIndirectStreams(ShadowRendererState& state) {
-    state.staticTraditionalIndirectStream.Clear();
-    state.dynamicTraditionalIndirectStream.Clear();
-}
-
-Mesh* GetOrCreatePrimitiveMesh(ShadowRendererState& state, const GFX::Context& graphics,
-                               const MeshPrimitive& primitive) {
-    auto found = state.primitiveMeshCache.find(&primitive);
-    if (found != state.primitiveMeshCache.end()) {
-        return found->second.get();
-    }
-
-    if (primitive.staticVertices.empty() || primitive.indices.empty()) {
-        return nullptr;
-    }
-
-    std::vector<VertexStatic3D> vertices;
-    vertices.reserve(primitive.staticVertices.size());
-    for (const Vertex3D& src : primitive.staticVertices) {
-        VertexStatic3D dst{};
-        dst.position = src.position;
-        dst.normal = src.normal;
-        dst.tangent = src.tangent;
-        if (MATH::Length({dst.tangent.x, dst.tangent.y, dst.tangent.z}) <= 1e-6f) {
-            dst.tangent = {1.0f, 0.0f, 0.0f, 1.0f};
-        }
-        dst.u = src.uv0.x;
-        dst.v = src.uv0.y;
-        dst.uv1 = src.uv1;
-        vertices.push_back(dst);
-    }
-
-    auto mesh = std::make_unique<Mesh>();
-    if (!mesh->CreateStatic(graphics.device, vertices, primitive.indices)) {
-        return nullptr;
-    }
-    Mesh* raw = mesh.get();
-    state.primitiveMeshCache.emplace(&primitive, std::move(mesh));
-    return raw;
-}
-
-Mesh* GetOrCreateSkinnedPrimitiveMesh(ShadowRendererState& state, const GFX::Context& graphics,
-                                      const MeshPrimitive& primitive) {
-    auto found = state.primitiveSkinnedMeshCache.find(&primitive);
-    if (found != state.primitiveSkinnedMeshCache.end()) {
-        return found->second.get();
-    }
-
-    if (primitive.skinnedVertices.empty() || primitive.indices.empty()) {
-        return nullptr;
-    }
-
-    std::vector<VertexSkinnedGpu3D> vertices;
-    vertices.reserve(primitive.skinnedVertices.size());
-    for (const SkinnedVertex3D& src : primitive.skinnedVertices) {
-        VertexSkinnedGpu3D dst{};
-        dst.position = src.position;
-        dst.normal = src.normal;
-        dst.tangent = src.tangent;
-        dst.uv0 = src.uv0;
-        dst.uv1 = src.uv1;
-        dst.color0 = src.color0;
-        for (size_t i = 0; i < 4; ++i) {
-            dst.joints[i] = src.joints[i];
-            dst.weights[i] = src.weights[i];
-        }
-        vertices.push_back(dst);
-    }
-
-    auto mesh = std::make_unique<Mesh>();
-    if (!mesh->CreateSkinned(graphics.device, vertices, primitive.indices)) {
-        return nullptr;
-    }
-    Mesh* raw = mesh.get();
-    state.primitiveSkinnedMeshCache.emplace(&primitive, std::move(mesh));
-    return raw;
-}
-
-const MeshPrimitive* ResolveShadowTraditionalRecordPrimitive(const RENDER3D::GPUDRIVEN::GpuSceneSurfaceRecord& record) {
-    if (record.model == nullptr || record.meshIndex >= record.model->meshes.size()) {
-        return nullptr;
-    }
-
-    const MeshAsset& meshAsset = record.model->meshes[record.meshIndex];
-    if (record.primitiveIndex >= meshAsset.primitives.size()) {
-        return nullptr;
-    }
-
-    return &meshAsset.primitives[record.primitiveIndex];
-}
-
-bool HydrateShadowTraditionalIndirectStream(ShadowRendererState& state, const GFX::Context& graphics,
-                                            OwnedShadowTraditionalIndirectStream& stream) {
-    if (stream.records.empty() || stream.executableRecordIndices.empty() || stream.commands.empty()) {
-        return true;
-    }
-
-    for (RENDER3D::RUNTIME::SurfaceDrawCommand& command : stream.commands) {
-        command.triangleMeshView = {};
-        command.jointPaletteGpuAddress = 0;
-        if (command.recordCount == 0 || command.firstExecutableIndex >= stream.executableRecordIndices.size()) {
-            continue;
-        }
-
-        const uint32_t recordIndex = stream.executableRecordIndices[command.firstExecutableIndex];
-        if (recordIndex >= stream.records.size()) {
-            continue;
-        }
-
-        const RENDER3D::GPUDRIVEN::GpuSceneSurfaceRecord& record = stream.records[recordIndex];
-        const MeshPrimitive* primitive = ResolveShadowTraditionalRecordPrimitive(record);
-        if (primitive == nullptr) {
-            continue;
-        }
-
-        const bool hasJointPalette = command.firstRecordIndex != RENDER3D::RUNTIME::kInvalidRenderSurfaceIndex &&
-                                     command.firstRecordIndex < stream.jointPalettes.size() &&
-                                     !stream.jointPalettes[command.firstRecordIndex].empty();
-        const bool skinnedCommand = record.skinned && hasJointPalette;
-        Mesh* mesh = skinnedCommand ? GetOrCreateSkinnedPrimitiveMesh(state, graphics, *primitive)
-                                    : GetOrCreatePrimitiveMesh(state, graphics, *primitive);
-        if (mesh == nullptr || !mesh->IsValid()) {
-            continue;
-        }
-
-        command.triangleMeshView.vertexBuffer = mesh->GetVBView();
-        command.triangleMeshView.indexBuffer = mesh->GetIBView();
-        if (!command.HasTriangleMeshGpuView() || !skinnedCommand) {
-            continue;
-        }
-
-        command.jointPaletteGpuAddress =
-            MESHRENDERER::UploadJointPalettes(graphics, GetActiveShadowFrameResources(state).frameUploads,
-                                              &stream.jointPalettes[command.firstRecordIndex], 1u);
-        if (command.jointPaletteGpuAddress == 0u)
-            return false;
-    }
-    return true;
-}
 
 bool PrepareShadowDeformation(ShadowRendererState& state, const GFX::Context& graphics) {
     ShadowFrameResources& frame = GetActiveShadowFrameResources(state);
@@ -169,9 +26,7 @@ bool PrepareShadowDeformation(ShadowRendererState& state, const GFX::Context& gr
         return false;
     frame.meshJointPaletteAddress =
         RENDER3D::GPUDRIVEN::UploadGpuSceneJointPaletteSnapshot(graphics, source->meshShaderJointPalettes).address;
-    return frame.meshJointPaletteAddress != 0u &&
-           HydrateShadowTraditionalIndirectStream(state, graphics, state.staticTraditionalIndirectStream) &&
-           HydrateShadowTraditionalIndirectStream(state, graphics, state.dynamicTraditionalIndirectStream);
+    return frame.meshJointPaletteAddress != 0u;
 }
 
 const RENDER3D::GPUDRIVEN::GpuDrivenPassSource* GetSourceShadowPass(ShadowRendererState& state) {
@@ -189,8 +44,6 @@ bool PublishShadowSceneSources(ShadowRendererState& state, const RENDER3D::GPUDR
         state.shadowSceneSource.GetPass(RENDER3D::GPUDRIVEN::GpuDrivenPassKind::Shadow);
     shadowPass = sourcePass;
     shadowPass.gpuSceneBaseIndex = 0;
-    shadowPass.preferredBackend = RENDER3D::GPUDRIVEN::GpuDrivenBackendKind::MeshShader;
-    shadowPass.traditionalIndirect.gpuSceneBaseIndex = shadowPass.gpuSceneInstanceCount;
 
     state.shadowSceneSource.layoutVersion =
         state.gpuDrivenSceneSource != nullptr ? state.gpuDrivenSceneSource->layoutVersion : 0u;
@@ -198,8 +51,7 @@ bool PublishShadowSceneSources(ShadowRendererState& state, const RENDER3D::GPUDR
         state.gpuDrivenSceneSource != nullptr ? state.gpuDrivenSceneSource->sourceVersion : 0u;
     state.shadowSceneSource.dirtyBaseSourceVersion =
         state.gpuDrivenSceneSource != nullptr ? state.gpuDrivenSceneSource->dirtyBaseSourceVersion : 0u;
-    state.shadowSceneSource.sourceInstanceCount =
-        shadowPass.gpuSceneInstanceCount + shadowPass.traditionalIndirect.gpuSceneInstanceCount;
+    state.shadowSceneSource.sourceInstanceCount = shadowPass.gpuSceneInstanceCount;
     for (auto* partition :
          {&state.shadowSceneSource, &state.staticShadowSceneSource, &state.dynamicShadowSceneSource}) {
         partition->meshShaderJointPalettes = state.gpuDrivenSceneSource->meshShaderJointPalettes;
@@ -219,7 +71,6 @@ bool TryPatchShadowSceneSources(ShadowRendererState& state,
                                 const RENDER3D::GPUDRIVEN::GpuDrivenPassSource& sourcePass) {
     if (!state.shadowSourceCache.CanPatch(state.gpuDrivenSceneSource) || sourcePass.instances == nullptr ||
         sourcePass.gpuSceneBaseIndex != 0u || sourcePass.instances->size() != state.shadowPrimaryLocations.size() ||
-        sourcePass.traditionalIndirect.HasCommands() || sourcePass.traditionalIndirect.gpuSceneInstanceCount != 0u ||
         (sourcePass.materialSources != nullptr && sourcePass.materialSources->size() != sourcePass.instances->size()))
         return false;
 
@@ -365,8 +216,6 @@ bool BuildShadowGpuDrivenSceneSources(ShadowRendererState& state) {
         state.staticShadowPrimaryMaterialSources.clear();
         state.dynamicShadowPrimaryInstances.clear();
         state.dynamicShadowPrimaryMaterialSources.clear();
-        state.staticTraditionalIndirectStream.Clear();
-        state.dynamicTraditionalIndirectStream.Clear();
         InvalidateShadowSourceCache(state);
         return false;
     }
@@ -390,21 +239,17 @@ bool BuildShadowGpuDrivenSceneSources(ShadowRendererState& state) {
     state.staticShadowPrimaryMaterialSources.clear();
     state.dynamicShadowPrimaryInstances.clear();
     state.dynamicShadowPrimaryMaterialSources.clear();
-    state.staticTraditionalIndirectStream.Clear();
-    state.dynamicTraditionalIndirectStream.Clear();
 
     RENDER3D::GPUDRIVEN::GpuDrivenPassSource& staticPass =
         state.staticShadowSceneSource.GetPass(RENDER3D::GPUDRIVEN::GpuDrivenPassKind::Shadow);
     staticPass.Reset();
     staticPass.gpuSceneBaseIndex = 0;
-    staticPass.preferredBackend = RENDER3D::GPUDRIVEN::GpuDrivenBackendKind::MeshShader;
     staticPass.clusterEligible = sourcePass->clusterEligible;
 
     RENDER3D::GPUDRIVEN::GpuDrivenPassSource& dynamicPass =
         state.dynamicShadowSceneSource.GetPass(RENDER3D::GPUDRIVEN::GpuDrivenPassKind::Shadow);
     dynamicPass.Reset();
     dynamicPass.gpuSceneBaseIndex = 0;
-    dynamicPass.preferredBackend = RENDER3D::GPUDRIVEN::GpuDrivenBackendKind::MeshShader;
     dynamicPass.clusterEligible = sourcePass->clusterEligible;
 
     if (sourcePass->instances != nullptr) {
@@ -449,41 +294,12 @@ bool BuildShadowGpuDrivenSceneSources(ShadowRendererState& state) {
             state.dynamicShadowPrimaryInstances.size(), static_cast<size_t>((std::numeric_limits<uint32_t>::max)())));
     }
 
-    const size_t staticTraditionalCount = static_cast<size_t>(sourcePass->traditionalIndirect.staticCommandCount);
-    if (staticTraditionalCount != 0u &&
-        state.staticTraditionalIndirectStream.CopyRangeFrom(sourcePass->traditionalIndirect, 0u, staticTraditionalCount,
-                                                            &IsStaticPrimaryShadowCaster)) {
-        state.staticTraditionalIndirectStream.gpuSceneBaseIndex = staticPass.gpuSceneInstanceCount;
-        state.staticTraditionalIndirectStream.AttachTo(staticPass);
-    }
-    if (staticPass.gpuSceneInstanceCount == 0u && staticPass.traditionalIndirect.HasCommands()) {
-        staticPass.preferredBackend = RENDER3D::GPUDRIVEN::GpuDrivenBackendKind::TraditionalIndirect;
-    }
-
-    state.staticShadowSceneSource.sourceInstanceCount =
-        staticPass.gpuSceneInstanceCount + staticPass.traditionalIndirect.gpuSceneInstanceCount;
+    state.staticShadowSceneSource.sourceInstanceCount = staticPass.gpuSceneInstanceCount;
     state.staticShadowSceneSource.layoutVersion = BuildShadowSourceLayoutHash(staticPass);
     state.staticShadowSceneSource.sourceVersion = BuildShadowSourceContentHash(staticPass);
     state.staticShadowSceneSource.dirtyBaseSourceVersion = 0u;
 
-    const size_t totalTraditionalCount =
-        staticTraditionalCount + static_cast<size_t>(sourcePass->traditionalIndirect.skinnedCommandCount);
-    if (totalTraditionalCount != 0u && state.dynamicTraditionalIndirectStream.CopyRangeFrom(
-                                           sourcePass->traditionalIndirect, 0u, totalTraditionalCount,
-                                           [](const RENDER3D::RUNTIME::SurfaceGpuSceneInstance& instance,
-                                              const RENDER3D::RUNTIME::SurfaceGpuSceneMaterialSource* material) {
-                                               return IsPrimaryShadowCaster(instance) &&
-                                                      !IsStaticPrimaryShadowCaster(instance, material);
-                                           })) {
-        state.dynamicTraditionalIndirectStream.gpuSceneBaseIndex = dynamicPass.gpuSceneInstanceCount;
-        state.dynamicTraditionalIndirectStream.AttachTo(dynamicPass);
-    }
-    if (dynamicPass.gpuSceneInstanceCount == 0u && dynamicPass.traditionalIndirect.HasCommands()) {
-        dynamicPass.preferredBackend = RENDER3D::GPUDRIVEN::GpuDrivenBackendKind::TraditionalIndirect;
-    }
-
-    state.dynamicShadowSceneSource.sourceInstanceCount =
-        dynamicPass.gpuSceneInstanceCount + dynamicPass.traditionalIndirect.gpuSceneInstanceCount;
+    state.dynamicShadowSceneSource.sourceInstanceCount = dynamicPass.gpuSceneInstanceCount;
     state.dynamicShadowSceneSource.layoutVersion = BuildShadowSourceLayoutHash(dynamicPass);
     state.dynamicShadowSceneSource.sourceVersion = BuildShadowSourceContentHash(dynamicPass);
     state.dynamicShadowSceneSource.dirtyBaseSourceVersion = 0u;
@@ -495,8 +311,6 @@ void SyncShadowGpuDrivenBackendAvailability(ShadowRendererState& state) {
     RENDER3D::GPUDRIVEN::GpuDrivenBackendAvailability availability{};
     const RENDER3D::MESHLET::MeshletRenderBackendStats& meshletStats = state.meshletRenderBackend.GetStats();
     availability.meshShaderForwardPipelineReady = meshletStats.shadowPipelineReady;
-    availability.traditionalIndirectPipelineReady =
-        state.rootSig != nullptr && state.skinnedRootSig != nullptr && state.depthPipelines.IsReady();
     state.gpuDrivenLayer.SetBackendAvailability(availability);
 }
 

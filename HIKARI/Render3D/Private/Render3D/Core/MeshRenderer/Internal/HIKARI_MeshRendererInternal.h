@@ -5,27 +5,14 @@
 #include "Render3D/Core/MeshRenderer/Internal/HIKARI_MeshRendererState.h"
 #include "Render3D/Debug/HIKARI_RenderDebugView.h"
 #include "HIKARI/Project/RenderSurface.h"
-#include "Render3D/GpuDriven/Backend/HIKARI_GeometryBackendPolicy.h"
 
 namespace HIKARI::MESHRENDERER::INTERNAL {
 
 extern MeshRendererState gMeshRendererState;
 
+// 通路の網格着色器の仕事を描いたか。
 struct GeometryBackendExecutionResult {
     bool gpuBackendExecuted = false;
-    bool meshShaderExecuted = false;
-    bool traditionalIndirectExecuted = false;
-    RENDER3D::GPUDRIVEN::GeometryBackendKind executedGpuBackend =
-        RENDER3D::GPUDRIVEN::GeometryBackendKind::GpuDrivenTraditionalVsPs;
-
-    void RecordExecutedBackend(RENDER3D::GPUDRIVEN::GeometryBackendKind backend) noexcept {
-        gpuBackendExecuted = true;
-        executedGpuBackend = backend;
-        meshShaderExecuted =
-            meshShaderExecuted || backend == RENDER3D::GPUDRIVEN::GeometryBackendKind::GpuDrivenMeshShader;
-        traditionalIndirectExecuted = traditionalIndirectExecuted ||
-                                      backend == RENDER3D::GPUDRIVEN::GeometryBackendKind::GpuDrivenTraditionalVsPs;
-    }
 };
 
 struct MeshFrameBindingOverrides;
@@ -64,10 +51,9 @@ void SyncSurfaceGpuSceneMaterialFrame(const GFX::Context& graphics);
 void SyncGpuDrivenSceneMaterialSources(const GFX::Context& graphics, uintptr_t sourceIdentity,
                                        const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource& source);
 void UploadGpuDrivenSceneFrame(const GFX::Context& graphics);
-void UpdateTraditionalCommandStreamStats();
 uint32_t MakePreDepthGpuDrivenPassMask();
 uint32_t MakeMainCameraGpuDrivenPassMask();
-void BuildStrictGpuDrivenCommandFrame(const GFX::Context& graphics);
+void BuildStrictGpuDrivenCommandFrame();
 void ResetGpuDrivenFrameState(const GFX::Context& graphics);
 void PrepareGpuDrivenFrameState(const GFX::Context& graphics);
 void BuildGpuDrivenWorkFrame(const GFX::Context& graphics,
@@ -80,10 +66,6 @@ bool IsGpuDrivenWorkPreparedForPass(RENDER3D::GPUDRIVEN::GpuDrivenPassKind passK
 MeshDrawContext BuildDrawContext(const GFX::Context& graphics, bool depthAwarePhase, MeshDrawPassKind passKind,
                                  const MeshPassResources& passResources,
                                  const MeshFrameBindingOverrides* overrides = nullptr);
-bool ExecuteTraditionalDrawFrame(const GFX::Context& graphics, const MeshPassResources& passResources,
-                                 RENDER3D::GPUDRIVEN::GpuDrivenPassKind gpuPass, MeshDrawPassKind passKind,
-                                 RENDER3D::GPUDRIVEN::GpuDrivenLayer* layerOverride = nullptr,
-                                 const MeshFrameBindingOverrides* bindingOverrides = nullptr);
 bool PrepareForwardReflectionCapturePipelines(const GFX::Context& graphics, bool captureSubsurface);
 
 GeometryBackendExecutionResult ExecuteGeometryBackendPlan(const GFX::Context& graphics,
@@ -106,7 +88,6 @@ struct MeshFrameBindingOverrides {
     GFX::GpuBufferRange jointPalettes{};
     RENDER3D::GPUDRIVEN::SurfaceGpuSceneFrameBuffer* surfaceGpuSceneFrameBuffer = nullptr;
     RENDER3D::WATER::WaterSurfaceGpuFrameBuffer* waterSurfaceGpuFrameBuffer = nullptr;
-    RENDER3D::GPUDRIVEN::GpuTraditionalCommandStreamBuffer* traditionalCommandStreamBuffer = nullptr;
 };
 
 // 主視点以外の視点の相机：束縛はその視点の定数、viewProjection と position はモジュールへ渡す（刈り込みと LOD）。
@@ -124,8 +105,7 @@ bool RecordViewSurfaceExtensions(const GFX::Context& graphics, RenderSurfacePass
 GeometryBackendExecutionResult ExecuteSecondaryViewGeometryBackendPlan(
     const GFX::Context& graphics, RENDER3D::GPUDRIVEN::GpuDrivenPassKind pass, const MeshPassResources& passResources,
     MeshDrawPassKind passKind, RENDER3D::MESHLET::MeshletPipelineKind meshletPipelineKind,
-    RENDER3D::GPUDRIVEN::GpuDrivenLayer& layer, const MeshFrameBindingOverrides& bindingOverrides,
-    bool allowCompatibilityFallback = false);
+    RENDER3D::GPUDRIVEN::GpuDrivenLayer& layer, const MeshFrameBindingOverrides& bindingOverrides);
 
 #if defined(HIKARI_WITH_EDITOR)
 GeometryBackendExecutionResult ExecuteEditorInteractiveGeometryBackendPlan(

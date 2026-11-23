@@ -84,22 +84,12 @@ void DrawRenderPathTable(const RuntimePerformanceSnapshot& s) {
         MetricRow("GPU Scene Instances Opaque / DepthPre / Shadow", "%u / %u / %zu",
                   s.gpuRegistry.forwardOpaqueGpuSceneStats.instanceCount,
                   s.gpuRegistry.depthPrepassGpuSceneStats.instanceCount, s.shadow.shadowGpuSceneUploadedInstanceCount);
-        MetricRow("Command Stream GPU / Traditional / Overflow", "%zu / %zu / %zu",
-                  s.mesh.gpuDrivenCommandStreamGpuCommandCount, s.mesh.gpuDrivenCommandStreamTraditionalCommandCount,
-                  s.mesh.traditionalCommandStream.overflowCommandCount);
-        MetricRow("MaterialFX Mesh / Traditional / Blocked", "%u / %u / %u",
-                  s.gpuRegistry.forwardMaterialFxMeshShaderRecordCount,
-                  s.gpuRegistry.forwardMaterialFxTraditionalRecordCount,
+        MetricRow("Mesh Shader Commands", "%zu", s.mesh.gpuDrivenCommandStreamGpuCommandCount);
+        MetricRow("MaterialFX Mesh / Blocked", "%u / %u", s.gpuRegistry.forwardMaterialFxMeshShaderRecordCount,
                   s.gpuRegistry.forwardMaterialFxBlockedRecordCount);
-        MetricRow("MaterialFX Shadow Mesh / Traditional", "%u / %u",
-                  s.gpuRegistry.shadowMaterialFxMeshShaderRecordCount,
-                  s.gpuRegistry.shadowMaterialFxTraditionalRecordCount);
+        MetricRow("MaterialFX Shadow Mesh", "%u", s.gpuRegistry.shadowMaterialFxMeshShaderRecordCount);
         MetricRow("Skinned Mesh (Fwd / Shadow)", "%u / %u", s.gpuRegistry.forwardSkinnedMeshShaderRecordCount,
                   s.gpuRegistry.shadowSkinnedMeshShaderRecordCount);
-        MetricRow("Traditional Input KB / Copies / Resident Reuse", "%.2f / %zu / %s",
-                  static_cast<double>(s.mesh.traditionalCommandStream.inputUploadBytes) / 1024.0,
-                  s.mesh.traditionalCommandStream.inputUploadCopyCount,
-                  s.mesh.traditionalCommandStream.reusedResidentInput ? "yes" : "no");
         ImGui::EndTable();
     }
 }

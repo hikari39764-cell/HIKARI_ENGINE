@@ -25,7 +25,6 @@ struct SurfaceGpuSceneMaterialSource;
 namespace HIKARI::RENDER3D::GPUDRIVEN {
 struct GpuSceneSurfaceRecord;
 class SurfaceGpuSceneFrameBuffer;
-class GpuTraditionalCommandStreamBuffer;
 } // namespace HIKARI::RENDER3D::GPUDRIVEN
 
 namespace HIKARI::RENDER3D::WATER {
@@ -59,7 +58,6 @@ enum class MeshDrawPassKind {
 struct MeshDrawContext {
     ID3D12GraphicsCommandList* cmd = nullptr;
     ID3D12RootSignature* staticRootSig = nullptr;
-    ID3D12RootSignature* skinnedRootSig = nullptr;
     ID3D12Resource* objectCB = nullptr;
     ID3D12Resource* objectDataBuffer = nullptr;
     ID3D12Resource* materialDataBuffer = nullptr;
@@ -70,7 +68,6 @@ struct MeshDrawContext {
     D3D12_GPU_DESCRIPTOR_HANDLE materialDataSrv{};
     D3D12_GPU_DESCRIPTOR_HANDLE surfaceGpuSceneSrv{};
     RENDER3D::GPUDRIVEN::SurfaceGpuSceneFrameBuffer* surfaceGpuSceneFrameBuffer = nullptr;
-    RENDER3D::GPUDRIVEN::GpuTraditionalCommandStreamBuffer* traditionalCommandStreamBuffer = nullptr;
     size_t surfaceGpuSceneBaseOffset = 0;
     D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = 0;
     D3D12_GPU_VIRTUAL_ADDRESS cullingCameraAddress = 0;

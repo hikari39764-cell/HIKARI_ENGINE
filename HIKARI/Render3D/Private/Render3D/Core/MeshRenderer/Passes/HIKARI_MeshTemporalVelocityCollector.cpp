@@ -132,57 +132,6 @@ bool GatherTemporalVelocityDraws(const GFX::Context& graphics, std::vector<Tempo
             }
         }
     }
-
-    // Skinned records carry the current palette in the traditional
-    // sidecar. They are appended separately and deduplicated by object and
-    // geometry identity.
-    const RENDER3D::GPUDRIVEN::GpuDrivenTraditionalIndirectView stream =
-        gMeshRendererState.traditionalIndirectOwner.GetView(RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque);
-    if (stream.commands == nullptr || stream.executableRecordIndices == nullptr || stream.records == nullptr ||
-        stream.jointPalettes == nullptr) {
-        return true;
-    }
-    for (const RENDER3D::RUNTIME::SurfaceDrawCommand& command : *stream.commands) {
-        if (!command.drawArgsValid || !command.HasTriangleMeshGpuView() ||
-            command.firstExecutableIndex >= stream.executableRecordIndices->size()) {
-            continue;
-        }
-        const uint32_t recordIndex = (*stream.executableRecordIndices)[command.firstExecutableIndex];
-        if (recordIndex >= stream.records->size() || recordIndex >= stream.jointPalettes->size()) {
-            continue;
-        }
-        const RENDER3D::GPUDRIVEN::GpuSceneSurfaceRecord& record = (*stream.records)[recordIndex];
-        if (!record.skinned || (*stream.jointPalettes)[recordIndex].empty()) {
-            continue;
-        }
-
-        TemporalVelocityDraw draw{};
-        draw.objectId = record.objectId.value;
-        draw.objectLifetimeGeneration = record.objectLifetimeGeneration;
-        draw.objectVersion = record.objectVersion;
-        draw.sourceSurfaceInstanceIndex = record.sourceSurfaceInstanceIndex;
-        draw.world = record.drawWorldMatrix;
-        draw.vertexBuffer = command.triangleMeshView.vertexBuffer;
-        draw.indexBuffer = command.triangleMeshView.indexBuffer;
-        draw.indexCount = command.drawArgs.indexCountPerInstance;
-        draw.startIndex = command.drawArgs.startIndexLocation;
-        draw.baseVertex = command.drawArgs.baseVertexLocation;
-        draw.skinned = true;
-        draw.doubleSided = record.key.doubleSided;
-        draw.alphaMasked = record.key.alphaMasked;
-        draw.jointPalette = &(*stream.jointPalettes)[recordIndex];
-        if (stream.instances != nullptr && command.firstGpuSceneInstanceIndex < stream.instances->size()) {
-            const auto& instance = (*stream.instances)[command.firstGpuSceneInstanceIndex];
-            if (cullViewProj != nullptr && OutsideView(instance.boundsCenterRadius, *cullViewProj)) {
-                continue;
-            }
-            draw.shellSettings = instance.shellSettings;
-            draw.boundsCenterRadius = instance.boundsCenterRadius;
-        }
-        if (!appendDraw(std::move(draw))) {
-            return false;
-        }
-    }
     return true;
 }
 

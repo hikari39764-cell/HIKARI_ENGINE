@@ -34,7 +34,6 @@ enum class Owner : uint8_t {
     RayTracingLights,
     RayTracingInstances,
     RayTracingHitRecords,
-    DrawCommands,
     Geometry,
     Textures,
     LightProbes,

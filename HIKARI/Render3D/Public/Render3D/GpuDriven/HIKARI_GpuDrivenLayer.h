@@ -8,13 +8,11 @@
 
 #include "Core/Math/HIKARI_Math3D.h"
 #include "Render3D/GpuDriven/Backend/HIKARI_GeometryBackendContext.h"
-#include "Render3D/GpuDriven/Backend/HIKARI_GeometryBackendPolicy.h"
 #include "Render3D/GpuDriven/HIKARI_GpuDrivenFrameContext.h"
 #include "Render3D/GpuDriven/HIKARI_GpuDrivenProducer.h"
 #include "Render3D/GpuDriven/HIKARI_GpuDrivenSceneSource.h"
 #include "Render3D/GpuDriven/HIKARI_SurfaceGpuSceneFrameBuffer.h"
 #include "Render3D/GpuDriven/HIKARI_MassGpuSceneFrameBuffer.h"
-#include "Render3D/GpuDriven/CommandStream/HIKARI_GpuTraditionalCommandStreamBuffer.h"
 #include "Render3D/Runtime/HIKARI_SceneSurfaceFloatPoolGpuBuffer.h"
 #include "Render3D/Water/HIKARI_WaterSurfaceGpuFrameBuffer.h"
 
@@ -58,29 +56,13 @@ struct GpuDrivenSceneUploadDesc {
     bool allowDirtyRangePatching = true;
 };
 
-struct GpuDrivenCommandFrameDesc {
-    ID3D12GraphicsCommandList* commandList = nullptr;
-    const MATH::Mat4* cullViewProj = nullptr;
-    const MATH::Mat4* renderViewProj = nullptr;
-    uint32_t frameIndex = 0;
-    float screenHeight = 0.0f;
-    bool resetTraditionalIndirectBuffer = true;
-    bool publishCommandBuffers = true;
-    bool enableSurfaceFrustumCull = true;
-};
-
-struct GpuDrivenCommandFrameStats {
-    bool commandFramePublished = false;
-    GpuTraditionalCommandStreamStats traditionalCommandStreamStats{};
-};
-
 class GpuDrivenLayer final {
 public:
     bool Initialize(ID3D12Device* device, ID3D12RootSignature* staticRootSignature, UINT rootConstantParameterIndex,
                     UINT rootConstantCount);
 
     void Attach(SurfaceGpuSceneFrameBuffer* sceneBuffer, MassGpuSceneFrameBuffer* massSceneBuffer,
-                GpuTraditionalCommandStreamBuffer* traditionalCommandStreamBuffer, IGpuDrivenProducer* producer,
+                IGpuDrivenProducer* producer,
                 WATER::WaterSurfaceGpuFrameBuffer* waterSurfaceBuffer = nullptr,
                 RUNTIME::SceneSurfaceFloatPoolGpuBuffer* surfaceFeatureFloatBuffer = nullptr);
 
@@ -93,20 +75,17 @@ public:
     bool CommitSurfaceGpuSceneMaterialFrame(ID3D12GraphicsCommandList* commandList);
     void ImportProducerOutput(const GpuDrivenProducerFrameOutput& output);
     void SetBackendAvailability(const GpuDrivenBackendAvailability& availability);
-    const GpuDrivenCommandFrameStats& BuildCommandFrame(const GpuDrivenCommandFrameDesc& desc);
     void BuildCommandBuffers();
 
-    bool IsBackendConsumable(GpuDrivenPassKind pass, GeometryBackendKind backend) const;
+    bool IsMeshShaderConsumable(GpuDrivenPassKind pass) const;
     bool IsPassGpuReady(GpuDrivenPassKind pass) const;
-    GeometryBackendExecutionPlan GetPassExecutionPlan(GpuDrivenPassKind pass) const;
-    GeometryBackendContext BuildGeometryBackendContext(ID3D12GraphicsCommandList* commandList, GpuDrivenPassKind pass,
-                                                       GeometryBackendKind backend) const;
+    GeometryBackendContext BuildGeometryBackendContext(ID3D12GraphicsCommandList* commandList,
+                                                       GpuDrivenPassKind pass) const;
 
     const GpuDrivenPassExecutionState& GetPassExecutionState(GpuDrivenPassKind pass) const;
     const GpuDrivenFrameContext& GetFrameContext() const;
     const GpuDrivenDrawCommandStream& GetDrawCommandStream() const;
     const GpuDrivenSceneUploadStats& GetSceneUploadStats() const;
-    const GpuDrivenCommandFrameStats& GetCommandFrameStats() const;
 
 private:
     struct SceneUploadDelta {
@@ -125,34 +104,14 @@ private:
     void TrackSceneUploadDelta(const GpuDrivenSceneSource& source, uintptr_t sourceIdentity, size_t instanceCount);
     bool PatchSceneUploadHistory(const GpuDrivenSceneSource& source, uintptr_t sourceIdentity, size_t instanceCount);
 
-    // 同一フレーム内で BuildCommandFrame が複数回呼ばれても、入力が
-    // 変わらない限り伝統ストリームの再アップロード + GPU 圧縮を繰り返さ
-    // ないための冪等キー。ResetFrame / ソース差し替えで無効化される。
-    struct TraditionalCommandFrameKey {
-        bool valid = false;
-        uint32_t frameIndex = 0;
-        float screenHeight = 0.0f;
-        const GpuDrivenSceneSource* source = nullptr;
-        uint64_t sourceVersion = 0;
-        uint64_t layoutVersion = 0;
-        bool hasCullViewProj = false;
-        bool enableSurfaceFrustumCull = false;
-        MATH::Mat4 cullViewProj{};
-        MATH::Mat4 renderViewProj{};
-    };
-
     SurfaceGpuSceneFrameBuffer* sceneBuffer_ = nullptr;
     MassGpuSceneFrameBuffer* massSceneBuffer_ = nullptr;
     WATER::WaterSurfaceGpuFrameBuffer* waterSurfaceBuffer_ = nullptr;
     RUNTIME::SceneSurfaceFloatPoolGpuBuffer* surfaceFeatureFloatBuffer_ = nullptr;
-    GpuTraditionalCommandStreamBuffer* traditionalCommandStreamBuffer_ = nullptr;
     IGpuDrivenProducer* producer_ = nullptr;
     const GpuDrivenSceneSource* frameSource_ = nullptr;
     GpuDrivenFrameContext frameContext_{};
     GpuDrivenSceneUploadStats sceneUploadStats_{};
-    GpuDrivenCommandFrameStats commandFrameStats_{};
-    TraditionalCommandFrameKey traditionalCommandFrameKey_{};
-    uint64_t traditionalCommandInputVersion_ = 0u;
 
     void InitializePassExecutionStates(const GpuDrivenSceneSource* source);
     void RefreshPassExecutionStates();

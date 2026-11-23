@@ -5,9 +5,8 @@
 namespace HIKARI::SHADOW::INTERNAL {
 
 void BindShadowGpuDrivenFrameResources(ShadowRendererState& state, const GFX::Context& graphics,
-                                       ID3D12GraphicsCommandList* cmd, ID3D12Resource* meshletVisibleRangeBuffer,
-                                       bool skinnedRoot) {
-    ID3D12RootSignature* rootSig = skinnedRoot ? state.skinnedRootSig.Get() : state.rootSig.Get();
+                                       ID3D12GraphicsCommandList* cmd, ID3D12Resource* meshletVisibleRangeBuffer) {
+    ID3D12RootSignature* rootSig = state.rootSig.Get();
     if (cmd == nullptr || rootSig == nullptr) {
         return;
     }

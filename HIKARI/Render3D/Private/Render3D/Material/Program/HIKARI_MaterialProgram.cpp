@@ -39,10 +39,6 @@ bool InstructionLayoutsMatch(const MaterialProgramInstruction& lhs, const Materi
 }
 } // namespace
 
-bool MaterialProgramRuntimeCapabilities::Supports(MaterialProgramBackendCapability capability) const noexcept {
-    return (backendMask & MaterialProgramCapabilityBit(capability)) != 0u;
-}
-
 bool MaterialProgramRuntimeCapabilities::Supports(MaterialProgramPassCapability capability) const noexcept {
     return (passMask & MaterialProgramCapabilityBit(capability)) != 0u;
 }
@@ -76,10 +72,6 @@ MaterialProgramRuntimeCapabilities BuildMaterialProgramRuntimeCapabilities(const
         }
     }
     result.materialCapabilityMask = program.capabilities;
-    result.backendMask = MaterialProgramCapabilityBit(MaterialProgramBackendCapability::StaticVsPs) |
-                         MaterialProgramCapabilityBit(MaterialProgramBackendCapability::SkinnedVsPs) |
-                         MaterialProgramCapabilityBit(MaterialProgramBackendCapability::GpuDrivenTraditional) |
-                         MaterialProgramCapabilityBit(MaterialProgramBackendCapability::MeshShader);
     result.passMask = MaterialProgramCapabilityBit(MaterialProgramPassCapability::Forward) |
                       MaterialProgramCapabilityBit(MaterialProgramPassCapability::GeometryAux);
     if (!HasMaterialCapability(program.capabilities, MaterialProgramCapability::AlphaBlend)) {
@@ -145,16 +137,6 @@ bool IsMaterialProgramLayoutCompatible(const MaterialProgramIR& lhs, const Mater
         }
     }
     return true;
-}
-
-std::string_view ToString(MaterialProgramBackendCapability capability) noexcept {
-    switch (capability) {
-    case MaterialProgramBackendCapability::StaticVsPs: return "StaticVSPS";
-    case MaterialProgramBackendCapability::SkinnedVsPs: return "SkinnedVSPS";
-    case MaterialProgramBackendCapability::GpuDrivenTraditional: return "GpuDrivenTraditional";
-    case MaterialProgramBackendCapability::MeshShader: return "MeshShader";
-    default: return "None";
-    }
 }
 
 std::string_view ToString(MaterialProgramPassCapability capability) noexcept {

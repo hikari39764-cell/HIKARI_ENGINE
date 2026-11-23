@@ -204,14 +204,7 @@ EditorInteractiveMeshRenderResult RenderEditorInteractiveOpaque(const RENDER3D::
     (void)RENDER3D::GPUDRIVEN::BuildGpuDrivenWork(workContext);
     layer.ImportProducerOutput(producer.BuildFrameOutput());
 
-    RENDER3D::GPUDRIVEN::GpuDrivenCommandFrameDesc commandFrameDescription{};
-    commandFrameDescription.commandList = GFX::GetCurrentContext().cmdList;
-    commandFrameDescription.cullViewProj = &cullViewProj;
-    commandFrameDescription.renderViewProj = &cameraData.viewProj;
-    commandFrameDescription.screenHeight = static_cast<float>(screenHeight);
-    commandFrameDescription.frameIndex = GFX::GetCurrentContext().frameIndex;
-    commandFrameDescription.enableSurfaceFrustumCull = true;
-    layer.BuildCommandFrame(commandFrameDescription);
+    layer.BuildCommandBuffers();
     GFX::GetCurrentContext().cmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
     MeshFrameBindingOverrides overrides{};

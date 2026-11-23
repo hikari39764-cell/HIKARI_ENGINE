@@ -33,16 +33,8 @@ uint32_t MakeMainCameraGpuDrivenPassMask() {
            MakeGpuDrivenPassMask(GpuDrivenPassKind::DepthPrepass);
 }
 
-void BuildStrictGpuDrivenCommandFrame(const GFX::Context& graphics) {
-    const MATH::Mat4 viewProj = ResolveGpuDrivenCullingViewProj();
-    RENDER3D::GPUDRIVEN::GpuDrivenCommandFrameDesc commandFrameDesc{};
-    commandFrameDesc.commandList = graphics.cmdList;
-    commandFrameDesc.cullViewProj = &viewProj;
-    commandFrameDesc.renderViewProj = &GetActiveMeshFrameResources().view.camera.viewProj;
-    commandFrameDesc.screenHeight = GetActiveMeshFrameResources().view.camera.screenParams.y;
-    commandFrameDesc.frameIndex = graphics.frameIndex;
-    gMeshRendererState.gpuDrivenLayer.BuildCommandFrame(commandFrameDesc);
-    UpdateTraditionalCommandStreamStats();
+void BuildStrictGpuDrivenCommandFrame() {
+    gMeshRendererState.gpuDrivenLayer.BuildCommandBuffers();
     UpdateGpuDrivenCommandStreamDebugStats();
 }
 
@@ -61,11 +53,7 @@ void ResetGpuDrivenFrameState(const GFX::Context& graphics) {
     gMeshRendererState.meshletRenderBackend.ResetFrame();
     UpdateMeshletBackendDebugStats();
     SyncGpuDrivenBackendAvailability();
-    RENDER3D::GPUDRIVEN::GpuDrivenCommandFrameDesc commandFrameDesc{};
-    commandFrameDesc.commandList = graphics.cmdList;
-    commandFrameDesc.frameIndex = graphics.frameIndex;
-    gMeshRendererState.gpuDrivenLayer.BuildCommandFrame(commandFrameDesc);
-    UpdateTraditionalCommandStreamStats();
+    gMeshRendererState.gpuDrivenLayer.BuildCommandBuffers();
     UpdateGpuDrivenCommandStreamDebugStats();
 }
 
@@ -83,7 +71,7 @@ void PrepareGpuDrivenFrameState(const GFX::Context& graphics) {
     gMeshRendererState.meshletRenderBackend.ResetFrame();
     UpdateMeshletBackendDebugStats();
     SyncGpuDrivenBackendAvailability();
-    BuildStrictGpuDrivenCommandFrame(graphics);
+    BuildStrictGpuDrivenCommandFrame();
 }
 
 void BuildGpuDrivenWorkFrame(const GFX::Context& graphics,

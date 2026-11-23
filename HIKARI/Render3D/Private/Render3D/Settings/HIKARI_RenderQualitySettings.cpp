@@ -38,7 +38,6 @@ RenderQualitySettings NormalizeRenderQualitySettings(RenderQualitySettings setti
         settings.windowSize = RenderResolutionPreset::P720;
     }
     named(settings.windowMode, kWindowPresentationModeNames, WindowPresentationMode::Windowed);
-    named(settings.geometryPipeline, kGeometryPipelineModeNames, GeometryPipelineMode::MeshShader);
     named(settings.antiAliasingMode, kRenderAntiAliasingModeNames, RenderAntiAliasingMode::Off);
     named(settings.dlssQualityMode, kDlssQualityModeNames, DlssQualityMode::Quality);
     named(settings.frameGenerationMode, kRenderFrameGenerationModeNames, RenderFrameGenerationMode::Off);
@@ -92,10 +91,6 @@ const char* RenderResolutionPresetLabel(RenderResolutionPreset preset) {
 
 const char* WindowPresentationModeLabel(WindowPresentationMode mode) {
     return TEXT::EnumToName(kWindowPresentationModeNames, mode, "Unknown");
-}
-
-const char* GeometryPipelineModeLabel(GeometryPipelineMode mode) {
-    return TEXT::EnumToName(kGeometryPipelineModeLabels, mode, "Unknown");
 }
 
 const char* ForwardShadingCostModeLabel(ForwardShadingCostMode mode) {

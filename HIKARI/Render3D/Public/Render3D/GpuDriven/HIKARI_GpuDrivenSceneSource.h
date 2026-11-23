@@ -26,35 +26,13 @@ struct GpuSceneDirtyRange {
 struct GpuSceneSurfaceRecord;
 struct MassGpuSceneSource;
 
-struct GpuDrivenTraditionalIndirectView {
-    const std::vector<GpuSceneSurfaceRecord>* records = nullptr;
-    const std::vector<uint32_t>* executableRecordIndices = nullptr;
-    const std::vector<RUNTIME::SurfaceDrawCommand>* commands = nullptr;
-    const std::vector<RUNTIME::SurfaceGpuSceneInstance>* instances = nullptr;
-    const std::vector<RUNTIME::SurfaceGpuSceneMaterialSource>* materialSources = nullptr;
-    const std::vector<std::vector<MATH::Mat4>>* jointPalettes = nullptr;
-    const std::vector<VFX::VariantKey>* bucketVariants = nullptr;
-    uint32_t gpuSceneBaseIndex = 0;
-    uint32_t gpuSceneInstanceCount = 0;
-    uint32_t staticCommandCount = 0;
-    uint32_t skinnedCommandCount = 0;
-
-    void Reset();
-    bool HasCommands() const;
-    bool HasGpuSceneRange() const;
-    bool HasGpuSceneInstances() const;
-    size_t CommandCount() const;
-};
-
 struct GpuDrivenPassSource {
     const std::vector<RUNTIME::SurfaceGpuSceneInstance>* instances = nullptr;
     const std::vector<RUNTIME::SurfaceGpuSceneMaterialSource>* materialSources = nullptr;
     // GPU scene の常駐範囲。CPU 側 view は upload/material patch 用の補助に留める。
     uint32_t gpuSceneBaseIndex = 0;
     uint32_t gpuSceneInstanceCount = 0;
-    GpuDrivenBackendKind preferredBackend = GpuDrivenBackendKind::TraditionalIndirect;
     bool clusterEligible = false;
-    GpuDrivenTraditionalIndirectView traditionalIndirect{};
     std::vector<GpuSceneDirtyRange> dirtyRanges{};
 
     void Reset();

@@ -34,7 +34,6 @@ struct MeshFrameResources {
     DX::DynamicUploadBuffer materialUploads;
     bool materialUploadNeedsRetry = false;
     bool materialProgramUploadNeedsRetry = false;
-    DX::DynamicUploadBuffer traditionalJointPaletteUploads;
     // 網格の通路の資源の索引表（MeshResourceBindings の CommitMeshPassResources）。
     DX::DynamicUploadBuffer passResourceTableUploads;
     MeshFrameDescriptorRing descriptorRing;

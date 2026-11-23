@@ -4,15 +4,11 @@
 
 #include <iterator>
 
-#include <d3dcompiler.h>
 #include <d3dx12.h>
 
-#include "RenderContracts/Shader/HIKARI_BuiltinShaderArtifactResolver.h"
-#include "RenderContracts/Shader/HIKARI_RenderGeometryShaderContract.h"
 #include "Diagnostics/HIKARI_DebugLogBuffer.h"
 #include "Gfx/HIKARI_DescriptorHeapLayout.h"
 #include "Gfx/HIKARI_DXCheck.h"
-#include "Gfx/HIKARI_ShaderDeviceCapabilities.h"
 #include "Render3D/Shadow/Pipeline/HIKARI_ShadowRootParameters.h"
 
 namespace HIKARI::SHADOW::INTERNAL {
@@ -72,33 +68,8 @@ bool CreateNamedRootSignature(ID3D12Device* device, const D3D12_ROOT_SIGNATURE_D
 
 } // namespace
 
-bool CreateShadowDepthPipelineState(ShadowRendererState& state, const GFX::Context& graphics) {
+bool CreateShadowRootSignature(ShadowRendererState& state, const GFX::Context& graphics) {
     ID3D12Device* device = graphics.device;
-    const auto caps = GFX::QueryShaderDeviceCapabilities(device);
-    if (caps.shaderModel < 60u) {
-        DEBUGLOG::PushRenderError("[Shadow][ERROR] Shader Model 6.0 is not supported by this device.");
-        return false;
-    }
-
-    using namespace ASSETS::SHADER;
-    const auto contract = MakeRenderGeometryShaderContract(
-        RenderGeometryRootLayout::ShadowGraphics, {caps.shaderModel, caps.rootSignatureVersion, caps.featureMask});
-    const auto resolve = [&](const char* program, ShaderStage stage, const char* profile) {
-        auto result = ResolveBuiltinRenderGeometryShaderEntry(program, {"Main", stage, profile}, contract);
-        if (!result)
-            DEBUGLOG::PushRenderError("[Shadow][Shader] " + std::string(program) + ": " + result.diagnostic);
-        return result;
-    };
-    const auto staticVs = resolve("HIKARI.EngineShader.Render3D_ShadowStaticVS", ShaderStage::Vertex, "vs_6_6");
-    const auto skinnedVs = resolve("HIKARI.EngineShader.Render3D_ShadowSkinnedVS", ShaderStage::Vertex, "vs_6_6");
-    const auto ps = resolve("HIKARI.EngineShader.Render3D_ShadowAlphaPS", ShaderStage::Pixel, "ps_6_6");
-    if (!staticVs || !skinnedVs || !ps)
-        return false;
-    const auto bytecode = [](const ShaderAssetResolveResult& shader) {
-        const auto bytes = shader.lease.GetDxil();
-        return D3D12_SHADER_BYTECODE{bytes.data(), bytes.size()};
-    };
-
     const D3D12_DESCRIPTOR_RANGE textureRange = MakeSrvRange(1, 0);
     const D3D12_DESCRIPTOR_RANGE materialDataRange = MakeSrvRange(1, 16);
     const D3D12_DESCRIPTOR_RANGE surfaceGpuSceneRange = MakeSrvRange(1, 17);
@@ -113,7 +84,7 @@ bool CreateShadowDepthPipelineState(ShadowRendererState& state, const GFX::Conte
     params[PIPELINE::kShadowStaticRootParamMaterialData] = MakeRootDescriptorTable(materialDataRange);
     params[PIPELINE::kShadowStaticRootParamSurfaceGpuScene] = MakeRootDescriptorTable(surfaceGpuSceneRange);
     params[PIPELINE::kShadowStaticRootParamSurfaceGpuSceneControl] =
-        MakeRootConstants(8, RENDER3D::GPUDRIVEN::kGpuTraditionalCommandStreamRootConstantCount);
+        MakeRootConstants(8, PIPELINE::kShadowSurfaceGpuSceneControlConstantCount);
     params[PIPELINE::kShadowStaticRootParamMaterialIndex] = MakeRootConstants(7, 1);
     params[PIPELINE::kShadowStaticRootParamObjectData] = MakeRootDescriptorTable(objectDataRange);
     params[PIPELINE::kShadowStaticRootParamMeshletVisibleRanges] =
@@ -150,46 +121,16 @@ bool CreateShadowDepthPipelineState(ShadowRendererState& state, const GFX::Conte
         return false;
     }
 
-    D3D12_ROOT_PARAMETER skinnedParams[PIPELINE::kShadowSkinnedRootParamJointPalette + 1]{};
-    for (size_t i = 0; i < std::size(params); ++i) {
-        skinnedParams[i] = params[i];
-    }
-    skinnedParams[PIPELINE::kShadowSkinnedRootParamJointPalette] = MakeRootDescriptor(D3D12_ROOT_PARAMETER_TYPE_CBV, 3);
-
-    D3D12_ROOT_SIGNATURE_DESC skinnedRsDesc = rsDesc;
-    skinnedRsDesc.NumParameters = static_cast<UINT>(std::size(skinnedParams));
-    skinnedRsDesc.pParameters = skinnedParams;
-    if (!CreateNamedRootSignature(device, skinnedRsDesc, state.skinnedRootSig, "CreateRootSignature: Shadow skinned",
-                                  L"Shadow Skinned RootSignature")) {
-        return false;
-    }
-
-    if (!HIKARI_DX_CHECK(state.depthPipelines.Initialize(device, state.rootSig.Get(), state.skinnedRootSig.Get(),
-                                                         bytecode(staticVs), bytecode(skinnedVs), bytecode(ps)),
-                         "Create PSO: Shadow depth pipelines")) {
-        return false;
-    }
     return true;
 }
 
 bool CreateShadowPipelineState(ShadowRendererState& state, const GFX::Context& graphics) {
-    if (!CreateShadowDepthPipelineState(state, graphics))
+    if (!CreateShadowRootSignature(state, graphics))
         return false;
     ID3D12Device* device = graphics.device;
-    if (!state.traditionalCommandStreamBuffer.Initialize(
-            device, state.rootSig.Get(), PIPELINE::kShadowStaticRootParamSurfaceGpuSceneControl,
-            RENDER3D::GPUDRIVEN::kGpuTraditionalCommandStreamRootConstantCount)) {
-        DEBUGLOG::PushRenderError(
-            "[ShadowMapRenderer][WARN] Shadow indirect draw buffer initialization failed. Direct shadow record path will be used.");
-    } else if (!state.traditionalCommandStreamBuffer.InitializeSkinnedCommandStream(
-                   device, state.skinnedRootSig.Get(), PIPELINE::kShadowStaticRootParamSurfaceGpuSceneControl,
-                   PIPELINE::kShadowSkinnedRootParamJointPalette)) {
-        DEBUGLOG::PushRenderError(
-            "[ShadowMapRenderer][WARN] Shadow skinned indirect command signature initialization failed. Skinned GPU-driven shadow stream will be unavailable.");
-    }
     if (!state.clusterGpuCullingPass.Initialize(graphics, state.rootSig.Get(),
                                                 PIPELINE::kShadowStaticRootParamSurfaceGpuSceneControl,
-                                                RENDER3D::GPUDRIVEN::kGpuTraditionalCommandStreamRootConstantCount)) {
+                                                PIPELINE::kShadowSurfaceGpuSceneControlConstantCount)) {
         DEBUGLOG::PushRenderError(
             "[ShadowMapRenderer][WARN] Shadow cluster GPU culling initialization failed. GPU-driven shadow pass will be unavailable.");
     }
@@ -199,11 +140,10 @@ bool CreateShadowPipelineState(ShadowRendererState& state, const GFX::Context& g
             "[ShadowMapRenderer][WARN] Shadow meshlet backend initialization failed. GPU-driven shadow mesh shader route will be unavailable.");
     }
     state.clusterGpuDrivenProducer.Attach(&state.clusterGpuCullingPass);
-    state.gpuDrivenLayer.Attach(&state.surfaceGpuSceneBuffer, nullptr, &state.traditionalCommandStreamBuffer,
-                                &state.clusterGpuDrivenProducer);
+    state.gpuDrivenLayer.Attach(&state.surfaceGpuSceneBuffer, nullptr, &state.clusterGpuDrivenProducer);
     if (!state.gpuDrivenLayer.Initialize(device, state.rootSig.Get(),
                                          PIPELINE::kShadowStaticRootParamSurfaceGpuSceneControl,
-                                         RENDER3D::GPUDRIVEN::kGpuTraditionalCommandStreamRootConstantCount)) {
+                                         PIPELINE::kShadowSurfaceGpuSceneControlConstantCount)) {
         DEBUGLOG::PushRenderError(
             "[ShadowMapRenderer][WARN] Shadow GPU-driven layer initialization failed. Shadow draw backend will be unavailable.");
     }

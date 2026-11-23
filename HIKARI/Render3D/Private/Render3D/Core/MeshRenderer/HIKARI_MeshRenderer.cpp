@@ -124,8 +124,6 @@ void Reset() {
 
 void EnsureReadyForFirstFrame(const GFX::Context& graphics) { (void)INTERNAL::EnsureInitialized(graphics); }
 
-void InvalidateMaterialFxPipelineCache() { InvalidateMeshPipelineVariants(gMeshRendererState.pipelines); }
-
 void SetGpuDrivenSceneSource(const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource* source) {
     gMeshRendererState.materialFrameReady = false;
 
@@ -145,7 +143,6 @@ void SetGpuDrivenSceneSource(const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource* so
     }
 
     gMeshRendererState.gpuDrivenSceneSource.Reset();
-    gMeshRendererState.traditionalIndirectOwner.Clear();
     gMeshRendererState.gpuDrivenSceneSourceIdentity = source;
     if (source == nullptr) {
         gMeshRendererState.gpuMaterialRegistry.Clear();
@@ -153,8 +150,6 @@ void SetGpuDrivenSceneSource(const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource* so
         return;
     }
     gMeshRendererState.gpuDrivenSceneSource = *source;
-    gMeshRendererState.traditionalIndirectOwner.CopyFromSceneSource(gMeshRendererState.gpuDrivenSceneSource);
-    gMeshRendererState.traditionalIndirectOwner.AttachToSceneSource(gMeshRendererState.gpuDrivenSceneSource);
 }
 
 const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource& GetActiveGpuDrivenSceneSource() {

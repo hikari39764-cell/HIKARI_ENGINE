@@ -10,7 +10,6 @@
 #include "Render3D/Core/MeshRenderer/Data/HIKARI_MeshMaterialResolver.h"
 #include "Render3D/Core/MeshRenderer/Resources/HIKARI_MeshPrimitiveCache.h"
 #include "Render3D/Cluster/HIKARI_ClusterGpuCullingPass.h"
-#include "Render3D/Core/MeshRenderer/Execution/HIKARI_MeshTraditionalIndirectOwner.h"
 #include "Render3D/Core/MeshRenderer/Frame/HIKARI_MeshFrameResources.h"
 #include "Render3D/Core/MeshRenderer/Pipeline/HIKARI_MeshPipelineStore.h"
 #include "Render3D/Core/HIKARI_MeshRendererTypes.h"
@@ -20,7 +19,6 @@
 #include "Render3D/GpuDriven/HIKARI_GpuDrivenSceneSource.h"
 #include "Render3D/GpuDriven/HIKARI_MassGpuSceneFrameBuffer.h"
 #include "Render3D/GpuDriven/HIKARI_SurfaceGpuSceneFrameBuffer.h"
-#include "Render3D/GpuDriven/CommandStream/HIKARI_GpuTraditionalCommandStreamBuffer.h"
 #include "Render3D/Material/HIKARI_GpuMaterialRegistry.h"
 #include "Render3D/Meshlet/HIKARI_MeshletRenderBackend.h"
 #include "RenderCore/Resources/HIKARI_RenderResourceHandle.h"
@@ -58,7 +56,6 @@ struct SecondaryMeshViewResources {
     RENDER3D::GPUDRIVEN::GpuDrivenSceneResidency sceneResidency{};
     RENDER3D::CLUSTER::ClusterGpuCullingPass clusterGpuCullingPass{};
     RENDER3D::GPUDRIVEN::ClusterGpuDrivenProducerAdapter clusterGpuDrivenProducer{};
-    RENDER3D::GPUDRIVEN::GpuTraditionalCommandStreamBuffer traditionalCommandStreamBuffer{};
     RENDER3D::GPUDRIVEN::GpuDrivenLayer gpuDrivenLayer{};
     RENDER3D::PARTICLES::ParticleGpuDrivenPass particlePass{};
     // このフレームの粒子の準備が通ったか（通らなかったフレームは粒子だけ描かず、キャプチャ自体は描く）。
@@ -66,7 +63,6 @@ struct SecondaryMeshViewResources {
     RENDER3D::WORLD_SPRITES::WorldSpritePass worldSpritePass{};
     RENDER3D::WORLD_TEXT::WorldTextPass worldTextPass{};
     bool clusterGpuDrivenReady = false;
-    bool traditionalCommandStreamReady = false;
 };
 
 #if defined(HIKARI_WITH_EDITOR)
@@ -113,8 +109,6 @@ struct MeshRendererState {
     RENDER3D::WATER::WaterSurfaceGpuFrameBuffer waterSurfaceGpuFrameBuffer{};
     RENDER3D::WATER::SPECTRUM::OceanSpectrumRuntime oceanSpectrumRuntime{};
     RENDER3D::RUNTIME::SceneSurfaceFloatPoolGpuBuffer surfaceFeatureFloatGpuBuffer{};
-    RENDER3D::GPUDRIVEN::GpuTraditionalCommandStreamBuffer traditionalCommandStreamBuffer{};
-    MeshTraditionalIndirectOwner traditionalIndirectOwner{};
     RENDER3D::GPUDRIVEN::GpuDrivenFrame gpuDrivenFrame{};
     RENDER3D::GPUDRIVEN::GpuDrivenLayer gpuDrivenLayer{};
     std::array<SecondaryMeshViewResources, kSecondarySceneCaptureMaximumCount> secondaryCaptures{};

@@ -22,16 +22,13 @@ void SyncGpuDrivenBackendAvailability() {
                                                   meshletStats.depthAwarePipelineReady &&
                                                   meshletStats.transparentPipelineReady;
     availability.meshShaderGeometryAuxPipelineReady = meshletStats.geometryAuxPipelineReady;
-    availability.traditionalIndirectPipelineReady = AreTraditionalMeshPipelineInputsReady(gMeshRendererState.pipelines);
     gMeshRendererState.gpuDrivenLayer.SetBackendAvailability(availability);
 }
 
 void UpdateGpuDrivenCommandStreamDebugStats() {
     const RENDER3D::GPUDRIVEN::GpuDrivenDrawCommandStream& stream =
         gMeshRendererState.gpuDrivenLayer.GetDrawCommandStream();
-    gMeshRendererState.debugStats.gpuDrivenCommandStreamGpuCommandCount = stream.CountGpuAuthoredCommands();
-    gMeshRendererState.debugStats.gpuDrivenCommandStreamTraditionalCommandCount =
-        stream.CountTraditionalIndirectCommands();
+    gMeshRendererState.debugStats.gpuDrivenCommandStreamGpuCommandCount = stream.CountCommands();
 }
 
 bool IsGpuDrivenWorkPreparedForPass(RENDER3D::GPUDRIVEN::GpuDrivenPassKind pass) {

@@ -263,9 +263,7 @@ bool Initialize(const char* title, const RUNTIME::HostBootstrapConfig& cfg, std:
     CORE::StartupTimer graphicsTimer("D3D12.initialize");
     HIKARI_LOG_INFO("D3D12 core initialization started.");
     GFX::GraphicsBootstrapCallbacks graphicsCallbacks{};
-    // 網格シェーダーに対応しない GPU しか無い時は、一度目の初期化を断ったあと従来の頂点経路で初期化し直す。
-    static bool meshShaderRejected = false;
-    meshShaderRejected = false;
+    // 描画は網格シェーダーだけで行う。Shader Model 6.6、資源束縛 Tier 3、網格シェーダーの全部が要る。
     graphicsCallbacks.acceptDevice = [](ID3D12Device* device, std::string& message) {
         const auto caps = GFX::QueryShaderDeviceCapabilities(device);
         if (caps.shaderModel < GFX::kRequiredShaderModel ||
@@ -274,11 +272,9 @@ bool Initialize(const char* title, const RUNTIME::HostBootstrapConfig& cfg, std:
                       "select a compatible GPU.";
             return false;
         }
-        if (RENDER3D::GetRenderQualitySettings().geometryPipeline == RENDER3D::GeometryPipelineMode::MeshShader &&
-            !(caps.featureMask & GFX::ShaderDeviceFeature::MeshShader)) {
-            message =
-                "This project's Mesh Shader renderer requires Mesh Shader support. Update the driver or use a compatible GPU.";
-            meshShaderRejected = true;
+        if (!(caps.featureMask & GFX::ShaderDeviceFeature::MeshShader)) {
+            message = "HIKARI renders with Mesh Shaders, which this GPU or driver does not support. Update the graphics "
+                      "driver or select a GPU with Mesh Shader support (DirectX 12 Ultimate).";
             return false;
         }
         return true;
@@ -301,15 +297,6 @@ bool Initialize(const char* title, const RUNTIME::HostBootstrapConfig& cfg, std:
     const int physicalClientHeight = (std::max)(gWindow.Height(), 16);
     bool graphicsReady = gGraphicsCore.Initialize(gWindow.GetHWND(), physicalClientWidth, physicalClientHeight,
                                                   cfg.enableDebugLayer, graphicsCallbacks);
-    if (!graphicsReady && meshShaderRejected && cfg.allowTraditionalGeometryFallback &&
-        RENDER3D::GetRenderQualitySettings().geometryPipeline == RENDER3D::GeometryPipelineMode::MeshShader) {
-        RENDER3D::RenderQualitySettings fallback = RENDER3D::GetRenderQualitySettings();
-        fallback.geometryPipeline = RENDER3D::GeometryPipelineMode::TraditionalVsPs;
-        RENDER3D::SetRenderQualitySettings(fallback);
-        HIKARI_LOG_WARN("[D3D12] No adapter supports Mesh Shaders; falling back to the traditional vertex pipeline.");
-        graphicsReady = gGraphicsCore.Initialize(gWindow.GetHWND(), physicalClientWidth, physicalClientHeight,
-                                                 cfg.enableDebugLayer, graphicsCallbacks);
-    }
     if (!graphicsReady) {
         HIKARI_LOG_ERROR("D3D12 core initialization failed.");
         if (gStreamlineEnabled) {

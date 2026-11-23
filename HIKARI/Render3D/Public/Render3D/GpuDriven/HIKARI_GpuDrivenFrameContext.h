@@ -21,7 +21,6 @@ enum class GpuDrivenPassSourceMode {
 struct GpuDrivenBackendAvailability {
     bool meshShaderForwardPipelineReady = false;
     bool meshShaderGeometryAuxPipelineReady = false;
-    bool traditionalIndirectPipelineReady = false;
 };
 
 struct GpuDrivenPassExecutionState {
@@ -32,7 +31,6 @@ struct GpuDrivenPassExecutionState {
 
     bool hasSource = false;
     bool clusterEligible = false;
-    bool hasTraditionalIndirectCommands = false;
     bool visibilityReady = false;
     bool commandBuildReady = false;
     bool hasDrawSeeds = false;
@@ -40,15 +38,12 @@ struct GpuDrivenPassExecutionState {
     bool gpuBackendReady = false;
 
     bool meshShaderConsumable = false;
-    bool traditionalIndirectConsumable = false;
 
     size_t sourceInstanceCount = 0;
     size_t drawSeedCount = 0;
     size_t visibleCommandCount = 0;
     size_t visibleCommandOverflowCount = 0;
     size_t gpuCommandBucketCapacity = 0;
-    size_t traditionalIndirectCommandCount = 0;
-    size_t traditionalIndirectInstanceCount = 0;
     bool gpuCommandCounterBacked = false;
     bool visibleCommandCountKnown = false;
 };

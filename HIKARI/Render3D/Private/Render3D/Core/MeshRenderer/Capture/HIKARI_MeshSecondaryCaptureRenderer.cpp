@@ -34,9 +34,6 @@ constexpr size_t kCaptureMaterialTextureLoadsPerFrame = 4u;
 constexpr size_t kCaptureClusterPageTaskCapacity = 131072u;
 constexpr size_t kCaptureVisibleRangeCapacity = 131072u;
 constexpr size_t kCaptureCandidateCommandCapacity = 131072u;
-// 画面捕捉は網目形状（メッシュシェーダー）で描き、従来の命令の流れはほぼ使わない（実測 0 件）。既定の 4096 だと
-// 槽ごとに約 458 MB を先に取り、捕捉を何枚も使う場面で顕存の予算を超えて DLSS が乱れるので、小さく取る。溢れたら記録する。
-constexpr size_t kCaptureTraditionalCommandCapacity = 1024u;
 
 enum class CaptureFailureStage : uint8_t {
     None,
@@ -97,7 +94,6 @@ void ResetCaptureResources(SecondaryMeshViewResources& resources) noexcept {
     resources.gpuDrivenLayer = {};
     resources.clusterGpuDrivenProducer.Attach(nullptr);
     resources.clusterGpuCullingPass.Reset();
-    resources.traditionalCommandStreamBuffer = {};
     resources.surfaceGpuSceneBuffer = {};
     resources.waterSurfaceGpuFrameBuffer = {};
     resources.sceneResidency.Reset();
@@ -114,7 +110,6 @@ void ResetCaptureResources(SecondaryMeshViewResources& resources) noexcept {
         view = {};
     }
     resources.clusterGpuDrivenReady = false;
-    resources.traditionalCommandStreamReady = false;
     resources.ownerDevice = nullptr;
     resources.ownerDeviceGeneration = 0u;
     resources.initialized = false;
@@ -175,18 +170,10 @@ bool EnsureCaptureResources(SecondaryMeshViewResources& resources, const GFX::Co
     resources.clusterGpuDrivenReady = resources.clusterGpuCullingPass.Initialize(
         graphics, GetStaticRootSignature(gMeshRendererState.pipelines), ROOT_PARAM::SurfaceGpuSceneControl, 4u,
         kCaptureClusterPageTaskCapacity, kCaptureVisibleRangeCapacity, kCaptureCandidateCommandCapacity);
-    resources.traditionalCommandStreamReady =
-        resources.traditionalCommandStreamBuffer.Initialize(
-            device, GetStaticRootSignature(gMeshRendererState.pipelines), ROOT_PARAM::SurfaceGpuSceneControl, 4u,
-            kCaptureTraditionalCommandCapacity) &&
-        resources.traditionalCommandStreamBuffer.InitializeSkinnedCommandStream(
-            device, GetSkinnedRootSignature(gMeshRendererState.pipelines), ROOT_PARAM::SurfaceGpuSceneControl,
-            ROOT_PARAM::SkinnedJointPalette);
     resources.clusterGpuDrivenProducer.Attach(resources.clusterGpuDrivenReady ? &resources.clusterGpuCullingPass
                                                                               : nullptr);
     resources.gpuDrivenLayer.Attach(
         &resources.surfaceGpuSceneBuffer, nullptr,
-        resources.traditionalCommandStreamReady ? &resources.traditionalCommandStreamBuffer : nullptr,
         resources.clusterGpuDrivenReady ? &resources.clusterGpuDrivenProducer : nullptr,
         &resources.waterSurfaceGpuFrameBuffer, &gMeshRendererState.surfaceFeatureFloatGpuBuffer);
     if (!resources.gpuDrivenLayer.Initialize(device, GetStaticRootSignature(gMeshRendererState.pipelines),
@@ -359,9 +346,6 @@ bool RenderSecondarySceneCapture(const GFX::Context& graphics, const RENDER3D::R
                                                       meshletStats.depthAwarePipelineReady &&
                                                       meshletStats.transparentPipelineReady;
         availability.meshShaderGeometryAuxPipelineReady = meshletStats.geometryAuxPipelineReady;
-        availability.traditionalIndirectPipelineReady =
-            resources.traditionalCommandStreamReady &&
-            AreTraditionalMeshPipelineInputsReady(gMeshRendererState.pipelines);
         layer.SetBackendAvailability(availability);
     }
 
@@ -387,14 +371,7 @@ bool RenderSecondarySceneCapture(const GFX::Context& graphics, const RENDER3D::R
     }
     layer.ImportProducerOutput(resources.clusterGpuDrivenProducer.BuildFrameOutput());
 
-    RENDER3D::GPUDRIVEN::GpuDrivenCommandFrameDesc commandFrame{};
-    commandFrame.commandList = graphics.cmdList;
-    commandFrame.cullViewProj = &cullViewProj;
-    commandFrame.renderViewProj = &captureFrame.view.camera.viewProj;
-    commandFrame.screenHeight = captureFrame.view.camera.screenParams.y;
-    commandFrame.frameIndex = graphics.frameIndex;
-    commandFrame.enableSurfaceFrustumCull = true;
-    layer.BuildCommandFrame(commandFrame);
+    layer.BuildCommandBuffers();
 
     stageTimer.reset();
     stageTimer.emplace(executeTimer);
@@ -408,33 +385,26 @@ bool RenderSecondarySceneCapture(const GFX::Context& graphics, const RENDER3D::R
     overrides.jointPalettes = captureFrame.jointPalettes;
     overrides.surfaceGpuSceneFrameBuffer = &resources.surfaceGpuSceneBuffer;
     overrides.waterSurfaceGpuFrameBuffer = &resources.waterSurfaceGpuFrameBuffer;
-    overrides.traditionalCommandStreamBuffer =
-        resources.traditionalCommandStreamReady ? &resources.traditionalCommandStreamBuffer : nullptr;
 
     const MeshPassResources passResources = captureResources ? *captureResources : MeshPassResources{};
     const GeometryBackendExecutionResult opaque = ExecuteSecondaryViewGeometryBackendPlan(
         graphics, RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque, passResources, MeshDrawPassKind::Forward,
-        RENDER3D::MESHLET::MeshletPipelineKind::ForwardOpaque, layer, overrides, true);
-    // 診断：画面捕捉の槽ごとに、初めて使った時・容量の 9 割を超えた時・溢れが増えた時だけ、命令の流れと面の場面の量を記録する。
+        RENDER3D::MESHLET::MeshletPipelineKind::ForwardOpaque, layer, overrides);
+    // 診断：画面捕捉の槽ごとに、初めて使った時・容量の 9 割を超えた時・溢れが増えた時だけ、面の場面の量を記録する。
     {
         static std::array<bool, kSecondarySceneCaptureMaximumCount> reported{}, nearFull{};
         static std::array<size_t, kSecondarySceneCaptureMaximumCount> peakOverflow{};
-        const auto& commandStats = resources.traditionalCommandStreamBuffer.GetStats();
         const auto& sceneStats = resources.surfaceGpuSceneBuffer.GetStats();
-        const size_t overflow = commandStats.overflowCommandCount + sceneStats.overflowInstanceCount;
-        const bool full = commandStats.requestedCommandCount * 10u > commandStats.capacity * 9u ||
-                          sceneStats.requestedInstanceCount * 10u > sceneStats.capacity * 9u;
+        const size_t overflow = sceneStats.overflowInstanceCount;
+        const bool full = sceneStats.requestedInstanceCount * 10u > sceneStats.capacity * 9u;
         if (!reported[captureSlot] || (full && !nearFull[captureSlot]) || overflow > peakOverflow[captureSlot]) {
             reported[captureSlot] = true;
             nearFull[captureSlot] = nearFull[captureSlot] || full;
             peakOverflow[captureSlot] = (std::max)(peakOverflow[captureSlot], overflow);
             const std::string line = "[MeshCapture] slot=" + std::to_string(captureSlot) +
-                                     " commands=" + std::to_string(commandStats.requestedCommandCount) + "/" +
-                                     std::to_string(commandStats.capacity) +
                                      " instances=" + std::to_string(sceneStats.requestedInstanceCount) + "/" +
                                      std::to_string(sceneStats.capacity) +
-                                     " overflow=" + std::to_string(commandStats.overflowCommandCount) + "+" +
-                                     std::to_string(sceneStats.overflowInstanceCount);
+                                     " overflow=" + std::to_string(sceneStats.overflowInstanceCount);
             if (overflow > 0u || full)
                 HIKARI_LOG_WARN(line);
             else
@@ -451,8 +421,7 @@ bool RenderSecondarySceneCapture(const GFX::Context& graphics, const RENDER3D::R
         if (transparentState.hasSource) {
             const GeometryBackendExecutionResult transparent = ExecuteSecondaryViewGeometryBackendPlan(
                 graphics, RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardTransparent, passResources,
-                MeshDrawPassKind::Forward, RENDER3D::MESHLET::MeshletPipelineKind::ForwardTransparent, layer, overrides,
-                true);
+                MeshDrawPassKind::Forward, RENDER3D::MESHLET::MeshletPipelineKind::ForwardTransparent, layer, overrides);
             transparentOk = transparent.gpuBackendExecuted;
         }
         transparentOk =

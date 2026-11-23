@@ -620,7 +620,7 @@
     {"ui.quality.forwardCostMode", "前向渲染成本模式"}, {"ui.quality.frameGeneration", "帧生成"},
     {"ui.quality.frameGenerationRestart", "帧生成在下次启动编辑器时载入"}, {"ui.quality.frameMultiplier", "帧倍率"},
     {"ui.quality.gameWindowMode", "游戏窗口模式"}, {"ui.quality.gameWindowSize", "游戏窗口大小"},
-    {"ui.quality.geometryBackend", "几何后端"}, {"ui.quality.inDurationFormat", "进入持续时间：%.3f"},
+    {"ui.quality.inDurationFormat", "进入持续时间：%.3f"},
     {"ui.quality.internalRender", "内部渲染"}, {"ui.quality.lightProbeSampling", "光照探针采样"},
     {"ui.quality.lumaReject", "亮度拒绝"}, {"ui.quality.outDurationFormat", "退出持续时间：%.3f"},
     {"ui.quality.pipeline", "管线"}, {"ui.quality.profileIdFormat", "配置 ID：%s"},

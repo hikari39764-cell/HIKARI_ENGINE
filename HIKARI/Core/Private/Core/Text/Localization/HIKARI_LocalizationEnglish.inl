@@ -735,7 +735,7 @@
     {"ui.quality.forwardCostMode", "Forward Cost Mode"}, {"ui.quality.frameGeneration", "Frame Generation"},
     {"ui.quality.frameGenerationRestart", "Frame generation loads the next time the editor starts"},
     {"ui.quality.frameMultiplier", "Frame Multiplier"}, {"ui.quality.gameWindowMode", "Game Window Mode"},
-    {"ui.quality.gameWindowSize", "Game Window Size"}, {"ui.quality.geometryBackend", "Geometry Backend"},
+    {"ui.quality.gameWindowSize", "Game Window Size"},
     {"ui.quality.inDurationFormat", "In Duration: %.3f"}, {"ui.quality.internalRender", "Internal Render"},
     {"ui.quality.lightProbeSampling", "Light Probe Sampling"}, {"ui.quality.lumaReject", "Luma Reject"},
     {"ui.quality.outDurationFormat", "Out Duration: %.3f"}, {"ui.quality.pipeline", "Pipeline"},

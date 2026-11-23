@@ -78,7 +78,6 @@ struct TemporalVelocityDraw {
 void Reset();
 // 初回描画時のパイプライン初期化をユーザー操作から切り離して呼ぶ。
 void EnsureReadyForFirstFrame(const GFX::Context& graphics);
-void InvalidateMaterialFxPipelineCache();
 void SetGpuDrivenSceneSource(const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource* source);
 void SetParticleFrameSource(const RENDER3D::PARTICLES::ParticleRenderFrameSource* source);
 void SetWorldSpriteFrameSource(const RENDER3D::WORLD_SPRITES::WorldSpriteFrameSource* source);

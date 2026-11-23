@@ -1263,7 +1263,7 @@ bool MeshletRenderBackend::Execute(const MeshletRenderExecutionContext& ctx) {
 
     const GPUDRIVEN::GpuVisibilityResult& visibility = *ctx.visibility;
     const GPUDRIVEN::GpuDrivenDrawCommandRange& range = *ctx.drawCommandRange;
-    if (!range.consumable || range.backend != GPUDRIVEN::GeometryBackendKind::GpuDrivenMeshShader) {
+    if (!range.consumable) {
         return false;
     }
     const size_t requestedDispatchCount = range.commandCount;

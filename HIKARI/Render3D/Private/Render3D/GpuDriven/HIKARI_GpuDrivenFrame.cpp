@@ -14,7 +14,6 @@ bool GpuSceneRange::IsValid() const { return instanceCount != 0u; }
 void GpuDrivenPassFrame::Reset() {
     instances = nullptr;
     gpuSceneRange = {};
-    preferredBackend = GpuDrivenBackendKind::MeshShader;
     clusterEligible = false;
 }
 
@@ -74,7 +73,6 @@ GpuDrivenFrame BuildGpuDrivenFrame(const GpuDrivenFrameBuildInput& input) {
         pass.gpuSceneRange.baseIndex = source.gpuSceneBaseIndex;
         pass.gpuSceneRange.instanceCount = instanceCount;
         pass.gpuSceneRange.passKind = static_cast<GpuDrivenPassKind>(passIndex);
-        pass.preferredBackend = source.preferredBackend;
         pass.clusterEligible = source.clusterEligible;
     }
     return frame;

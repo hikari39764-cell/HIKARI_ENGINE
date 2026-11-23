@@ -85,8 +85,7 @@ bool HasRelevantDynamicCasters(const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource& 
             return IsPrimaryShadowCaster(instance) && MayAffectLocalShadow(instance, light.position, light.range);
         });
     };
-    return relevant(pass.instances, pass.gpuSceneInstanceCount) ||
-           relevant(pass.traditionalIndirect.instances, pass.traditionalIndirect.gpuSceneInstanceCount);
+    return relevant(pass.instances, pass.gpuSceneInstanceCount);
 }
 } // namespace
 
@@ -325,9 +324,6 @@ void RenderLocalLightShadows(const GFX::Context& graphics, const SceneLightingSe
                             renderer, graphics, job.views.faces[face],
                             {left, top, left + LONG(budget.tileResolution), top + LONG(budget.tileResolution)},
                             clearDepth,
-                            &source == &renderer.dynamicShadowSceneSource
-                                ? GFX::GPU_PROFILE::Pass::TraditionalDrawShadowDynamic
-                                : GFX::GPU_PROFILE::Pass::TraditionalDrawShadowStatic,
                             &source == &renderer.dynamicShadowSceneSource
                                 ? GFX::GPU_PROFILE::Pass::MeshletDrawShadowDynamic
                                 : GFX::GPU_PROFILE::Pass::MeshletDrawShadowStatic)) {

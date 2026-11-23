@@ -37,7 +37,6 @@ inline constexpr auto kRenderQualitySettingsFields = [](auto&& field) {
     field("sceneResolution", &S::sceneResolution, kRenderResolutionPresetNames);
     field("windowSize", &S::windowSize, kRenderResolutionPresetNames);
     field("windowMode", &S::windowMode, kWindowPresentationModeNames);
-    field("geometryPipeline", &S::geometryPipeline, kGeometryPipelineModeNames);
     field("forwardCostMode", &S::forwardCostMode, kForwardShadingCostModeNames);
     field("lightProbeVolumeSampling", &S::lightProbeVolumeSampling, kLightProbeVolumeSamplingModeNames);
     field("viewportScale", &S::viewportScale, Range{0.25, 2.0}, Unit{"x"});

@@ -83,23 +83,13 @@ bool EnsureInitialized(const GFX::Context& graphics) {
                                   "failed. Rendering is disabled until process restart.");
     }
     buffersTimer.Finish();
-    CORE::StartupTimer pipelinesTimer("Renderer3D.traditional_pipelines");
-    if (!InitializeMeshPipelines(device, gMeshRendererState.pipelines)) {
+    CORE::StartupTimer pipelinesTimer("Renderer3D.mesh_root_signatures");
+    if (!InitializeMeshRootSignatures(device, gMeshRendererState.pipelines)) {
         return failInitialization("[MeshRenderer][ERROR] Required mesh pipeline initialization "
                                   "failed. Rendering is disabled until process restart.");
     }
     pipelinesTimer.Finish();
     CORE::StartupTimer cullingTimer("Renderer3D.culling_resources");
-    if (!gMeshRendererState.traditionalCommandStreamBuffer.Initialize(
-            device, GetStaticRootSignature(gMeshRendererState.pipelines), ROOT_PARAM::SurfaceGpuSceneControl, 4u)) {
-        DEBUGLOG::PushRenderError(
-            "[MeshRenderer][WARN] GPU Traditional Command Stream draw buffer initialization failed. GPU-compacted surface stream will be unavailable.");
-    } else if (!gMeshRendererState.traditionalCommandStreamBuffer.InitializeSkinnedCommandStream(
-                   device, GetSkinnedRootSignature(gMeshRendererState.pipelines), ROOT_PARAM::SurfaceGpuSceneControl,
-                   ROOT_PARAM::SkinnedJointPalette)) {
-        DEBUGLOG::PushRenderError(
-            "[MeshRenderer][WARN] Surface skinned indirect command signature initialization failed. Skinned GPU-driven indirect stream will be unavailable.");
-    }
     if (!gMeshRendererState.clusterGpuCullingPass.Initialize(
             graphics, GetStaticRootSignature(gMeshRendererState.pipelines), ROOT_PARAM::SurfaceGpuSceneControl, 4u)) {
         DEBUGLOG::PushRenderError(
@@ -118,7 +108,7 @@ bool EnsureInitialized(const GFX::Context& graphics) {
     gMeshRendererState.clusterGpuDrivenProducer.Attach(&gMeshRendererState.clusterGpuCullingPass);
     gMeshRendererState.gpuDrivenLayer.Attach(
         &gMeshRendererState.surfaceGpuSceneBuffer, &gMeshRendererState.massGpuSceneBuffer,
-        &gMeshRendererState.traditionalCommandStreamBuffer, &gMeshRendererState.clusterGpuDrivenProducer,
+        &gMeshRendererState.clusterGpuDrivenProducer,
         &gMeshRendererState.waterSurfaceGpuFrameBuffer, &gMeshRendererState.surfaceFeatureFloatGpuBuffer);
     if (!gMeshRendererState.gpuDrivenLayer.Initialize(device, GetStaticRootSignature(gMeshRendererState.pipelines),
                                                       ROOT_PARAM::SurfaceGpuSceneControl, 4u)) {

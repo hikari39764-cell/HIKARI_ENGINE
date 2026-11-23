@@ -24,13 +24,11 @@ namespace HIKARI::RENDER3D::GPUDRIVEN {
 namespace {
 void ResetPassSource(GpuDrivenPassSource& pass, const std::vector<RUNTIME::SurfaceGpuSceneInstance>* instances,
                      const std::vector<RUNTIME::SurfaceGpuSceneMaterialSource>* materialSources,
-                     uint32_t gpuSceneBaseIndex, GpuDrivenBackendKind backend, bool clusterEligible) {
-    pass.traditionalIndirect.Reset();
+                     uint32_t gpuSceneBaseIndex, bool clusterEligible) {
     pass.instances = instances;
     pass.materialSources = materialSources;
     pass.gpuSceneBaseIndex = gpuSceneBaseIndex;
     pass.gpuSceneInstanceCount = instances != nullptr ? NUMERIC::SaturateToUint32(instances->size()) : 0u;
-    pass.preferredBackend = backend;
     pass.clusterEligible = clusterEligible;
     pass.dirtyRanges.clear();
 }
@@ -419,38 +417,6 @@ GpuSceneStaticBatchStats SortStaticResidentRecordsForBatching(const std::vector<
     return stats;
 }
 
-bool ShouldPublishStaticTraditionalStreams() {
-    return HIKARI::RENDER3D::GetRenderQualitySettings().geometryPipeline ==
-           HIKARI::RENDER3D::GeometryPipelineMode::TraditionalVsPs;
-}
-
-bool IsGpuSceneStaticTraditionalRecordCommon(const GpuSceneSurfaceRecord& record) {
-    return record.valid && record.key.resourceKeyValid && !record.skinned &&
-           record.key.backendRoute == RUNTIME::SurfaceBackendRoute::StaticVsPs &&
-           (!record.key.materialFx || record.key.waterMaterialFx) && !record.hasSpecialRenderDebug &&
-           HasValidGpuSceneSubmitPrimitiveTarget(record);
-}
-
-bool IsGpuSceneForwardStaticTraditionalRecord(const GpuSceneSurfaceRecord& record) {
-    if (!record.forwardCandidate || !IsGpuSceneStaticTraditionalRecordCommon(record)) {
-        return false;
-    }
-
-    return record.key.backendRoute == RUNTIME::SurfaceBackendRoute::StaticVsPs;
-}
-
-bool IsGpuSceneShadowStaticTraditionalRecord(const GpuSceneSurfaceRecord& record) {
-    if (!record.shadowCandidate || !IsGpuSceneStaticTraditionalRecordCommon(record) ||
-        !HasShadowCasterSafeMaterial(record)) {
-        return false;
-    }
-    if (record.key.backendRoute != RUNTIME::SurfaceBackendRoute::StaticVsPs) {
-        return false;
-    }
-
-    // Shadow の可視性は light-space の GPU 剔除に任せる。ワールド寸法だけで欠落させない。
-    return true;
-}
 } // namespace
 
 void GpuSceneRegistry::Clear() {
@@ -468,24 +434,15 @@ void GpuSceneRegistry::Clear() {
     forwardDepthAwareResidentRecordIndices_.clear();
     forwardTransparentResidentRecordIndices_.clear();
     shadowResidentRecordIndices_.clear();
-    forwardOpaqueStaticTraditionalRecordIndices_.clear();
-    forwardDepthAwareStaticTraditionalRecordIndices_.clear();
-    forwardTransparentStaticTraditionalRecordIndices_.clear();
-    shadowStaticTraditionalRecordIndices_.clear();
     globalGpuSceneIndexByRecord_.clear();
     globalGpuSceneInstances_.clear();
     globalMaterialSources_.clear();
-    forwardOpaqueTraditionalStream_.Clear();
-    forwardDepthAwareTraditionalStream_.Clear();
-    forwardTransparentTraditionalStream_.Clear();
-    shadowTraditionalStream_.Clear();
     sceneSource_.Reset();
     stats_ = {};
     layoutVersion_ = 0;
     routingVersion_ = 0;
     dataVersion_ = 0;
     sourceSurfaceCount_ = 0;
-    publishStaticTraditionalStreams_ = false;
 }
 
 void GpuSceneRegistry::SyncForwardFromSceneCache(const GpuSceneRegistrySyncInput& input) {
@@ -507,13 +464,10 @@ void GpuSceneRegistry::SyncForwardFromSceneCache(const GpuSceneRegistrySyncInput
 
     const bool layoutChanged =
         layoutVersion_ != layoutVersion || routingVersion_ != routingVersion || sourceSurfaceCount_ != surfaceCount;
-    const bool publishStaticTraditionalStreams = ShouldPublishStaticTraditionalStreams();
-    const bool traditionalStreamPolicyChanged = publishStaticTraditionalStreams_ != publishStaticTraditionalStreams;
-    if (layoutChanged || traditionalStreamPolicyChanged || !sceneSource_.HasAnyGpuSceneRanges()) {
+    if (layoutChanged || !sceneSource_.HasAnyGpuSceneRanges()) {
         const GpuSceneSyncMode reason = layoutVersion_ != layoutVersion || sourceSurfaceCount_ != surfaceCount
                                             ? GpuSceneSyncMode::RebuildTopology
                                         : routingVersion_ != routingVersion ? GpuSceneSyncMode::RebuildRouting
-                                        : traditionalStreamPolicyChanged    ? GpuSceneSyncMode::RebuildPolicy
                                                                             : GpuSceneSyncMode::RebuildEmpty;
         // 診断（環境変数 HIKARI_GPUSCENE_TRACE）：作り直しの理由と、面の数・版の変わり方を記録する。
         static const bool trace = std::getenv("HIKARI_GPUSCENE_TRACE") != nullptr;
@@ -585,8 +539,6 @@ void GpuSceneRegistry::RebuildForwardFromSceneCache(const GpuSceneRegistrySyncIn
     if (input.sceneCache == nullptr) {
         return;
     }
-    publishStaticTraditionalStreams_ = ShouldPublishStaticTraditionalStreams();
-
     const std::vector<RUNTIME::SceneSurfaceInstance>& surfaces = input.sceneCache->GetSurfaceInstances();
     surfaceRecords_.reserve(surfaces.size());
     for (uint32_t surfaceIndex = 0; surfaceIndex < surfaces.size(); ++surfaceIndex) {
@@ -681,11 +633,6 @@ void GpuSceneRegistry::RebuildForwardFromSceneCache(const GpuSceneRegistrySyncIn
                 if (record.key.skinned) {
                     ++stats_.shadowSkinnedMeshShaderRecordCount;
                 }
-            } else if (IsGpuSceneShadowStaticTraditionalRecord(record)) {
-                shadowStaticTraditionalRecordIndices_.push_back(recordIndex);
-                if (meshShaderMaterialFxRecord) {
-                    ++stats_.shadowMaterialFxTraditionalRecordCount;
-                }
             } else {
                 ++stats_.blockedShadowRecordCount;
             }
@@ -709,17 +656,6 @@ void GpuSceneRegistry::RebuildForwardFromSceneCache(const GpuSceneRegistrySyncIn
                 ++stats_.forwardMaterialFxMeshShaderRecordCount;
             if (record.key.skinned)
                 ++stats_.forwardSkinnedMeshShaderRecordCount;
-        } else if (IsGpuSceneForwardStaticTraditionalRecord(record)) {
-            if (meshShaderMaterialFxRecord) {
-                ++stats_.forwardMaterialFxTraditionalRecordCount;
-            }
-            if (record.key.depthAware) {
-                forwardDepthAwareStaticTraditionalRecordIndices_.push_back(recordIndex);
-            } else if (record.key.transparent) {
-                forwardTransparentStaticTraditionalRecordIndices_.push_back(recordIndex);
-            } else {
-                forwardOpaqueStaticTraditionalRecordIndices_.push_back(recordIndex);
-            }
         } else if (record.forwardCandidate) {
             ++stats_.unsupportedForwardRecordCount;
             if (meshShaderMaterialFxRecord) {
@@ -733,10 +669,6 @@ void GpuSceneRegistry::RebuildForwardFromSceneCache(const GpuSceneRegistrySyncIn
         }
     }
     stats_.forwardOpaqueResidentRecordCount = NUMERIC::SaturateToUint32(forwardOpaqueResidentRecordIndices_.size());
-    stats_.forwardStaticTraditionalRecordCount = NUMERIC::SaturateToUint32(
-        forwardOpaqueStaticTraditionalRecordIndices_.size() + forwardDepthAwareStaticTraditionalRecordIndices_.size() +
-        forwardTransparentStaticTraditionalRecordIndices_.size());
-    stats_.shadowStaticTraditionalRecordCount = NUMERIC::SaturateToUint32(shadowStaticTraditionalRecordIndices_.size());
     stats_.strictMainlineBlockedRecordCount = stats_.blockedForwardDepthAwareRecordCount +
                                               stats_.blockedForwardTransparentRecordCount +
                                               stats_.blockedShadowRecordCount;
@@ -800,31 +732,6 @@ void GpuSceneRegistry::RebuildForwardFromSceneCache(const GpuSceneRegistrySyncIn
         }
     }
 
-    const auto buildTraditionalStream = [&](const std::vector<uint32_t>& mainlineStaticRecordIndices,
-                                            const std::vector<uint32_t>& sidecarStaticRecordIndices,
-                                            RUNTIME::SurfaceDrawCommandPass pass, TraditionalIndirectStream& stream) {
-        stream.Clear();
-        for (const uint32_t recordIndex : sidecarStaticRecordIndices) {
-            stream.Append(surfaceRecords_, recordIndex, pass);
-        }
-
-        if (publishStaticTraditionalStreams_) {
-            // Resident と traditional sidecar は排他的な分類で構築済み。
-            for (const uint32_t recordIndex : mainlineStaticRecordIndices) {
-                stream.Append(surfaceRecords_, recordIndex, pass);
-            }
-        }
-    };
-
-    buildTraditionalStream(forwardOpaqueResidentRecordIndices_, forwardOpaqueStaticTraditionalRecordIndices_,
-                           RUNTIME::SurfaceDrawCommandPass::Forward, forwardOpaqueTraditionalStream_);
-    buildTraditionalStream(forwardDepthAwareResidentRecordIndices_, forwardDepthAwareStaticTraditionalRecordIndices_,
-                           RUNTIME::SurfaceDrawCommandPass::DepthAware, forwardDepthAwareTraditionalStream_);
-    buildTraditionalStream(forwardTransparentResidentRecordIndices_, forwardTransparentStaticTraditionalRecordIndices_,
-                           RUNTIME::SurfaceDrawCommandPass::Forward, forwardTransparentTraditionalStream_);
-    buildTraditionalStream(shadowResidentRecordIndices_, shadowStaticTraditionalRecordIndices_,
-                           RUNTIME::SurfaceDrawCommandPass::Shadow, shadowTraditionalStream_);
-
     layoutVersion_ = input.sceneCache->GetSurfaceVersion();
     routingVersion_ = input.sceneCache->GetSurfaceRoutingVersion();
     dataVersion_ = input.sceneCache->GetSurfaceDataVersion();
@@ -886,10 +793,6 @@ bool GpuSceneRegistry::TryPatchForwardDataFromSceneCache(const GpuSceneRegistryS
         }
         return false;
     };
-    if (ShouldPublishStaticTraditionalStreams()) {
-        return reject("traditional pipeline policy");
-    }
-
     if (input.sceneCache == nullptr) {
         return reject("missing scene cache");
     }
@@ -1017,11 +920,6 @@ bool GpuSceneRegistry::TryPatchForwardDataFromSceneCache(const GpuSceneRegistryS
         if (oldRecord.waterSurface != newRecord.waterSurface) {
             return reject("water membership changed");
         }
-        if (IsGpuSceneForwardStaticTraditionalRecord(oldRecord) ||
-            IsGpuSceneForwardStaticTraditionalRecord(newRecord) || IsGpuSceneShadowStaticTraditionalRecord(oldRecord) ||
-            IsGpuSceneShadowStaticTraditionalRecord(newRecord)) {
-            return reject("traditional surface");
-        }
         const auto oldForwardPass = ResolveForwardResidentPass(oldRecord);
         const auto newForwardPass = ResolveForwardResidentPass(newRecord);
         const bool newDepthOccluder = IsDepthPrepassCoverageRecord(newRecord);
@@ -1109,15 +1007,13 @@ bool GpuSceneRegistry::TryPatchForwardDataFromSceneCache(const GpuSceneRegistryS
 }
 
 std::array<GpuSceneRegistry::PrimaryPassBinding, 5> GpuSceneRegistry::PrimaryPasses() {
-    return {{{GpuDrivenPassKind::ForwardOpaque, &forwardOpaqueResidentRecordIndices_, &forwardOpaqueTraditionalStream_,
-              &stats_.forwardOpaqueGpuSceneStats},
-             {GpuDrivenPassKind::DepthPrepass, &depthPrepassOccluderRecordIndices_, nullptr,
-              &stats_.depthPrepassGpuSceneStats},
+    return {{{GpuDrivenPassKind::ForwardOpaque, &forwardOpaqueResidentRecordIndices_, &stats_.forwardOpaqueGpuSceneStats},
+             {GpuDrivenPassKind::DepthPrepass, &depthPrepassOccluderRecordIndices_, &stats_.depthPrepassGpuSceneStats},
              {GpuDrivenPassKind::ForwardDepthAware, &forwardDepthAwareResidentRecordIndices_,
-              &forwardDepthAwareTraditionalStream_, &stats_.forwardDepthAwareGpuSceneStats},
+              &stats_.forwardDepthAwareGpuSceneStats},
              {GpuDrivenPassKind::ForwardTransparent, &forwardTransparentResidentRecordIndices_,
-              &forwardTransparentTraditionalStream_, &stats_.forwardTransparentGpuSceneStats},
-             {GpuDrivenPassKind::Shadow, &shadowResidentRecordIndices_, &shadowTraditionalStream_, nullptr}}};
+              &stats_.forwardTransparentGpuSceneStats},
+             {GpuDrivenPassKind::Shadow, &shadowResidentRecordIndices_, nullptr}}};
 }
 
 void GpuSceneRegistry::RebuildForwardSceneSource() {
@@ -1127,23 +1023,18 @@ void GpuSceneRegistry::RebuildForwardSceneSource() {
     sceneSource_.materialProgramSurfacesPresent = materialProgramSurfacesPresent_;
     sceneSource_.surfaceFeatureFloats = surfaceFeatureFloats_;
     const uint32_t sharedPrimaryCount = NUMERIC::SaturateToUint32(globalGpuSceneInstances_.size());
-    uint32_t cursor = sharedPrimaryCount;
 
     for (const auto& binding : PrimaryPasses()) {
         auto& pass = sceneSource_.GetPass(binding.kind);
         const bool enabled = !binding.records->empty() && !globalGpuSceneInstances_.empty();
         ResetPassSource(pass, enabled ? &globalGpuSceneInstances_ : nullptr,
-                        enabled ? &globalMaterialSources_ : nullptr, 0, GpuDrivenBackendKind::MeshShader, true);
-        if (binding.traditional) {
-            binding.traditional->Attach(pass, cursor);
-            cursor += NUMERIC::SaturateToUint32(binding.traditional->instances.size());
-        }
+                        enabled ? &globalMaterialSources_ : nullptr, 0, true);
     }
 
     sceneSource_.layoutVersion = BuildSourceLayoutVersion(residencyEpoch_, layoutVersion_, routingVersion_);
     sceneSource_.sourceVersion = dataVersion_;
     sceneSource_.dirtyBaseSourceVersion = dataVersion_;
-    sceneSource_.sourceInstanceCount = cursor;
+    sceneSource_.sourceInstanceCount = sharedPrimaryCount;
     sceneSource_.sourceRecordCount = NUMERIC::SaturateToUint32(surfaceRecords_.size());
 }
 
@@ -1169,7 +1060,6 @@ const char* ToString(GpuSceneSyncMode mode) {
     case GpuSceneSyncMode::Patch: return "patch";
     case GpuSceneSyncMode::RebuildTopology: return "rebuild: topology";
     case GpuSceneSyncMode::RebuildRouting: return "rebuild: routing";
-    case GpuSceneSyncMode::RebuildPolicy: return "rebuild: policy";
     case GpuSceneSyncMode::RebuildEmpty: return "rebuild: empty";
     case GpuSceneSyncMode::RebuildPatchRejected: return "rebuild: patch rejected";
     }

@@ -44,7 +44,6 @@ enum class GpuSceneSyncMode : uint8_t {
     Patch,
     RebuildTopology,
     RebuildRouting,
-    RebuildPolicy,
     RebuildEmpty,
     RebuildPatchRejected,
 };
@@ -76,13 +75,9 @@ struct GpuSceneRegistryStats {
     uint32_t blockedForwardDepthAwareRecordCount = 0;
     uint32_t blockedForwardTransparentRecordCount = 0;
     uint32_t blockedShadowRecordCount = 0;
-    uint32_t forwardStaticTraditionalRecordCount = 0;
-    uint32_t shadowStaticTraditionalRecordCount = 0;
     uint32_t forwardMaterialFxMeshShaderRecordCount = 0;
-    uint32_t forwardMaterialFxTraditionalRecordCount = 0;
     uint32_t forwardMaterialFxBlockedRecordCount = 0;
     uint32_t shadowMaterialFxMeshShaderRecordCount = 0;
-    uint32_t shadowMaterialFxTraditionalRecordCount = 0;
     uint32_t forwardSkinnedMeshShaderRecordCount = 0;
     uint32_t shadowSkinnedMeshShaderRecordCount = 0;
     uint32_t depthPrepassOccluderRecordCount = 0;
@@ -109,29 +104,10 @@ public:
     bool HasShadowPassSource() const;
     const GpuSceneRegistryStats& GetStats() const;
 
-public:
-    struct TraditionalIndirectStream {
-        std::vector<GpuSceneSurfaceRecord> records{};
-        std::vector<uint32_t> executableRecordIndices{};
-        std::vector<RUNTIME::SurfaceDrawCommand> commands{};
-        std::vector<RUNTIME::SurfaceGpuSceneInstance> instances{};
-        std::vector<RUNTIME::SurfaceGpuSceneMaterialSource> materialSources{};
-        std::vector<std::vector<MATH::Mat4>> jointPalettes{};
-        std::vector<VFX::VariantKey> bucketVariants{};
-        uint32_t staticCommandCount = 0;
-
-        void Append(const std::vector<GpuSceneSurfaceRecord>& records, uint32_t recordIndex,
-                    RUNTIME::SurfaceDrawCommandPass pass);
-        void Attach(GpuDrivenPassSource& pass, uint32_t gpuSceneBaseIndex) const;
-        void Clear();
-        bool HasCommands() const;
-    };
-
 private:
     struct PrimaryPassBinding {
         GpuDrivenPassKind kind;
         std::vector<uint32_t>* records;
-        TraditionalIndirectStream* traditional;
         RUNTIME::SurfaceGpuSceneBuildStats* stats;
     };
     std::array<PrimaryPassBinding, 5> PrimaryPasses();
@@ -152,19 +128,11 @@ private:
     std::vector<uint32_t> forwardDepthAwareResidentRecordIndices_{};
     std::vector<uint32_t> forwardTransparentResidentRecordIndices_{};
     std::vector<uint32_t> shadowResidentRecordIndices_{};
-    std::vector<uint32_t> forwardOpaqueStaticTraditionalRecordIndices_{};
-    std::vector<uint32_t> forwardDepthAwareStaticTraditionalRecordIndices_{};
-    std::vector<uint32_t> forwardTransparentStaticTraditionalRecordIndices_{};
-    std::vector<uint32_t> shadowStaticTraditionalRecordIndices_{};
     std::vector<uint32_t> globalGpuSceneIndexByRecord_{};
     // 上書き材質の仮想資源（材質の実体ごとに一つ）。全面の再構築で、もう使われないものを解放する。
     std::vector<MaterialResourceHandle> overrideMaterialResources_{};
     std::vector<RUNTIME::SurfaceGpuSceneInstance> globalGpuSceneInstances_{};
     std::vector<RUNTIME::SurfaceGpuSceneMaterialSource> globalMaterialSources_{};
-    TraditionalIndirectStream forwardOpaqueTraditionalStream_{};
-    TraditionalIndirectStream forwardDepthAwareTraditionalStream_{};
-    TraditionalIndirectStream forwardTransparentTraditionalStream_{};
-    TraditionalIndirectStream shadowTraditionalStream_{};
     GpuDrivenSceneSource sceneSource_{};
     GpuSceneRegistryStats stats_{};
     uint64_t residencyEpoch_ = 0;
@@ -172,7 +140,6 @@ private:
     uint64_t routingVersion_ = 0;
     uint64_t dataVersion_ = 0;
     uint32_t sourceSurfaceCount_ = 0;
-    bool publishStaticTraditionalStreams_ = false;
 };
 
 } // namespace HIKARI::RENDER3D::GPUDRIVEN

@@ -22,15 +22,12 @@
 #include "Render3D/GpuDriven/HIKARI_GpuDrivenSceneSource.h"
 #include "Render3D/GpuDriven/HIKARI_GpuSceneSurfaceRecord.h"
 #include "Render3D/GpuDriven/HIKARI_SurfaceGpuSceneFrameBuffer.h"
-#include "Render3D/GpuDriven/CommandStream/HIKARI_GpuTraditionalCommandStreamBuffer.h"
-#include "Render3D/GpuDriven/CommandStream/HIKARI_OwnedTraditionalIndirectStream.h"
 #include "Render3D/HIKARI_Mesh.h"
 #include "Render3D/Meshlet/HIKARI_MeshletRenderBackend.h"
 #include "RenderCore/Resources/HIKARI_TextureResourceSystem.h"
 #include "Render3D/Shadow/HIKARI_ShadowCachePolicy.h"
 #include "Render3D/Shadow/HIKARI_ShadowLightFrame.h"
 #include "Render3D/Shadow/HIKARI_ShadowMapRenderer.h"
-#include "Render3D/Shadow/Pipeline/HIKARI_ShadowDepthPipelines.h"
 
 namespace HIKARI::SHADOW::INTERNAL {
 
@@ -111,8 +108,6 @@ struct ShadowRendererState {
     int fallbackTextureHandle = -1;
 
     ComPtr<ID3D12RootSignature> rootSig;
-    ComPtr<ID3D12RootSignature> skinnedRootSig;
-    PIPELINE::ShadowDepthPipelines depthPipelines{};
     std::array<ShadowFrameResources, GFX::kFrameResourceCount> frameResources{};
     std::vector<RENDER3D::RenderResourceView> frameDescriptors{};
     uint32_t activeFrameResourceIndex = 0;
@@ -127,8 +122,6 @@ struct ShadowRendererState {
     std::vector<RENDER3D::RUNTIME::SurfaceGpuSceneMaterialSource> staticShadowPrimaryMaterialSources{};
     std::vector<RENDER3D::RUNTIME::SurfaceGpuSceneInstance> dynamicShadowPrimaryInstances{};
     std::vector<RENDER3D::RUNTIME::SurfaceGpuSceneMaterialSource> dynamicShadowPrimaryMaterialSources{};
-    RENDER3D::GPUDRIVEN::OwnedTraditionalIndirectStream staticTraditionalIndirectStream{};
-    RENDER3D::GPUDRIVEN::OwnedTraditionalIndirectStream dynamicTraditionalIndirectStream{};
     struct ShadowPrimaryLocation {
         uint32_t localIndex = RENDER3D::RUNTIME::kInvalidRenderSurfaceIndex;
         bool staticCaster = false;
@@ -136,14 +129,11 @@ struct ShadowRendererState {
     std::vector<ShadowPrimaryLocation> shadowPrimaryLocations{};
     ShadowSourceCacheState shadowSourceCache{};
     RENDER3D::GPUDRIVEN::SurfaceGpuSceneFrameBuffer surfaceGpuSceneBuffer{};
-    RENDER3D::GPUDRIVEN::GpuTraditionalCommandStreamBuffer traditionalCommandStreamBuffer{};
     RENDER3D::GPUDRIVEN::GpuDrivenFrame gpuDrivenFrame{};
     RENDER3D::GPUDRIVEN::GpuDrivenLayer gpuDrivenLayer{};
     RENDER3D::CLUSTER::ClusterGpuCullingPass clusterGpuCullingPass{};
     RENDER3D::GPUDRIVEN::ClusterGpuDrivenProducerAdapter clusterGpuDrivenProducer{};
     RENDER3D::MESHLET::MeshletRenderBackend meshletRenderBackend{};
-    std::unordered_map<const MeshPrimitive*, std::unique_ptr<Mesh>> primitiveMeshCache{};
-    std::unordered_map<const MeshPrimitive*, std::unique_ptr<Mesh>> primitiveSkinnedMeshCache{};
     std::unordered_map<std::string, RENDER3D::TextureResourceHandle> materialTextureCache{};
     ShadowMapDebugStats debugStats{};
     size_t shadowMapRecreateCount = 0;
@@ -174,14 +164,13 @@ void MarkShadowCacheHit(ShadowRendererState& state);
 void MarkShadowCacheMiss(ShadowRendererState& state);
 void MarkShadowCacheValidAfterRender(ShadowRendererState& state);
 
-void ClearShadowTraditionalIndirectStreams(ShadowRendererState& state);
 bool PrepareShadowDeformation(ShadowRendererState& state, const GFX::Context& graphics);
 bool BuildShadowGpuDrivenSceneSources(ShadowRendererState& state);
 void SyncShadowGpuDrivenBackendAvailability(ShadowRendererState& state);
 
 void BindShadowGpuDrivenFrameResources(ShadowRendererState& state, const GFX::Context& graphics,
                                        ID3D12GraphicsCommandList* commandList,
-                                       ID3D12Resource* meshletVisibleRangeBuffer, bool skinnedRoot = false);
+                                       ID3D12Resource* meshletVisibleRangeBuffer);
 void ResetShadowMaterialFrame(ShadowRendererState& state);
 void PrepareShadowSurfaceGpuSceneMaterialFrame(ShadowRendererState& state);
 uint64_t AppendShadowHashValue(uint64_t seed, uint64_t value);
@@ -237,7 +226,7 @@ void FinishFinalShadowMap(ShadowRendererState& state, const GFX::Context& graphi
 bool CopyStaticShadowCacheToFinal(ShadowRendererState& state, ID3D12GraphicsCommandList* commandList);
 bool UpdateStaticShadowCacheFromFinal(ShadowRendererState& state, ID3D12GraphicsCommandList* commandList);
 
-bool CreateShadowDepthPipelineState(ShadowRendererState& state, const GFX::Context& graphics);
+bool CreateShadowRootSignature(ShadowRendererState& state, const GFX::Context& graphics);
 bool CreateShadowPipelineState(ShadowRendererState& state, const GFX::Context& graphics);
 bool EnsureShadowRendererInitialized(ShadowRendererState& state, const GFX::Context& graphics);
 
@@ -247,15 +236,12 @@ void SubmitShadowDebugFrustum(ShadowRendererState& state, const SceneEnvironment
 void ClearShadowFrameSubmissions(ShadowRendererState& state);
 bool PrepareShadowSourceForDraw(ShadowRendererState& state, const GFX::Context& graphics,
                                 const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource& source);
-void ResetShadowGpuDrivenWorkFrame(ShadowRendererState& state, const GFX::Context& graphics);
+void ResetShadowGpuDrivenWorkFrame(ShadowRendererState& state);
 void BuildShadowGpuDrivenWorkFrame(ShadowRendererState& state, const GFX::Context& graphics);
-void UploadShadowIndirectDrawFrame(ShadowRendererState& state, const GFX::Context& graphics);
 bool ExecuteShadowGpuDrivenPass(ShadowRendererState& state, const GFX::Context& graphics,
-                                GFX::GPU_PROFILE::Pass traditionalProfilePass,
                                 GFX::GPU_PROFILE::Pass meshletProfilePass);
 bool RecordShadowView(ShadowRendererState& state, const GFX::Context& graphics, const ShadowLightFrame& frame,
-                      const D3D12_RECT& region, bool clearDepth, GFX::GPU_PROFILE::Pass traditionalProfilePass,
-                      GFX::GPU_PROFILE::Pass meshletProfilePass);
+                      const D3D12_RECT& region, bool clearDepth, GFX::GPU_PROFILE::Pass meshletProfilePass);
 
 bool RecordWorldSpriteShadowView(ShadowRendererState& state, const GFX::Context& graphics,
                                  const ShadowLightFrame& frame, const D3D12_RECT& region, bool clearDepth);

@@ -271,9 +271,7 @@ ScreenSpaceFrameResult ExecuteScreenSpacePreLightingPasses(ScreenSpaceRuntimeSta
                                  environment.screenSpaceReflections.quality != ScreenSpaceReflectionQuality::Off;
     const bool geometryAuxRequired = ssrNeedsSurface || requirements.requirePackedSurface ||
                                      (ssaoMode != SsaoMode::Off && ssaoMode != SsaoMode::Balanced);
-    const bool meshletCurrentDepth = geometryAuxRequired &&
-                                     GetRenderQualitySettings().geometryPipeline == GeometryPipelineMode::MeshShader &&
-                                     !MESHRENDERER::IsGpuDrivenCullingCameraFrozen();
+    const bool meshletCurrentDepth = geometryAuxRequired && !MESHRENDERER::IsGpuDrivenCullingCameraFrozen();
 
     const CpuClock::time_point depthVisibilityStart = CpuClock::now();
     const bool depthVisibilityAllowedThisFrame = true;

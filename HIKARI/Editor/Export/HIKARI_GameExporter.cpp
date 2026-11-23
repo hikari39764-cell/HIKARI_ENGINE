@@ -46,8 +46,6 @@ constexpr const char* kProjectCookManifestPath = "ProjectSettings/game_export.js
 
 struct ProjectCookManifest {
     GameExportIdentity identity;
-    // 網格シェーダー非対応の GPU で従来の頂点経路へ落としてよいか（描画が網格シェーダー頼みなら false）。
-    bool allowTraditionalGeometryFallback = true;
     std::vector<std::string> sceneGuids{};
     std::vector<std::filesystem::path> assetRoots{};
     std::vector<std::filesystem::path> runtimePayloadRoots{};
@@ -268,8 +266,7 @@ bool ResolveExportRenderQuality(const std::filesystem::path& projectRoot, const 
 }
 
 bool WriteRuntimeConfig(const std::filesystem::path& outputDirectory, const GameExportOptions& options,
-                        const RENDER3D::RenderQualitySettings& quality, bool allowTraditionalGeometryFallback,
-                        std::string& errorMessage) {
+                        const RENDER3D::RenderQualitySettings& quality, std::string& errorMessage) {
     const std::filesystem::path configPath = outputDirectory / "HIKARI" / "runtime_config.json";
     std::error_code ec{};
     std::filesystem::create_directories(configPath.parent_path(), ec);
@@ -291,7 +288,6 @@ bool WriteRuntimeConfig(const std::filesystem::path& outputDirectory, const Game
         {"enableDebugLayer", false},
         {"enableDebugCamera", false},
         {"resizableWindow", quality.windowMode == RENDER3D::WindowPresentationMode::Windowed},
-        {"allowTraditionalGeometryFallback", allowTraditionalGeometryFallback},
         {"windowWidth", windowResolution.width},
         {"windowHeight", windowResolution.height},
         {"renderQuality", RENDER3D::SerializeRenderQualitySettings(quality)},
@@ -390,13 +386,6 @@ bool LoadProjectCookManifest(const std::filesystem::path& projectRoot, ProjectCo
         }
         if (!ParseGameExportIdentity(root, outManifest.identity, outMessage))
             return false;
-        if (const auto fallback = root.find("allowTraditionalGeometryFallback"); fallback != root.end()) {
-            if (!fallback->is_boolean()) {
-                outMessage = "allowTraditionalGeometryFallback must be a boolean: " + manifestPath.generic_string();
-                return false;
-            }
-            outManifest.allowTraditionalGeometryFallback = fallback->get<bool>();
-        }
         const auto readStrings = [&](const char* key, auto&& visitor) {
             const auto found = root.find(key);
             if (found == root.end()) {
@@ -748,8 +737,7 @@ GameExportResult GameExporter::Export(const GameExportOptions& options) {
         !CopyFileChecked(sourceProjectModule, outputProjectModule, errorMessage) ||
         !RENDER3D::UPSCALING::DeployStreamlineRuntime(sourceExe.parent_path(), stagingDirectory, streamlineDeployment,
                                                       errorMessage) ||
-        !WriteRuntimeConfig(stagingDirectory, effectiveOptions, renderQuality,
-                            cookManifest.allowTraditionalGeometryFallback, errorMessage) ||
+        !WriteRuntimeConfig(stagingDirectory, effectiveOptions, renderQuality, errorMessage) ||
         !CopyInstalledEngineContent(sourceExe.parent_path(), stagingDirectory, errorMessage)) {
         result.message = errorMessage;
         HIKARI_LOG_WARN(std::string("[GameExporter] ") + result.message);

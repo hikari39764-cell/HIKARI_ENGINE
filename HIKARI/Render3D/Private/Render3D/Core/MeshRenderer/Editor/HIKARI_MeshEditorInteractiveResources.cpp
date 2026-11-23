@@ -111,7 +111,7 @@ bool EnsureEditorInteractiveResources() {
     gMeshRendererState.editorInteractive.clusterGpuDrivenProducer.Attach(
         &gMeshRendererState.editorInteractive.clusterGpuCullingPass);
     gMeshRendererState.editorInteractive.gpuDrivenLayer.Attach(
-        &gMeshRendererState.editorInteractive.surfaceGpuSceneBuffer, nullptr, nullptr,
+        &gMeshRendererState.editorInteractive.surfaceGpuSceneBuffer, nullptr,
         &gMeshRendererState.editorInteractive.clusterGpuDrivenProducer,
         &gMeshRendererState.editorInteractive.waterSurfaceGpuFrameBuffer,
         &gMeshRendererState.surfaceFeatureFloatGpuBuffer);

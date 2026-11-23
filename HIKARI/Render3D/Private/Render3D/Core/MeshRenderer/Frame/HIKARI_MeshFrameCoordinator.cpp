@@ -96,16 +96,6 @@ bool HasGpuDrivenPassSource(RENDER3D::GPUDRIVEN::GpuDrivenPassKind passKind) {
            (massPass && gMeshRendererState.gpuDrivenSceneSource.HasMassInstances());
 }
 
-MeshRendererTraditionalIndirectHydrationContext BuildTraditionalIndirectHydrationContext(const GFX::Context& graphics) {
-    MeshRendererTraditionalIndirectHydrationContext context{};
-    context.device = graphics.device;
-    context.primitiveCache = &gMeshRendererState.primitiveCache;
-    context.debugStats = &gMeshRendererState.debugStats;
-    context.graphics = &graphics;
-    context.traditionalJointPaletteUploads = &GetActiveMeshFrameResources().traditionalJointPaletteUploads;
-    return context;
-}
-
 bool UploadMeshShaderJointPalettes(const GFX::Context& graphics) {
     MeshFrameResources& frame = GetActiveMeshFrameResources();
     frame.jointPalettes = RENDER3D::GPUDRIVEN::UploadGpuSceneJointPaletteSnapshot(
@@ -187,7 +177,6 @@ MeshDrawContext BuildDrawContext(const GFX::Context& graphics, bool depthAwarePh
     MeshFrameResources& frame = GetActiveMeshFrameResources();
     ctx.cmd = graphics.cmdList;
     ctx.staticRootSig = GetStaticRootSignature(gMeshRendererState.pipelines);
-    ctx.skinnedRootSig = GetSkinnedRootSignature(gMeshRendererState.pipelines);
     ctx.objectCB = frame.objectCB.Get();
     ctx.objectDataBuffer = frame.objectDataBuffer.Get();
     ctx.materialDataBuffer = frame.materialDataBuffer.Get();
@@ -208,9 +197,6 @@ MeshDrawContext BuildDrawContext(const GFX::Context& graphics, bool depthAwarePh
     if (overrides != nullptr && overrides->waterSurfaceGpuFrameBuffer != nullptr) {
         waterSurfaceBuffer = overrides->waterSurfaceGpuFrameBuffer;
     }
-    ctx.traditionalCommandStreamBuffer = overrides != nullptr && overrides->traditionalCommandStreamBuffer != nullptr
-                                             ? overrides->traditionalCommandStreamBuffer
-                                             : &gMeshRendererState.traditionalCommandStreamBuffer;
     ctx.cameraAddress =
         overrides != nullptr && overrides->cameraAddress != 0 ? overrides->cameraAddress : ResolveCameraAddress();
     ctx.cullingCameraAddress = overrides != nullptr && overrides->cullingCameraAddress != 0
@@ -313,9 +299,7 @@ bool BeginFrameInternal(const GFX::Context& graphics, const Camera3D& camera, co
         return false;
     }
     if (HasGpuDrivenSceneSource()) {
-        if (!UploadMeshShaderJointPalettes(graphics) ||
-            !gMeshRendererState.traditionalIndirectOwner.RefreshForActivePipeline(
-                gMeshRendererState.gpuDrivenSceneSource, BuildTraditionalIndirectHydrationContext(graphics)))
+        if (!UploadMeshShaderJointPalettes(graphics))
             return false;
         PrepareGpuDrivenFrameState(graphics);
     } else {

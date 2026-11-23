@@ -24,8 +24,6 @@ enum class SurfaceGeometryBackend : uint8_t {
 enum class SurfaceBackendRoute : uint8_t {
     Unsupported,
     MeshShader,
-    StaticVsPs,
-    SkinnedVsPs,
 };
 
 struct SurfaceResourceIds {

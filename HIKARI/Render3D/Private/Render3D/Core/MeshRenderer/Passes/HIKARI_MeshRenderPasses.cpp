@@ -36,7 +36,7 @@ bool ExecuteMaterialScopedFeaturePasses(const GFX::Context& graphics, const Mesh
     SyncGpuDrivenBackendAvailability();
     for (const RENDER3D::GPUDRIVEN::GpuDrivenPassKind sourcePass : kMaterialFeaturePasses) {
         if (!HasGpuDrivenPassSource(sourcePass) ||
-            gMeshRendererState.gpuDrivenLayer.GetPassExecutionPlan(sourcePass).gpuBackendCount == 0u) {
+            !gMeshRendererState.gpuDrivenLayer.IsMeshShaderConsumable(sourcePass)) {
             continue;
         }
         hasSource = true;
@@ -318,30 +318,15 @@ bool RenderGeometryAuxSecondPhase(const GFX::Context& graphics, RENDER3D::SURFAC
 }
 
 bool HasStylizedFeatureMaskBackend() {
-    const auto& meshletStats = gMeshRendererState.meshletRenderBackend.GetStats();
-    const bool traditionalReady = gMeshRendererState.pipelines.geometryFeatureMaskPso != nullptr &&
-                                  gMeshRendererState.pipelines.geometryFeatureMaskSkinnedPso != nullptr;
-    return RENDER3D::GPUDRIVEN::IsGeometryFeatureBackendReady(RENDER3D::GPUDRIVEN::ResolveGeometryBackendPolicy(),
-                                                              meshletStats.geometryFeatureMaskPipelineReady,
-                                                              traditionalReady);
+    return gMeshRendererState.meshletRenderBackend.GetStats().geometryFeatureMaskPipelineReady;
 }
 
 bool HasGeometryOutlineFeatureBackend() {
-    const auto& meshletStats = gMeshRendererState.meshletRenderBackend.GetStats();
-    const bool traditionalReady = gMeshRendererState.pipelines.geometryOutlinePso != nullptr &&
-                                  gMeshRendererState.pipelines.geometryOutlineSkinnedPso != nullptr;
-    return RENDER3D::GPUDRIVEN::IsGeometryFeatureBackendReady(RENDER3D::GPUDRIVEN::ResolveGeometryBackendPolicy(),
-                                                              meshletStats.geometryOutlinePipelineReady,
-                                                              traditionalReady);
+    return gMeshRendererState.meshletRenderBackend.GetStats().geometryOutlinePipelineReady;
 }
 
 bool HasVisibilityOverlayFeatureBackend() {
-    const auto& meshletStats = gMeshRendererState.meshletRenderBackend.GetStats();
-    const bool traditionalReady = gMeshRendererState.pipelines.visibilityOverlayPso != nullptr &&
-                                  gMeshRendererState.pipelines.visibilityOverlaySkinnedPso != nullptr;
-    return RENDER3D::GPUDRIVEN::IsGeometryFeatureBackendReady(RENDER3D::GPUDRIVEN::ResolveGeometryBackendPolicy(),
-                                                              meshletStats.visibilityOverlayPipelineReady,
-                                                              traditionalReady);
+    return gMeshRendererState.meshletRenderBackend.GetStats().visibilityOverlayPipelineReady;
 }
 
 bool RenderGeometryOutlineFeaturePass(const GFX::Context& graphics, const MeshPassResources& passResources) {
@@ -434,7 +419,7 @@ bool FinalizeGpuDrivenVisibilityWithoutDepth(const GFX::Context& graphics) {
                                          "GpuDepthVisibility.FinalizeVisibility.NoHZB");
     BuildGpuDrivenWorkFrame(graphics, nullptr, MakeMainCameraGpuDrivenPassMask(), true);
     SyncGpuDrivenBackendAvailability();
-    BuildStrictGpuDrivenCommandFrame(graphics);
+    BuildStrictGpuDrivenCommandFrame();
     return true;
 }
 
@@ -450,7 +435,7 @@ bool FinalizeGpuDrivenVisibilityFromDepth(const GFX::Context& graphics,
                                          "GpuDepthVisibility.FinalizeVisibility");
     BuildGpuDrivenWorkFrame(graphics, &depthPyramid, MakeMainCameraGpuDrivenPassMask(), true);
     SyncGpuDrivenBackendAvailability();
-    BuildStrictGpuDrivenCommandFrame(graphics);
+    BuildStrictGpuDrivenCommandFrame();
     return true;
 }
 
@@ -478,7 +463,7 @@ bool RenderForwardOpaquePass(const GFX::Context& graphics, const MeshPassResourc
         const bool massSubmissionResident =
             gMeshRendererState.gpuDrivenLayer.GetSceneUploadStats().massSceneResident &&
             gMeshRendererState.gpuDrivenLayer.GetFrameContext().scene.massInstanceCount != 0u;
-        if (massSubmissionResident && backendResult.meshShaderExecuted) {
+        if (massSubmissionResident && backendResult.gpuBackendExecuted) {
             gMeshRendererState.massForwardOpaqueSubmissionCommitted = true;
         }
         surfaceExecuted = backendResult.gpuBackendExecuted;

@@ -165,8 +165,6 @@ void PrepareShadowSurfaceGpuSceneMaterialFrame(ShadowRendererState& state) {
     const RENDER3D::GPUDRIVEN::GpuDrivenPassSource& shadow =
         state.activeShadowSceneSource.GetPass(RENDER3D::GPUDRIVEN::GpuDrivenPassKind::Shadow);
     PrepareShadowSurfaceGpuSceneMaterialSources(state, shadow.gpuSceneBaseIndex, shadow.materialSources);
-    PrepareShadowSurfaceGpuSceneMaterialSources(state, shadow.traditionalIndirect.gpuSceneBaseIndex,
-                                                shadow.traditionalIndirect.materialSources);
 }
 
 } // namespace HIKARI::SHADOW::INTERNAL

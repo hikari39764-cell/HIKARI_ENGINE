@@ -640,7 +640,6 @@ void RenderSubmissionSystem::InvalidateSurfaceResourceBindings() { InvalidateSub
 void RenderSubmissionSystem::InvalidateSceneResources(bool clearProceduralCache) {
     MODELRENDERER::GetRenderModelCache().Clear();
     InvalidateSubmissionRouting();
-    MESHRENDERER::InvalidateMaterialFxPipelineCache();
     SHADOW::InvalidateSceneCache();
     if (clearProceduralCache) {
         PROCEDURAL::ClearCache();
