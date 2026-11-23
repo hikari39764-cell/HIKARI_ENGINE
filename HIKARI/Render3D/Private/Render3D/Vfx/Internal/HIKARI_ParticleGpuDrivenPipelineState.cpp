@@ -368,9 +368,7 @@ bool ParticleGpuDrivenPipelineState::CreateDrawPipelines(ID3D12Device* device) {
         ASSETS::SHADER::MakeRenderGeometryShaderContract(
             ASSETS::SHADER::RenderGeometryRootLayout::ParticleDraw,
             {capabilities.shaderModel, capabilities.rootSignatureVersion, capabilities.featureMask});
-    usesMeshPipeline_ = (capabilities.featureMask & GFX::ShaderDeviceFeature::MeshShader) != 0u;
-    const char* drawProgramId = usesMeshPipeline_ ? "HIKARI.EngineShader.Render3D_ParticleGpuDrivenDraw"
-                                                  : "HIKARI.EngineShader.Render3D_ParticleGpuDrivenRaster";
+    constexpr const char* drawProgramId = "HIKARI.EngineShader.Render3D_ParticleGpuDrivenDraw";
     const auto resolveShader = [&shaderContract, drawProgramId](const char* entry, ASSETS::SHADER::ShaderStage stage,
                                                                 const char* profile,
                                                                 ASSETS::SHADER::ShaderAssetEntryLease& outShader) {
@@ -391,15 +389,11 @@ bool ParticleGpuDrivenPipelineState::CreateDrawPipelines(ID3D12Device* device) {
         return true;
     };
     std::array<ASSETS::SHADER::ShaderAssetEntryLease, 2u> meshShaders{};
-    ASSETS::SHADER::ShaderAssetEntryLease pixelShader{}, amplificationShader{}, vertexShader{};
-    if (!resolveShader("ParticlePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6", pixelShader))
-        return false;
-    if (usesMeshPipeline_) {
-        if (!resolveShader("ParticleSpriteMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", meshShaders[0]) ||
-            !resolveShader("ParticleShapeMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", meshShaders[1]) ||
-            !resolveShader("ParticleAS", ASSETS::SHADER::ShaderStage::Amplification, "as_6_6", amplificationShader))
-            return false;
-    } else if (!resolveShader("ParticleVS", ASSETS::SHADER::ShaderStage::Vertex, "vs_6_6", vertexShader))
+    ASSETS::SHADER::ShaderAssetEntryLease pixelShader{}, amplificationShader{};
+    if (!resolveShader("ParticlePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6", pixelShader) ||
+        !resolveShader("ParticleSpriteMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", meshShaders[0]) ||
+        !resolveShader("ParticleShapeMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", meshShaders[1]) ||
+        !resolveShader("ParticleAS", ASSETS::SHADER::ShaderStage::Amplification, "as_6_6", amplificationShader))
         return false;
 
     ComPtr<ID3D12Device2> device2{};
@@ -431,61 +425,38 @@ bool ParticleGpuDrivenPipelineState::CreateDrawPipelines(ID3D12Device* device) {
                 formats.NumRenderTargets = 1u;
                 formats.RTFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
-                if (usesMeshPipeline_) {
-                    ParticlePipelineStateStream stream{};
-                    stream.rootSignature = drawRootSignature_.Get();
-                    const auto amplification = amplificationShader.GetDxil();
-                    stream.amplificationShader = CD3DX12_SHADER_BYTECODE(amplification.data(), amplification.size());
-                    const std::span<const uint8_t> meshShader = meshShaders[shapeIndex].GetDxil();
-                    const std::span<const uint8_t> pixelShaderBytecode = pixelShader.GetDxil();
-                    stream.meshShader = CD3DX12_SHADER_BYTECODE(meshShader.data(), meshShader.size());
-                    stream.pixelShader =
-                        CD3DX12_SHADER_BYTECODE(pixelShaderBytecode.data(), pixelShaderBytecode.size());
-                    stream.blend = blend;
-                    stream.depthStencil = depth;
-                    stream.dsvFormat = DXGI_FORMAT_D32_FLOAT;
-                    stream.rasterizer = rasterizer;
-                    stream.rtvFormats = formats;
-                    stream.sampleDescription = DXGI_SAMPLE_DESC{1u, 0u};
-                    stream.sampleMask = (std::numeric_limits<UINT>::max)();
-                    D3D12_PIPELINE_STATE_STREAM_DESC description{};
-                    description.SizeInBytes = sizeof(stream);
-                    description.pPipelineStateSubobjectStream = &stream;
-                    if (!HIKARI_DX_CHECK(
-                            device2->CreatePipelineState(
-                                &description,
-                                IID_PPV_ARGS(drawPipelines_[shapeIndex][blendIndex][depthIndex].GetAddressOf())),
-                            "ParticleGpuDrivenPass::CreateDrawPipeline")) {
-                        return false;
-                    }
-                } else {
-                    D3D12_GRAPHICS_PIPELINE_STATE_DESC description{};
-                    description.pRootSignature = drawRootSignature_.Get();
-                    const auto vs = vertexShader.GetDxil(), ps = pixelShader.GetDxil();
-                    description.VS = {vs.data(), vs.size()};
-                    description.PS = {ps.data(), ps.size()};
-                    description.BlendState = blend;
-                    description.RasterizerState = rasterizer;
-                    description.DepthStencilState = depth;
-                    description.SampleMask = (std::numeric_limits<UINT>::max)();
-                    description.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-                    description.NumRenderTargets = 1u;
-                    description.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
-                    description.DSVFormat = DXGI_FORMAT_D32_FLOAT;
-                    description.SampleDesc = {1u, 0u};
-                    if (!HIKARI_DX_CHECK(
-                            device->CreateGraphicsPipelineState(
-                                &description,
-                                IID_PPV_ARGS(drawPipelines_[shapeIndex][blendIndex][depthIndex].GetAddressOf())),
-                            "ParticleGpuDrivenPass::CreateRasterFallbackPipeline"))
-                        return false;
+                ParticlePipelineStateStream stream{};
+                stream.rootSignature = drawRootSignature_.Get();
+                const auto amplification = amplificationShader.GetDxil();
+                stream.amplificationShader = CD3DX12_SHADER_BYTECODE(amplification.data(), amplification.size());
+                const std::span<const uint8_t> meshShader = meshShaders[shapeIndex].GetDxil();
+                const std::span<const uint8_t> pixelShaderBytecode = pixelShader.GetDxil();
+                stream.meshShader = CD3DX12_SHADER_BYTECODE(meshShader.data(), meshShader.size());
+                stream.pixelShader =
+                    CD3DX12_SHADER_BYTECODE(pixelShaderBytecode.data(), pixelShaderBytecode.size());
+                stream.blend = blend;
+                stream.depthStencil = depth;
+                stream.dsvFormat = DXGI_FORMAT_D32_FLOAT;
+                stream.rasterizer = rasterizer;
+                stream.rtvFormats = formats;
+                stream.sampleDescription = DXGI_SAMPLE_DESC{1u, 0u};
+                stream.sampleMask = (std::numeric_limits<UINT>::max)();
+                D3D12_PIPELINE_STATE_STREAM_DESC description{};
+                description.SizeInBytes = sizeof(stream);
+                description.pPipelineStateSubobjectStream = &stream;
+                if (!HIKARI_DX_CHECK(
+                        device2->CreatePipelineState(
+                            &description,
+                            IID_PPV_ARGS(drawPipelines_[shapeIndex][blendIndex][depthIndex].GetAddressOf())),
+                        "ParticleGpuDrivenPass::CreateDrawPipeline")) {
+                    return false;
                 }
             }
         }
     }
 
     D3D12_INDIRECT_ARGUMENT_DESC argument{};
-    argument.Type = usesMeshPipeline_ ? D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_MESH : D3D12_INDIRECT_ARGUMENT_TYPE_DRAW;
+    argument.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_MESH;
     D3D12_COMMAND_SIGNATURE_DESC signature{};
     signature.ByteStride = kGpuParticleDrawArgumentStride;
     signature.NumArgumentDescs = 1u;

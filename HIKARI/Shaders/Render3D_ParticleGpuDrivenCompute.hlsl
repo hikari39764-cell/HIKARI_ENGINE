@@ -3,7 +3,7 @@
 
 RWStructuredBuffer<uint> gAliveParticleIndices : register(u1);
 RWStructuredBuffer<uint> gParticleDrawCounters : register(u2);
-struct ParticleDrawArguments { uint3 mesh; uint reserved; uint4 raster; };
+struct ParticleDrawArguments { uint3 mesh; uint reserved; };
 RWStructuredBuffer<ParticleDrawArguments> gParticleDrawArguments : register(u3);
 
 cbuffer CompactConstants : register(b1)
@@ -12,7 +12,6 @@ cbuffer CompactConstants : register(b1)
     uint gCompactParticleCapacity;
     uint gCompactDrawIndex;
     uint gCompactAliveIndexBase;
-    uint gCompactVertexCount;
 };
 
 [numthreads(1, 1, 1)]
@@ -59,6 +58,5 @@ void BuildDrawArgsCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     ParticleDrawArguments args;
     args.mesh = uint3((aliveCount+31u)/32u,1u,1u);
     args.reserved = 0u;
-    args.raster = uint4(gCompactVertexCount,aliveCount,0u,0u);
     gParticleDrawArguments[gCompactDrawIndex] = args;
 }

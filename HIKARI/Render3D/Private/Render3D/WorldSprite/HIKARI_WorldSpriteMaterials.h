@@ -25,7 +25,7 @@ public:
     void Shutdown() noexcept;
     std::shared_ptr<const WorldSpriteMaterialPipelines> Resolve(
         const std::shared_ptr<const ASSETS::SHADER::ShaderCookedArtifact>& artifact, ID3D12RootSignature* root,
-        bool meshPipeline, std::span<const uint8_t> geometry);
+        std::span<const uint8_t> geometry);
     bool UploadParameters(std::span<const MATH::Vec4> values, uint64_t& uploadedBytes);
     D3D12_GPU_VIRTUAL_ADDRESS GetParameterAddress(D3D12_GPU_VIRTUAL_ADDRESS fallback) const noexcept;
     uint64_t GetResidentBytes() const noexcept;

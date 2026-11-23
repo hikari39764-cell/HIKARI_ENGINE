@@ -83,21 +83,21 @@ inline constexpr std::string_view kParticleSimulationRootLayoutCanonical =
     "StaticSampler(s0,LinearClamp,All)|Pipeline(Compute)|Flags(None)";
 
 inline constexpr std::string_view kParticleCompactionRootLayoutId = "HIKARI.RenderGeometry.ParticleCompaction.Root";
-inline constexpr uint32_t kParticleCompactionRootLayoutVersion = 2u;
+inline constexpr uint32_t kParticleCompactionRootLayoutVersion = 3u;
 inline constexpr std::string_view kParticleCompactionRootLayoutHash =
-    "b721e743343700916a7db6b60e59422b67d0e6374510bde1deb51e3105a1acfb";
+    "022e06dfce1fafeb039f5a3f309e7e2375ddd2afa97215211d0fcd60aae4eea4";
 inline constexpr std::string_view kParticleCompactionRootLayoutCanonical =
-    "HIKARI.RenderGeometry.ParticleCompaction.Root.v2|"
+    "HIKARI.RenderGeometry.ParticleCompaction.Root.v3|"
     "0:Table(UAV(u0,space0,count1),All)|1:UAV(u1,space0,All)|"
     "2:UAV(u2,space0,All)|3:UAV(u3,space0,All)|"
-    "4:Constants(b1,space0,count5,All)|Pipeline(Compute)|Flags(None)";
+    "4:Constants(b1,space0,count4,All)|Pipeline(Compute)|Flags(None)";
 
 inline constexpr std::string_view kParticleDrawRootLayoutId = "HIKARI.RenderGeometry.ParticleDraw.Root";
-inline constexpr uint32_t kParticleDrawRootLayoutVersion = 6u;
+inline constexpr uint32_t kParticleDrawRootLayoutVersion = 7u;
 inline constexpr std::string_view kParticleDrawRootLayoutHash =
-    "8f7c7143b75f14d13098cf0be479a864a9eecea82d9a60a9b6e1c307ff70992f";
+    "0d35e022904468bcdd54e289054e95420dfd3d81e4ed61b3a4ed9b4c46e759c6";
 inline constexpr std::string_view kParticleDrawRootLayoutCanonical =
-    "HIKARI.RenderGeometry.ParticleDraw.Root.v6|"
+    "HIKARI.RenderGeometry.ParticleDraw.Root.v7|"
     "0:CBV(b0,space0,All)|"
     "1:SRV(t1,space0,All)|"
     "2:SRV(t2,space0,All)|"
@@ -124,7 +124,7 @@ inline constexpr std::string_view kParticleDrawRootLayoutCanonical =
     "StaticSampler(s0,Anisotropic8Clamp,Pixel)|"
     "StaticSampler(s1,PointClamp,Pixel)|"
     "StaticSampler(s2,ComparisonLinearClampLessEqual,Pixel)|"
-    "Pipeline(Amplification,Mesh,Vertex,Pixel)|"
+    "Pipeline(Amplification,Mesh,Pixel)|"
     "Flags(None)";
 
 inline constexpr std::string_view kWorldSpriteDrawRootLayoutId = "HIKARI.RenderGeometry.WorldSpriteDraw.Root";
@@ -228,13 +228,11 @@ inline bool TryResolveRenderGeometryProgramRootLayout(std::string_view programId
         outLayout = RenderGeometryRootLayout::ParticleCompaction;
         return true;
     }
-    if (programId == "HIKARI.EngineShader.Render3D_ParticleGpuDrivenDraw" ||
-        programId == "HIKARI.EngineShader.Render3D_ParticleGpuDrivenRaster") {
+    if (programId == "HIKARI.EngineShader.Render3D_ParticleGpuDrivenDraw") {
         outLayout = RenderGeometryRootLayout::ParticleDraw;
         return true;
     }
-    if (programId == "HIKARI.EngineShader.Render3D_WorldSpriteDraw" ||
-        programId == "HIKARI.EngineShader.Render3D_WorldSpriteRaster") {
+    if (programId == "HIKARI.EngineShader.Render3D_WorldSpriteDraw") {
         outLayout = RenderGeometryRootLayout::WorldSpriteDraw;
         return true;
     }
@@ -351,11 +349,10 @@ inline bool IsRenderGeometryEntryIdentityValid(std::string_view programId, Rende
     case RenderGeometryRootLayout::ParticleCompaction:
         return (id == "BuildDrawArgsCS" || id == "CompactDrawCS" || id == "ResetDrawCS") && entry.entry.entry == id;
     case RenderGeometryRootLayout::ParticleDraw:
-        return (id == "ParticlePS" || id == "ParticleSpriteMS" || id == "ParticleShapeMS" || id == "ParticleAS" ||
-                id == "ParticleVS") &&
+        return (id == "ParticlePS" || id == "ParticleSpriteMS" || id == "ParticleShapeMS" || id == "ParticleAS") &&
                entry.entry.entry == id;
     case RenderGeometryRootLayout::WorldSpriteDraw:
-        return (id == "WorldSpriteMS" || id == "WorldSpritePS" || id == "WorldSpriteVS" || id == "WorldSpriteDepthPS" ||
+        return (id == "WorldSpriteMS" || id == "WorldSpritePS" || id == "WorldSpriteDepthPS" ||
                 id == "WorldSpriteDepthOfFieldPS" || id == "WorldSpriteSurfacePS" ||
                 id == "WorldSpriteSurfaceFeaturePS") &&
                entry.entry.entry == id;

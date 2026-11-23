@@ -106,19 +106,16 @@ bool CreateRootSignature(ID3D12Device* device, ID3D12RootSignature** output) {
     return HIKARI_DX_CHECK(GFX::CreateRootSignature(device, description, output),
                            "WorldSpritePass::CreateRootSignature");
 }
-bool ResolveShaders(ID3D12Device* device, bool meshPipeline, ASSETS::SHADER::ShaderAssetEntryLease& outMesh,
+bool ResolveShaders(ID3D12Device* device, ASSETS::SHADER::ShaderAssetEntryLease& outMesh,
                     ASSETS::SHADER::ShaderAssetEntryLease& outPixel, const char* pixelEntry = "WorldSpritePS") {
     const GFX::ShaderDeviceCapabilities capabilities = GFX::QueryShaderDeviceCapabilities(device);
     const auto contract = ASSETS::SHADER::MakeRenderGeometryShaderContract(
         ASSETS::SHADER::RenderGeometryRootLayout::WorldSpriteDraw,
         {capabilities.shaderModel, capabilities.rootSignatureVersion, capabilities.featureMask});
-    const auto resolve = [&contract, meshPipeline](const char* entry, ASSETS::SHADER::ShaderStage stage,
-                                                   const char* profile,
-                                                   ASSETS::SHADER::ShaderAssetEntryLease& outLease) {
-        auto resolved =
-            ASSETS::SHADER::ResolveBuiltinShaderEntry(meshPipeline ? "HIKARI.EngineShader.Render3D_WorldSpriteDraw"
-                                                                   : "HIKARI.EngineShader.Render3D_WorldSpriteRaster",
-                                                      {entry, stage, profile}, contract);
+    const auto resolve = [&contract](const char* entry, ASSETS::SHADER::ShaderStage stage, const char* profile,
+                                     ASSETS::SHADER::ShaderAssetEntryLease& outLease) {
+        auto resolved = ASSETS::SHADER::ResolveBuiltinShaderEntry("HIKARI.EngineShader.Render3D_WorldSpriteDraw",
+                                                                  {entry, stage, profile}, contract);
         std::string diagnostic{};
         const auto* artifact = resolved ? resolved.lease.GetArtifact() : nullptr;
         if (!resolved || artifact == nullptr ||
@@ -134,22 +131,18 @@ bool ResolveShaders(ID3D12Device* device, bool meshPipeline, ASSETS::SHADER::Sha
         outLease = std::move(resolved.lease);
         return true;
     };
-    return resolve(meshPipeline ? "WorldSpriteMS" : "WorldSpriteVS",
-                   meshPipeline ? ASSETS::SHADER::ShaderStage::Mesh : ASSETS::SHADER::ShaderStage::Vertex,
-                   meshPipeline ? "ms_6_6" : "vs_6_6", outMesh) &&
+    return resolve("WorldSpriteMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", outMesh) &&
            resolve(pixelEntry, ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6", outPixel);
 }
 
-bool CreatePipelineState(ID3D12Device* device, ID3D12Device2* device2, bool meshPipeline,
-                         ID3D12RootSignature* rootSignature, WorldSpritePipeline kind,
+bool CreatePipelineState(ID3D12Device2* device2, ID3D12RootSignature* rootSignature, WorldSpritePipeline kind,
                          std::span<const uint8_t> geometryDxil, std::span<const uint8_t> pixelDxil,
                          ComPtr<ID3D12PipelineState>& pipeline) {
-    if (device == nullptr || rootSignature == nullptr || geometryDxil.empty() ||
+    if (device2 == nullptr || rootSignature == nullptr || geometryDxil.empty() ||
         (kind != WorldSpritePipeline::Depth && kind != WorldSpritePipeline::Shadow && pixelDxil.empty())) {
         return false;
     }
     const bool depthOnly = kind == WorldSpritePipeline::Depth || kind == WorldSpritePipeline::Shadow;
-    const bool surface = kind == WorldSpritePipeline::Surface || kind == WorldSpritePipeline::SurfaceFeature;
     CD3DX12_BLEND_DESC blend(D3D12_DEFAULT);
     if (kind == WorldSpritePipeline::Blend) {
         auto& target = blend.RenderTarget[0];
@@ -205,57 +198,33 @@ bool CreatePipelineState(ID3D12Device* device, ID3D12Device2* device2, bool mesh
         formats.RTFormats[1] = DXGI_FORMAT_R32G32_UINT;
         formats.RTFormats[2] = DXGI_FORMAT_R8G8B8A8_UNORM;
     }
-    if (meshPipeline) {
-        if (device2 == nullptr) {
-            return false;
-        }
-        WorldSpritePipelineStateStream stream{};
-        stream.rootSignature = rootSignature;
-        stream.meshShader = CD3DX12_SHADER_BYTECODE(geometryDxil.data(), geometryDxil.size());
-        stream.pixelShader = CD3DX12_SHADER_BYTECODE(pixelDxil.data(), pixelDxil.size());
-        stream.blend = blend;
-        stream.depthStencil = depth;
-        stream.dsvFormat = DXGI_FORMAT_D32_FLOAT;
-        stream.rasterizer = rasterizer;
-        stream.rtvFormats = formats;
-        stream.sampleDescription = DXGI_SAMPLE_DESC{1u, 0u};
-        stream.sampleMask = (std::numeric_limits<UINT>::max)();
-        D3D12_PIPELINE_STATE_STREAM_DESC description{};
-        description.SizeInBytes = sizeof(stream);
-        description.pPipelineStateSubobjectStream = &stream;
-        return HIKARI_DX_CHECK(device2->CreatePipelineState(&description, IID_PPV_ARGS(pipeline.GetAddressOf())),
-                               "WorldSpritePass::CreatePipeline");
-    }
-    D3D12_GRAPHICS_PIPELINE_STATE_DESC description{};
-    description.pRootSignature = rootSignature;
-    description.VS = {geometryDxil.data(), geometryDxil.size()};
-    description.PS = {pixelDxil.data(), pixelDxil.size()};
-    description.BlendState = blend;
-    description.DepthStencilState = depth;
-    description.DSVFormat = DXGI_FORMAT_D32_FLOAT;
-    description.RasterizerState = rasterizer;
-    description.NumRenderTargets = formats.NumRenderTargets;
-    std::copy_n(formats.RTFormats, formats.NumRenderTargets, description.RTVFormats);
-    description.SampleDesc = {1u, 0u};
-    description.SampleMask = UINT_MAX;
-    description.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    return HIKARI_DX_CHECK(device->CreateGraphicsPipelineState(&description, IID_PPV_ARGS(pipeline.GetAddressOf())),
-                           surface     ? "WorldSpritePass::CreateSurfacePipeline"
-                           : depthOnly ? "WorldSpritePass::CreateDepthPipeline"
-                                       : "WorldSpritePass::CreateRasterPipeline");
+    WorldSpritePipelineStateStream stream{};
+    stream.rootSignature = rootSignature;
+    stream.meshShader = CD3DX12_SHADER_BYTECODE(geometryDxil.data(), geometryDxil.size());
+    stream.pixelShader = CD3DX12_SHADER_BYTECODE(pixelDxil.data(), pixelDxil.size());
+    stream.blend = blend;
+    stream.depthStencil = depth;
+    stream.dsvFormat = DXGI_FORMAT_D32_FLOAT;
+    stream.rasterizer = rasterizer;
+    stream.rtvFormats = formats;
+    stream.sampleDescription = DXGI_SAMPLE_DESC{1u, 0u};
+    stream.sampleMask = (std::numeric_limits<UINT>::max)();
+    D3D12_PIPELINE_STATE_STREAM_DESC description{};
+    description.SizeInBytes = sizeof(stream);
+    description.pPipelineStateSubobjectStream = &stream;
+    return HIKARI_DX_CHECK(device2->CreatePipelineState(&description, IID_PPV_ARGS(pipeline.GetAddressOf())),
+                           "WorldSpritePass::CreatePipeline");
 }
 } // namespace
-bool CreateWorldSpritePipelines(ID3D12Device* device, bool preferRaster, ComPtr<ID3D12RootSignature>& rootSignature,
-                                WorldSpritePipelineSet& pipelines, bool& meshPipeline,
+bool CreateWorldSpritePipelines(ID3D12Device* device, ComPtr<ID3D12RootSignature>& rootSignature,
+                                WorldSpritePipelineSet& pipelines,
                                 ASSETS::SHADER::ShaderAssetEntryLease& outGeometryShader) {
     if (!CreateRootSignature(device, rootSignature.GetAddressOf())) {
         return false;
     }
     ASSETS::SHADER::ShaderAssetEntryLease meshShader{};
     ASSETS::SHADER::ShaderAssetEntryLease pixelShader{};
-    meshPipeline = !preferRaster && (GFX::QueryShaderDeviceCapabilities(device).featureMask &
-                                     GFX::ShaderDeviceFeature::MeshShader) != 0u;
-    if (!ResolveShaders(device, meshPipeline, meshShader, pixelShader)) {
+    if (!ResolveShaders(device, meshShader, pixelShader)) {
         return false;
     }
     outGeometryShader = meshShader;
@@ -268,13 +237,13 @@ bool CreateWorldSpritePipelines(ID3D12Device* device, bool preferRaster, ComPtr<
     const char* auxiliaryEntries[]{"WorldSpriteDepthPS", "WorldSpriteSurfacePS", "WorldSpriteSurfaceFeaturePS"};
     for (uint32_t i = 0; i < auxiliaryShaders.size(); ++i) {
         ASSETS::SHADER::ShaderAssetEntryLease ignored;
-        if (!ResolveShaders(device, meshPipeline, ignored, auxiliaryShaders[i], auxiliaryEntries[i]))
+        if (!ResolveShaders(device, ignored, auxiliaryShaders[i], auxiliaryEntries[i]))
             return false;
     }
     ASSETS::SHADER::ShaderAssetEntryLease depthOfFieldShader{};
     ASSETS::SHADER::ShaderAssetEntryLease ignoredDepthOfFieldMesh{};
     const bool depthOfFieldShaderReady =
-        ResolveShaders(device, meshPipeline, ignoredDepthOfFieldMesh, depthOfFieldShader, "WorldSpriteDepthOfFieldPS");
+        ResolveShaders(device, ignoredDepthOfFieldMesh, depthOfFieldShader, "WorldSpriteDepthOfFieldPS");
     for (uint32_t alphaMode = 0u; alphaMode < pipelines.size(); ++alphaMode) {
         const auto kind = static_cast<WorldSpritePipeline>(alphaMode);
         if (kind == WorldSpritePipeline::DepthOfFieldCapture && !depthOfFieldShaderReady) {
@@ -286,15 +255,15 @@ bool CreateWorldSpritePipelines(ID3D12Device* device, bool preferRaster, ComPtr<
                                : (kind == WorldSpritePipeline::Surface || kind == WorldSpritePipeline::SurfaceFeature)
                                    ? auxiliaryShaders[kind == WorldSpritePipeline::Surface ? 1u : 2u].GetDxil()
                                    : pixelShader.GetDxil();
-        if (!CreatePipelineState(device, device2.Get(), meshPipeline, rootSignature.Get(), kind,
-                                 outGeometryShader.GetDxil(), pixelDxil, pipelines[alphaMode])) {
+        if (!CreatePipelineState(device2.Get(), rootSignature.Get(), kind, outGeometryShader.GetDxil(), pixelDxil,
+                                 pipelines[alphaMode])) {
             return false;
         }
     }
     return true;
 }
 
-bool CreateWorldSpriteProjectPipeline(ID3D12Device* device, bool meshPipeline, ID3D12RootSignature* rootSignature,
+bool CreateWorldSpriteProjectPipeline(ID3D12Device* device, ID3D12RootSignature* rootSignature,
                                       WorldSpritePipeline kind, std::span<const uint8_t> geometryShaderDxil,
                                       std::span<const uint8_t> pixelShaderDxil, ComPtr<ID3D12PipelineState>& pipeline) {
     if (kind != WorldSpritePipeline::Opaque && kind != WorldSpritePipeline::Blend &&
@@ -302,11 +271,10 @@ bool CreateWorldSpriteProjectPipeline(ID3D12Device* device, bool meshPipeline, I
         return false;
     }
     ComPtr<ID3D12Device2> device2{};
-    if (meshPipeline && !HIKARI_DX_CHECK(device->QueryInterface(IID_PPV_ARGS(device2.GetAddressOf())),
-                                         "WorldSpritePass::QueryProjectDevice2")) {
+    if (!HIKARI_DX_CHECK(device->QueryInterface(IID_PPV_ARGS(device2.GetAddressOf())),
+                         "WorldSpritePass::QueryProjectDevice2")) {
         return false;
     }
-    return CreatePipelineState(device, device2.Get(), meshPipeline, rootSignature, kind, geometryShaderDxil,
-                               pixelShaderDxil, pipeline);
+    return CreatePipelineState(device2.Get(), rootSignature, kind, geometryShaderDxil, pixelShaderDxil, pipeline);
 }
 } // namespace HIKARI::RENDER3D::WORLD_SPRITES

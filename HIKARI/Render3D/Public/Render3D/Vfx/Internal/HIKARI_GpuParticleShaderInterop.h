@@ -60,19 +60,19 @@ struct GpuParticleDrawConstants {
     GpuParticleFloat4 depthParams{};
 };
 
-inline constexpr uint32_t kGpuParticleDrawArgumentStride = 32u;
+// 発射器ごとの網格シェーダーの派発引数（uint3 と詰め物）。
+inline constexpr uint32_t kGpuParticleDrawArgumentStride = 16u;
 
 struct GpuParticleCompactConstants {
     uint32_t particleOffset = 0u;
     uint32_t particleCapacity = 0u;
     uint32_t drawIndex = 0u;
     uint32_t aliveIndexBase = 0u;
-    uint32_t vertexCount = 0u;
 };
 
 static_assert(sizeof(GpuParticle) == 128u);
 static_assert(sizeof(GpuParticleSimulationConstants) == 32u);
 static_assert(sizeof(GpuParticleDrawConstants) == 64u);
-static_assert(sizeof(GpuParticleCompactConstants) == 20u);
+static_assert(sizeof(GpuParticleCompactConstants) == 16u);
 
 } // namespace HIKARI::RENDER3D::PARTICLES::INTERNAL

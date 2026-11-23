@@ -443,19 +443,3 @@ void ParticleShapeMS(
             ParticlePrimitiveTriangle(gRenderShapeMode, primitiveIndex, segmentCount);
 }
 
-ParticleVertex ParticleVS(uint vertexIndex : SV_VertexID, uint instanceIndex : SV_InstanceID)
-{
-    ParticleLoadShapeState();
-    const Particle particle = gDrawParticles[gAliveParticleIndices[gAliveIndexBase+instanceIndex]];
-    float3 right,up,normal;
-    ResolveBillboardBasis(particle,right,up,normal);
-    ParticleSpatialBasis(particle,right,up,normal);
-    // 頂点シェーダ側はメッシュシェーダと同じ分割式でなければ添字が合わない。
-    const uint segmentCount = gRenderShapeMode == 0u
-        ? 1u
-        : clamp(gSegmentCount, gRenderShapeMode == 1u ? 2u : 3u,
-            HIKARI_PARTICLE_MAX_SEGMENTS);
-    const uint3 indices =
-        ParticlePrimitiveTriangle(gRenderShapeMode, vertexIndex/3u, segmentCount);
-    return BuildParticleVertex(particle,indices[vertexIndex%3u],segmentCount,right,up,normal);
-}

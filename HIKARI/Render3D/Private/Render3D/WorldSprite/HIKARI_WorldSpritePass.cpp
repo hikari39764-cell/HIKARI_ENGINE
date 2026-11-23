@@ -145,7 +145,7 @@ struct WorldSpritePass::Impl {
     uint32_t hybridOffset = 0u;
     uint32_t transparentOffset = 0u;
     uint32_t activeFrameSlot = 0u;
-    bool initialized = false, meshPipeline = false, preferRaster = false;
+    bool initialized = false;
     SurfaceLightingBindings lighting{};
     bool initializationAttempted = false;
     const WorldSpriteFrameSource* preparedSource = nullptr;
@@ -157,8 +157,8 @@ struct WorldSpritePass::Impl {
         Shutdown();
         context = newContext;
         capacity = (std::max)((std::min)(newCapacity, (std::numeric_limits<uint32_t>::max)() / 2u), 1u);
-        if (context.device == nullptr || !CreateWorldSpritePipelines(context.device, preferRaster, rootSignature,
-                                                                     pipelines, meshPipeline, geometryShader)) {
+        if (context.device == nullptr ||
+            !CreateWorldSpritePipelines(context.device, rootSignature, pipelines, geometryShader)) {
             Shutdown();
             return false;
         }
@@ -390,8 +390,8 @@ struct WorldSpritePass::Impl {
             item.gpu.uvRect = instance.uvRect;
             item.gpu.sourceCanvasRect = instance.sourceCanvasRect;
             if (instance.spriteShaderArtifact) {
-                item.material = materials.Resolve(instance.spriteShaderArtifact, rootSignature.Get(), meshPipeline,
-                                                  geometryShader.GetDxil());
+                item.material =
+                    materials.Resolve(instance.spriteShaderArtifact, rootSignature.Get(), geometryShader.GetDxil());
                 if (item.material) {
                     item.gpu.reserved[0] =
                         static_cast<uint32_t>(parameterValues.size() / ASSETS::SHADER::kShaderParameterSlotCount);
@@ -492,7 +492,6 @@ struct WorldSpritePass::Impl {
         stats.maskCount = static_cast<uint32_t>(masked.size());
         stats.hybridCount = static_cast<uint32_t>(hybridCore.size());
         stats.transparentCount = static_cast<uint32_t>(transparent.size());
-        stats.meshShader = meshPipeline;
         stats.submittedCount = stats.opaqueCount + stats.maskCount + stats.transparentCount;
         preparedSource = source;
         preparedFrame = newContext.frameIndex;
@@ -518,8 +517,8 @@ struct WorldSpritePass::Impl {
         if (heap == nullptr || texturePool.ptr == 0u)
             return false;
         ComPtr<ID3D12GraphicsCommandList6> commandList6{};
-        if (meshPipeline && !HIKARI_DX_CHECK(context.cmdList->QueryInterface(IID_PPV_ARGS(commandList6.GetAddressOf())),
-                                             "WorldSpritePass::QueryCommandList6")) {
+        if (!HIKARI_DX_CHECK(context.cmdList->QueryInterface(IID_PPV_ARGS(commandList6.GetAddressOf())),
+                             "WorldSpritePass::QueryCommandList6")) {
             return false;
         }
         context.cmdList->SetDescriptorHeaps(1u, &heap);
@@ -551,14 +550,7 @@ struct WorldSpritePass::Impl {
                                                                                          : texturePool);
         }
         const UINT lightingFlag = lightingAvailable ? 1u : 0u;
-        if (!meshPipeline)
-            context.cmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        const auto draw = [&](UINT instances) {
-            if (meshPipeline)
-                commandList6->DispatchMesh(instances, 1, 1);
-            else
-                context.cmdList->DrawInstanced(6, instances, 0, 0);
-        };
+        const auto draw = [&](UINT instances) { commandList6->DispatchMesh(instances, 1, 1); };
         const float logicalTime = TIME::GetInterpolatedSimulationTimeSeconds();
         const auto pipelineAt = [&](uint32_t index) -> ID3D12PipelineState* {
             if (usesSurfaceLighting && packedMaterials[index])
@@ -587,8 +579,7 @@ WorldSpritePass::WorldSpritePass() : impl_(std::make_unique<Impl>()) {}
 
 WorldSpritePass::~WorldSpritePass() { Shutdown(); }
 
-bool WorldSpritePass::Initialize(const GFX::Context& context, uint32_t instanceCapacity, bool preferRaster) {
-    impl_->preferRaster = preferRaster;
+bool WorldSpritePass::Initialize(const GFX::Context& context, uint32_t instanceCapacity) {
     return impl_->Initialize(context, instanceCapacity);
 }
 

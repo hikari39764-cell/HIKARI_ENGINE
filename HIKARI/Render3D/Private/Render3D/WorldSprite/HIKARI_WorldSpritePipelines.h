@@ -23,12 +23,11 @@ enum class WorldSpritePipeline : uint32_t {
 };
 using WorldSpritePipelineSet =
     std::array<Microsoft::WRL::ComPtr<ID3D12PipelineState>, static_cast<size_t>(WorldSpritePipeline::Count)>;
-// Root layout と MS/VS alpha variants の生成を一か所で所有する。
-bool CreateWorldSpritePipelines(ID3D12Device* device, bool preferRaster,
-                                Microsoft::WRL::ComPtr<ID3D12RootSignature>& rootSignature,
-                                WorldSpritePipelineSet& pipelines, bool& meshPipeline,
+// Root layout と網格シェーダーの alpha variants の生成を一か所で所有する。
+bool CreateWorldSpritePipelines(ID3D12Device* device, Microsoft::WRL::ComPtr<ID3D12RootSignature>& rootSignature,
+                                WorldSpritePipelineSet& pipelines,
                                 ASSETS::SHADER::ShaderAssetEntryLease& outGeometryShader);
-bool CreateWorldSpriteProjectPipeline(ID3D12Device* device, bool meshPipeline, ID3D12RootSignature* rootSignature,
+bool CreateWorldSpriteProjectPipeline(ID3D12Device* device, ID3D12RootSignature* rootSignature,
                                       WorldSpritePipeline kind, std::span<const uint8_t> geometryShaderDxil,
                                       std::span<const uint8_t> pixelShaderDxil,
                                       Microsoft::WRL::ComPtr<ID3D12PipelineState>& pipeline);

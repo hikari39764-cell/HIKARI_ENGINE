@@ -4355,8 +4355,8 @@
         "engineInterfaceVersion": 2,
         "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
         "rootLayoutId": "HIKARI.RenderGeometry.ParticleCompaction.Root",
-        "rootLayoutVersion": 2,
-        "rootLayoutHash": "b721e743343700916a7db6b60e59422b67d0e6374510bde1deb51e3105a1acfb",
+        "rootLayoutVersion": 3,
+        "rootLayoutHash": "022e06dfce1fafeb039f5a3f309e7e2375ddd2afa97215211d0fcd60aae4eea4",
         "requiredCaps": {
           "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
@@ -4407,52 +4407,12 @@
         "engineInterfaceVersion": 2,
         "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
         "rootLayoutId": "HIKARI.RenderGeometry.ParticleDraw.Root",
-        "rootLayoutVersion": 6,
-        "rootLayoutHash": "8f7c7143b75f14d13098cf0be479a864a9eecea82d9a60a9b6e1c307ff70992f",
+        "rootLayoutVersion": 7,
+        "rootLayoutHash": "0d35e022904468bcdd54e289054e95420dfd3d81e4ed61b3a4ed9b4c46e759c6",
         "requiredCaps": {
           "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
-        }
-      }
-    },
-    {
-      "assetGuid": "7406a8b37fed49f4b4c3ed634f059805",
-      "programId": "HIKARI.EngineShader.Render3D_ParticleGpuDrivenRaster",
-      "source": "Render3D_ParticleGpuDrivenDraw.hlsl",
-      "scope": "Runtime",
-      "state": "Cooked",
-      "owner": "Render3D.Vfx",
-      "group": "NativeVfx",
-      "includeRoots": [
-        "EngineSdk"
-      ],
-      "defines": [],
-      "entries": [
-        {
-          "id": "ParticlePS",
-          "stage": "Pixel",
-          "entry": "ParticlePS",
-          "profile": "ps_6_6"
-        },
-        {
-          "id": "ParticleVS",
-          "stage": "Vertex",
-          "entry": "ParticleVS",
-          "profile": "vs_6_6"
-        }
-      ],
-      "contract": {
-        "engineInterfaceId": "HIKARI.RenderGeometry",
-        "engineInterfaceVersion": 2,
-        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
-        "rootLayoutId": "HIKARI.RenderGeometry.ParticleDraw.Root",
-        "rootLayoutVersion": 6,
-        "rootLayoutHash": "8f7c7143b75f14d13098cf0be479a864a9eecea82d9a60a9b6e1c307ff70992f",
-        "requiredCaps": {
-          "minimumShaderModel": 66,
-          "minimumRootSignatureVersion": 10,
-          "requiredFeatureMask": 0
         }
       }
     },
@@ -4866,70 +4826,6 @@
           "minimumShaderModel": 66,
           "minimumRootSignatureVersion": 10,
           "requiredFeatureMask": 2
-        }
-      }
-    },
-    {
-      "assetGuid": "81045a2c0c4b48779896da134514d501",
-      "programId": "HIKARI.EngineShader.Render3D_WorldSpriteRaster",
-      "source": "Render3D_WorldSpriteDraw.hlsl",
-      "scope": "Runtime",
-      "state": "Cooked",
-      "owner": "Render3D.WorldSprite",
-      "group": "WorldSprite",
-      "includeRoots": [
-        "EngineSdk"
-      ],
-      "defines": [],
-      "entries": [
-        {
-          "id": "WorldSpriteDepthOfFieldPS",
-          "stage": "Pixel",
-          "entry": "WorldSpriteDepthOfFieldPS",
-          "profile": "ps_6_6"
-        },
-        {
-          "id": "WorldSpriteDepthPS",
-          "stage": "Pixel",
-          "entry": "WorldSpriteDepthPS",
-          "profile": "ps_6_6"
-        },
-        {
-          "id": "WorldSpritePS",
-          "stage": "Pixel",
-          "entry": "WorldSpritePS",
-          "profile": "ps_6_6"
-        },
-        {
-          "id": "WorldSpriteSurfaceFeaturePS",
-          "stage": "Pixel",
-          "entry": "WorldSpriteSurfaceFeaturePS",
-          "profile": "ps_6_6"
-        },
-        {
-          "id": "WorldSpriteSurfacePS",
-          "stage": "Pixel",
-          "entry": "WorldSpriteSurfacePS",
-          "profile": "ps_6_6"
-        },
-        {
-          "id": "WorldSpriteVS",
-          "stage": "Vertex",
-          "entry": "WorldSpriteVS",
-          "profile": "vs_6_6"
-        }
-      ],
-      "contract": {
-        "engineInterfaceId": "HIKARI.RenderGeometry",
-        "engineInterfaceVersion": 2,
-        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
-        "rootLayoutId": "HIKARI.RenderGeometry.WorldSpriteDraw.Root",
-        "rootLayoutVersion": 5,
-        "rootLayoutHash": "28b3180ebac7fb772905401be74bd0fed4dc99633fe26ce1b89d8f2e18801f8b",
-        "requiredCaps": {
-          "minimumShaderModel": 66,
-          "minimumRootSignatureVersion": 10,
-          "requiredFeatureMask": 0
         }
       }
     },

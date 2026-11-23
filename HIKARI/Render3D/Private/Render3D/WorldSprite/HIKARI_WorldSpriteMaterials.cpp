@@ -95,7 +95,7 @@ void WorldSpriteMaterials::Shutdown() noexcept {
 
 std::shared_ptr<const WorldSpriteMaterialPipelines> WorldSpriteMaterials::Resolve(
     const std::shared_ptr<const ASSETS::SHADER::ShaderCookedArtifact>& artifact, ID3D12RootSignature* root,
-    bool meshPipeline, std::span<const uint8_t> geometry) {
+    std::span<const uint8_t> geometry) {
     auto& data = *impl_;
     if (!artifact || !data.context.device || !root)
         return {};
@@ -117,7 +117,7 @@ std::shared_ptr<const WorldSpriteMaterialPipelines> WorldSpriteMaterials::Resolv
         bool ready = true;
         for (size_t index = 0u; index < kMaterialKinds.size(); ++index) {
             const auto& shader = artifact->entries[index == 2u ? 1u : 0u];
-            if (!CreateWorldSpriteProjectPipeline(data.context.device, meshPipeline, root, kMaterialKinds[index],
+            if (!CreateWorldSpriteProjectPipeline(data.context.device, root, kMaterialKinds[index],
                                                   geometry, shader.dxil, pipelines->states[index])) {
                 ready = false;
                 diagnostic = "unable to create the Sprite color/DOF pipeline pair";

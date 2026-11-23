@@ -254,7 +254,6 @@ int main() {
         draw.particleOffset = draw.aliveIndexBase = uint32_t(particles.size());
         draw.particleCapacity = std::array<uint32_t, 5>{1, 63, 64, 65, 127}[emitter % 5];
         draw.drawIndex = emitter;
-        draw.vertexCount = 6 + 3 * emitter;
         for (uint32_t i = 0; i < draw.particleCapacity; ++i) {
             GpuParticle particle;
             const bool alive = emitter % 3 != 0 && (emitter % 3 == 2 || i % 4 == 0);
@@ -297,7 +296,7 @@ int main() {
         return resource;
     };
     const std::array<UINT64, 4> sizes{particles.size() * sizeof(GpuParticle), particles.size() * 4, emitters * 4,
-                                      emitters * 32};
+                                      emitters * RENDER3D::PARTICLES::INTERNAL::kGpuParticleDrawArgumentStride};
     for (uint32_t batched = 0; batched < 2; ++batched) {
         std::array<ComPtr<ID3D12Resource>, 4> resources;
         for (size_t i = 0; i < resources.size(); ++i)
@@ -364,9 +363,9 @@ int main() {
                                           values + draws[emitter].aliveIndexBase + counts[emitter]);
             std::sort(indices.begin(), indices.end());
             assert(indices == expected[emitter]);
-            const auto* args = arguments + emitter * 8;
+            const auto* args =
+                arguments + emitter * (RENDER3D::PARTICLES::INTERNAL::kGpuParticleDrawArgumentStride / sizeof(uint32_t));
             assert(args[0] == (counts[emitter] + 31) / 32 && args[1] == 1 && args[2] == 1 && args[3] == 0);
-            assert(args[4] == draws[emitter].vertexCount && args[5] == counts[emitter] && args[6] == 0 && args[7] == 0);
         }
         readback->Unmap(0, nullptr);
     }

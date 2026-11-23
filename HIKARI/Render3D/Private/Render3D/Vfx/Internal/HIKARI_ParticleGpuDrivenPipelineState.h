@@ -25,11 +25,9 @@ public:
     ID3D12PipelineState* GetCompactionPipeline(uint32_t pipelineIndex) const noexcept;
     ID3D12RootSignature* GetDrawRootSignature() const noexcept;
     ID3D12PipelineState* GetDrawPipeline(uint32_t shapeIndex, uint32_t blendIndex, uint32_t depthIndex) const noexcept;
-    bool UsesMeshPipeline() const noexcept { return usesMeshPipeline_; }
     ID3D12CommandSignature* GetDrawCommandSignature() const noexcept;
 
 private:
-    bool usesMeshPipeline_ = false;
     bool CreateSimulationPipelines(ID3D12Device* device);
     bool CreateCompactionPipelines(ID3D12Device* device);
     bool CreateDrawPipelines(ID3D12Device* device);

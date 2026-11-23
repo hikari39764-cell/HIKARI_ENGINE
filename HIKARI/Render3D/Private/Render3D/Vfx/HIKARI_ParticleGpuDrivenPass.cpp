@@ -676,7 +676,6 @@ struct ParticleGpuDrivenPass::Impl {
                 constants.particleCapacity = item.particleCapacity;
                 constants.drawIndex = item.drawIndex;
                 constants.aliveIndexBase = item.aliveIndexBase;
-                constants.vertexCount = ParticleGeometryTriangleCount(item.render) * 3u;
                 context.cmdList->SetComputeRoot32BitConstants(4u, sizeof(constants) / sizeof(uint32_t), &constants, 0u);
                 context.cmdList->Dispatch(phase == 1 ? DispatchGroupCount(item.particleCapacity) : 1u, 1u, 1u);
             }
@@ -1137,12 +1136,9 @@ struct ParticleGpuDrivenPass::Impl {
                 ++stats.lightingFallbackEmitters;
             context.cmdList->SetGraphicsRoot32BitConstants(7u, sizeof(constants) / sizeof(uint32_t), &constants, 0u);
             context.cmdList->SetGraphicsRoot32BitConstant(8u, item.materialIndex, 0u);
-            if (!pipelines.UsesMeshPipeline())
-                context.cmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             context.cmdList->ExecuteIndirect(pipelines.GetDrawCommandSignature(), 1u, storage.GetDrawArgumentResource(),
                                              static_cast<UINT64>(item.drawIndex) *
-                                                     INTERNAL::kGpuParticleDrawArgumentStride +
-                                                 (pipelines.UsesMeshPipeline() ? 0u : 16u),
+                                                 INTERNAL::kGpuParticleDrawArgumentStride,
                                              nullptr, 0u);
             ++stats.drawnEmitters;
             ++stats.indirectDispatchCommands;

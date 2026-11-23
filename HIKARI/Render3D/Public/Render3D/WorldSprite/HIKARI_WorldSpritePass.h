@@ -17,7 +17,6 @@ namespace HIKARI::RENDER3D::WORLD_SPRITES {
 
 struct WorldSpritePassStats {
     bool ready = false;
-    bool meshShader = false;
     uint32_t submittedCount = 0u;
     uint32_t opaqueCount = 0u;
     uint32_t maskCount = 0u;
@@ -39,7 +38,7 @@ public:
     WorldSpritePass(const WorldSpritePass&) = delete;
     WorldSpritePass& operator=(const WorldSpritePass&) = delete;
 
-    bool Initialize(const GFX::Context& context, uint32_t instanceCapacity = 4096u, bool preferRaster = false);
+    bool Initialize(const GFX::Context& context, uint32_t instanceCapacity = 4096u);
     void Shutdown() noexcept;
     bool PrepareFrame(const GFX::Context& context, const WorldSpriteFrameSource* source, const Camera3D& camera);
     bool ExecuteForwardOpaque(const GFX::Context& context, D3D12_GPU_VIRTUAL_ADDRESS cameraConstants,
