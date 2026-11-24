@@ -613,7 +613,13 @@ VfxCompileResult CompileVfxAsset(const VfxAssetData& asset) {
         emitter.render.torusMinorRadius = source.renderShape.torusMinorRadius;
         emitter.render.capsuleRadius = source.renderShape.capsuleRadius;
         emitter.render.billboardAxis = static_cast<uint32_t>(source.renderShape.billboardAxis);
-        emitter.specialOutputs = source.specialOutputs;
+        // 廃止した特殊出力（武器路径扭曲・屏幕冲击）はプログラムへ入れない。警告 Vfx.RetiredSpecialOutput は
+        // 上の ValidateVfxAsset が出力 ID 付きで出していて、result.diagnostics に入っている。
+        for (const VfxSpecialOutputData& output : source.specialOutputs) {
+            if (!IsRetiredVfxSpecialOutputType(output.type)) {
+                emitter.specialOutputs.push_back(output);
+            }
+        }
         std::sort(
             emitter.specialOutputs.begin(), emitter.specialOutputs.end(),
             [](const VfxSpecialOutputData& left, const VfxSpecialOutputData& right) { return left.id < right.id; });

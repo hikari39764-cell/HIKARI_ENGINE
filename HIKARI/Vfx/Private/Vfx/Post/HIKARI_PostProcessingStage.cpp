@@ -118,7 +118,6 @@ void PostProcessingStage::Shutdown() {
     activeBloomLevelCount_ = 0;
     actionScreenImpulseProvider_.BeginFrame(0u);
     actionScreenImpulseProvider_.MutableDebugState() = {};
-    lastActionProjectionRejectReason_ = 0u;
     actionCompositeFailureLogged_ = false;
     actionScreenRequestWasActive_ = false;
     dumpNextFrame_ = false;
@@ -368,12 +367,6 @@ void PostProcessingStage::SetSunGlareFrame(const SunGlareFrame& frame) {
 void PostProcessingStage::ClearSunGlareFrame() {
     sunGlareFrame_ = {};
     sunGlareDebugStats_ = {};
-}
-
-void PostProcessingStage::SetActionScreenImpulseFrame(
-    const RENDER3D::COMBAT_VFX::PerfectGuardShockwaveFrameSource& source, const MATH::Mat4& viewProj,
-    uint64_t frameIndex) {
-    actionScreenImpulseProvider_.Submit(frameIndex, viewProj, source);
 }
 
 void PostProcessingStage::SetActionScreenDistortionMask(const PostProcessingStage::ActionScreenDistortionMask& mask) {
@@ -720,43 +713,25 @@ RenderTarget2D* PostProcessingStage::ApplyActionScreenImpulse(RenderTarget2D& so
     debug.frameIndex = absoluteFrame;
     debug.gfxFrameSlot = context_.frameIndex;
     debug.requested = actionScreenImpulseProvider_.IsCurrent(absoluteFrame);
-    debug.activeWaveCount = actionScreenImpulseProvider_.GetCount();
-    debug.sourceFrameIndex = actionScreenImpulseProvider_.GetSourceFrameIndex();
     debug.submitFrameIndex = actionScreenImpulseProvider_.GetFrameIndex();
     const auto& mask = actionScreenImpulseProvider_.GetMask();
     debug.maskProvided = mask.texture.resource != nullptr;
-    const auto& cinematicGrade = actionScreenImpulseProvider_.GetCinematicGrade();
     const auto& accent = actionScreenImpulseProvider_.GetAccent();
     debug.accentProvided = accent.texture.resource != nullptr;
-    debug.cinematicGradeProvided = cinematicGrade.IsActive();
-    debug.cinematicGradeWeight = cinematicGrade.weight;
-    debug.boostGradeProvided = cinematicGrade.boostWeight > 0.0f && cinematicGrade.boostEdgeIntensity > 0.0f;
-    debug.boostGradeWeight = cinematicGrade.boostWeight;
+    // 演出の調色は廃止した。着色器の定数の配置は残し、重みには常に 0 を渡す。
+    const ActionScreenImpulseProvider::CinematicGrade cinematicGrade{};
     const bool maskForFrame = mask.IsValid(absoluteFrame);
     const bool accentForFrame = accent.IsValid(absoluteFrame);
     debug.maskCompatible = maskForFrame && source.GetResource() != nullptr;
     debug.accentCompatible = accentForFrame && source.GetResource() != nullptr;
     if (!debug.requested || source.GetResource() == nullptr) {
         debug.bypassed = true;
-        if (debug.sourceWaveCount != 0u && debug.projectionRejectCount != 0u &&
-            debug.lastRejectReason != lastActionProjectionRejectReason_) {
-            std::ostringstream stream;
-            stream << "[CombatVfx][ScreenDistortion] wave projection rejected"
-                   << " reason=" << debug.lastRejectReason << " sourceCount=" << debug.sourceWaveCount
-                   << " rejected=" << debug.projectionRejectCount << " frame=" << absoluteFrame;
-            LogCombatVfx(CORE::LogLevel::Info, stream.str());
-            lastActionProjectionRejectReason_ = debug.lastRejectReason;
-        }
         if (!debug.requested) {
             actionScreenRequestWasActive_ = false;
-            if (debug.sourceWaveCount == 0u) {
-                lastActionProjectionRejectReason_ = 0u;
-                actionCompositeFailureLogged_ = false;
-            }
+            actionCompositeFailureLogged_ = false;
         }
         return &source;
     }
-    lastActionProjectionRejectReason_ = 0u;
     debug.providerReady = true;
 
     CommonParams params = commonParams_;
@@ -764,7 +739,7 @@ RenderTarget2D* PostProcessingStage::ApplyActionScreenImpulse(RenderTarget2D& so
 
     // This pass is deliberately separate from the one-SRV general post
     // chain: it binds scene+t1 mask+t2 accent in a frame-local heap and
-    // therefore supports guard-only waves and the same-path trail layers.
+    // therefore supports the same-path trail layers.
     if (actionScreenDistortionComposite_) {
         RenderTarget2D* compositeOutput = nullptr;
         bool maskApplied = false;
@@ -777,17 +752,13 @@ RenderTarget2D* PostProcessingStage::ApplyActionScreenImpulse(RenderTarget2D& so
                 compositeOutput != nullptr && compositeOutput != &source && compositeOutput->GetResource() != nullptr;
             debug.maskApplied = maskApplied;
             debug.accentApplied = accentApplied;
-            debug.cinematicGradeApplied = debug.executed && cinematicGrade.weight > 0.0f;
-            debug.boostGradeApplied =
-                debug.executed && cinematicGrade.boostWeight > 0.0f && cinematicGrade.boostEdgeIntensity > 0.0f;
             debug.composited = debug.executed;
             if (debug.composited) {
                 if (!actionScreenRequestWasActive_) {
                     std::ostringstream stream;
                     stream << "[CombatVfx][ScreenDistortion] composited"
-                           << " waves=" << debug.activeWaveCount << " mask=" << debug.maskApplied
-                           << " accent=" << debug.accentApplied << " grade=" << debug.cinematicGradeApplied
-                           << " boost=" << debug.boostGradeApplied << " frame=" << absoluteFrame;
+                           << " mask=" << debug.maskApplied << " accent=" << debug.accentApplied
+                           << " frame=" << absoluteFrame;
                     LogCombatVfx(CORE::LogLevel::Info, stream.str());
                 }
                 actionScreenRequestWasActive_ = true;
@@ -798,13 +769,12 @@ RenderTarget2D* PostProcessingStage::ApplyActionScreenImpulse(RenderTarget2D& so
         }
     }
 
-    // A one-SRV fallback keeps the guard reaction visible if the
-    // optional two-texture path cannot initialize (for example while a
-    // device is being recreated). It intentionally cannot reproduce the
-    // mask or persistent cinematic grade.
-    if ((debug.maskCompatible || cinematicGrade.IsActive()) && !actionCompositeFailureLogged_) {
+    // A one-SRV fallback keeps the pass alive if the optional two-texture
+    // path cannot initialize (for example while a device is being
+    // recreated). It intentionally cannot reproduce the mask.
+    if (debug.maskCompatible && !actionCompositeFailureLogged_) {
         LogCombatVfx(CORE::LogLevel::Warn, "[CombatVfx][ScreenDistortion] dedicated composite failed; "
-                                           "trail mask/cinematic grade cannot use the guard-only fallback");
+                                           "trail mask cannot use the guard-only fallback");
         actionCompositeFailureLogged_ = true;
     }
     if (!EnsureActionScreenImpulseEffect()) {
@@ -824,7 +794,7 @@ RenderTarget2D* PostProcessingStage::ApplyActionScreenImpulse(RenderTarget2D& so
     if (!actionScreenRequestWasActive_) {
         std::ostringstream stream;
         stream << "[CombatVfx][ScreenDistortion] guard fallback composited"
-               << " waves=" << debug.activeWaveCount << " frame=" << absoluteFrame;
+               << " frame=" << absoluteFrame;
         LogCombatVfx(CORE::LogLevel::Info, stream.str());
     }
     actionScreenRequestWasActive_ = true;
@@ -1025,19 +995,11 @@ std::string PostProcessingStage::DumpState() const {
            << " sunGlareRequested=" << sunGlareDebugStats_.requested
            << " actionScreenImpulse=" << actionScreenImpulseProvider_.GetDebugState().composited
            << " actionScreenImpulseRequested=" << actionScreenImpulseProvider_.GetDebugState().requested
-           << " actionScreenImpulseWaves=" << actionScreenImpulseProvider_.GetDebugState().activeWaveCount
-           << " actionScreenImpulseSourceFrame=" << actionScreenImpulseProvider_.GetDebugState().sourceFrameIndex
            << " actionScreenImpulseSubmitFrame=" << actionScreenImpulseProvider_.GetDebugState().submitFrameIndex
            << " actionScreenImpulseGfxSlot=" << actionScreenImpulseProvider_.GetDebugState().gfxFrameSlot
-           << " actionScreenImpulseProjected=" << actionScreenImpulseProvider_.GetDebugState().projectedWaveCount
-           << " actionScreenImpulseDropped=" << actionScreenImpulseProvider_.GetDebugState().droppedWaveCount
-           << " actionScreenImpulseRejects=" << actionScreenImpulseProvider_.GetDebugState().projectionRejectCount
-           << " actionScreenImpulseRejectReason=" << actionScreenImpulseProvider_.GetDebugState().lastRejectReason
            << " actionScreenImpulseMask=" << actionScreenImpulseProvider_.GetDebugState().maskApplied
            << " actionScreenImpulseMaskProvided=" << actionScreenImpulseProvider_.GetDebugState().maskProvided
            << " actionScreenImpulseMaskCompatible=" << actionScreenImpulseProvider_.GetDebugState().maskCompatible
-           << " actionScreenImpulseGrade=" << actionScreenImpulseProvider_.GetDebugState().cinematicGradeApplied
-           << " actionScreenImpulseGradeWeight=" << actionScreenImpulseProvider_.GetDebugState().cinematicGradeWeight
            << " actionScreenImpulseFailed=" << actionScreenImpulseProvider_.GetDebugState().failed
            << " actionScreenImpulseBypassed=" << actionScreenImpulseProvider_.GetDebugState().bypassed
            << " toneCurve=" << static_cast<int>(toneMappingSettings_.curve)

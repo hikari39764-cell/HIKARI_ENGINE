@@ -390,7 +390,6 @@ bool DocumentSceneBase::ConfigureRuntimeWorldServices() {
     state_->runtime.vfxPlaybackService.SetProgramResolver({});
     state_->runtime.vfxPlaybackService.SetAttachmentResolver({});
     state_->runtime.vfxPlaybackService.SetReliableRenderDeliveryEnabled(false);
-    state_->runtime.combatPresentationService.Reset();
     state_->runtime.combatAfterimageService.Reset();
     state_->runtime.actionPostReactionService.Reset();
     POST::PostSystem::ClearActionPostFrame(state_->runtime.world.GetRuntimeIdentity());
@@ -739,7 +738,6 @@ bool DocumentSceneBase::RebuildRuntimeWorld(bool reconfigureWorldServices, bool 
     MESHRENDERER::ReleaseParticleNamespace(state_->runtime.vfxPlaybackService.GetPlaybackNamespace());
     AUDIO::StopOwner(state_->runtime.world.GetRuntimeIdentity());
     state_->runtime.vfxPlaybackService.Reset();
-    state_->runtime.combatPresentationService.Reset();
     state_->runtime.combatAfterimageService.Reset();
     state_->runtime.actionPostReactionService.Reset();
     POST::PostSystem::ClearActionPostFrame(state_->runtime.world.GetRuntimeIdentity());

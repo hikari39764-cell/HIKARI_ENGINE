@@ -3235,33 +3235,6 @@
       }
     },
     {
-      "assetGuid": "783735fa4baf8cd94f6aa692a7ed7815",
-      "programId": "HIKARI.EngineShader.Render3D_GroundTelegraph",
-      "source": "Render3D_GroundTelegraph.hlsl",
-      "scope": "Runtime",
-      "state": "Pending",
-      "owner": "Render3D.Vfx",
-      "group": "CombatVfx",
-      "includeRoots": [
-        "EngineSdk"
-      ],
-      "defines": [],
-      "entries": [
-        {
-          "id": "PSMain",
-          "stage": "Pixel",
-          "entry": "PSMain",
-          "profile": "ps_6_0"
-        },
-        {
-          "id": "VSMain",
-          "stage": "Vertex",
-          "entry": "VSMain",
-          "profile": "vs_6_0"
-        }
-      ]
-    },
-    {
       "assetGuid": "889b0d2e3564f28f679ad9612fdeca22",
       "programId": "HIKARI.EngineShader.Render3D_MeshletAS",
       "source": "Render3D_MeshletAS.hlsl",

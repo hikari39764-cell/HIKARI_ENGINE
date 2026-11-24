@@ -181,10 +181,6 @@ void PostSystem::SetExposureSettings(const RENDER3D::COLOR::ExposureSettings& se
 void PostSystem::SetFxaaSettings(const FxaaSettings& settings) { processingStage_.SetFxaaSettings(settings); }
 void PostSystem::SetSunGlareFrame(const SunGlareFrame& frame) { processingStage_.SetSunGlareFrame(frame); }
 void PostSystem::ClearSunGlareFrame() { processingStage_.ClearSunGlareFrame(); }
-void PostSystem::SetActionScreenImpulseFrame(const RENDER3D::COMBAT_VFX::PerfectGuardShockwaveFrameSource& source,
-                                             const MATH::Mat4& viewProj, uint64_t frameIndex) {
-    processingStage_.SetActionScreenImpulseFrame(source, viewProj, frameIndex);
-}
 void PostSystem::SetActionScreenDistortionMask(const PostSystem::ActionScreenDistortionMask& mask) {
     processingStage_.SetActionScreenDistortionMask(mask);
 }

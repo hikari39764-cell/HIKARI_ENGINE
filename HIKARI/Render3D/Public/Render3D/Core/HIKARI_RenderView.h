@@ -34,10 +34,6 @@ namespace WORLD_TEXT {
 struct WorldTextFrameSource;
 }
 
-namespace COMBAT_VFX {
-struct CombatPresentationFrameSource;
-struct PerfectGuardShockwaveFrameSource;
-} // namespace COMBAT_VFX
 enum class RenderViewPurpose : uint8_t {
     Game,
     EditorScene,
@@ -91,8 +87,6 @@ struct RenderViewContext {
     const PARTICLES::ParticleRenderFrameSource* particleFrameSource = nullptr;
     const WORLD_SPRITES::WorldSpriteFrameSource* worldSpriteFrameSource = nullptr;
     const WORLD_TEXT::WorldTextFrameSource* worldTextFrameSource = nullptr;
-    const COMBAT_VFX::CombatPresentationFrameSource* combatPresentationFrameSource = nullptr;
-    const COMBAT_VFX::PerfectGuardShockwaveFrameSource* actionPostReactionFrameSource = nullptr;
     const AssetRegistry* assetRegistry = nullptr;
     RenderFrameProjectExtensionSink projectRenderExtensions{};
     // この世界に登録されたモジュールの面。視点の描画の間だけ有効。

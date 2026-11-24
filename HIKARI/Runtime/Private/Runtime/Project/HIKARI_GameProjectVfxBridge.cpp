@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "Core/HIKARI_AssetGuid.h"
+#include "Core/HIKARI_Logger.h"
 #include "Core/HIKARI_TimeService.h"
 #include "Diagnostics/HIKARI_DebugLogBuffer.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
@@ -22,15 +23,11 @@
 #include "HIKARI/Project/WorldView.h"
 #include "Scene/HIKARI_RuntimeObjectHandle.h"
 #include "Scene/HIKARI_World.h"
-#include "Scene/Vfx/HIKARI_ActionPostReactionService.h"
 #include "Scene/Vfx/HIKARI_CombatAfterimageService.h"
-#include "Scene/Vfx/HIKARI_CombatPresentationService.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackService.h"
 
 namespace HIKARI {
 namespace {
-using PROJECT::INTERNAL::IsFinite;
-using PROJECT::INTERNAL::IsFiniteNonNegative;
 using PROJECT::INTERNAL::IsFiniteNonZeroDirection;
 using PROJECT::INTERNAL::IsFinitePositive;
 using PROJECT::INTERNAL::IsValidTransform;
@@ -144,6 +141,9 @@ void EmitVfxBridgeDiagnostic(std::string_view event, std::string_view reason, st
             message.append(" expectedType=");
             AppendDiagnosticText(message, expectedType);
         }
+        // play.run と無頭運行の problems は Logger の Warn 以上を読むので、同じ文面を Logger にも出す。
+        // 回数の制限は上の ConsumeDiagnosticBudget が両方に効く。
+        HIKARI_LOG_WARN(message);
         DEBUGLOG::PushRenderError(std::move(message));
     } catch (...) {
         // Diagnostics must never change the public bridge result.
@@ -592,108 +592,6 @@ bool VfxView::IsActive(GameProjectVfxPlaybackHandle handle) const noexcept {
         return service != nullptr && ToRuntimeVfxHandle(handle, service->GetPlaybackNamespace(), runtimeHandle) &&
                service->IsActive(runtimeHandle);
     } catch (...) {
-        return false;
-    }
-}
-
-bool PresentationVfxView::SubmitWeaponTrailProfiled(
-    const GameProjectWeaponTrailProfiledRequest& request) const noexcept {
-    try {
-        const GameProjectWeaponTrailSample& sample = request.sample;
-        if (world_ == nullptr) {
-            EmitVfxBridgeDiagnostic("weapon_trail_profiled_rejected", "world_unavailable");
-            return false;
-        }
-        if (sample.sourceId == 0u || sample.reserved != 0u || !IsFinite(sample.bladeBaseWorld) ||
-            !IsFinite(sample.bladeTipWorld) || !IsFiniteNonNegative(sample.bodyColor) ||
-            !IsFiniteNonNegative(sample.edgeColor) || !IsFinitePositive(sample.lifetimeUnscaledSeconds) ||
-            !IsFiniteNonNegative(sample.emissiveIntensity) || !IsFiniteNonNegative(sample.opacity) ||
-            sample.opacity > 1.0f || !IsFiniteNonNegative(sample.flowStrength)) {
-            EmitVfxBridgeDiagnostic("weapon_trail_profiled_rejected", "malformed_public_input");
-            return false;
-        }
-        World* world = static_cast<World*>(world_);
-        const RuntimeObjectHandle owner = RuntimeObjectHandle::FromValue(sample.ownerObjectHandle);
-        if (!owner.IsValid()) {
-            EmitVfxBridgeDiagnostic("weapon_trail_profiled_rejected", "invalid_owner_handle");
-            return false;
-        }
-        if (world->FindObject(owner) == nullptr) {
-            EmitVfxBridgeDiagnostic("weapon_trail_profiled_rejected", "owner_object_not_found");
-            return false;
-        }
-        VFX::CombatPresentationService* combat = world->Services().Find<VFX::CombatPresentationService>();
-        VFX::VfxSpecialOutputData output{};
-        if (combat == nullptr) {
-            EmitVfxBridgeDiagnostic("weapon_trail_profiled_rejected", "combat_presentation_service_unavailable");
-            return false;
-        }
-        if (!ResolveProfileForPresentation(*world, request.profile, VFX::VfxSpecialOutputType::WeaponPathDistortion,
-                                           output)) {
-            return false;
-        }
-        VFX::WeaponTrailSampleRequest runtimeRequest{};
-        runtimeRequest.ownerObject = owner;
-        runtimeRequest.sourceId = sample.sourceId;
-        runtimeRequest.bladeBaseWorld = ToRuntime(sample.bladeBaseWorld);
-        runtimeRequest.bladeTipWorld = ToRuntime(sample.bladeTipWorld);
-        runtimeRequest.bodyColor = ToRuntime(sample.bodyColor);
-        runtimeRequest.edgeColor = ToRuntime(sample.edgeColor);
-        runtimeRequest.lifetimeUnscaledSeconds = sample.lifetimeUnscaledSeconds;
-        runtimeRequest.opacity = sample.opacity;
-        runtimeRequest.emissiveIntensity = sample.emissiveIntensity;
-        runtimeRequest.flowStrength = sample.flowStrength;
-        return combat->SubmitWeaponTrail(runtimeRequest, output, TIME::GetFrameContext().frameIndex);
-    } catch (...) {
-        EmitVfxBridgeDiagnostic("weapon_trail_profiled_rejected", "bridge_exception");
-        return false;
-    }
-}
-
-bool PresentationVfxView::TriggerPerfectGuardWaveProfiled(
-    const GameProjectPerfectGuardWaveProfiledRequest& request) const noexcept {
-    try {
-        const GameProjectPerfectGuardWaveRequest& wave = request.request;
-        if (world_ == nullptr) {
-            EmitVfxBridgeDiagnostic("perfect_guard_profiled_rejected", "world_unavailable");
-            return false;
-        }
-        if (wave.sourceId == 0u || (wave.flags & ~kGameProjectPerfectGuardWaveKnownFlags) != 0u ||
-            !IsFinite(wave.worldCenter) || !IsFiniteNonNegative(wave.color) ||
-            !IsFinitePositive(wave.durationUnscaledSeconds) || !IsFinitePositive(wave.maximumScreenRadius) ||
-            !IsFinitePositive(wave.ringThickness) || !IsFiniteNonNegative(wave.distortionStrength) ||
-            !IsFiniteNonNegative(wave.chromaticAberration) || !IsFiniteNonNegative(wave.flashIntensity) ||
-            !IsFinitePositive(wave.intensity)) {
-            EmitVfxBridgeDiagnostic("perfect_guard_profiled_rejected", "malformed_public_input");
-            return false;
-        }
-        World* world = static_cast<World*>(world_);
-        VFX::ActionPostReactionService* reaction = world->Services().Find<VFX::ActionPostReactionService>();
-        VFX::VfxSpecialOutputData output{};
-        if (reaction == nullptr) {
-            EmitVfxBridgeDiagnostic("perfect_guard_profiled_rejected", "action_post_reaction_service_unavailable");
-            return false;
-        }
-        if (!ResolveProfileForPresentation(*world, request.profile, VFX::VfxSpecialOutputType::ScreenImpulse, output)) {
-            return false;
-        }
-        VFX::ActionPostReactionService::PerfectGuardShockwaveRequest runtimeRequest{};
-        runtimeRequest.sourceId = wave.sourceId;
-        runtimeRequest.sequence = wave.sequence;
-        runtimeRequest.frameIndex = TIME::GetFrameContext().frameIndex;
-        runtimeRequest.worldPosition = ToRuntime(wave.worldCenter);
-        runtimeRequest.color = ToRuntime(wave.color);
-        runtimeRequest.durationSeconds = wave.durationUnscaledSeconds;
-        runtimeRequest.maximumScreenRadius = wave.maximumScreenRadius;
-        runtimeRequest.ringThickness = wave.ringThickness;
-        runtimeRequest.distortionStrength = wave.distortionStrength;
-        runtimeRequest.chromaticShift = wave.chromaticAberration;
-        runtimeRequest.flashIntensity = wave.flashIntensity;
-        runtimeRequest.intensity = wave.intensity;
-        runtimeRequest.flags = wave.flags;
-        return reaction->TriggerPerfectGuardShockwave(runtimeRequest, output);
-    } catch (...) {
-        EmitVfxBridgeDiagnostic("perfect_guard_profiled_rejected", "bridge_exception");
         return false;
     }
 }

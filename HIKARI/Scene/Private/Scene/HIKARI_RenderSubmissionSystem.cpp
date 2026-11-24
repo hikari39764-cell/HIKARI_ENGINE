@@ -34,7 +34,6 @@
 #include "Scene/Vfx/HIKARI_CombatAfterimageService.h"
 #include "Scene/Vfx/HIKARI_VfxMeshOutput.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackService.h"
-#include "Scene/Vfx/HIKARI_CombatPresentationService.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackService.h"
 #include "Vfx/Common/HIKARI_FxTypes.h"
 
@@ -92,9 +91,6 @@ void TickPresentationServices(World& world, const FrameContext& frame) noexcept 
         // game code this frame are rendered this frame.
         if (auto* playback = world.Services().Find<VFX::VfxPlaybackService>()) {
             playback->Update(frame.frameIndex, frame.gameDt);
-        }
-        if (auto* combat = world.Services().Find<VFX::CombatPresentationService>()) {
-            combat->Tick(frame.frameIndex, frame.unscaledDt);
         }
         if (auto* afterimage = world.Services().Find<VFX::CombatAfterimageService>()) {
             afterimage->Tick(frame.frameIndex, frame.unscaledDt);

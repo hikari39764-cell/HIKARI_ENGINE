@@ -680,14 +680,13 @@ int main() {
     assert(compiledRender.ringOuterRadius == 2.0f);
     assert(compiledRender.ringInnerRadius == 1.25f);
 
+    // 廃止した出力（武器路径扭曲・屏幕冲击）は新しくコンパイルしたプログラムには入らない（警告 Vfx.RetiredSpecialOutput）。
+    assert(HasDiagnostic(compiled, "Vfx.RetiredSpecialOutput"));
+    // 古いキャッシュに残っている廃止した出力でも、範囲の検証は今まで通り効く。
     VFX::VfxProgram invalidCookedProfile = compiled.program;
-    auto invalidCookedImpulse = std::find_if(invalidCookedProfile.emitters.front().specialOutputs.begin(),
-                                             invalidCookedProfile.emitters.front().specialOutputs.end(),
-                                             [](const VFX::VfxSpecialOutputData& output) {
-                                                 return output.type == VFX::VfxSpecialOutputType::ScreenImpulse;
-                                             });
-    assert(invalidCookedImpulse != invalidCookedProfile.emitters.front().specialOutputs.end());
-    invalidCookedImpulse->screenImpulse.waveCount = VFX::kVfxScreenImpulseWaveCountMax + 1u;
+    invalidCookedProfile.emitters.front().specialOutputs.push_back(impulseOutput);
+    invalidCookedProfile.emitters.front().specialOutputs.back().screenImpulse.waveCount =
+        VFX::kVfxScreenImpulseWaveCountMax + 1u;
     std::string invalidCookedPayload{};
     assert(!VFX::SerializeVfxProgram(invalidCookedProfile, invalidCookedPayload, error));
 
@@ -702,7 +701,7 @@ int main() {
     assert(cookedRoundTrip.emitters.front().attachment.mode == VFX::VfxAttachmentMode::OwnerSocket);
     assert(cookedRoundTrip.emitters.front().attachment.socketName == "weapon_tip");
     assert(cookedRoundTrip.emitters.front().burstTimeline.size() == 2u);
-    assert(cookedRoundTrip.emitters.front().specialOutputs.size() == 3u);
+    assert(cookedRoundTrip.emitters.front().specialOutputs.size() == 1u); // 残るのは SkinnedAfterimage だけ
     assert(cookedRoundTrip.emitters.front().simulation.lifetime.minimum == 3.0f);
     const auto& cookedSimulation = cookedRoundTrip.emitters.front().simulation;
     assert(cookedSimulation.shape == RENDER3D::PARTICLES::ParticleShape::Circle);
@@ -744,25 +743,25 @@ int main() {
     // Only the profile selected by the output type is active. Hidden profile
     // values must not make an otherwise usable output impossible to compile.
     VFX::VfxAssetData hiddenSourceProfile = roundTripSource;
-    auto hiddenSourceWeapon = std::find_if(hiddenSourceProfile.emitters.front().specialOutputs.begin(),
-                                           hiddenSourceProfile.emitters.front().specialOutputs.end(),
-                                           [](const VFX::VfxSpecialOutputData& output) {
-                                               return output.type == VFX::VfxSpecialOutputType::WeaponPathDistortion;
-                                           });
-    assert(hiddenSourceWeapon != hiddenSourceProfile.emitters.front().specialOutputs.end());
-    hiddenSourceWeapon->screenImpulse.waveCount = VFX::kVfxScreenImpulseWaveCountMax + 1u;
-    hiddenSourceWeapon->skinnedAfterimage.sampleCount = VFX::kVfxAfterimageSampleCountMax + 1u;
+    auto hiddenSourceAfterimage = std::find_if(hiddenSourceProfile.emitters.front().specialOutputs.begin(),
+                                               hiddenSourceProfile.emitters.front().specialOutputs.end(),
+                                               [](const VFX::VfxSpecialOutputData& output) {
+                                                   return output.type == VFX::VfxSpecialOutputType::SkinnedAfterimage;
+                                               });
+    assert(hiddenSourceAfterimage != hiddenSourceProfile.emitters.front().specialOutputs.end());
+    hiddenSourceAfterimage->screenImpulse.waveCount = VFX::kVfxScreenImpulseWaveCountMax + 1u;
+    hiddenSourceAfterimage->weaponPathDistortion.distortion = VFX::kVfxWeaponDistortionMax + 1.0f;
     assert(VFX::CompileVfxAsset(hiddenSourceProfile).success);
 
     VFX::VfxProgram hiddenProgramProfile = compiled.program;
-    auto hiddenProgramWeapon = std::find_if(hiddenProgramProfile.emitters.front().specialOutputs.begin(),
-                                            hiddenProgramProfile.emitters.front().specialOutputs.end(),
-                                            [](const VFX::VfxSpecialOutputData& output) {
-                                                return output.type == VFX::VfxSpecialOutputType::WeaponPathDistortion;
-                                            });
-    assert(hiddenProgramWeapon != hiddenProgramProfile.emitters.front().specialOutputs.end());
-    hiddenProgramWeapon->screenImpulse.waveCount = VFX::kVfxScreenImpulseWaveCountMax + 1u;
-    hiddenProgramWeapon->skinnedAfterimage.sampleCount = VFX::kVfxAfterimageSampleCountMax + 1u;
+    auto hiddenProgramAfterimage = std::find_if(hiddenProgramProfile.emitters.front().specialOutputs.begin(),
+                                                hiddenProgramProfile.emitters.front().specialOutputs.end(),
+                                                [](const VFX::VfxSpecialOutputData& output) {
+                                                    return output.type == VFX::VfxSpecialOutputType::SkinnedAfterimage;
+                                                });
+    assert(hiddenProgramAfterimage != hiddenProgramProfile.emitters.front().specialOutputs.end());
+    hiddenProgramAfterimage->screenImpulse.waveCount = VFX::kVfxScreenImpulseWaveCountMax + 1u;
+    hiddenProgramAfterimage->weaponPathDistortion.distortion = VFX::kVfxWeaponDistortionMax + 1.0f;
     assert(VFX::ValidateVfxProgram(hiddenProgramProfile, error));
 
     // Inactive depth fields stay finite serialized state, but their
@@ -785,28 +784,6 @@ int main() {
     VFX::VfxAssetData invalidContactPresentation = hiddenParticlePresentation;
     invalidContactPresentation.emitters.front().renderCommon.depthMode = VFX::VfxParticleDepthMode::ContactSurface;
     assert(!VFX::CompileVfxAsset(invalidContactPresentation).success);
-    VFX::VfxAssetData zeroBlurSource = roundTripSource;
-    auto zeroBlurWeapon =
-        std::find_if(zeroBlurSource.emitters.front().specialOutputs.begin(),
-                     zeroBlurSource.emitters.front().specialOutputs.end(), [](const VFX::VfxSpecialOutputData& output) {
-                         return output.type == VFX::VfxSpecialOutputType::WeaponPathDistortion;
-                     });
-    assert(zeroBlurWeapon != zeroBlurSource.emitters.front().specialOutputs.end());
-    zeroBlurWeapon->weaponPathDistortion.blur = 0.0f;
-    const VFX::VfxCompileResult zeroBlurCompiled = VFX::CompileVfxAsset(zeroBlurSource);
-    assert(zeroBlurCompiled.success);
-    std::string zeroBlurPayload{};
-    assert(VFX::SerializeVfxProgram(zeroBlurCompiled.program, zeroBlurPayload, error));
-    VFX::VfxProgram zeroBlurRoundTrip{};
-    assert(VFX::DeserializeVfxProgram(zeroBlurPayload, zeroBlurRoundTrip, error));
-    const auto zeroBlurProgramWeapon = std::find_if(
-        zeroBlurRoundTrip.emitters.front().specialOutputs.begin(),
-        zeroBlurRoundTrip.emitters.front().specialOutputs.end(), [](const VFX::VfxSpecialOutputData& output) {
-            return output.type == VFX::VfxSpecialOutputType::WeaponPathDistortion;
-        });
-    assert(zeroBlurProgramWeapon != zeroBlurRoundTrip.emitters.front().specialOutputs.end());
-    assert(zeroBlurProgramWeapon->weaponPathDistortion.blur == 0.0f);
-
     constexpr std::array<VFX::VfxShapeType, 4u> shapeTypes{
         VFX::VfxShapeType::Box,
         VFX::VfxShapeType::Cylinder,

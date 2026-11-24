@@ -24,7 +24,6 @@
 #include "Render3D/Surface/HIKARI_RenderFrameSurfaceRegistry.h"
 #include "Render3D/Temporal/HIKARI_TemporalFrameState.h"
 #include "Render3D/Temporal/HIKARI_TemporalResourceSystem.h"
-#include "Render3D/Vfx/HIKARI_ActionPostReactionFrameSource.h"
 #include "Vfx/Transition/HIKARI_TransitionVisualState.h"
 #include "Vfx/Post/HIKARI_ActionScreenImpulseProvider.h"
 #include "Vfx/Post/HIKARI_PostProcessingTypes.h"
@@ -114,10 +113,6 @@ public:
     static void SetFxaaSettings(const FxaaSettings& settings);
     static void SetSunGlareFrame(const SunGlareFrame& frame);
     static void ClearSunGlareFrame();
-    // Copies the current perfect-guard source and render camera for the
-    // post-temporal HDR impulse. No scene/service pointer is retained.
-    static void SetActionScreenImpulseFrame(const RENDER3D::COMBAT_VFX::PerfectGuardShockwaveFrameSource& source,
-                                            const MATH::Mat4& viewProj, uint64_t frameIndex);
     static void SetActionScreenDistortionMask(const ActionScreenDistortionMask& mask);
     static void SetActionScreenDistortionAccent(const ActionScreenDistortionAccent& accent);
     static const FxaaSettings& GetFxaaSettings();

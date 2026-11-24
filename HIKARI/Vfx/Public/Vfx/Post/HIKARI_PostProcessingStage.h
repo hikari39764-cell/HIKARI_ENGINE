@@ -18,7 +18,6 @@
 #include "Render3D/Color/HIKARI_ExposureState.h"
 #include "Render3D/Lighting/HIKARI_SceneEnvironment.h"
 #include "Core/Math/HIKARI_Math3D.h"
-#include "Render3D/Vfx/HIKARI_ActionPostReactionFrameSource.h"
 #include "Vfx/Transition/HIKARI_TransitionVisualState.h"
 #include "Vfx/Post/HIKARI_ActionScreenImpulseProvider.h"
 #include "Vfx/Post/HIKARI_ColorGradingLut.h"
@@ -75,8 +74,6 @@ public:
     void SetFxaaSettings(const FxaaSettings& settings);
     void SetSunGlareFrame(const SunGlareFrame& frame);
     void ClearSunGlareFrame();
-    void SetActionScreenImpulseFrame(const RENDER3D::COMBAT_VFX::PerfectGuardShockwaveFrameSource& source,
-                                     const MATH::Mat4& viewProj, uint64_t frameIndex);
     // Optional frame-local mask for weapon trails/impact accents.  The
     // composite copies this SRV into its own descriptor heap and never
     // retains the caller's resource beyond the current HDR resolve.
@@ -218,7 +215,6 @@ private:
     std::unique_ptr<PostEffect> actionScreenImpulseEffect_{};
     ActionScreenImpulseProvider actionScreenImpulseProvider_{};
     std::unique_ptr<CombatScreenDistortionComposite> actionScreenDistortionComposite_{};
-    uint32_t lastActionProjectionRejectReason_ = 0u;
     bool actionCompositeFailureLogged_ = false;
     bool actionScreenRequestWasActive_ = false;
     bool dumpNextFrame_ = false;

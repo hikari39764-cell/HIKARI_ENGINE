@@ -180,7 +180,6 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxFluidShapeCache.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxMeshOutput.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxPlayerSystem.cpp"
-    "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxScreenOutput.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_CombatPresentationService.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_CombatAfterimageService.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_AfterimageSnapshot.cpp"
@@ -805,7 +804,6 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Vfx/Internal/HIKARI_ParticleGpuDrivenPipelineState.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Vfx/Internal/HIKARI_GpuParticleStorage.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Vfx/HIKARI_ParticleCpuSimulation.cpp"
-    "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Vfx/HIKARI_GroundTelegraphRenderer.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Lighting/HIKARI_LightingRuntimeLoader.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Lighting/HIKARI_LightmapRuntime.cpp"
 )

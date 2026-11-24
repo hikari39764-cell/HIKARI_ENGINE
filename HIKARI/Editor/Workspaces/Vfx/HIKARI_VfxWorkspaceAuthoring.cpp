@@ -211,6 +211,19 @@ bool VfxWorkspaceController::SetProperty(std::string_view targetId, std::string_
         outMessage = "No VFX document is open";
         return false;
     }
+    // 廃止した特殊出力（武器路径扭曲・屏幕冲击）は編集できず、廃止した種類へも変えられない（削除だけできる）。
+    if (const VFX::VfxSpecialOutputData* output = FindSpecialOutput(targetId)) {
+        const bool toRetired =
+            propertyId == "type" && value.is_string() &&
+            (value.get<std::string>() == VFX::ToString(VFX::VfxSpecialOutputType::WeaponPathDistortion) ||
+             value.get<std::string>() == VFX::ToString(VFX::VfxSpecialOutputType::ScreenImpulse));
+        if (VFX::IsRetiredVfxSpecialOutputType(output->type) || toRetired) {
+            outMessage = "VFX special output types WeaponPathDistortion and ScreenImpulse are retired and are not "
+                         "rendered; the output cannot be edited, remove it instead";
+            statusMessage_ = outMessage;
+            return false;
+        }
+    }
     for (const VFX::VfxEmitterData& emitter : document_.Asset().emitters) {
         if (targetId == emitter.renderCommon.id && propertyId == "materialAssetGuid" &&
             !ValidateParticleMaterial(assetDatabase, value, outMessage)) {
@@ -352,13 +365,27 @@ bool VfxWorkspaceController::RemoveBurstKey(std::string_view keyId, std::string&
 bool VfxWorkspaceController::AddSpecialOutput(std::string_view emitterId, VFX::VfxSpecialOutputType type,
                                               std::string_view requestedId, std::string& outId,
                                               std::string& outMessage) {
-    if (FindEmitter(emitterId) == nullptr) {
+    const VFX::VfxEmitterData* target = FindEmitter(emitterId);
+    if (target == nullptr) {
         outMessage = "VFX emitter was not found";
         return false;
     }
-    if (type != VFX::VfxSpecialOutputType::WeaponPathDistortion && type != VFX::VfxSpecialOutputType::ScreenImpulse &&
-        type != VFX::VfxSpecialOutputType::SkinnedAfterimage) {
+    if (VFX::IsRetiredVfxSpecialOutputType(type)) {
+        outMessage = "VFX special output type " + std::string(VFX::ToString(type)) +
+                     " is retired and is not rendered; only SkinnedAfterimage or Light can be added";
+        return false;
+    }
+    if (type != VFX::VfxSpecialOutputType::SkinnedAfterimage && type != VFX::VfxSpecialOutputType::Light) {
         outMessage = "VFX special output type is invalid";
+        return false;
+    }
+    // 層の種類の制限は検証（Vfx.FluidLayerFeature）と同じ：流体域の層は Light だけ、流体源の層は何も持てない。
+    if (target->kind == VFX::VfxLayerKind::FluidSource) {
+        outMessage = "A fluid source layer takes no special outputs";
+        return false;
+    }
+    if (target->kind == VFX::VfxLayerKind::Fluid && type != VFX::VfxSpecialOutputType::Light) {
+        outMessage = "A fluid domain layer takes only light outputs";
         return false;
     }
     const std::string id = requestedId.empty() ? AllocateStableId("special.output") : std::string(requestedId);

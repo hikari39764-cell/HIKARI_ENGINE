@@ -427,8 +427,7 @@ void RegisterSpecialOutputOperations(EditorOperationRegistry& registry, VfxWorks
             "vfx",
             {
                 {"emitterId", EditorOperationParameterType::String, true, "Stable emitter ID"},
-                {"type", EditorOperationParameterType::String, true,
-                 "WeaponPathDistortion, ScreenImpulse, or SkinnedAfterimage"},
+                {"type", EditorOperationParameterType::String, true, "SkinnedAfterimage or Light"},
                 {"requestedId", EditorOperationParameterType::String, false, "Optional stable output ID"},
             },
             [&controller, databaseProvider](const nlohmann::json& parameters) {
@@ -471,8 +470,15 @@ void RegisterSpecialOutputOperations(EditorOperationRegistry& registry, VfxWorks
                     return result;
                 }
                 const std::string outputId = parameters.at("outputId").get<std::string>();
-                if (controller.FindSpecialOutput(outputId) == nullptr) {
+                const VFX::VfxSpecialOutputData* output = controller.FindSpecialOutput(outputId);
+                if (output == nullptr) {
                     return OperationFailure("VFX_SPECIAL_OUTPUT_NOT_FOUND", "VFX special output was not found");
+                }
+                // 廃止した種類（WeaponPathDistortion・ScreenImpulse）は編集できない。削除は vfx.special_output.remove。
+                if (VFX::IsRetiredVfxSpecialOutputType(output->type)) {
+                    return OperationFailure("VFX_SPECIAL_OUTPUT_RETIRED",
+                                            "VFX special output type " + std::string(VFX::ToString(output->type)) +
+                                                " is retired and is not rendered; remove the output instead");
                 }
                 std::string message{};
                 if (!controller.SetProperty(outputId, parameters.at("property").get<std::string>(),

@@ -586,6 +586,14 @@ void ValidateSpecialOutputs(const VfxEmitterData& emitter, std::unordered_set<st
         if (!TEXT::IsNamedEnum(kVfxSpecialOutputTypeNames, output.type)) {
             AddError(diagnostics, "Vfx.InvalidSpecialOutputType", "special output type is invalid", output.id);
         }
+        if (IsRetiredVfxSpecialOutputType(output.type)) {
+            // 廃止した出力は読み込みも保存もできるが、画面には出ない。廃止そのものは警告でありエラーにしない。
+            // コンパイルはこの出力をプログラムへ入れずに捨てる。値の範囲の検証は今まで通り下で行う。
+            diagnostics.push_back({VfxDiagnosticSeverity::Warning, "Vfx.RetiredSpecialOutput",
+                                   "special output '" + output.id + "' (" + std::string(ToString(output.type)) +
+                                       ") was retired and is not rendered; it is dropped when the effect is compiled",
+                                   output.id});
+        }
         if (output.type == VfxSpecialOutputType::Light && output.light.followFluidGlow &&
             emitter.kind != VfxLayerKind::Fluid) {
             AddError(diagnostics, "Vfx.FluidGlowLightOutsideDomain",

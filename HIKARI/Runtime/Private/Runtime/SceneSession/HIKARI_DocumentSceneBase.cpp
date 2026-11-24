@@ -54,7 +54,6 @@
 #include "Runtime/SceneSession/Capture/HIKARI_DocumentSceneCaptureIntegration.h"
 #include "Scene/Vfx/HIKARI_VfxLightOutput.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackService.h"
-#include "Scene/Vfx/HIKARI_VfxScreenOutput.h"
 #include "Scene/Capture/HIKARI_SceneCaptureReadability.h"
 #include "Scene/Lighting/HIKARI_SceneLightingSet.h"
 
@@ -309,7 +308,6 @@ void DocumentSceneBase::OnExit() {
     state_->runtime.vfxPlaybackService.SetProgramResolver({});
     state_->runtime.vfxPlaybackService.SetAttachmentResolver({});
     state_->runtime.vfxPlaybackService.SetReliableRenderDeliveryEnabled(false);
-    state_->runtime.combatPresentationService.Reset();
     state_->runtime.combatAfterimageService.Reset();
     state_->runtime.actionPostReactionService.Reset();
     POST::PostSystem::ClearActionPostFrame(state_->runtime.world.GetRuntimeIdentity());
@@ -558,10 +556,6 @@ void DocumentSceneBase::Render() {
         vfxPlayback->ReceiveFluidGlow(state_->runtime.fluidGlowReports);
         state_->runtime.fluidGlowReports.clear();
         (void)VFX::AppendVfxLightProviders(*vfxPlayback, sceneLighting.lights);
-        // 画面空間の歪みはゲームプレイ由来の画面波と同じ表へ入れる。
-        if (auto* reactions = state_->runtime.world.Services().Find<VFX::ActionPostReactionService>()) {
-            (void)VFX::SubmitVfxScreenWaves(*vfxPlayback, *reactions);
-        }
     }
     // 落雷は雷雲の中の一時的な点光源として場面を照らす（影は落とさない）。
     if (const RENDER3D::LIGHTNING::LightningLight lightning =
@@ -690,12 +684,8 @@ void DocumentSceneBase::Render() {
             primaryView.particleFrameSource = &particleFrameSource;
         }
         if (auto* combat = state_->runtime.world.Services().Find<VFX::CombatPresentationService>()) {
-            primaryView.combatPresentationFrameSource = &combat->GetFrameSource();
             // 戦闘演出の内蔵プリセットも、登録済み VFX と同じく最初のフレームで貼図と材質を先に用意させる。
             particleFrameSource.enginePrewarmMaterials = &combat->GetPrewarmMaterials();
-        }
-        if (auto* reactions = state_->runtime.world.Services().Find<VFX::ActionPostReactionService>()) {
-            primaryView.actionPostReactionFrameSource = &reactions->GetFrameSource();
         }
         SCENE_CAPTURE::RenderSecondaryCapture(*state_, graphics, activeEnvironment, sceneLighting, frame,
                                               primaryView.particleFrameSource, primaryView.worldSpriteFrameSource,

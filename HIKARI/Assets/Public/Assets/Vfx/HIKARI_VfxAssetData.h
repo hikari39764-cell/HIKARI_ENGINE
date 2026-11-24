@@ -686,6 +686,12 @@ struct VfxHistoryData {
 // ソースとコンパイル済みプログラムで同じ出力パラメータ規則を使う。
 bool IsValidVfxSpecialOutputProfile(const VfxSpecialOutputData& output) noexcept;
 
+// 武器路径扭曲（WeaponPathDistortion）と屏幕冲击（ScreenImpulse）は 2026-11-24 に廃止した（描画側が無く、画面には出ていなかった）。
+// 資産の読み書きはできるが、検証は警告だけを出し、コンパイルしたプログラムには入れない。
+inline constexpr bool IsRetiredVfxSpecialOutputType(VfxSpecialOutputType type) noexcept {
+    return type == VfxSpecialOutputType::WeaponPathDistortion || type == VfxSpecialOutputType::ScreenImpulse;
+}
+
 // 履歴のサンプル数の上限。Trail は帯の区間数（速い振りの弧を折れずに描ける細かさ）、Afterimage は残像の数
 inline constexpr uint32_t kMaxVfxHistorySamples = 64u;
 inline constexpr uint32_t kMaxVfxAfterimageSamples = 16u;

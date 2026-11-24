@@ -260,8 +260,10 @@ public:
     bool IsValid() const noexcept { return world_ != nullptr; }
 
     HIKARI_GAME_PROJECT_SDK_API bool PlayWorldEffect(const GameProjectCombatWorldEffectRequest& request) const noexcept;
+    // 2026-11-24 廃止：描画側が無く画面には出ない。常に false を返す（署名は変えない）。取り代わるのは新機能（刀光・画面効果の統合・特效貼花）。
     HIKARI_GAME_PROJECT_SDK_API bool SubmitGroundTelegraph(
         const GameProjectGroundTelegraphRequest& request) const noexcept;
+    // 2026-11-24 廃止：描画側が無く画面には出ない。常に false を返す（署名は変えない）。取り代わるのは新機能（刀光・画面効果の統合・特效貼花）。
     HIKARI_GAME_PROJECT_SDK_API bool SubmitWorldBarrier(const GameProjectWorldBarrierRequest& request) const noexcept;
     // effectId は現在の全体後処理効果の ID（エンジン内蔵 "engine.post.effect.*" か効果資産の GUID）。
     HIKARI_GAME_PROJECT_SDK_API bool SubmitPostProfileParameter(
@@ -276,14 +278,16 @@ public:
     // Only clears this source; discarded contenders never reappear. Calls after
     // render preparation return false and are never carried to a later frame.
     HIKARI_GAME_PROJECT_SDK_API bool ClearActionPost(uint64_t sourceId) const noexcept;
+    // 2026-11-24 廃止：描画側が無く画面には出ない。常に false を返す（署名は変えない）。取り代わるのは新機能（刀光・画面効果の統合・特效貼花）。
     HIKARI_GAME_PROJECT_SDK_API bool SubmitActionCinematicGrade(
         const GameProjectActionCinematicGradeRequest& request) const noexcept;
+    // 2026-11-24 廃止：描画側が無く画面には出ない。常に false を返す（署名は変えない）。取り代わるのは新機能（刀光・画面効果の統合・特效貼花）。
     HIKARI_GAME_PROJECT_SDK_API bool SubmitActionBoostGrade(
         const GameProjectActionBoostGradeRequest& request) const noexcept;
-    // 見た目は VFX 資産の特殊出力が決める。要求の数値は作用の強さの倍率として働き、
-    // 資産 GUID と出力 ID はエンジンの HVFX レジストリで解決する。
+    // 2026-11-24 廃止：描画側が無く画面には出ない。常に false を返す（署名は変えない）。取り代わるのは新機能（刀光・画面効果の統合・特效貼花）。
     HIKARI_GAME_PROJECT_SDK_API bool SubmitWeaponTrailProfiled(
         const GameProjectWeaponTrailProfiledRequest& request) const noexcept;
+    // 2026-11-24 廃止：描画側が無く画面には出ない。常に false を返す（署名は変えない）。取り代わるのは新機能（刀光・画面効果の統合・特效貼花）。
     HIKARI_GAME_PROJECT_SDK_API bool TriggerPerfectGuardWaveProfiled(
         const GameProjectPerfectGuardWaveProfiledRequest& request) const noexcept;
     HIKARI_GAME_PROJECT_SDK_API bool CaptureAfterimageProfiled(

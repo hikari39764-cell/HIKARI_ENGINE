@@ -724,60 +724,6 @@ size_t VfxPlaybackService::CollectLightOutputs(std::vector<VfxLayerLightSample>&
     return outSamples.size();
 }
 
-size_t VfxPlaybackService::CollectScreenWaves(VfxScreenWaveBatch& outBatch) const {
-    outBatch = {};
-    for (const Instance& instance : instances_) {
-        if (!instance.program)
-            continue;
-        const auto& emitters = instance.program->emitters;
-        const size_t emitterCount = (std::min)(emitters.size(), instance.emitterTransforms.size());
-        for (size_t emitterIndex = 0u; emitterIndex < emitterCount; ++emitterIndex) {
-            if (outBatch.count >= outBatch.waves.size()) {
-                return outBatch.count;
-            }
-            if (emitterIndex >= instance.layerVisible.size() || instance.layerVisible[emitterIndex] == 0u) {
-                continue;
-            }
-            const auto& emitter = emitters[emitterIndex];
-            const float start = PLAYBACK::EmitterStartDelay(*instance.program, emitter);
-            const float end = PLAYBACK::EmitterActiveEnd(*instance.program, emitter);
-            if (instance.elapsedSeconds < start || instance.elapsedSeconds >= end)
-                continue;
-            for (const auto& output : emitter.specialOutputs) {
-                if (!output.enabled || output.type != VfxSpecialOutputType::ScreenImpulse)
-                    continue;
-                if (outBatch.count >= outBatch.waves.size())
-                    return outBatch.count;
-                const auto& profile = output.screenImpulse;
-                const float age = instance.elapsedSeconds - start;
-                if (!(profile.durationSeconds > age) || !(profile.intensity > 0.0f))
-                    continue;
-                RENDER3D::COMBAT_VFX::PerfectGuardShockwaveFrame wave{};
-                wave.worldPosition = instance.emitterTransforms[emitterIndex].position;
-                wave.ageSeconds = age;
-                wave.durationSeconds = profile.durationSeconds;
-                wave.maximumScreenRadius = profile.maxRadius;
-                wave.ringThickness = profile.ringThickness;
-                wave.distortionStrength = profile.distortion;
-                wave.intensity = profile.intensity;
-                wave.color = {
-                    (std::max)(profile.color.x, 0.0f),
-                    (std::max)(profile.color.y, 0.0f),
-                    (std::max)(profile.color.z, 0.0f),
-                };
-                wave.chromaticShift = profile.chromaticAberration;
-                wave.flashIntensity = profile.flash;
-                wave.waveFrequency = profile.waveFrequency;
-                wave.waveAmplitude = profile.waveAmplitude;
-                wave.waveDamping = profile.waveDamping;
-                wave.waveCount = profile.waveCount;
-                outBatch.waves[outBatch.count++] = wave;
-            }
-        }
-    }
-    return outBatch.count;
-}
-
 void VfxPlaybackService::Reset() {
     for (const Instance& instance : instances_) {
         RetireEmitterKeys(instance);

@@ -1,3 +1,4 @@
+#include "Core/HIKARI_Logger.h"
 #include "Core/HIKARI_TimeService.h"
 #include "Core/Numeric/HIKARI_NonZero.h"
 #include "HIKARI/Project/ActionViews.h"
@@ -15,12 +16,82 @@
 #include "Vfx/Post/HIKARI_PostSystem.h"
 #include <algorithm>
 #include <array>
+#include <cstdint>
+#include <mutex>
 #include <string>
 #include <vector>
 
 namespace HIKARI {
 using namespace PROJECT::INTERNAL;
 namespace {
+// 2026-11-24 に廃止した演出の接口。受理だけして画面には出ていなかったので、今は常に false を返す。
+// 警告は世界ごと・接口ごとに一度だけ Logger の Warn へ記録する（play.run と無頭運行の problems に出る）。
+enum class RetiredPresentationApi : uint32_t {
+    SubmitGroundTelegraph,
+    SubmitWorldBarrier,
+    SubmitActionCinematicGrade,
+    SubmitActionBoostGrade,
+    SubmitWeaponTrailProfiled,
+    TriggerPerfectGuardWaveProfiled,
+};
+
+const char* ToRetiredApiName(RetiredPresentationApi api) noexcept {
+    switch (api) {
+    case RetiredPresentationApi::SubmitGroundTelegraph: return "SubmitGroundTelegraph";
+    case RetiredPresentationApi::SubmitWorldBarrier: return "SubmitWorldBarrier";
+    case RetiredPresentationApi::SubmitActionCinematicGrade: return "SubmitActionCinematicGrade";
+    case RetiredPresentationApi::SubmitActionBoostGrade: return "SubmitActionBoostGrade";
+    case RetiredPresentationApi::SubmitWeaponTrailProfiled: return "SubmitWeaponTrailProfiled";
+    case RetiredPresentationApi::TriggerPerfectGuardWaveProfiled: return "TriggerPerfectGuardWaveProfiled";
+    }
+    return "Unknown";
+}
+
+constexpr size_t kRetiredWarningWorldCapacity = 16u;
+
+struct RetiredWarningEntry {
+    uint64_t worldIdentity = 0u;
+    uint32_t reportedMask = 0u;
+    bool used = false;
+};
+
+std::mutex gRetiredWarningMutex;
+std::array<RetiredWarningEntry, kRetiredWarningWorldCapacity> gRetiredWarnings{};
+size_t gRetiredWarningNext = 0u;
+
+// 世界は作り直されるので、表は古い順に押し出す（押し出された世界が戻ることは無い）。
+bool ReportRetiredApi(void* worldPointer, RetiredPresentationApi api) noexcept {
+    try {
+        const uint64_t identity =
+            worldPointer != nullptr ? static_cast<World*>(worldPointer)->GetRuntimeIdentity() : 0u;
+        const uint32_t bit = 1u << static_cast<uint32_t>(api);
+        {
+            std::lock_guard lock(gRetiredWarningMutex);
+            RetiredWarningEntry* entry = nullptr;
+            for (RetiredWarningEntry& candidate : gRetiredWarnings) {
+                if (candidate.used && candidate.worldIdentity == identity) {
+                    entry = &candidate;
+                    break;
+                }
+            }
+            if (entry == nullptr) {
+                entry = &gRetiredWarnings[gRetiredWarningNext];
+                gRetiredWarningNext = (gRetiredWarningNext + 1u) % gRetiredWarnings.size();
+                *entry = {identity, 0u, true};
+            }
+            if ((entry->reportedMask & bit) != 0u) {
+                return false;
+            }
+            entry->reportedMask |= bit;
+        }
+        HIKARI_LOG_WARN(std::string("[GameProjectVfx] PresentationVfxView::") + ToRetiredApiName(api) +
+                        " 已下线，不出画面，返回 false");
+    } catch (...) {
+        // 警告は公開接口の結果を変えない。
+    }
+    return false;
+}
+
 bool ToCombatEffectKind(GameProjectCombatEffectType source, VFX::CombatWorldEffectKind& outKind) noexcept {
     switch (source) {
     case GameProjectCombatEffectType::LightImpact: outKind = VFX::CombatWorldEffectKind::LightImpact; return true;
@@ -121,87 +192,15 @@ bool PresentationVfxView::PlayWorldEffect(const GameProjectCombatWorldEffectRequ
     }
 }
 
-bool PresentationVfxView::SubmitGroundTelegraph(const GameProjectGroundTelegraphRequest& request) const noexcept {
-    try {
-        if (world_ == nullptr || request.sourceId == 0u || NUMERIC::AnyNonZero(request.reserved) ||
-            !IsFinite(request.centerWorld) || !IsFiniteNonZeroDirection(request.directionWorld) ||
-            !IsFiniteNonNegative(request.fillColor) || !IsFiniteNonNegative(request.outlineColor) ||
-            !IsFinitePositive(request.radius) || !std::isfinite(request.sectorHalfAngleDegrees) ||
-            !IsFinitePositive(request.outlineWidthWorld) || !IsFiniteNonNegative(request.fillOpacity) ||
-            request.fillOpacity > 1.0f || !IsFiniteNonNegative(request.outlineOpacity) ||
-            request.outlineOpacity > 1.0f || !IsFinitePositive(request.intensity) ||
-            !IsFinitePositive(request.lifetimeUnscaledSeconds) ||
-            (request.shape != GameProjectGroundTelegraphShape::Circle &&
-             request.shape != GameProjectGroundTelegraphShape::Sector)) {
-            return false;
-        }
-        World* world = static_cast<World*>(world_);
-        const RuntimeObjectHandle owner = RuntimeObjectHandle::FromValue(request.ownerObjectHandle);
-        if (!owner.IsValid() || world->FindObject(owner) == nullptr) {
-            return false;
-        }
-        VFX::CombatPresentationService* combat = world->Services().Find<VFX::CombatPresentationService>();
-        if (combat == nullptr) {
-            return false;
-        }
-        VFX::GroundTelegraphRequest runtimeRequest{};
-        runtimeRequest.ownerObject = owner;
-        runtimeRequest.sourceId = request.sourceId;
-        runtimeRequest.centerWorld = ToRuntime(request.centerWorld);
-        runtimeRequest.directionWorld = ToRuntime(request.directionWorld);
-        runtimeRequest.fillColor = ToRuntime(request.fillColor);
-        runtimeRequest.outlineColor = ToRuntime(request.outlineColor);
-        runtimeRequest.radius = request.radius;
-        runtimeRequest.sectorHalfAngleDegrees = request.sectorHalfAngleDegrees;
-        runtimeRequest.outlineWidthWorld = request.outlineWidthWorld;
-        runtimeRequest.fillOpacity = request.fillOpacity;
-        runtimeRequest.outlineOpacity = request.outlineOpacity;
-        runtimeRequest.intensity = request.intensity;
-        runtimeRequest.lifetimeUnscaledSeconds = request.lifetimeUnscaledSeconds;
-        runtimeRequest.shape = request.shape == GameProjectGroundTelegraphShape::Sector
-                                   ? VFX::GroundTelegraphShape::Sector
-                                   : VFX::GroundTelegraphShape::Circle;
-        return combat->SubmitGroundTelegraph(runtimeRequest, TIME::GetFrameContext().frameIndex);
-    } catch (...) {
-        return false;
-    }
+// 下の 6 つの接口（SubmitGroundTelegraph / SubmitWorldBarrier / SubmitActionCinematicGrade / SubmitActionBoostGrade /
+// SubmitWeaponTrailProfiled / TriggerPerfectGuardWaveProfiled）は 2026-11-24 に廃止した。
+// 描画側が無く画面には出ていなかったので、署名だけ残して常に false を返す。取り代わるのは新機能（刀光・画面効果の統合・エフェクトのデカール）。
+bool PresentationVfxView::SubmitGroundTelegraph(const GameProjectGroundTelegraphRequest&) const noexcept {
+    return ReportRetiredApi(world_, RetiredPresentationApi::SubmitGroundTelegraph);
 }
 
-bool PresentationVfxView::SubmitWorldBarrier(const GameProjectWorldBarrierRequest& request) const noexcept {
-    try {
-        if (world_ == nullptr || request.sourceId == 0u || request.reserved != 0u ||
-            !IsValidTransform(request.transform) || !IsFiniteNonNegative(request.halfExtents) ||
-            request.halfExtents.x <= 0.0f || request.halfExtents.y <= 0.0f || request.halfExtents.z <= 0.0f ||
-            !IsFiniteNonNegative(request.color) || !IsFiniteNonNegative(request.opacity) || request.opacity > 1.0f ||
-            !IsFiniteNonNegative(request.interaction) || request.interaction > 1.0f ||
-            !IsFinitePositive(request.lifetimeUnscaledSeconds)) {
-            return false;
-        }
-        World* world = static_cast<World*>(world_);
-        const RuntimeObjectHandle owner = RuntimeObjectHandle::FromValue(request.ownerObjectHandle);
-        if (!owner.IsValid() || world->FindObject(owner) == nullptr) {
-            return false;
-        }
-        VFX::CombatPresentationService* combat = world->Services().Find<VFX::CombatPresentationService>();
-        if (combat == nullptr) {
-            return false;
-        }
-        VFX::WorldBarrierRequest runtimeRequest{};
-        runtimeRequest.ownerObject = owner;
-        runtimeRequest.sourceId = request.sourceId;
-        runtimeRequest.centerWorld = ToRuntime(request.transform.position);
-        runtimeRequest.rotationWorld = ToRuntime(request.transform.rotation);
-        runtimeRequest.halfExtents = {request.halfExtents.x * std::abs(request.transform.scale.x),
-                                      request.halfExtents.y * std::abs(request.transform.scale.y),
-                                      request.halfExtents.z * std::abs(request.transform.scale.z)};
-        runtimeRequest.color = ToRuntime(request.color);
-        runtimeRequest.opacity = request.opacity;
-        runtimeRequest.interaction = request.interaction;
-        runtimeRequest.lifetimeUnscaledSeconds = request.lifetimeUnscaledSeconds;
-        return combat->SubmitWorldBarrier(runtimeRequest, TIME::GetFrameContext().frameIndex);
-    } catch (...) {
-        return false;
-    }
+bool PresentationVfxView::SubmitWorldBarrier(const GameProjectWorldBarrierRequest&) const noexcept {
+    return ReportRetiredApi(world_, RetiredPresentationApi::SubmitWorldBarrier);
 }
 
 bool PresentationVfxView::SubmitPostProfileParameter(
@@ -247,66 +246,20 @@ bool PresentationVfxView::ClearActionPost(uint64_t sourceId) const noexcept {
     }
 }
 
-bool PresentationVfxView::SubmitActionCinematicGrade(
-    const GameProjectActionCinematicGradeRequest& request) const noexcept {
-    try {
-        if (world_ == nullptr || request.sourceId == 0u || request.reserved != 0u || !std::isfinite(request.weight) ||
-            !std::isfinite(request.monochromeStrength) || !std::isfinite(request.chromaticSeparationPixels) ||
-            !std::isfinite(request.contrastStrength) || request.weight < 0.0f || request.weight > 1.0f ||
-            request.monochromeStrength < 0.0f || request.monochromeStrength > 1.0f ||
-            request.chromaticSeparationPixels < 0.0f || request.chromaticSeparationPixels > 24.0f ||
-            request.contrastStrength < 0.0f || request.contrastStrength > 2.0f) {
-            return false;
-        }
-
-        World* world = static_cast<World*>(world_);
-        VFX::ActionPostReactionService* reaction = world->Services().Find<VFX::ActionPostReactionService>();
-        if (reaction == nullptr) {
-            return false;
-        }
-
-        VFX::ActionPostReactionService::ActionCinematicGradeRequest runtimeRequest{};
-        runtimeRequest.sourceId = request.sourceId;
-        runtimeRequest.frameIndex = TIME::GetFrameContext().frameIndex;
-        runtimeRequest.priority = request.priority;
-        runtimeRequest.weight = request.weight;
-        runtimeRequest.monochromeStrength = request.monochromeStrength;
-        runtimeRequest.chromaticSeparationPixels = request.chromaticSeparationPixels;
-        runtimeRequest.contrastStrength = request.contrastStrength;
-        return reaction->SubmitActionCinematicGrade(runtimeRequest);
-    } catch (...) {
-        return false;
-    }
+bool PresentationVfxView::SubmitActionCinematicGrade(const GameProjectActionCinematicGradeRequest&) const noexcept {
+    return ReportRetiredApi(world_, RetiredPresentationApi::SubmitActionCinematicGrade);
 }
 
-bool PresentationVfxView::SubmitActionBoostGrade(const GameProjectActionBoostGradeRequest& request) const noexcept {
-    try {
-        if (world_ == nullptr || request.sourceId == 0u || request.reserved != 0u || !std::isfinite(request.weight) ||
-            !std::isfinite(request.edgeIntensity) || !std::isfinite(request.edgeWidth) ||
-            !std::isfinite(request.chromaticSeparationPixels) || request.weight < 0.0f || request.weight > 1.0f ||
-            request.edgeIntensity < 0.0f || request.edgeIntensity > 4.0f || request.edgeWidth < 0.01f ||
-            request.edgeWidth > 0.80f || request.chromaticSeparationPixels < 0.0f ||
-            request.chromaticSeparationPixels > 16.0f) {
-            return false;
-        }
+bool PresentationVfxView::SubmitActionBoostGrade(const GameProjectActionBoostGradeRequest&) const noexcept {
+    return ReportRetiredApi(world_, RetiredPresentationApi::SubmitActionBoostGrade);
+}
 
-        World* world = static_cast<World*>(world_);
-        VFX::ActionPostReactionService* reaction = world->Services().Find<VFX::ActionPostReactionService>();
-        if (reaction == nullptr) {
-            return false;
-        }
+bool PresentationVfxView::SubmitWeaponTrailProfiled(const GameProjectWeaponTrailProfiledRequest&) const noexcept {
+    return ReportRetiredApi(world_, RetiredPresentationApi::SubmitWeaponTrailProfiled);
+}
 
-        VFX::ActionPostReactionService::ActionBoostGradeRequest runtimeRequest{};
-        runtimeRequest.sourceId = request.sourceId;
-        runtimeRequest.frameIndex = TIME::GetFrameContext().frameIndex;
-        runtimeRequest.priority = request.priority;
-        runtimeRequest.weight = request.weight;
-        runtimeRequest.edgeIntensity = request.edgeIntensity;
-        runtimeRequest.edgeWidth = request.edgeWidth;
-        runtimeRequest.chromaticSeparationPixels = request.chromaticSeparationPixels;
-        return reaction->SubmitActionBoostGrade(runtimeRequest);
-    } catch (...) {
-        return false;
-    }
+bool PresentationVfxView::TriggerPerfectGuardWaveProfiled(
+    const GameProjectPerfectGuardWaveProfiledRequest&) const noexcept {
+    return ReportRetiredApi(world_, RetiredPresentationApi::TriggerPerfectGuardWaveProfiled);
 }
 } // namespace HIKARI

@@ -51,46 +51,24 @@ void VfxWorkspaceController::DrawEmitterAdvanced(AssetDatabase& database, const 
                                                      selection_.targetId == output.id)) {
             Select({VfxWorkspaceSelectionKind::SpecialOutput, output.id, emitter.id});
         }
+        if (VFX::IsRetiredVfxSpecialOutputType(output.type)) {
+            // 廃止した出力（武器路径扭曲・屏幕冲击）：パラメータは編集できず、削除だけできる。資産には残るが画面には出ない。
+            ImGui::TextDisabled("%s", std::string(VFX::ToString(output.type)).c_str());
+            ImGui::TextWrapped("%s", VfxUiText("Retired, not rendered: weapon paths use trails now; screen impulse "
+                                               "will be replaced once Screen Effects ship.")
+                                         .c_str());
+            if (ImGui::SmallButton(VfxUiText("Remove Output").c_str())) {
+                removeOutput = true;
+                removeOutputId = output.id;
+            }
+            ImGui::PopID();
+            continue;
+        }
         VfxInspectorPropertyEditor outputEditor(*this, database, output.id, statusMessage_);
         outputEditor.Bool(VfxUiText("Enabled").c_str(), "enabled", output.enabled);
         outputEditor.Choice(VfxUiText("Profile").c_str(), "type", VFX::ToString(output.type),
                             VFX::kVfxSpecialOutputTypeChoices.data(), VFX::kVfxSpecialOutputTypeChoices.size());
         switch (output.type) {
-        case VFX::VfxSpecialOutputType::ScreenImpulse:
-            outputEditor.Float(VfxUiText("Duration").c_str(), "screenImpulse.durationSeconds",
-                               output.screenImpulse.durationSeconds, 0.01f, VFX::kVfxScreenDurationMin,
-                               VFX::kVfxScreenDurationMax);
-            outputEditor.Float(VfxUiText("Max Radius").c_str(), "screenImpulse.maxRadius",
-                               output.screenImpulse.maxRadius, 0.01f, VFX::kVfxScreenRadiusMin,
-                               VFX::kVfxScreenRadiusMax);
-            outputEditor.Float(VfxUiText("Ring Thickness").c_str(), "screenImpulse.ringThickness",
-                               output.screenImpulse.ringThickness, 0.001f, VFX::kVfxScreenRingThicknessMin,
-                               VFX::kVfxScreenRingThicknessMax);
-            outputEditor.Float(VfxUiText("Distortion").c_str(), "screenImpulse.distortion",
-                               output.screenImpulse.distortion, 0.01f, VFX::kVfxScreenDistortionMin,
-                               VFX::kVfxScreenDistortionMax);
-            outputEditor.Float(VfxUiText("Chromatic Aberration").c_str(), "screenImpulse.chromaticAberration",
-                               output.screenImpulse.chromaticAberration, 0.001f, VFX::kVfxScreenChromaticMin,
-                               VFX::kVfxScreenChromaticMax);
-            outputEditor.Float(VfxUiText("Flash").c_str(), "screenImpulse.flash", output.screenImpulse.flash, 0.01f,
-                               VFX::kVfxScreenFlashMin, VFX::kVfxScreenFlashMax);
-            outputEditor.Float(VfxUiText("Intensity").c_str(), "screenImpulse.intensity",
-                               output.screenImpulse.intensity, 0.01f, VFX::kVfxScreenIntensityMin,
-                               VFX::kVfxScreenIntensityMax);
-            outputEditor.Color("Color", "screenImpulse.color", output.screenImpulse.color);
-            outputEditor.Float(VfxUiText("Wave Frequency").c_str(), "screenImpulse.waveFrequency",
-                               output.screenImpulse.waveFrequency, 0.01f, VFX::kVfxScreenWaveFrequencyMin,
-                               VFX::kVfxScreenWaveFrequencyMax);
-            outputEditor.Float(VfxUiText("Wave Amplitude").c_str(), "screenImpulse.waveAmplitude",
-                               output.screenImpulse.waveAmplitude, 0.01f, VFX::kVfxScreenWaveAmplitudeMin,
-                               VFX::kVfxScreenWaveAmplitudeMax);
-            outputEditor.Float(VfxUiText("Wave Damping").c_str(), "screenImpulse.waveDamping",
-                               output.screenImpulse.waveDamping, 0.01f, VFX::kVfxScreenWaveDampingMin,
-                               VFX::kVfxScreenWaveDampingMax);
-            outputEditor.Unsigned(VfxUiText("Wave Count").c_str(), "screenImpulse.waveCount",
-                                  output.screenImpulse.waveCount, VFX::kVfxScreenImpulseWaveCountMin,
-                                  VFX::kVfxScreenImpulseWaveCountMax);
-            break;
         case VFX::VfxSpecialOutputType::SkinnedAfterimage:
             outputEditor.Unsigned(VfxUiText("Sample Count").c_str(), "skinnedAfterimage.sampleCount",
                                   output.skinnedAfterimage.sampleCount, VFX::kVfxAfterimageSampleCountMin,
@@ -146,30 +124,7 @@ void VfxWorkspaceController::DrawEmitterAdvanced(AssetDatabase& database, const 
                                   VFX::kVfxLightPriorityMin, VFX::kVfxLightPriorityMax);
             outputEditor.Bool(VfxUiText("Casts Shadows").c_str(), "light.castsShadows", output.light.castsShadows);
             break;
-        case VFX::VfxSpecialOutputType::WeaponPathDistortion:
-        default:
-            outputEditor.Float(VfxUiText("Distortion").c_str(), "weaponPathDistortion.distortion",
-                               output.weaponPathDistortion.distortion, 0.01f, VFX::kVfxWeaponDistortionMin,
-                               VFX::kVfxWeaponDistortionMax);
-            outputEditor.Float(VfxUiText("Blur").c_str(), "weaponPathDistortion.blur", output.weaponPathDistortion.blur,
-                               0.01f, VFX::kVfxWeaponBlurMin, VFX::kVfxWeaponBlurMax);
-            outputEditor.Float(VfxUiText("Opacity").c_str(), "weaponPathDistortion.opacity",
-                               output.weaponPathDistortion.opacity, 0.01f, VFX::kVfxWeaponOpacityMin,
-                               VFX::kVfxWeaponOpacityMax);
-            outputEditor.Float(VfxUiText("Emissive").c_str(), "weaponPathDistortion.emissive",
-                               output.weaponPathDistortion.emissive, 0.01f, VFX::kVfxWeaponEmissiveMin,
-                               VFX::kVfxWeaponEmissiveMax);
-            outputEditor.Float(VfxUiText("Flow").c_str(), "weaponPathDistortion.flow", output.weaponPathDistortion.flow,
-                               0.01f, VFX::kVfxWeaponFlowMin, VFX::kVfxWeaponFlowMax);
-            outputEditor.Float(VfxUiText("Width").c_str(), "weaponPathDistortion.width",
-                               output.weaponPathDistortion.width, 0.001f, VFX::kVfxWeaponWidthMin,
-                               VFX::kVfxWeaponWidthMax);
-            outputEditor.Float(VfxUiText("Lifetime").c_str(), "weaponPathDistortion.lifetimeSeconds",
-                               output.weaponPathDistortion.lifetimeSeconds, 0.01f, VFX::kVfxWeaponLifetimeMin,
-                               VFX::kVfxWeaponLifetimeMax);
-            outputEditor.Color("Body Color", "weaponPathDistortion.bodyColor", output.weaponPathDistortion.bodyColor);
-            outputEditor.Color("Edge Color", "weaponPathDistortion.edgeColor", output.weaponPathDistortion.edgeColor);
-            break;
+        default: break;
         }
         if (ImGui::SmallButton(VfxUiText("Remove Output").c_str())) {
             removeOutput = true;
@@ -187,14 +142,6 @@ void VfxWorkspaceController::DrawEmitterAdvanced(AssetDatabase& database, const 
     // 流体域の層は Light 出力だけ、流体源の層は何も持てない（Vfx.FluidLayerFeature）。
     const bool fluidDomain = emitter.kind == VFX::VfxLayerKind::Fluid;
     if (!fluidDomain && emitter.kind != VFX::VfxLayerKind::FluidSource) {
-        if (ImGui::Button(VfxUiText("Add WeaponPathDistortion Output").c_str())) {
-            addOutput(VFX::VfxSpecialOutputType::WeaponPathDistortion);
-        }
-        ImGui::SameLine();
-        if (ImGui::Button(VfxUiText("Add ScreenImpulse Output").c_str())) {
-            addOutput(VFX::VfxSpecialOutputType::ScreenImpulse);
-        }
-        ImGui::SameLine();
         if (ImGui::Button(VfxUiText("Add SkinnedAfterimage Output").c_str())) {
             addOutput(VFX::VfxSpecialOutputType::SkinnedAfterimage);
         }

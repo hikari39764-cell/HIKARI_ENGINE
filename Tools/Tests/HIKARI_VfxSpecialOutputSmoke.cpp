@@ -1,5 +1,6 @@
 // VFX 特殊出力の契約: 資産 → JSON 往復 → 検証 → コンパイル → 再生サンプル →
-// シーンの光源 / 画面波。GPU を使わないので CI でも走る。
+// シーンの光源。GPU を使わないので CI でも走る。
+// 武器路径扭曲・屏幕冲击の出力は 2026-11-24 に廃止した（資産の読み書きだけ残る）。
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -11,10 +12,8 @@
 #include "Assets/Vfx/Compiler/HIKARI_VfxCompiler.h"
 #include "Assets/Vfx/HIKARI_VfxValidation.h"
 #include "Assets/Vfx/Serialization/HIKARI_VfxSourceJson.h"
-#include "Scene/Vfx/HIKARI_ActionPostReactionService.h"
 #include "Scene/Vfx/HIKARI_VfxLightOutput.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackService.h"
-#include "Scene/Vfx/HIKARI_VfxScreenOutput.h"
 
 namespace {
 using namespace HIKARI;
@@ -206,68 +205,29 @@ void CheckLightVisibilityAndFade() {
 }
 
 void CheckMultipleOutputsAndActivationWindow() {
-    auto asset = MakeAsset(0, 0, true);
+    auto asset = MakeAsset(0, 0, false);
     auto& layer = asset.emitters.front();
     layer.kind = VfxLayerKind::Particles;
     layer.startDelay = 0.2f;
     layer.activeDuration = 0.5f;
-    layer.specialOutputs[1].screenImpulse.durationSeconds = 0.1f;
     auto light = layer.specialOutputs[0];
     light.id += ".second";
     layer.specialOutputs.push_back(light);
-    auto wave = layer.specialOutputs[1];
-    wave.id += ".second";
-    layer.specialOutputs.push_back(wave);
     VfxPlaybackService playback;
     CompileAndPlay(playback, asset);
     std::vector<RENDER3D::LIGHTING::SceneLightProvider> lights;
-    VfxScreenWaveBatch waves;
     playback.Update(1, 0.1f);
-    Require(AppendVfxLightProviders(playback, lights) == 0 && CollectVfxScreenWaves(playback, waves) == 0,
-            "special output appeared before emission start");
+    Require(AppendVfxLightProviders(playback, lights) == 0, "special output appeared before emission start");
     playback.Update(2, 0.15f);
     Require(AppendVfxLightProviders(playback, lights) == 2 && lights[0].id != lights[1].id,
             "multiple authored lights were discarded or share a provider ID");
-    Require(CollectVfxScreenWaves(playback, waves) == 2 && std::abs(waves.waves[0].ageSeconds - 0.05f) < 1e-4f,
-            "multiple screen outputs or layer-relative age were lost");
     playback.Update(3, 0.1f);
-    Require(CollectVfxScreenWaves(playback, waves) == 0, "screen wave duration was stretched to the layer duration");
     playback.Update(4, 0.2f);
     playback.Update(5, 0.2f);
     lights.clear();
     Require(AppendVfxLightProviders(playback, lights) == 0, "particle emitter light outlived its activation window");
 }
 
-void CheckScreenWavesReachThePostFrameSource() {
-    VfxPlaybackService playback{};
-    CompileAndPlay(playback, MakeAsset(0.0f, 0.0f, true));
-    playback.Update(1u, 1.0f / 60.0f);
-    VfxScreenWaveBatch batch{};
-    Require(CollectVfxScreenWaves(playback, batch) == 1u, "screen output did not publish one wave");
-    const auto& wave = batch.waves.front();
-    Require(std::fabs(wave.maximumScreenRadius - 0.42f) < 1.0e-4f && std::fabs(wave.ringThickness - 0.09f) < 1.0e-4f &&
-                std::fabs(wave.distortionStrength - 0.03f) < 1.0e-4f && std::fabs(wave.intensity - 1.2f) < 1.0e-4f &&
-                wave.waveCount == 2u,
-            "screen wave does not match the authored profile");
-    Require(wave.ageSeconds > 0.0f && wave.ageSeconds < wave.durationSeconds,
-            "screen wave age was not derived from the effect time");
-
-    ActionPostReactionService reactions{};
-    reactions.Tick(1.0f / 60.0f, 1u);
-    Require(SubmitVfxScreenWaves(playback, reactions), "screen wave was not submitted");
-    Require(reactions.GetFrameSource().count == 1u, "post frame source did not receive the VFX wave");
-    reactions.Tick(1.0f / 60.0f, 2u);
-    Require(reactions.GetFrameSource().count == 0u && reactions.GetActiveCount() == 0u,
-            "omitted VFX submission kept the previous frame's distortion");
-    Require(SubmitVfxScreenWaves(playback, reactions), "wave resubmission failed");
-    // 投稿しなかったフレームでは波が残らない。
-    playback.Update(2u, 1.0f / 60.0f);
-    playback.Reset();
-    VfxScreenWaveBatch empty{};
-    Require(CollectVfxScreenWaves(playback, empty) == 0u, "retired playback still publishes screen waves");
-    Require(!SubmitVfxScreenWaves(playback, reactions) && reactions.GetFrameSource().count == 0u,
-            "empty VFX submission did not remove the previous wave");
-}
 } // namespace
 
 int wmain() {
@@ -278,7 +238,6 @@ int wmain() {
         CheckFlickerFollowsEffectTime();
         CheckLightVisibilityAndFade();
         CheckMultipleOutputsAndActivationWindow();
-        CheckScreenWavesReachThePostFrameSource();
     } catch (const std::exception& error) {
         std::printf("[special-output] %s\n", error.what());
         return 1;
