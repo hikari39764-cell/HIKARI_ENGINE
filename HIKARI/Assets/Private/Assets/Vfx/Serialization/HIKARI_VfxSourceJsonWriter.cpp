@@ -352,7 +352,9 @@ Json WriteEmitter(const VfxEmitterData& emitter) {
           {"breakDistance", emitter.history.breakDistance},
           {"tailWidth", emitter.history.tailWidth},
           {"fadePower", emitter.history.fadePower},
-          {"tailColor", WriteVec4(emitter.history.tailColor)}}},
+          {"tailColor", WriteVec4(emitter.history.tailColor)},
+          {"speedFadeStart", emitter.history.speedFadeStart},
+          {"speedFadeEnd", emitter.history.speedFadeEnd}}},
         {"modules",
          {
              {"basic",

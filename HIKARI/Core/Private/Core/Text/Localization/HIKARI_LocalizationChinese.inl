@@ -1120,6 +1120,7 @@
     {"ui.vfx.text.Incoming handle", "入向控制点"}, {"ui.vfx.text.Outgoing handle", "出向控制点"},
     {"ui.vfx.text.Split segment", "细分此段"}, {"ui.vfx.text.Remove point", "删除节点"},
     {"ui.vfx.text.Tail width", "尾端宽度"}, {"ui.vfx.text.Fade shape", "消退曲线"},
+    {"ui.vfx.text.Speed fade start (m/s)", "从此速度开始显示 (m/s)"}, {"ui.vfx.text.Speed fade full (m/s)", "达到此速度完全显示 (m/s)"},
     {"ui.vfx.text.Tail tint", "尾端颜色"},
 
     {"ui.vfx.effects.reset", "重置效果及关键帧"}, {"ui.vfx.effects.mask", "局部遮罩"}, {"ui.vfx.effects.mask.0", "无"},

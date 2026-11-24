@@ -77,31 +77,51 @@ void StoreAnimatedFloat3(GpuParticleEmitterParameters& target, uint32_t index,
 GpuParticleEmitterParameters BuildGpuParticleEmitterParameters(const ParticleEmitterSubmission& submission) {
     const ParticleEmitterSimulationParameters& simulation = submission.simulation;
     GpuParticleEmitterParameters result{};
+    if (submission.directShape && submission.render.shape == ParticleRenderShape::HistoryRibbon) {
+        // 履歴の帯：隣の区間と辺を共有するので、区間の境の点（辺の両端・U・不透明度・色・年齢）を 3 値ずつ並べる。
+        // 点 0 は最初の区間の始まりの辺、点 k は区間 k-1 の終わりの辺。シェーダーが点 i と i+1 から区間 i を組む。
+        static_assert(1 + (kMaximumParticleHistoryRibbonSegments + 1) * 3 <= kGpuParticleEmitterValueCount);
+        const auto& segments = submission.shapePoses;
+        const uint32_t count =
+            submission.overrides.enabled
+                ? static_cast<uint32_t>((std::min)(segments.size(), size_t{kMaximumParticleHistoryRibbonSegments}))
+                : 0u;
+        result.values[0] = {EncodeUint(count), EncodeUint(1u), count != 0u ? segments[0].duration : 0.0f, 0.0f};
+        const auto point = [&](uint32_t index, const MATH::Vec3& a, const MATH::Vec3& b, float u, float alpha,
+                               const MATH::Vec4& color, float age) {
+            const uint32_t base = 1 + index * 3;
+            result.values[base] = {a.x, a.y, a.z, u};
+            result.values[base + 1] = {b.x, b.y, b.z, alpha};
+            result.values[base + 2] = {color.x, color.y, color.z, age};
+        };
+        for (uint32_t i = 0; i < count; ++i) {
+            const auto& segment = segments[i];
+            if (i == 0)
+                point(0, segment.corners[0], segment.corners[1], segment.uvRange.x, segment.edgeAlpha.x,
+                      segment.startColor, segment.age);
+            point(i + 1, segment.corners[3], segment.corners[2], segment.uvRange.y, segment.edgeAlpha.y, segment.color,
+                  segment.age);
+        }
+        return result;
+    }
     if (submission.directShape) {
+        // 姿勢ごとに 4 値（位置・年齢、回転、大きさ・寿命、色）
+        static_assert(1 + kMaximumParticleShapePoses * 4 <= kGpuParticleEmitterValueCount);
         const uint32_t count = submission.overrides.enabled
                                    ? (submission.shapePoses.empty()
                                           ? 1u
-                                          : static_cast<uint32_t>((std::min)(submission.shapePoses.size(), size_t{16})))
+                                          : static_cast<uint32_t>((std::min)(submission.shapePoses.size(),
+                                                                             size_t{kMaximumParticleShapePoses})))
                                    : 0u;
         result.values[0].x = EncodeUint(count);
-        static_assert(1 + 16 * 9 <= kGpuParticleEmitterValueCount);
         for (uint32_t i = 0; i < count; ++i) {
             const auto pose = submission.shapePoses.empty() ? CurrentShapePose(submission) : submission.shapePoses[i];
             const auto q = MATH::NormalizeQ(pose.rotation);
-            const uint32_t base = 1 + i * 9;
+            const uint32_t base = 1 + i * 4;
             result.values[base] = {pose.position.x, pose.position.y, pose.position.z, pose.age};
-            // 履歴リボンは四隅を直接持つため、回転スロットを始端の色として使う。
-            result.values[base + 1] =
-                submission.render.shape == ParticleRenderShape::HistoryRibbon
-                    ? MakeGpuParticleFloat4(pose.startColor.x, pose.startColor.y, pose.startColor.z, pose.startColor.w)
-                    : MakeGpuParticleFloat4(q.x, q.y, q.z, q.w);
+            result.values[base + 1] = MakeGpuParticleFloat4(q.x, q.y, q.z, q.w);
             result.values[base + 2] = {pose.scale.x, pose.scale.y, pose.scale.z, pose.duration};
             result.values[base + 3] = {pose.color.x, pose.color.y, pose.color.z, pose.color.w};
-            for (uint32_t corner = 0; corner < 4; ++corner) {
-                const auto p = pose.corners[corner];
-                result.values[base + 4 + corner] = {p.x, p.y, p.z, corner < 2 ? pose.edgeAlpha.x : pose.edgeAlpha.y};
-            }
-            result.values[base + 8] = {pose.uvRange.x, pose.uvRange.y, 0, 0};
         }
         return result;
     }

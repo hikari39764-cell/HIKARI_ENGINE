@@ -1325,6 +1325,7 @@
     {"ui.vfx.text.Incoming handle", "入る制御点"}, {"ui.vfx.text.Outgoing handle", "出る制御点"},
     {"ui.vfx.text.Split segment", "区間を分割"}, {"ui.vfx.text.Remove point", "ポイントを削除"},
     {"ui.vfx.text.Tail width", "末端の幅"}, {"ui.vfx.text.Fade shape", "消える曲線"},
+    {"ui.vfx.text.Speed fade start (m/s)", "この速さから見せる (m/s)"}, {"ui.vfx.text.Speed fade full (m/s)", "この速さで全部見せる (m/s)"},
     {"ui.vfx.text.Tail tint", "末端の色"},
 
     {"ui.vfx.effects.reset", "効果とキーをリセット"}, {"ui.vfx.effects.mask", "ローカルマスク"},

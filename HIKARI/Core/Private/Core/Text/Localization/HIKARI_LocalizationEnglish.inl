@@ -1298,6 +1298,7 @@
     {"ui.vfx.text.Incoming handle", "Incoming handle"}, {"ui.vfx.text.Outgoing handle", "Outgoing handle"},
     {"ui.vfx.text.Split segment", "Split segment"}, {"ui.vfx.text.Remove point", "Remove point"},
     {"ui.vfx.text.Tail width", "Tail width"}, {"ui.vfx.text.Fade shape", "Fade shape"},
+    {"ui.vfx.text.Speed fade start (m/s)", "Speed fade start (m/s)"}, {"ui.vfx.text.Speed fade full (m/s)", "Speed fade full (m/s)"},
     {"ui.vfx.text.Tail tint", "Tail tint"},
 
     {"ui.vfx.effects.reset", "Reset effect and keys"}, {"ui.vfx.effects.mask", "Local mask"},

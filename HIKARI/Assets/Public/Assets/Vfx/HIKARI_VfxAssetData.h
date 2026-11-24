@@ -676,12 +676,23 @@ struct VfxHistoryData {
     float tailWidth = 1.0f;
     float fadePower = 1.0f;
     MATH::Vec4 tailColor{1, 1, 1, 1};
+    // 動きの速さで見せる [m/s]（Trail は帯の両端の速い方、Afterimage は姿勢の位置）。speedFadeStart 以下で消え、
+    // speedFadeEnd 以上で全部見える。振りかぶり・戻りの遅い所を消して振り抜いた所だけ残す。End が 0 なら使わない
+    float speedFadeStart = 0.0f;
+    float speedFadeEnd = 0.0f;
 };
 
 // ソース・コンパイル済みデータ・編集操作が共有する範囲契約。
 // ソースとコンパイル済みプログラムで同じ出力パラメータ規則を使う。
 bool IsValidVfxSpecialOutputProfile(const VfxSpecialOutputData& output) noexcept;
 
+// 履歴のサンプル数の上限。Trail は帯の区間数（速い振りの弧を折れずに描ける細かさ）、Afterimage は残像の数
+inline constexpr uint32_t kMaxVfxHistorySamples = 64u;
+inline constexpr uint32_t kMaxVfxAfterimageSamples = 16u;
+inline constexpr float kMaxVfxHistoryFadeSpeed = 1000.0f; // 速さで見せる閾値の上限 [m/s]
+inline constexpr uint32_t MaxVfxHistorySamples(VfxHistoryMode mode) noexcept {
+    return mode == VfxHistoryMode::Afterimage ? kMaxVfxAfterimageSamples : kMaxVfxHistorySamples;
+}
 bool IsValidVfxHistory(const VfxHistoryData& history) noexcept;
 
 inline constexpr uint32_t kMaxVfxLayerCurveKeys = 256;

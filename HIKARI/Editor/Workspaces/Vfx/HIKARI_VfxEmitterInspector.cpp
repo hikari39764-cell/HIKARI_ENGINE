@@ -367,8 +367,12 @@ void VfxWorkspaceController::DrawEmitterTiming(AssetDatabase& database, const VF
             emitterEditor.Float(VfxUiText("Fade shape").c_str(), "history.fadePower", emitter.history.fadePower, 0.01f,
                                 0.05f, 8);
             emitterEditor.Color(VfxUiText("Tail tint").c_str(), "history.tailColor", emitter.history.tailColor);
+            emitterEditor.Float(VfxUiText("Speed fade start (m/s)").c_str(), "history.speedFadeStart",
+                                emitter.history.speedFadeStart, 0.1f, 0, VFX::kMaxVfxHistoryFadeSpeed);
+            emitterEditor.Float(VfxUiText("Speed fade full (m/s)").c_str(), "history.speedFadeEnd",
+                                emitter.history.speedFadeEnd, 0.1f, 0, VFX::kMaxVfxHistoryFadeSpeed);
             emitterEditor.Unsigned(VfxUiText("History samples").c_str(), "history.samples", emitter.history.samples, 2,
-                                   16);
+                                   VFX::MaxVfxHistorySamples(emitter.history.mode));
             emitterEditor.Float(VfxUiText("Teleport break distance").c_str(), "history.breakDistance",
                                 emitter.history.breakDistance, 0.1f, 0.01f, 10000);
             if (emitter.history.mode == VFX::VfxHistoryMode::Trail) {

@@ -242,7 +242,9 @@ bool ReadHistory(const Json& node, VfxHistoryData& history) {
            RequiredFloat(node, "duration", history.duration) && RequiredUint32(node, "samples", history.samples) &&
            RequiredFloat(node, "breakDistance", history.breakDistance) &&
            OptionalFloat(node, "tailWidth", history.tailWidth) && OptionalFloat(node, "fadePower", history.fadePower) &&
-           OptionalVec4(node, "tailColor", history.tailColor) && IsValidVfxHistory(history);
+           OptionalVec4(node, "tailColor", history.tailColor) &&
+           OptionalFloat(node, "speedFadeStart", history.speedFadeStart) &&
+           OptionalFloat(node, "speedFadeEnd", history.speedFadeEnd) && IsValidVfxHistory(history);
 }
 
 bool ReadSpawn(const Json& node, VfxSpawnModuleData& spawn) {

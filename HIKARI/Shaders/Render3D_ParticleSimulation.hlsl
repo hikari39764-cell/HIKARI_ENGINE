@@ -346,21 +346,45 @@ void ResetCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         return;
     }
     Particle particle = (Particle)0;
-    if ((gSimulationFlags & 1u) != 0u && dispatchThreadId.x < asuint(LoadEmitterValue(gEmitterIndex, 0u).x))
+    const float4 header = LoadEmitterValue(gEmitterIndex, 0u);
+    if ((gSimulationFlags & 1u) != 0u && dispatchThreadId.x < asuint(header.x) && asuint(header.y) == 1u)
     {
-        const uint base = 1u + dispatchThreadId.x * 9u;
+        // 履歴の帯：区間 i は境の点 i と i+1（各 3 値：辺の端 A・U、辺の端 B・不透明度、色・年齢）から組む。
+        // 四隅は velocityLifetime / physicsPositionSeed / birthRotation / birthScale の xyz、U の範囲は
+        // scaleRotation.z と birthRotation.w、両端の不透明度は physicsPositionSeed.w と birthScale.w に入れる。
+        const uint from = 1u + dispatchThreadId.x * 3u;
+        const uint to = from + 3u;
+        const float4 fromA = LoadEmitterValue(gEmitterIndex, from);
+        const float4 fromB = LoadEmitterValue(gEmitterIndex, from+1u);
+        const float4 fromColor = LoadEmitterValue(gEmitterIndex, from+2u);
+        const float4 toA = LoadEmitterValue(gEmitterIndex, to);
+        const float4 toB = LoadEmitterValue(gEmitterIndex, to+1u);
+        const float4 toColor = LoadEmitterValue(gEmitterIndex, to+2u);
+        const float3 center = (fromA.xyz + fromB.xyz + toB.xyz + toA.xyz) * 0.25f;
+        const float radius = sqrt(max(max(dot(fromA.xyz-center, fromA.xyz-center), dot(fromB.xyz-center, fromB.xyz-center)),
+            max(dot(toB.xyz-center, toB.xyz-center), dot(toA.xyz-center, toA.xyz-center))));
+        particle.positionAge = float4(center, toColor.w);
+        particle.orientation = float4(fromColor.rgb, fromB.w);
+        particle.scaleRotation = float4(radius * 2.0f, 0.0f, fromA.w, 0.0f);
+        particle.color = float4(toColor.rgb, 1.0f);
+        particle.velocityLifetime = float4(fromA.xyz, max(header.z, 0.0001f));
+        particle.physicsPositionSeed = float4(fromB.xyz, fromB.w);
+        particle.birthRotation = float4(toB.xyz, toA.w);
+        particle.birthScale = float4(toA.xyz, toB.w);
+    }
+    else if ((gSimulationFlags & 1u) != 0u && dispatchThreadId.x < asuint(header.x))
+    {
+        // 形を直接描く層の姿勢（各 4 値：位置・年齢、回転、大きさ・寿命、色）
+        const uint base = 1u + dispatchThreadId.x * 4u;
         particle.positionAge = LoadEmitterValue(gEmitterIndex, base);
         particle.orientation = LoadEmitterValue(gEmitterIndex, base+1u);
         const float4 scale = LoadEmitterValue(gEmitterIndex, base+2u);
         particle.scaleRotation = float4(abs(scale.xy), 0.0f, abs(scale.z));
         particle.color = LoadEmitterValue(gEmitterIndex, base+3u);
-        particle.velocityLifetime = float4(LoadEmitterValue(gEmitterIndex, base+4u).xyz, max(scale.w, 0.0001f));
-        particle.physicsPositionSeed = LoadEmitterValue(gEmitterIndex, base+5u);
-        particle.birthRotation = LoadEmitterValue(gEmitterIndex, base+6u);
-        particle.birthScale = LoadEmitterValue(gEmitterIndex, base+7u);
-        const float2 uvRange = LoadEmitterValue(gEmitterIndex, base+8u).xy;
-        particle.scaleRotation.z = uvRange.x;
-        particle.birthRotation.w = uvRange.y;
+        particle.velocityLifetime = float4(0.0f, 0.0f, 0.0f, max(scale.w, 0.0001f));
+        particle.physicsPositionSeed = float4(0.0f, 0.0f, 0.0f, 1.0f);
+        particle.birthRotation = float4(0.0f, 0.0f, 0.0f, 1.0f);
+        particle.birthScale = float4(0.0f, 0.0f, 0.0f, 1.0f);
     }
     gParticles[gParticleOffset + dispatchThreadId.x] = particle;
 }

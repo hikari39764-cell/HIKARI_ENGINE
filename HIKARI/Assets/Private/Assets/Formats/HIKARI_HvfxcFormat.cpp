@@ -576,6 +576,8 @@ void WriteProgram(BinaryWriter& writer, const VfxProgram& program) {
         writer.Write(emitter.history.tailWidth);
         writer.Write(emitter.history.fadePower);
         WriteVec4(writer, emitter.history.tailColor);
+        writer.Write(emitter.history.speedFadeStart);
+        writer.Write(emitter.history.speedFadeEnd);
         WriteLayerCurves(writer, emitter.layerCurves);
         WriteRuntimeEffects(writer, emitter);
         writer.Write(emitter.animationTiming.sourceDuration);
@@ -784,6 +786,7 @@ bool ReadProgram(BinaryReader& reader, VfxProgram& program) {
             !reader.Read(emitter.history.duration) || !reader.Read(emitter.history.samples) ||
             !reader.Read(emitter.history.breakDistance) || !reader.Read(emitter.history.tailWidth) ||
             !reader.Read(emitter.history.fadePower) || !ReadVec4(reader, emitter.history.tailColor) ||
+            !reader.Read(emitter.history.speedFadeStart) || !reader.Read(emitter.history.speedFadeEnd) ||
             !ReadLayerCurves(reader, emitter.layerCurves) || !ReadRuntimeEffects(reader, emitter) ||
             !reader.Read(emitter.animationTiming.sourceDuration) || !reader.Read(emitter.animationTiming.offset) ||
             !reader.Read(emitter.animationTiming.rate) || !ReadAttachment(reader, emitter.attachment) ||

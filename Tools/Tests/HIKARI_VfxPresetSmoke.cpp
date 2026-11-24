@@ -288,6 +288,28 @@ int wmain(int argc, wchar_t** argv) {
                 for (const auto& corner : pose.corners)
                     require(MATH::Length(corner - pose.position) <= pose.scale.x * 0.5001f,
                             "Trail AS bound discarded a connected corner");
+            // 速さで見せる：6.7 m/s の動きは 10〜20 m/s の閾値に届かず全部消え、届けば残る
+            {
+                PLAYBACK::LayerHistory fadeHistory;
+                VfxHistoryData fadeSettings = settings;
+                fadeSettings.speedFadeStart = 10;
+                fadeSettings.speedFadeEnd = 20;
+                const auto run = [&](float step) {
+                    fadeHistory.Clear();
+                    for (int i = 0; i < 10; ++i) {
+                        submission.shapePoses.clear();
+                        submission.overrides.enabled = 1;
+                        submission.worldPosition = {i * step, 0, 0};
+                        fadeHistory.Project(fadeSettings, i / 60.0f, submission);
+                    }
+                    float alpha = 0;
+                    for (const auto& pose : submission.shapePoses)
+                        alpha = (std::max)({alpha, pose.edgeAlpha.x, pose.edgeAlpha.y});
+                    return alpha;
+                };
+                require(run(0.1f) == 0, "Speed fade kept a trail slower than its start speed");
+                require(run(0.5f) > 0.5f, "Speed fade hid a trail faster than its full speed");
+            }
             submission.shapePoses.clear();
             submission.overrides.enabled = 1;
             history.Project(settings, 0, submission);

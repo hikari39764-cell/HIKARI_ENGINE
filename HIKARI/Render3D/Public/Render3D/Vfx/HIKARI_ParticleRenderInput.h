@@ -34,6 +34,10 @@ inline constexpr uint32_t kMaxParticleColorStops = 8u;
 inline constexpr uint32_t kGpuParticlePoolCapacity = 65536u;
 inline constexpr uint32_t kMaximumVfxSeekSubsteps = 4096u;
 inline constexpr uint32_t kMaximumParticleEmitterSubmissionsPerFrame = 4096u;
+// 形を直接描く層（directShape）が 1 層で持てる姿勢の数（残像の数）。GPU へは姿勢ごとに打包する
+inline constexpr uint32_t kMaximumParticleShapePoses = 16u;
+// 履歴の帯（HistoryRibbon）が 1 層で持てる区間の数。GPU へは隣の区間と共有する辺の点で打包する
+inline constexpr uint32_t kMaximumParticleHistoryRibbonSegments = 64u;
 inline constexpr uint32_t kDefaultParticleEmitterUploadPageCapacity = 256u;
 
 // GPU material sources share one registry with scene surfaces. Particle
