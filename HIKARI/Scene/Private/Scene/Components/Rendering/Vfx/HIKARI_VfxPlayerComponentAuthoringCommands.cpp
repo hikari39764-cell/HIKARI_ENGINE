@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "Core/Math/HIKARI_MathValidation.h"
 #include "Scene/Components/Rendering/Vfx/HIKARI_VfxPlayerComponentAuthoringInternal.h"
 
 namespace HIKARI {
@@ -153,7 +154,7 @@ bool ConfigureSlot(VfxPlayerSlot& slot, const nlohmann::json& values, std::strin
                 outError = std::string(key) + " contains a value outside the float range";
                 return false;
             }
-            if (!VfxPlayerAuthoringInternal::IsFiniteVec3(parsed)) {
+            if (!MATH::IsFinite(parsed)) {
                 outError = std::string(key) + " must contain finite values";
                 return false;
             }

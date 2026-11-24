@@ -1,4 +1,5 @@
 #include "Physics/HIKARI_PhysicsSystem.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 
 #include <bit>
 #include <string>
@@ -10,9 +11,7 @@
 
 namespace HIKARI::PHYSICS {
 namespace {
-void HashValue(uint64_t& seed, uint64_t value) noexcept {
-    seed ^= value + 0x9E3779B97F4A7C15ull + (seed << 6u) + (seed >> 2u);
-}
+void HashValue(uint64_t& seed, uint64_t value) noexcept { seed = HASH::Combine(seed, value); }
 
 void HashFloat(uint64_t& seed, float value) noexcept { HashValue(seed, std::bit_cast<uint32_t>(value)); }
 

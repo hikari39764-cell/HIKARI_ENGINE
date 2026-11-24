@@ -69,7 +69,7 @@ void VfxWorkspaceController::DrawPreviewWindow(EditorViewInstance& previewView, 
         ImGui::TextUnformatted(VfxUiText("Preview lighting (not saved in the effect)").c_str());
         const auto backdrop = [&](const char* key, float value) {
             if (ImGui::SmallButton(TEXT::Localize(key).c_str())) {
-                preview_.previewBackdrop_ = value;
+                preview_.previewBackdrop_.fill(value);
                 preview_.previewNeedsRedraw_ = true;
             }
         };

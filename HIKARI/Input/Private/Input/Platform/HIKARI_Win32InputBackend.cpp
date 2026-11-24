@@ -10,160 +10,11 @@
 #undef min
 #undef max
 
+#include "Input/Platform/HIKARI_Win32KeyNames.h"
 #include "Platform/HIKARI_Win32Window.h"
 
 namespace HIKARI::INPUT {
 namespace {
-
-int VirtualKeyFromName(std::string_view name) {
-    if (name.size() == 1) {
-        char value = name.front();
-        if (value >= 'a' && value <= 'z') {
-            value = static_cast<char>(value - 'a' + 'A');
-        }
-        if ((value >= 'A' && value <= 'Z') || (value >= '0' && value <= '9')) {
-            return static_cast<unsigned char>(value);
-        }
-    }
-    if (name == "Space")
-        return VK_SPACE;
-    if (name == "Enter")
-        return VK_RETURN;
-    if (name == "Escape" || name == "Esc")
-        return VK_ESCAPE;
-    if (name == "Tab")
-        return VK_TAB;
-    if (name == "Backspace")
-        return VK_BACK;
-    if (name == "Left")
-        return VK_LEFT;
-    if (name == "Right")
-        return VK_RIGHT;
-    if (name == "Up")
-        return VK_UP;
-    if (name == "Down")
-        return VK_DOWN;
-    if (name == "Shift")
-        return VK_SHIFT;
-    if (name == "LeftShift")
-        return VK_LSHIFT;
-    if (name == "RightShift")
-        return VK_RSHIFT;
-    if (name == "Ctrl")
-        return VK_CONTROL;
-    if (name == "LeftCtrl")
-        return VK_LCONTROL;
-    if (name == "RightCtrl")
-        return VK_RCONTROL;
-    if (name == "Alt")
-        return VK_MENU;
-    if (name == "LeftAlt")
-        return VK_LMENU;
-    if (name == "RightAlt")
-        return VK_RMENU;
-    if (name == "Home")
-        return VK_HOME;
-    if (name == "End")
-        return VK_END;
-    if (name == "Delete")
-        return VK_DELETE;
-    if (name == "Insert")
-        return VK_INSERT;
-    if (name == "PageUp")
-        return VK_PRIOR;
-    if (name == "PageDown")
-        return VK_NEXT;
-    if (name == "Minus")
-        return VK_OEM_MINUS;
-    if (name == "Equals")
-        return VK_OEM_PLUS;
-    if (name == "LBracket")
-        return VK_OEM_4;
-    if (name == "RBracket")
-        return VK_OEM_6;
-    if (name == "Semicolon")
-        return VK_OEM_1;
-    if (name == "Quote")
-        return VK_OEM_7;
-    if (name == "Comma")
-        return VK_OEM_COMMA;
-    if (name == "Period")
-        return VK_OEM_PERIOD;
-    if (name == "Slash")
-        return VK_OEM_2;
-    if (name == "Backslash")
-        return VK_OEM_5;
-    if (name.size() >= 2 && name.front() == 'F') {
-        int number = 0;
-        for (size_t index = 1; index < name.size(); ++index) {
-            if (name[index] < '0' || name[index] > '9')
-                return 0;
-            number = number * 10 + (name[index] - '0');
-        }
-        if (number >= 1 && number <= 24)
-            return VK_F1 + number - 1;
-    }
-    if (name.rfind("NumPad", 0) == 0) {
-        if (name.size() == 7 && name[6] >= '0' && name[6] <= '9') {
-            return VK_NUMPAD0 + (name[6] - '0');
-        }
-        if (name == "NumPadAdd")
-            return VK_ADD;
-        if (name == "NumPadSub")
-            return VK_SUBTRACT;
-        if (name == "NumPadMul")
-            return VK_MULTIPLY;
-        if (name == "NumPadDiv")
-            return VK_DIVIDE;
-    }
-    return 0;
-}
-
-int MouseButtonIndex(std::string_view name) {
-    if (name == "Left")
-        return 0;
-    if (name == "Right")
-        return 1;
-    if (name == "Middle")
-        return 2;
-    if (name == "X1")
-        return 3;
-    if (name == "X2")
-        return 4;
-    return -1;
-}
-
-uint16_t GamepadButtonMask(std::string_view name) {
-    if (name == "A")
-        return XINPUT_GAMEPAD_A;
-    if (name == "B")
-        return XINPUT_GAMEPAD_B;
-    if (name == "X")
-        return XINPUT_GAMEPAD_X;
-    if (name == "Y")
-        return XINPUT_GAMEPAD_Y;
-    if (name == "LeftShoulder")
-        return XINPUT_GAMEPAD_LEFT_SHOULDER;
-    if (name == "RightShoulder")
-        return XINPUT_GAMEPAD_RIGHT_SHOULDER;
-    if (name == "Back")
-        return XINPUT_GAMEPAD_BACK;
-    if (name == "Start")
-        return XINPUT_GAMEPAD_START;
-    if (name == "LeftStick")
-        return XINPUT_GAMEPAD_LEFT_THUMB;
-    if (name == "RightStick")
-        return XINPUT_GAMEPAD_RIGHT_THUMB;
-    if (name == "DPadUp")
-        return XINPUT_GAMEPAD_DPAD_UP;
-    if (name == "DPadDown")
-        return XINPUT_GAMEPAD_DPAD_DOWN;
-    if (name == "DPadLeft")
-        return XINPUT_GAMEPAD_DPAD_LEFT;
-    if (name == "DPadRight")
-        return XINPUT_GAMEPAD_DPAD_RIGHT;
-    return 0;
-}
 
 float NormalizeThumb(short value) {
     return value < 0 ? static_cast<float>(value) / 32768.0f : static_cast<float>(value) / 32767.0f;
@@ -429,11 +280,11 @@ float Win32InputBackend::ReadControl(const InputDeviceState& state, InputBinding
                                      uint32_t gamepadIndex) const {
     switch (source) {
     case InputBindingSource::Keyboard: {
-        const int vk = VirtualKeyFromName(control);
+        const int vk = WIN32KEYS::VirtualKeyFromName(control);
         return vk > 0 && vk < 256 ? static_cast<float>(state.keyboard[vk]) : 0.0f;
     }
     case InputBindingSource::MouseButton: {
-        const int index = MouseButtonIndex(control);
+        const int index = WIN32KEYS::MouseButtonIndex(control);
         return index >= 0 ? static_cast<float>(state.mouseButtons[index]) : 0.0f;
     }
     case InputBindingSource::MouseDeltaX: return state.mouseDeltaX;
@@ -442,7 +293,7 @@ float Win32InputBackend::ReadControl(const InputDeviceState& state, InputBinding
     case InputBindingSource::GamepadButton: {
         if (gamepadIndex >= state.gamepads.size())
             return 0.0f;
-        const uint16_t mask = GamepadButtonMask(control);
+        const uint16_t mask = WIN32KEYS::GamepadButtonMask(control);
         return mask != 0 && (state.gamepads[gamepadIndex].buttons & mask) != 0 ? 1.0f : 0.0f;
     }
     case InputBindingSource::GamepadAxis: {

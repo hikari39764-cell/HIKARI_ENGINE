@@ -5,6 +5,7 @@
 #include "Render3D/Core/HIKARI_RenderView.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackService.h"
 #include "Scene/Vfx/HIKARI_VfxRenderInputMailbox.h"
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <json.hpp>
@@ -66,6 +67,13 @@ public:
 
     bool SeekPreview(float seconds, std::string& outMessage);
     void SetEmitterHidden(std::string_view emitterId, bool hidden) noexcept;
+    // 後台撮影の副本に、背景（表示値の RGB）と参照網格の表示を指定する。表示中の工作区には使わない。
+    void SetBackdrop(const std::array<float, 3>& rgb) noexcept { previewBackdrop_ = rgb; }
+    void SetGuideGrid(bool visible) noexcept {
+        showPreviewGrid_ = visible;
+        if (visible)
+            previewCleanView_ = false;
+    }
     bool SetPreviewInput(std::string_view inputId, const VFX::VfxValue& value, std::string& outMessage);
     void SetPreviewLoopEnabled(bool enabled) noexcept;
     void SetPreviewLoopRange(float startSeconds, float endSeconds) noexcept;
@@ -137,7 +145,7 @@ private:
     // 1 で表示の白に当たる照度の倍率。
     float previewLightIntensity_ = 2.0f;
     // 一様な背景の明るさ（表示参照）。
-    float previewBackdrop_ = 0.025f;
+    std::array<float, 3> previewBackdrop_{0.025f, 0.025f, 0.025f};
     std::unordered_set<std::string> hiddenEmitterIds_{};
     std::string soloEmitterId_{};
     std::vector<VFX::VfxDiagnostic> diagnostics_{};

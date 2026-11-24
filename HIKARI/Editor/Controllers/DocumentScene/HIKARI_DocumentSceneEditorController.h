@@ -2,6 +2,7 @@
 #include "Editor/Authoring/HIKARI_SceneObjectOperations.h"
 #include "Editor/Authoring/HIKARI_EditorAuthoringSessionHost.h"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -17,6 +18,7 @@
 #include "Render3D/Debug/HIKARI_DebugCameraController3D.h"
 
 #include "Editor/Agent/HIKARI_AgentBridge.h"
+#include "Editor/Agent/HIKARI_AgentConnection.h"
 #include "Editor/Agent/HIKARI_AgentEngineRoots.h"
 #include "Editor/Agent/HIKARI_AgentHost.h"
 #include "Editor/Agent/HIKARI_AgentPanelState.h"
@@ -104,6 +106,10 @@ public:
     // 開閉と、重ね描きの ImGui フレームを作るかを決める。Draw はそのフレームがある時だけ、Draw の代わりに呼ぶ。
     void UpdatePlayWindowOverlay(const EDITOR::EditorPlaySession& playSession);
     void DrawPlayWindowOverlay(DocumentSceneBase& scene);
+    // 無頭の会話（--headless-session）：毎フレーム、描画の有無に関わらず呼ぶ。要求が来ない時間が続いたら終了を頼み、
+    // 要求が無い間は帧を間引く（人の編集器と GPU を奪い合わない）。
+    void TickHeadlessSession();
+    bool HeadlessSessionExitRequested() const noexcept { return headlessSessionExit_; }
 
 private:
     void RegisterEditorOperations();
@@ -169,7 +175,7 @@ private:
     // play.background：保存前の場面を後ろの無頭の引擎で遊ばせる。
     EDITOR::BackgroundPlayRun backgroundPlay_{};
     EDITOR::EditorOperationResult StartBackgroundPlay(const nlohmann::json& parameters);
-    // 智能体が書き込めない引擎目录（この编辑器の安装先）。
+    // 智能体が書き込めない目录（この编辑器の安装先と利用者設定の目录）。
     std::vector<std::filesystem::path> engineRoots_ = EDITOR::AGENT::FindEngineRoots();
     EDITOR::EditorSettingsPanel editorSettingsPanel_{};
     EDITOR::EditorShell editorShell_{};
@@ -180,6 +186,21 @@ private:
     EDITOR::AGENT::AgentBridge agentBridge_{};
     // 起動に失敗したら設定を切り替えるまで毎フレーム再試行しない。
     bool agentBridgeStartFailed_ = false;
+    // --headless-session <名前>：hikari session start が起こした無頭の会話。接続情報と作業ファイルを人の編集器のものと
+    // 分け（Library/EditorAI/Sessions/<名前>）、草稿の復旧は使わない。空なら通常の編集器。
+    std::string headlessSession_{};
+    std::chrono::seconds headlessSessionIdleLimit_{900};
+    bool headlessSessionExit_ = false;
+    // 同じ Library・同じ名前の会話の引擎は一つだけ。握っている引擎だけが、終わる時に作業フォルダーを片付ける。
+    EDITOR::AGENT::HeadlessSessionLock headlessSessionLock_{};
+    std::filesystem::path headlessLibraryRoot_{};
+    // 最後に進める作業（取り込み・Play・試玩・截图）があった時。無頭の会話の空闲はここと最後の要求の新しい方から数える。
+    std::chrono::steady_clock::time_point headlessSessionLastWork_ = std::chrono::steady_clock::now();
+    // 帧ごとに進める作業が進行中か（空闲に数えず、帧を間引かない）。
+    bool HasHeadlessSessionWork() const;
+    // 草稿の復旧（Library/EditorAI/Drafts）を使うのは人の編集器だけ。無頭の会話と、後ろで動く無頭の引擎（--agent-play-run）は
+    // 人の草稿を自分の未保存の文書として読み込まず、上書きも削除もしない。
+    bool draftRecovery_ = true;
     EnvironmentPanel environmentPanel_{};
     QualityPanel qualityPanel_{};
     EDITOR::EditorToolHost toolHost_{};
@@ -438,6 +459,11 @@ private:
     void DrawAgentPanel(DocumentSceneBase& scene);
     void StartAgentTurn(DocumentSceneBase& scene);
     void TickAgentPanel();
+    // このプロジェクトで「自動（無需批准）」を覚えているか（利用者設定。場面が無ければ false）。
+    bool IsAutoApproveRemembered() const;
+    // 覚えさせる・忘れさせる。人が画面で押した時だけ呼ぶ（操作表には出さない）。忘れる時は自動も切る。入れる時は
+    // 保存に成功した時だけ自動を入れる。保存に失敗したら false。
+    bool SetAutoApproveRemembered(bool remembered);
     void RecordAgentOperation(const std::string& action, const EDITOR::EditorOperationResult& result);
     EDITOR::AGENT::AgentPanelState agentPanel_{};
     EDITOR::EditorOperationResult ExecuteSceneObjectOperation(EDITOR::SceneObjectOperation operation,

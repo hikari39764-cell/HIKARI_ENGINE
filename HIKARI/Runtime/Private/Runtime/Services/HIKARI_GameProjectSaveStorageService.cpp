@@ -4,8 +4,6 @@
 #include "Core/Paths/HIKARI_UserDataPath.h"
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <limits>
@@ -13,6 +11,7 @@
 #include <utility>
 
 #include "Core/IO/HIKARI_FileReplacementTransaction.h"
+#include "Core/IO/HIKARI_StagedFilePath.h"
 
 namespace HIKARI::SERVICES {
 namespace {
@@ -20,24 +19,6 @@ namespace {
 constexpr std::string_view kSaveDirectoryName = "SaveData";
 constexpr std::string_view kUserDirectoryName = "HIKARI";
 constexpr std::string_view kSlotExtension = ".save";
-
-void RemoveIfPresent(const std::filesystem::path& path) noexcept {
-    if (path.empty()) {
-        return;
-    }
-    std::error_code ignored{};
-    std::filesystem::remove(path, ignored);
-}
-
-std::filesystem::path MakeStagedPath(const std::filesystem::path& finalPath) {
-    static std::atomic_uint64_t sequence{0u};
-    const uint64_t timestamp = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-    std::filesystem::path stagedPath = finalPath;
-    stagedPath += std::filesystem::path(".hikari-save-" + std::to_string(timestamp) + "-" +
-                                        std::to_string(sequence.fetch_add(1u, std::memory_order_relaxed)))
-                      .native();
-    return stagedPath;
-}
 
 std::filesystem::path MakeDefaultUserSaveRoot(const std::filesystem::path& projectRoot) {
     auto ReadEnvironment = [](const char* name) {
@@ -168,7 +149,7 @@ bool GameProjectSaveStorageService::Write(GameProjectSaveStorageRoot root, std::
         return false;
     }
 
-    const std::filesystem::path stagedPath = MakeStagedPath(finalPath);
+    const std::filesystem::path stagedPath = IO::MakeStagedPath(finalPath, "save");
     std::ofstream output(stagedPath, std::ios::binary | std::ios::out | std::ios::trunc);
     if (!output.is_open()) {
         SetMessage(outMessage, "failed to open staged save file: " + stagedPath.generic_string());
@@ -181,14 +162,14 @@ bool GameProjectSaveStorageService::Write(GameProjectSaveStorageRoot root, std::
     output.flush();
     output.close();
     if (output.fail()) {
-        RemoveIfPresent(stagedPath);
+        IO::RemoveStagedFile(stagedPath);
         SetMessage(outMessage, "failed while writing save slot: " + finalPath.generic_string());
         return false;
     }
 
     std::string commitMessage{};
     if (!IO::CommitStagedFile(stagedPath, finalPath, commitMessage)) {
-        RemoveIfPresent(stagedPath);
+        IO::RemoveStagedFile(stagedPath);
         SetMessage(outMessage, "failed to commit save slot: " + commitMessage);
         return false;
     }

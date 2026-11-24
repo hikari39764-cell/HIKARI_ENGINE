@@ -1,4 +1,4 @@
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Assets/Browser/HIKARI_AssetBrowserPanel.h"
 
@@ -108,11 +108,9 @@ bool MatchesSearch(const AssetRecord& record, const char* searchText) {
         return true;
     }
 
-    const std::string needle = TEXT::ToLowerAsciiCopy(searchText);
-    const std::string haystack =
-        TEXT::ToLowerAsciiCopy(record.displayName + " " + record.guid.value + " " + record.sourcePath.generic_string() +
-                               " " + record.meta.importerId);
-    return haystack.find(needle) != std::string::npos;
+    return TEXT::ContainsAsciiFold(record.displayName + " " + record.guid.value + " " +
+                                       record.sourcePath.generic_string() + " " + record.meta.importerId,
+                                   searchText);
 }
 
 bool MatchesScope(const AssetRecord& record, const AssetUsageSummary* usageSummary, AssetBrowserScope scope) {

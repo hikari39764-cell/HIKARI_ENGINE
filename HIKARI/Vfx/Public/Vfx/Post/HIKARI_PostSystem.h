@@ -120,6 +120,9 @@ public:
     static const SunGlareDebugStats& GetSunGlareDebugStats();
     static const ActionScreenImpulseDebugState& GetActionScreenImpulseDebugState();
     static const RENDER3D::COLOR::ExposureFrameState& GetExposureState();
+    // 主ビューが今のフレームに使った露出補正（演出の補正を含む）。GetExposureState の測光にはこの補正が入っているので、
+    // 測光を借りる別のビューは、自分の補正との差だけを掛ける。
+    static float GetExposureCompensationEv();
     static const RENDER3D::COLOR::AutomaticExposureDebugState& GetAutomaticExposureDebugState();
     static void SetTransitionState(const TransitionVisualState& state);
     static void ClearTransitionState();

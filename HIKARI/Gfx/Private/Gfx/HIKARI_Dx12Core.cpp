@@ -1,6 +1,7 @@
 #include "Gfx/HIKARI_Dx12Core.h"
 #include "Gfx/HIKARI_GpuCompletion.h"
 #include <DirectXTex.h>
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
 #include "Core/Presentation/HIKARI_LogicalDisplayDefaults.h"
 
 #include <d3d12.h>
@@ -32,14 +33,6 @@ namespace HIKARI::GFX {
 
 namespace {
 std::atomic<uint64_t> gNextDeviceGeneration{1u};
-
-uint64_t AllocateDeviceGeneration() noexcept {
-    uint64_t generation = gNextDeviceGeneration.fetch_add(1u, std::memory_order_relaxed);
-    if (generation == 0u) {
-        generation = gNextDeviceGeneration.fetch_add(1u, std::memory_order_relaxed);
-    }
-    return generation;
-}
 
 // 選んだ GPU と D3D12 実行時の能力を記録する。D3D12Core.dll の場所で、Agility SDK（実行ファイル横の D3D12/）と
 // OS 内蔵の実行時のどちらが読まれたか分かる。
@@ -205,7 +198,7 @@ bool Dx12Core::Initialize(HWND hwnd, int w, int h, bool enableDebugLayer, const 
     }
     HIKARI_LOG_D3D12("Compatible adapter selected.");
     LogD3D12RuntimeCapabilities(adapter_.Get(), device_.Get());
-    deviceGeneration_ = AllocateDeviceGeneration();
+    deviceGeneration_ = NUMERIC::AllocateNonZero(gNextDeviceGeneration);
     ConfigureD3D12InfoQueue(device_.Get());
     SetD3D12Name(device_.Get(), L"HIKARI D3D12 Device");
     HIKARI_LOG_D3D12("Device created.");

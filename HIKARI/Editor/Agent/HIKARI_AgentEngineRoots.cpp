@@ -5,6 +5,7 @@
 
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
+#include "Editor/Settings/HIKARI_EditorPreferences.h"
 #include "Core/Paths/HIKARI_ExecutablePath.h"
 
 #define WIN32_LEAN_AND_MEAN
@@ -82,6 +83,9 @@ std::vector<std::filesystem::path> FindEngineRoots() {
             break;
         }
     }
+    // 利用者設定の目录（免審批の記憶 preferences.json がある）も引擎目录と同じく書かせない。
+    if (const std::filesystem::path settings = EditorUserSettingsDirectory(); !settings.empty())
+        roots.push_back(settings);
     return roots;
 }
 

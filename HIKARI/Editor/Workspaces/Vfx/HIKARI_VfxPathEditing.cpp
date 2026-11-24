@@ -1,6 +1,7 @@
 #include "Editor/Workspaces/Vfx/HIKARI_VfxPathEditing.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxWorkspaceController.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxInspectorControls.h"
+#include "Core/Math/HIKARI_MathValidation.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include <algorithm>
 #include <cmath>
@@ -34,9 +35,6 @@ bool VfxWorkspaceController::SetLayerBezierPath(std::string_view layerId, std::s
                                                 std::string& message, uint64_t mergeGroup) {
     auto next = document_.Asset();
     auto* layer = FindEmitterMutable(next, layerId);
-    const auto finite = [](const MATH::Vec3& p) {
-        return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
-    };
     if (!layer || layer->kind == VFX::VfxLayerKind::Particles || layer->kind == VFX::VfxLayerKind::Adjustment ||
         knots.size() < 2 || knots.size() > VFX::kMaxVfxLayerCurveKeys) {
         message = "Bezier motion paths require a Shape/Group and 2..256 knots";
@@ -45,7 +43,7 @@ bool VfxWorkspaceController::SetLayerBezierPath(std::string_view layerId, std::s
     std::vector<float> times;
     for (const auto& knot : knots) {
         float t = 0;
-        if (!finite(knot.position) || !finite(knot.incoming) || !finite(knot.outgoing) ||
+        if (!MATH::IsFinite(knot.position) || !MATH::IsFinite(knot.incoming) || !MATH::IsFinite(knot.outgoing) ||
             !ResolveVfxLayerKeyTime(next, *layer, knot.seconds, t, message) ||
             (!times.empty() && t - times.back() < 0.00001f)) {
             message = "Path knots must be finite, strictly ordered and inside the layer interval";

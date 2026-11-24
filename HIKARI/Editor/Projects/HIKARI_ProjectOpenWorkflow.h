@@ -80,6 +80,8 @@ private:
     ProjectOpenWorkflowState state_ = ProjectOpenWorkflowState::Idle;
     ProjectOpenWorkflowRequest request_ = ProjectOpenWorkflowRequest::OpenProject;
     bool shouldExitLauncher_ = false;
+    // この要求の間に、項目の無頭の会話を止めた（止めるのは一度だけ）。
+    bool sessionsStopped_ = false;
 };
 
 } // namespace HIKARI::EDITOR

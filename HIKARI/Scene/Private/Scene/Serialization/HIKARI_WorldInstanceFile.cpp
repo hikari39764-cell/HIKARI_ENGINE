@@ -7,6 +7,8 @@
 
 #include <json.hpp>
 
+#include "Core/Hashing/HIKARI_FnvHash.h"
+#include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "HIKARI/Runtime/ComponentTypeId.h"
 
 namespace HIKARI {
@@ -32,14 +34,6 @@ struct CellDirectoryEntry {
     uint64_t count = 0u;
 };
 static_assert(sizeof(CellDirectoryEntry) == 16u);
-
-uint64_t Fnv1a(const void* data, size_t size, uint64_t hash = 14695981039346656037ull) noexcept {
-    const auto* bytes = static_cast<const unsigned char*>(data);
-    for (size_t index = 0u; index < size; ++index) {
-        hash = (hash ^ bytes[index]) * 1099511628211ull;
-    }
-    return hash;
-}
 
 bool ReplaceFile(const std::filesystem::path& temporary, const std::filesystem::path& path, std::string& outError) {
     std::error_code ec{};
@@ -80,9 +74,10 @@ bool WriteWorldInstanceCellFile(const std::filesystem::path& path, WorldCellCoor
     for (const WorldInstanceCellPart& part : parts) {
         directory.push_back({part.setId, part.instances.size()});
     }
-    uint64_t checksum = Fnv1a(directory.data(), directory.size() * sizeof(CellDirectoryEntry));
+    uint64_t checksum =
+        HASH::Fnv1aBytes(HASH::kFnv1a64OffsetBasis, directory.data(), directory.size() * sizeof(CellDirectoryEntry));
     for (const WorldInstanceCellPart& part : parts) {
-        checksum = Fnv1a(part.instances.data(), part.instances.size_bytes(), checksum);
+        checksum = HASH::Fnv1aBytes(checksum, part.instances.data(), part.instances.size_bytes());
     }
     header.checksum = checksum;
 
@@ -144,7 +139,7 @@ bool ReadWorldInstanceCellFile(const std::filesystem::path& path, WorldCellCoord
         outError = path.generic_string() + ": the file size does not match its directory";
         return false;
     }
-    uint64_t checksum = Fnv1a(directory.data(), directoryBytes);
+    uint64_t checksum = HASH::Fnv1aBytes(HASH::kFnv1a64OffsetBasis, directory.data(), directoryBytes);
     outParts.resize(directory.size());
     for (size_t index = 0u; index < directory.size(); ++index) {
         WorldInstanceCellRead& part = outParts[index];
@@ -156,7 +151,7 @@ bool ReadWorldInstanceCellFile(const std::filesystem::path& path, WorldCellCoord
             outParts.clear();
             return false;
         }
-        checksum = Fnv1a(part.instances.data(), bytes, checksum);
+        checksum = HASH::Fnv1aBytes(checksum, part.instances.data(), bytes);
     }
     if (checksum != header.checksum) {
         outError = path.generic_string() + ": the checksum does not match";
@@ -217,14 +212,11 @@ bool WriteWorldInstanceSetsFile(const std::filesystem::path& path,
 bool ReadWorldInstanceSetsFile(const std::filesystem::path& path, std::vector<GameProjectWorldInstanceSetDesc>& outSets,
                                std::string& outError) {
     outSets.clear();
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-        outError = "Could not open " + path.generic_string();
+    nlohmann::json document;
+    if (!SERIALIZATION::JSON::ReadJsonFile(path, document, &outError))
         return false;
-    }
-    const nlohmann::json document = nlohmann::json::parse(file, nullptr, false);
-    if (document.is_discarded() || !document.is_object() || document.value("version", 0u) != kSetsFileVersion ||
-        !document.contains("sets") || !document.at("sets").is_array()) {
+    if (!document.is_object() || document.value("version", 0u) != kSetsFileVersion || !document.contains("sets") ||
+        !document.at("sets").is_array()) {
         outError = path.generic_string() + ": unsupported instance set file";
         return false;
     }

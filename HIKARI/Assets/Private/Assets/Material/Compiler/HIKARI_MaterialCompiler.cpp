@@ -24,11 +24,7 @@ namespace HIKARI {
 
 namespace {
 
-void AddDiagnostic(MaterialCompileResult& result, MaterialCompileDiagnosticSeverity severity, std::string code,
-                   std::string message, std::string subjectId = {}) {
-    result.diagnostics.push_back(
-        MaterialCompileDiagnostic{severity, std::move(code), std::move(message), std::move(subjectId)});
-}
+using MATERIAL_COMPILER_INTERNAL::AddDiagnostic;
 
 void AddCapability(uint64_t& mask, MaterialProgramCapability capability) noexcept {
     mask |= MaterialCapabilityBit(capability);

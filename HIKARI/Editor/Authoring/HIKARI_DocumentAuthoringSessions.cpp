@@ -18,11 +18,9 @@
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Editor/HIKARI_EditorContext.h"
 #include "Editor/Authoring/HIKARI_EditorAuthoringPreview.h"
-#include "Editor/Authoring/HIKARI_SequencePreviewBindingResolver.h"
-#include "Scene/Sequencer/Drivers/HIKARI_CameraSequenceTrackDriver.h"
+#include "Editor/Authoring/HIKARI_SequenceFramePreview.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
 #include <type_traits>
-#include <cmath>
 
 namespace HIKARI::EDITOR {
 namespace {
@@ -35,17 +33,14 @@ class DocumentSession final : public EditorAuthoringSession {
 public:
     using OpenDocument = std::function<bool(Controller&, DocumentSceneBase&, const AssetGuid&, std::string&)>;
     using Registrar = std::function<void(EditorOperationRegistry&, Controller&, EditorWorkspaceHost&, SceneProvider)>;
-    using PreviewDocument = std::function<EditorOperationResult(const Controller&, DocumentSceneBase&,
-                                                                const nlohmann::json&, EditorAuthoringPreview&)>;
+    using PreviewFactory = std::function<std::unique_ptr<EditorDocumentPreview>(const Controller&, SceneProvider)>;
 
     DocumentSession(SceneProvider scene, EditorWorkspaceHost& visibleHost, EditorWorkspaceId workspaceId,
-                    Registrar registrar, OpenDocument open, PreviewDocument preview = {})
-        : scene_(std::move(scene)), visibleHost_(visibleHost), workspaceId_(workspaceId), open_(std::move(open)),
-          preview_(std::move(preview)) {
+                    Registrar registrar, OpenDocument open, PreviewFactory preview = {})
+        : scene_(std::move(scene)), visibleHost_(visibleHost), workspaceId_(workspaceId), open_(std::move(open)) {
         registrar(operations_, controller_, privateHost_, scene_);
-        if (preview_)
-            capture_ =
-                std::make_unique<EditorAuthoringPreview>(RENDER3D::RenderViewId{AllocateAuthoringPreviewViewId()});
+        if (preview)
+            preview_ = preview(controller_, scene_);
     }
     bool HasInteractiveEdit() const override {
         if constexpr (requires(const Controller& c) { c.HasInteractiveEdit(); })
@@ -91,33 +86,49 @@ public:
         auto* scene = scene_();
         if (!scene)
             return {false, "NO_SCENE", "No scene is available for this preview."};
-        if (capture_->IsPending())
+        if (preview_->IsPending())
             return {false, "CAPTURE_BUSY", "A preview is already pending."};
         captureScene_ = scene;
         captureRevision_ = scene->GetSceneDocumentRevision();
-        auto result = preview_(controller_, *scene, parameters, *capture_);
-        if (result.ok)
-            capture_->Tick(true);
-        return result;
+        return preview_->Start(*scene, parameters);
     }
     EditorOperationResult PreviewStatus(const nlohmann::json& parameters) override {
-        if (!capture_)
+        if (!preview_)
             return EditorAuthoringSession::PreviewStatus(parameters);
         const auto* scene = scene_();
         if (scene != captureScene_ || !scene || scene->GetSceneDocumentRevision() != captureRevision_) {
-            capture_->Cancel();
+            preview_->Cancel();
             return {false, "DOCUMENT_CONFLICT", "The scene changed while rendering the preview; capture it again."};
         }
-        return capture_->Poll();
+        return preview_->Poll();
     }
     void CancelPreview() override {
-        if (capture_)
-            capture_->Cancel();
+        if (preview_)
+            preview_->Cancel();
+    }
+    bool SupportsPreviewOption(std::string_view option) const override {
+        return preview_ && preview_->SupportsOption(option);
     }
     void Tick(uint64_t, float) override {
         privateHost_.CancelPending();
         if constexpr (requires(Controller& controller) { controller.TickBackgroundTasks(); })
             controller_.TickBackgroundTasks();
+        if (preview_ && preview_->IsPending()) {
+            // 場面が替わったら、撮影の途中のプレビューを畳む（物体を書いていたら、場面が同じ時に限って元へ戻す）。
+            if (auto* scene = scene_(); scene != nullptr && scene == captureScene_)
+                preview_->Tick(*scene);
+            else
+                preview_->Cancel();
+        }
+    }
+    void BeginUiFrame() override {
+        if (preview_)
+            preview_->BeginUiFrame();
+    }
+    void EndUiFrame() override {
+        // 場面が替わっていたら、Tick が次のフレームで畳む。ここでは書かない。
+        if (auto* scene = scene_(); preview_ && preview_->IsPending() && scene != nullptr && scene == captureScene_)
+            preview_->EndUiFrame(*scene);
     }
     EditorOperationResult Reveal() override {
         EditorWorkspaceOpenRequest request{};
@@ -134,119 +145,83 @@ private:
     EditorWorkspaceHost privateHost_;
     EditorOperationRegistry operations_;
     OpenDocument open_;
-    PreviewDocument preview_;
-    std::unique_ptr<EditorAuthoringPreview> capture_;
+    // controller_ を借りるので、controller_ より後に宣言して先に壊す。
+    std::unique_ptr<EditorDocumentPreview> preview_;
     const DocumentSceneBase* captureScene_ = nullptr;
     uint64_t captureRevision_ = 0;
 };
 
-EditorOperationResult PreviewGameplayCamera(const GameplayCameraWorkspaceController& controller,
-                                            DocumentSceneBase& scene, const nlohmann::json& parameters,
-                                            EditorAuthoringPreview& capture) {
-    if (scene.IsRuntimePlayActive())
-        return {false, "EDIT_MODE_REQUIRED", "Use the live viewport capture during Play."};
-    const auto cameraId = SceneObjectId{parameters.value("cameraId", controller.CameraId().value)};
-    auto* camera = scene.GetWorld().FindObject(cameraId);
-    if (!camera || !camera->GetComponent<CameraComponent>())
-        return {false, "CAMERA_REQUIRED", "Provide cameraId of a scene CameraComponent to preview this profile."};
-    CameraFollowComponent preview;
-    nlohmann::json properties = nlohmann::json::object();
-    if (const auto* bound = camera->GetComponent<CameraFollowComponent>())
-        bound->Serialize(properties);
-    if (parameters.contains("targetId"))
-        properties["targetObjectId"] = parameters.at("targetId");
-    if (parameters.contains("lookTargetId"))
-        properties["cameraLookTarget"] = parameters.at("lookTargetId");
-    preview.Deserialize(properties);
-    preview.GameplayState().previewSource =
-        std::make_shared<const CAMERA::GameplayCameraProfile>(controller.Document().Profile());
-    preview.GameplayState().requestedMode = parameters.value("mode", controller.Document().Profile().defaultMode);
-    if (!controller.Document().Profile().FindMode(preview.GameplayState().requestedMode))
-        return {false, "MODE_NOT_FOUND", "Requested mode does not exist in this profile."};
-    CameraFollowSystem evaluator;
-    if (!evaluator.EvaluatePreview(scene.GetWorld(), *camera, preview, 0))
-        return {false, "TARGET_REQUIRED", "Provide targetId or bind a valid follow target on this scene camera."};
-    const auto& pose = preview.GameplayState().previousPose;
-    RENDER3D::EDITORVIEW::EditorInteractiveViewRequest request;
-    request.viewId = capture.ViewId();
-    request.purpose = RENDER3D::RenderViewPurpose::ToolPreview;
-    request.width = std::clamp(parameters.value("width", 960), 128, 1536);
-    request.height = std::clamp(parameters.value("height", 540), 128, 1536);
-    request.cameraFrame.camera.SetPerspective(
-        pose.verticalFovRadians, static_cast<float>(request.width) / request.height, pose.nearClip, pose.farClip);
-    request.cameraFrame.camera.SetLookAt(pose.eye, pose.target, pose.up);
-    CAMERA::ResolveGameplayCameraSafety(scene.GetWorld(), cameraId, request.cameraFrame.camera, nullptr, &preview);
-    request.cameraFrame.valid = true;
-    request.sceneRevision = scene.GetSceneDocumentRevision();
-    request.contentRevision = std::hash<std::string>{}(controller.DescribeDocumentState().dump() + parameters.dump());
-    request.cameraFrame.revision = request.contentRevision;
-    request.visible = true;
-    request.drawDebug = false;
-    RENDER3D::EDITORVIEW::SubmitRequest(request);
-    return capture.Start(
-        scene.GetAssetDatabase().GetLibraryRoot(),
-        {{"label", "Gameplay camera profile preview"},
-         {"assetGuid", controller.Document().Guid().value},
-         {"mode", preview.GameplayState().activeMode},
-         {"cameraId", cameraId.value},
-         {"coverage",
-          {{"cameraProfile", true}, {"collision", true}, {"sceneSimulation", false}, {"globalPost", false}}}});
-}
+class GameplayCameraPreview final : public EditorDocumentPreview {
+public:
+    explicit GameplayCameraPreview(const GameplayCameraWorkspaceController& controller)
+        : controller_(controller), capture_(RENDER3D::RenderViewId{AllocateAuthoringPreviewViewId()}) {}
+    EditorOperationResult Start(DocumentSceneBase& scene, const nlohmann::json& parameters) override {
+        if (scene.IsRuntimePlayActive())
+            return {false, "EDIT_MODE_REQUIRED", "Use the live viewport capture during Play."};
+        const auto cameraId = SceneObjectId{parameters.value("cameraId", controller_.CameraId().value)};
+        auto* camera = scene.GetWorld().FindObject(cameraId);
+        if (!camera || !camera->GetComponent<CameraComponent>())
+            return {false, "CAMERA_REQUIRED", "Provide cameraId of a scene CameraComponent to preview this profile."};
+        CameraFollowComponent preview;
+        nlohmann::json properties = nlohmann::json::object();
+        if (const auto* bound = camera->GetComponent<CameraFollowComponent>())
+            bound->Serialize(properties);
+        if (parameters.contains("targetId"))
+            properties["targetObjectId"] = parameters.at("targetId");
+        if (parameters.contains("lookTargetId"))
+            properties["cameraLookTarget"] = parameters.at("lookTargetId");
+        preview.Deserialize(properties);
+        preview.GameplayState().previewSource =
+            std::make_shared<const CAMERA::GameplayCameraProfile>(controller_.Document().Profile());
+        preview.GameplayState().requestedMode = parameters.value("mode", controller_.Document().Profile().defaultMode);
+        if (!controller_.Document().Profile().FindMode(preview.GameplayState().requestedMode))
+            return {false, "MODE_NOT_FOUND", "Requested mode does not exist in this profile."};
+        CameraFollowSystem evaluator;
+        if (!evaluator.EvaluatePreview(scene.GetWorld(), *camera, preview, 0))
+            return {false, "TARGET_REQUIRED", "Provide targetId or bind a valid follow target on this scene camera."};
+        const auto& pose = preview.GameplayState().previousPose;
+        RENDER3D::EDITORVIEW::EditorInteractiveViewRequest request;
+        request.viewId = capture_.ViewId();
+        request.purpose = RENDER3D::RenderViewPurpose::ToolPreview;
+        request.width = std::clamp(parameters.value("width", 960), 128, 1536);
+        request.height = std::clamp(parameters.value("height", 540), 128, 1536);
+        request.cameraFrame.camera.SetPerspective(
+            pose.verticalFovRadians, static_cast<float>(request.width) / request.height, pose.nearClip, pose.farClip);
+        request.cameraFrame.camera.SetLookAt(pose.eye, pose.target, pose.up);
+        CAMERA::ResolveGameplayCameraSafety(scene.GetWorld(), cameraId, request.cameraFrame.camera, nullptr, &preview);
+        request.cameraFrame.valid = true;
+        request.sceneRevision = scene.GetSceneDocumentRevision();
+        request.contentRevision =
+            std::hash<std::string>{}(controller_.DescribeDocumentState().dump() + parameters.dump());
+        request.cameraFrame.revision = request.contentRevision;
+        request.visible = true;
+        request.drawDebug = false;
+        RENDER3D::EDITORVIEW::SubmitRequest(request);
+        auto result = capture_.Start(
+            scene.GetAssetDatabase().GetLibraryRoot(),
+            {{"label", "Gameplay camera profile preview"},
+             {"assetGuid", controller_.Document().Guid().value},
+             {"mode", preview.GameplayState().activeMode},
+             {"cameraId", cameraId.value},
+             {"coverage",
+              {{"cameraProfile", true}, {"collision", true}, {"sceneSimulation", false}, {"globalPost", false}}}});
+        if (result.ok)
+            capture_.Tick(true);
+        return result;
+    }
+    EditorOperationResult Poll() override { return capture_.Poll(); }
+    void Cancel() override { capture_.Cancel(); }
+    bool IsPending() const noexcept override { return capture_.IsPending(); }
 
-EditorOperationResult PreviewCinematics(const CinematicsWorkspaceController& controller, DocumentSceneBase& scene,
-                                        const nlohmann::json& parameters, EditorAuthoringPreview& capture) {
-    const auto* sequence = controller.GetSequenceDocument().GetAssetSequence();
-    if (!sequence)
-        return {false, "NO_SEQUENCE_ASSET", "Open a Sequence asset before requesting a preview."};
-    const float time = parameters.value("time", 0.0f);
-    if (!std::isfinite(time) || time < 0 || time > sequence->durationSeconds)
-        return {false, "INVALID_PREVIEW_TIME", "Preview time must lie within the sequence duration."};
-    SEQUENCER::SequenceBindingContext bindings;
-    RestoreSequencePreviewBindings(scene.GetSceneDocument(), controller.GetSequenceDocument().GetAssetGuid(), *sequence,
-                                   bindings);
-    RENDER3D::EDITORVIEW::EditorInteractiveViewRequest request;
-    request.viewId = capture.ViewId();
-    request.purpose = RENDER3D::RenderViewPurpose::ToolPreview;
-    request.width = std::clamp(parameters.value("width", 960), 128, 1536);
-    request.height = std::clamp(parameters.value("height", 540), 128, 1536);
-    CameraDirector resolver;
-    CinematicCameraEvaluation evaluation;
-    if (!SEQUENCER::EvaluateSequenceCameraView(*sequence, bindings, scene.GetWorld(), resolver, time,
-                                               static_cast<float>(request.width) / request.height, evaluation,
-                                               request.cameraFrame.camera))
-        return {false,
-                "CAMERA_EVALUATION_FAILED",
-                "No valid shot camera or required binding resolves at this time.",
-                {{"time", time}}};
-    request.cameraFrame.valid = true;
-    request.cameraFrame.sourceCameraObjectId = evaluation.cameraObjectId.value;
-    request.sceneRevision = scene.GetSceneDocumentRevision();
-    request.contentRevision =
-        std::hash<std::string>{}(controller.DescribeAuthoring(scene).dump() + std::to_string(time));
-    request.cameraFrame.revision = request.contentRevision;
-    request.visible = true;
-    request.drawDebug = false;
-    RENDER3D::EDITORVIEW::SubmitRequest(request);
-    const auto& camera = request.cameraFrame.camera;
-    const auto eye = camera.GetPosition();
-    return capture.Start(scene.GetAssetDatabase().GetLibraryRoot(),
-                         {{"label", "Sequence camera preview"},
-                          {"assetGuid", controller.GetSequenceDocument().GetAssetGuid().value},
-                          {"time", time},
-                          {"shotId", evaluation.shotId},
-                          {"documentRevision", request.contentRevision},
-                          {"sceneRevision", request.sceneRevision},
-                          {"eye", {eye.x, eye.y, eye.z}},
-                          {"coverage",
-                           {{"cameraAnimation", true},
-                            {"transitions", true},
-                            {"sceneSimulation", false},
-                            {"sequenceScreenEffects", false}}}});
-}
+private:
+    const GameplayCameraWorkspaceController& controller_;
+    EditorAuthoringPreview capture_;
+};
+
 } // namespace
 
 void RegisterDocumentAuthoringSessions(EditorAuthoringSessionHost& host, EditorWorkspaceHost& workspaceHost,
-                                       SceneProvider scene) {
+                                       SceneProvider scene, std::function<bool()> lightingBakeRunning) {
     host.RegisterWorkspace({"animation_state_machine", "Animation State Machine", [&workspaceHost, scene] {
                                 using C = AnimationStateMachineWorkspaceController;
                                 return std::make_unique<DocumentSession<C>>(
@@ -317,9 +292,11 @@ void RegisterDocumentAuthoringSessions(EditorAuthoringSessionHost& host, EditorW
                                                    ? controller.Document().Open(owner.GetAssetDatabase(), guid, message)
                                                    : controller.Document().New("third_person", message);
                                     },
-                                    PreviewGameplayCamera);
+                                    [](const C& controller, SceneProvider) {
+                                        return std::make_unique<GameplayCameraPreview>(controller);
+                                    });
                             }});
-    host.RegisterWorkspace({"cinematics", "Cinematics", [&workspaceHost, scene] {
+    host.RegisterWorkspace({"cinematics", "Cinematics", [&workspaceHost, scene, lightingBakeRunning] {
                                 using C = CinematicsWorkspaceController;
                                 return std::make_unique<DocumentSession<C>>(
                                     scene, workspaceHost, EditorWorkspaceId::Cinematics,
@@ -331,7 +308,10 @@ void RegisterDocumentAuthoringSessions(EditorAuthoringSessionHost& host, EditorW
                                                    ? controller.RequestOpenSequenceAsset(owner, guid, message)
                                                    : controller.RequestNewSequenceAsset(owner, message);
                                     },
-                                    PreviewCinematics);
+                                    [lightingBakeRunning](const C& controller, SceneProvider scene) {
+                                        return std::make_unique<SequenceFramePreview>(controller, std::move(scene),
+                                                                                      lightingBakeRunning);
+                                    });
                             }});
 }
 } // namespace HIKARI::EDITOR

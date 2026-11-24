@@ -13,6 +13,7 @@
 
 #include <json.hpp>
 
+#include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Text/HIKARI_AsciiCase.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Editor/Export/HIKARI_GameExportIdentity.h"
@@ -268,9 +269,9 @@ std::filesystem::path ResolveExportEngineSourceRoot() { return ResolveEngineSour
 bool ResolveGameShippingHostExecutable(const std::filesystem::path& runtimeRoot, std::filesystem::path& executable,
                                        std::string& message) {
     try {
-        std::ifstream stream(runtimeRoot / "Sdk/lib/cmake/HIKARI/HIKARI_GameHost.json");
-        auto manifest = nlohmann::json::parse(stream, nullptr, false);
-        if (!manifest.is_object() || manifest.value("schemaVersion", 0) != 1 ||
+        nlohmann::json manifest;
+        if (!SERIALIZATION::JSON::ReadJsonFile(runtimeRoot / "Sdk/lib/cmake/HIKARI/HIKARI_GameHost.json", manifest) ||
+            !manifest.is_object() || manifest.value("schemaVersion", 0) != 1 ||
             manifest.value("sdkBinding", std::string{}) != "currentProcess") {
             message = "Shipping SDK を更新してください。EXE 名を変更できるランタイムが必要です。";
             return false;

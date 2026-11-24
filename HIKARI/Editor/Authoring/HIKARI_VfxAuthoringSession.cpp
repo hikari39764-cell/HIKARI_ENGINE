@@ -8,14 +8,33 @@
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Assets/HIKARI_AssetDatabase.h"
+#include "Core/HIKARI_AssetGuid.h"
+#include "Core/Math/HIKARI_MathValidation.h"
+#include "Editor/Preview/HIKARI_ContactSheet.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
-#include <cmath>
-#include <filesystem>
+#include <optional>
 #include <vector>
 
 namespace HIKARI::EDITOR {
 namespace {
+// background は灰度（数）か [r, g, b]。どれも表示値の 0–1。
+bool ReadPreviewBackdrop(const nlohmann::json& value, std::array<float, 3>& rgb) {
+    const auto read = [](const nlohmann::json& channel, float& out) {
+        if (!channel.is_number())
+            return false;
+        out = channel.get<float>();
+        return MATH::IsFinite(out) && out >= 0.0f && out <= 1.0f;
+    };
+    if (value.is_array())
+        return value.size() == rgb.size() && read(value[0], rgb[0]) && read(value[1], rgb[1]) && read(value[2], rgb[2]);
+    if (!read(value, rgb[0]))
+        return false;
+    rgb[1] = rgb[2] = rgb[0];
+    return true;
+}
+
 class VfxAuthoringSession final : public EditorAuthoringSession {
 public:
     VfxAuthoringSession(EditorWorkspaceHost& workspaceHost, std::function<DocumentSceneBase*()> scene)
@@ -57,6 +76,7 @@ public:
         capture_.Cancel();
         capturePreview_.reset();
     }
+    bool SupportsPreviewOption(std::string_view) const override { return true; }
     void DetachVisible() override { controller_.Deactivate(workspaceHost_.GetVfxPreviewView().renderViewId); }
     EditorOperationResult Open(const nlohmann::json& parameters) override {
         auto* scene = scene_();
@@ -85,9 +105,10 @@ public:
         return {true, "OK", "VFX workspace requested."};
     }
     EditorOperationResult Preview(const nlohmann::json& parameters) override {
-        constexpr size_t kMaximumTimelineCaptures = 6u;
         if (parameters.value("frameCount", 1) != 1)
-            return {false, "USE_TIMED_PREVIEWS", "Pass times with up to 6 second values to capture a timeline."};
+            return {false, "USE_TIMED_PREVIEWS",
+                    "Pass times with up to " + std::to_string(kMaximumAuthoringPreviewTimes) +
+                        " second values to capture a timeline."};
         if (parameters.contains("path") && !parameters.value("path", std::string{}).empty())
             return {
                 false, "UNSUPPORTED_PREVIEW_PATH",
@@ -102,18 +123,27 @@ public:
         // times は時間軸上の複数時刻を順に撮影し、全画像をまとめて返す。
         pendingTimes_.clear();
         capturedImages_ = nlohmann::json::array();
-        if (parameters.contains("times")) {
-            const nlohmann::json& times = parameters["times"];
-            if (!times.is_array() || times.empty() || times.size() > kMaximumTimelineCaptures)
-                return {false, "INVALID_TIMES", "times must list 1 to 6 non-negative seconds values."};
-            for (const nlohmann::json& time : times) {
-                if (!time.is_number() || !std::isfinite(time.get<float>()) || time.get<float>() < 0.0f)
-                    return {false, "INVALID_TIMES", "times must list 1 to 6 non-negative seconds values."};
-                pendingTimes_.push_back(time.get<float>());
-            }
-        } else {
-            pendingTimes_.push_back(parameters.value("time", controller_.Preview().GetRequestedPreviewSeconds()));
+        capturedTimes_.clear();
+        // 前回の背景・網格・接触表は引き継がない。いずれもこの一回の後台撮影にだけ効く。
+        contactSheet_.reset();
+        backdrop_.reset();
+        grid_.reset();
+        if (auto read = ReadPreviewContactSheet(parameters, contactSheet_); !read.ok)
+            return read;
+        if (const auto background = parameters.find("background"); background != parameters.end()) {
+            std::array<float, 3> rgb{};
+            if (!ReadPreviewBackdrop(*background, rgb))
+                return {false, "INVALID_BACKGROUND", "background must be a grey 0-1 or [r, g, b] with each 0-1."};
+            backdrop_ = rgb;
         }
+        if (const auto grid = parameters.find("grid"); grid != parameters.end()) {
+            if (!grid->is_boolean())
+                return {false, "INVALID_GRID", "grid must be true or false."};
+            grid_ = grid->get<bool>();
+        }
+        if (auto read = ReadPreviewTimes(parameters, controller_.Preview().GetRequestedPreviewSeconds(), pendingTimes_);
+            !read.ok)
+            return read;
         return StartCapture(*scene);
     }
     EditorOperationResult StartCapture(DocumentSceneBase& scene) {
@@ -125,8 +155,14 @@ public:
         capturePreview_ = std::make_unique<VfxPreviewSession>();
         capturePreview_->SetPreviewNamespaceRetireCallback(
             [](uint64_t id) { MESHRENDERER::ReleaseParticleNamespace(id); });
-        if (!capturePreview_->CopyFrom(controller_.Preview(), message) ||
-            !capturePreview_->PrepareBackgroundPreview(view_, time_, message))
+        if (!capturePreview_->CopyFrom(controller_.Preview(), message))
+            return {false, "PREVIEW_FAILED", message};
+        // 背景と網格の指定はこの後台の副本にだけ掛ける。人の見ている工作区の設定は動かさない。
+        if (backdrop_)
+            capturePreview_->SetBackdrop(*backdrop_);
+        if (grid_)
+            capturePreview_->SetGuideGrid(*grid_);
+        if (!capturePreview_->PrepareBackgroundPreview(view_, time_, message))
             return {false, "PREVIEW_FAILED", message};
         capturedRevision_ = controller_.GetDocument().GetRevision();
         return capture_.Start(scene.GetAssetDatabase().GetLibraryRoot(),
@@ -152,21 +188,29 @@ public:
         if (!result.ok) {
             pendingTimes_.clear();
             capturedImages_ = nlohmann::json::array();
+            capturedTimes_.clear();
             return result;
         }
-        for (const nlohmann::json& image : result.data.value("images", nlohmann::json::array()))
+        // 撮れた画像ごとにその時刻を同じ順で持つ（接触表の標識に使う）。time_ は今撮れた一枚の時刻。
+        for (const nlohmann::json& image : result.data.value("images", nlohmann::json::array())) {
             capturedImages_.push_back(image);
+            capturedTimes_.push_back(time_);
+        }
         if (!pendingTimes_.empty()) {
             auto* scene = scene_();
             if (!scene) {
                 pendingTimes_.clear();
                 capturedImages_ = nlohmann::json::array();
+                capturedTimes_.clear();
                 return {false, "NO_PROJECT", "No project is open."};
             }
             return StartCapture(*scene);
         }
+        if (contactSheet_)
+            result.data["contactSheet"] = WriteTimelineContactSheet(capturedImages_, capturedTimes_, *contactSheet_);
         result.data["images"] = std::move(capturedImages_);
         capturedImages_ = nlohmann::json::array();
+        capturedTimes_.clear();
         return result;
     }
 
@@ -178,6 +222,12 @@ private:
     uint64_t capturedRevision_ = 0;
     std::vector<float> pendingTimes_;
     nlohmann::json capturedImages_ = nlohmann::json::array();
+    // capturedImages_ と同じ順の撮影時刻（秒）。
+    std::vector<float> capturedTimes_;
+    // 直近の authoring.preview が指定した、その撮影にだけ効く設定。
+    std::optional<ContactSheetLayout> contactSheet_;
+    std::optional<std::array<float, 3>> backdrop_;
+    std::optional<bool> grid_;
     EditorOperationRegistry operations_;
     EditorViewInstance view_;
     uint64_t previewId_;

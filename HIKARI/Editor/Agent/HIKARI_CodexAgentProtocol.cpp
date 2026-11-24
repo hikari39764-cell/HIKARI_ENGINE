@@ -102,7 +102,8 @@ public:
         // 编辑器自身の承認がある。app-server が MCP の確認を求めると、编辑器は答えられず道具が失敗する）。
         for (const std::string& argument :
              {std::string("app-server"), std::string("-c"), "mcp_servers.hikari.command=\"" + hikari + "\"",
-              std::string("-c"), "mcp_servers.hikari.args=[\"mcp\", \"--project\", \"" + project + "\"]",
+              std::string("-c"),
+              "mcp_servers.hikari.args=[\"mcp\", \"--project\", \"" + project + "\", \"--no-sessions\"]",
               std::string("-c"), std::string("mcp_servers.hikari.default_tools_approval_mode=\"approve\"")})
             outCommand.arguments.push_back(TEXT::PathFromUtf8(argument).wstring());
         if (!request.userTools) {

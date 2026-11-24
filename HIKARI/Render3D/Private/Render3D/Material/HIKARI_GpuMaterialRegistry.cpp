@@ -6,15 +6,11 @@
 #include <limits>
 
 #include "Core/Hashing/HIKARI_FnvHash.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 
 namespace HIKARI::RENDER3D::MATERIAL {
 
 namespace {
-size_t HashCombine(size_t seed, uint64_t value) {
-    return seed ^
-           (static_cast<size_t>(value) + static_cast<size_t>(0x9e3779b97f4a7c15ull) + (seed << 6u) + (seed >> 2u));
-}
-
 GpuMaterialData BuildDefaultMaterialData() {
     GpuMaterialData data{};
     data.baseColor = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -36,9 +32,9 @@ const char* ToString(GpuMaterialSourceSyncMode mode) {
 
 size_t GpuMaterialRegistry::MaterialIdentityHash::operator()(const MaterialIdentity& value) const {
     size_t seed = HASH::kFnv1a64OffsetBasis;
-    seed = HashCombine(seed, value.resource.index);
-    seed = HashCombine(seed, value.resource.generation);
-    seed = HashCombine(seed, value.stableMaterialKey);
+    seed = HASH::Combine(seed, value.resource.index);
+    seed = HASH::Combine(seed, value.resource.generation);
+    seed = HASH::Combine(seed, value.stableMaterialKey);
     return seed;
 }
 

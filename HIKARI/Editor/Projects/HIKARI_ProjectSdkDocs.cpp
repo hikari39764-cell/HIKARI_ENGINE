@@ -1,5 +1,6 @@
 #include "Editor/Projects/HIKARI_ProjectSdkDocs.h"
 
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Utf8.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 
@@ -57,13 +58,6 @@ bool IsReparsePoint(const std::filesystem::path& path) {
 #endif
 }
 
-std::string Fold(std::string_view value) {
-    std::string folded(value);
-    std::transform(folded.begin(), folded.end(), folded.begin(),
-                   [](unsigned char c) { return static_cast<char>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c); });
-    return folded;
-}
-
 std::filesystem::path ResolveInstalledFile(const std::filesystem::path& sdkRoot, std::string_view relativePath) {
     if (relativePath.empty() || relativePath.size() > 512u || relativePath.find('\0') != std::string_view::npos ||
         !TEXT::IsValidUtf8(relativePath)) {
@@ -118,7 +112,6 @@ nlohmann::json Index(const std::filesystem::path& sdkRoot, std::string_view keyw
         throw std::runtime_error("SDK index keyword must be valid UTF-8 within 128 bytes.");
     }
     limit = std::clamp(limit, size_t{1}, kMaximumIndexPageSize);
-    const std::string foldedKeyword = Fold(keyword);
     nlohmann::json result{{"complete", false},
                           {"headers", nlohmann::json::array()},
                           {"missing", nlohmann::json::array()},
@@ -173,7 +166,7 @@ nlohmann::json Index(const std::filesystem::path& sdkRoot, std::string_view keyw
         std::sort(headers.begin(), headers.end());
         std::vector<std::string> matching;
         for (auto& path : headers) {
-            if (foldedKeyword.empty() || Fold(path).find(foldedKeyword) != std::string::npos) {
+            if (TEXT::ContainsAsciiFold(path, keyword)) {
                 matching.push_back(std::move(path));
             }
         }

@@ -5,6 +5,7 @@
 #include <exception>
 #include <unordered_set>
 #include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_Trim.h"
 namespace HIKARI::GFX::INTERNAL {
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -17,15 +18,6 @@ std::string MakeAliasKey(const std::filesystem::path& path) {
     const std::filesystem::path normalized =
         path.is_absolute() ? std::filesystem::weakly_canonical(path, ec) : path.lexically_normal();
     return TEXT::ToLowerAsciiCopy((ec ? path.lexically_normal() : normalized).generic_string());
-}
-std::string_view Trim(std::string_view text) noexcept {
-    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) {
-        text.remove_prefix(1u);
-    }
-    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) {
-        text.remove_suffix(1u);
-    }
-    return text;
 }
 bool MakeUtf8Path(std::string_view text, std::filesystem::path& outPath) {
     if (text.empty() || text.size() > INT_MAX) {
@@ -78,17 +70,17 @@ bool ExtractIncludeDirectives(const std::vector<uint8_t>& bytes, std::vector<Inc
             static_cast<unsigned char>(clean[1]) == 0xbbu && static_cast<unsigned char>(clean[2]) == 0xbfu) {
             clean.erase(0u, 3u);
         }
-        std::string_view directive = Trim(clean);
+        std::string_view directive = TEXT::TrimView(clean);
         if (!directive.empty() && directive.front() == '#') {
             directive.remove_prefix(1u);
-            directive = Trim(directive);
+            directive = TEXT::TrimView(directive);
             constexpr std::string_view includeWord = "include";
             if (directive.rfind(includeWord, 0u) == 0u &&
                 (directive.size() == includeWord.size() ||
                  std::isspace(static_cast<unsigned char>(directive[includeWord.size()])) ||
                  directive[includeWord.size()] == '"' || directive[includeWord.size()] == '<')) {
                 directive.remove_prefix(includeWord.size());
-                directive = Trim(directive);
+                directive = TEXT::TrimView(directive);
                 if (directive.empty() || (directive.front() != '"' && directive.front() != '<')) {
                     outError = "macro shader includes are not supported";
                     return false;
@@ -96,7 +88,7 @@ bool ExtractIncludeDirectives(const std::vector<uint8_t>& bytes, std::vector<Inc
                 const bool quoted = directive.front() == '"';
                 const char closing = quoted ? '"' : '>';
                 const size_t close = directive.find(closing, 1u);
-                if (close == std::string_view::npos || !Trim(directive.substr(close + 1u)).empty()) {
+                if (close == std::string_view::npos || !TEXT::TrimView(directive.substr(close + 1u)).empty()) {
                     outError = "shader include directive is malformed";
                     return false;
                 }

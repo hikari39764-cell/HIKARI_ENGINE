@@ -1,5 +1,6 @@
 #include "Editor/Panels/HIKARI_InputActionMapEditor.h"
 
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Panels/HIKARI_InputActionMapEditorWidgets.h"
 #include "Input/Runtime/HIKARI_InputService.h"
@@ -57,8 +58,8 @@ void InputActionMapEditor::DrawMonitorTab(INPUT::InputService& inputService) {
         ImGui::TableSetupColumn(TEXT::Localize("ui.input.tableHeld").c_str());
         ImGui::TableHeadersRow();
         for (const INPUT::InputActionDefinition& action : map.actions) {
-            if (!MatchesFilter(action.actionId, monitorFilter_.data()) &&
-                !MatchesFilter(action.displayName, monitorFilter_.data())) {
+            if (!TEXT::ContainsAsciiFold(action.actionId, monitorFilter_.data()) &&
+                !TEXT::ContainsAsciiFold(action.displayName, monitorFilter_.data())) {
                 continue;
             }
             const INPUT::InputActionState* state = snapshot.FindAction(action.actionId);

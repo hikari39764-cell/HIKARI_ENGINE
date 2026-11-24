@@ -1,4 +1,5 @@
 #include "Physics/HIKARI_PhysicsSceneBridge.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 
 #include "Core/HIKARI_MathConfig.h"
 
@@ -49,9 +50,7 @@ PhysicsBodyDesc BuildBody(const GameObject& object, const PhysicsBodyComponent* 
     return body;
 }
 
-void HashValue(uint64_t& seed, uint64_t value) noexcept {
-    seed ^= value + 0x9E3779B97F4A7C15ull + (seed << 6u) + (seed >> 2u);
-}
+void HashValue(uint64_t& seed, uint64_t value) noexcept { seed = HASH::Combine(seed, value); }
 
 void HashFloat(uint64_t& seed, float value) noexcept { HashValue(seed, std::bit_cast<uint32_t>(value)); }
 
@@ -216,8 +215,7 @@ PhysicsBodyBuildResult BuildPhysicsBodyCreateInfo(const GameObject& object, Phys
                 result.error = append.error;
                 result.message = append.message;
             }
-            result.sourceRevision ^= append.contentRevision + 0x9E3779B97F4A7C15ull + (result.sourceRevision << 6u) +
-                                     (result.sourceRevision >> 2u);
+            result.sourceRevision = HASH::Combine(result.sourceRevision, append.contentRevision);
             return;
         }
         for (PhysicsShapeDesc& shape : BuildPhysicsShapeDescs(collider, outWorldScale, componentOrdinal)) {

@@ -13,6 +13,7 @@
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
 #include "Editor/Views/Director/HIKARI_DirectorViewInternal.h"
 #include "Editor/Views/HIKARI_EditorViewInputGate.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
@@ -84,27 +85,6 @@ CameraOverlayBasis BuildCameraOverlayBasis(const MATH::Mat4& world) {
 
 MATH::Vec3 TransformCameraOverlayPoint(const CameraOverlayBasis& basis, float x, float y, float z) {
     return basis.position + basis.right * x + basis.up * y + basis.forward * z;
-}
-
-bool ProjectWorldToViewport(const Camera3D& camera, const MATH::Vec3& worldPosition, const ImVec2& viewportOrigin,
-                            const ImVec2& viewportSize, ImVec2& outScreenPosition) {
-    const MATH::Vec4 clip =
-        camera.GetViewProj().TransformPoint({worldPosition.x, worldPosition.y, worldPosition.z, 1.0f});
-    if (std::abs(clip.w) <= 1.0e-5f) {
-        return false;
-    }
-
-    const float inverseW = 1.0f / clip.w;
-    const float ndcX = clip.x * inverseW;
-    const float ndcY = clip.y * inverseW;
-    const float ndcZ = clip.z * inverseW;
-    if (ndcZ < 0.0f || ndcZ > 1.0f) {
-        return false;
-    }
-
-    outScreenPosition = {viewportOrigin.x + (ndcX * 0.5f + 0.5f) * viewportSize.x,
-                         viewportOrigin.y + (-ndcY * 0.5f + 0.5f) * viewportSize.y};
-    return true;
 }
 
 float DistanceSquaredToSegment(const ImVec2& point, const ImVec2& start, const ImVec2& end) {

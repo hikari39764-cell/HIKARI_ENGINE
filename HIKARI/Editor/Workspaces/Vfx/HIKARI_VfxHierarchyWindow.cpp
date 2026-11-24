@@ -2,16 +2,16 @@
 #include "Editor/Workspaces/Vfx/HIKARI_VfxInspectorControls.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxWorkspaceController.h"
 
-#include <algorithm>
-#include <cctype>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetRecord.h"
+#include "Assets/Vfx/HIKARI_VfxEnumNames.h"
 #include "Assets/Vfx/HIKARI_VfxPropertySchema.h"
 #include "Assets/Vfx/HIKARI_VfxLayerOrder.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
@@ -20,15 +20,6 @@
 
 namespace HIKARI::EDITOR {
 namespace {
-bool ContainsInsensitive(std::string_view text, std::string_view query) {
-    if (query.empty())
-        return true;
-    return std::search(text.begin(), text.end(), query.begin(), query.end(),
-                       [](unsigned char left, unsigned char right) {
-                           return std::tolower(left) == std::tolower(right);
-                       }) != text.end();
-}
-
 bool IsEmitterSelection(VfxWorkspaceSelectionKind kind) noexcept {
     return kind == VfxWorkspaceSelectionKind::Emitter || kind == VfxWorkspaceSelectionKind::Bindings ||
            kind == VfxWorkspaceSelectionKind::Link || kind == VfxWorkspaceSelectionKind::CurveKey ||
@@ -79,7 +70,7 @@ void VfxWorkspaceController::DrawHierarchyWindow(AssetDatabase& database) {
         if (ImGui::BeginChild("VfxAssetCatalog", {0.0f, 0.0f}, true)) {
             for (const AssetRecord* record : database.CollectByType(AssetType::VfxEffect)) {
                 if (record == nullptr ||
-                    !ContainsInsensitive(GetAssetRecordDisplayName(*record), assetSearch_.data())) {
+                    !TEXT::ContainsAsciiFold(GetAssetRecordDisplayName(*record), assetSearch_.data())) {
                     continue;
                 }
                 ImGui::PushID(record->guid.value.c_str());
@@ -122,18 +113,10 @@ void VfxWorkspaceController::DrawHierarchyWindow(AssetDatabase& database) {
                 ImGui::OpenPopup("Add VFX Input");
             }
             if (ImGui::BeginPopup("Add VFX Input")) {
-                for (const VFX::VfxValueType type : {
-                         VFX::VfxValueType::Bool,
-                         VFX::VfxValueType::Int,
-                         VFX::VfxValueType::Float,
-                         VFX::VfxValueType::Float2,
-                         VFX::VfxValueType::Float3,
-                         VFX::VfxValueType::Float4,
-                         VFX::VfxValueType::Color,
-                     }) {
-                    if (ImGui::MenuItem(std::string(VFX::ToString(type)).c_str())) {
+                for (const TEXT::EnumName<VFX::VfxValueType>& entry : VFX::kVfxValueTypeNames) {
+                    if (ImGui::MenuItem(entry.name)) {
                         std::string id{};
-                        (void)AddInput(type, {}, {}, id, statusMessage_);
+                        (void)AddInput(entry.value, {}, {}, id, statusMessage_);
                     }
                 }
                 ImGui::EndPopup();

@@ -123,6 +123,16 @@ std::filesystem::path BuildLightingBakeRoot(const std::filesystem::path& project
 std::filesystem::path BuildLightingBakeManifestPath(const std::filesystem::path& projectRoot,
                                                     const std::string& sceneGuid);
 
+// 種類別の出力ディレクトリ（BuildLightingBakeRoot の下）。
+std::filesystem::path BuildReflectionProbeOutputDirectory(const std::filesystem::path& projectRoot,
+                                                          const std::string& sceneGuid);
+
+std::filesystem::path BuildLightProbeOutputDirectory(const std::filesystem::path& projectRoot,
+                                                     const std::string& sceneGuid);
+
+std::filesystem::path BuildLightmapOutputDirectory(const std::filesystem::path& projectRoot,
+                                                   const std::string& sceneGuid);
+
 // 探針の撮影用の中間ファイル（captures ディレクトリの下、または *_capture.dds）か。ランタイム向けの出力には含めない。
 // path は / 区切りの相対パス。大文字小文字は区別しない。
 bool IsLightingBakeCaptureFile(std::string_view path);

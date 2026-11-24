@@ -1,3 +1,4 @@
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Workspaces/ModelCollision/HIKARI_ModelCollisionWorkspaceController.h"
 
@@ -31,7 +32,7 @@ void ModelCollisionWorkspaceController::DrawSourceModelWindow() {
     if (ImGui::SmallButton(TEXT::LocalizeWindow("editor.ui.select.filtered.2b2f4e", "Select Filtered").c_str())) {
         const std::string_view query(sourceSearch_.data());
         for (const ModelPreviewNode& node : sourceNodes) {
-            if (MODEL_COLLISION_PRESENTATION::MatchesSearch(node.name, query)) {
+            if (TEXT::ContainsAsciiFold(node.name, query)) {
                 selectedSourceNodes_.insert(node.nodeIndex);
                 primarySourceNodeIndex_ = node.nodeIndex;
             }
@@ -52,7 +53,7 @@ void ModelCollisionWorkspaceController::DrawSourceModelWindow() {
     if (ImGui::BeginChild("##SourceNodeList")) {
         const std::string_view query(sourceSearch_.data());
         for (const ModelPreviewNode& node : sourceNodes) {
-            if (!MODEL_COLLISION_PRESENTATION::MatchesSearch(node.name, query)) {
+            if (!TEXT::ContainsAsciiFold(node.name, query)) {
                 continue;
             }
             ImGui::PushID(node.nodeIndex);

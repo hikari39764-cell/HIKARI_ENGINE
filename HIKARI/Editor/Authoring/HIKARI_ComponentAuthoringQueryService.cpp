@@ -3,6 +3,7 @@
 
 #include "Editor/Authoring/HIKARI_SceneObjectObservation.h"
 #include "Core/HIKARI_TimeService.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureCatalog.h"
 #include <algorithm>
 #include <string>
@@ -113,13 +114,6 @@ nlohmann::json DescribeFieldInfos(const std::vector<JSONFIELDS::FieldInfo>& info
 
 EditorOperationResult ComponentAuthoringQueryService::QueryTypes(DocumentSceneBase& scene, std::string_view keyword,
                                                                  int offset, int limit) const {
-    const auto folded = [](std::string text) {
-        for (auto& c : text)
-            if (c >= 'A' && c <= 'Z')
-                c += 'a' - 'A';
-        return text;
-    };
-    const auto filter = folded(std::string(keyword));
     auto types = scene.GetComponentRegistry().GetTypeInfos();
     std::sort(types.begin(), types.end(), [](const auto* a, const auto* b) { return a->typeName < b->typeName; });
     auto items = nlohmann::json::array();
@@ -128,9 +122,9 @@ EditorOperationResult ComponentAuthoringQueryService::QueryTypes(DocumentSceneBa
     limit = std::clamp(limit, 1, 64);
     for (const auto* type : types) {
         const auto& presentation = type->presentation;
-        const auto text = folded(type->typeName + " " + presentation.displayName + " " + presentation.category + " " +
-                                 presentation.description);
-        if (!filter.empty() && text.find(filter) == std::string::npos)
+        const std::string text = type->typeName + " " + presentation.displayName + " " + presentation.category + " " +
+                                 presentation.description;
+        if (!TEXT::ContainsAsciiFold(text, keyword))
             continue;
         if (matched++ < static_cast<size_t>(offset) || items.size() >= static_cast<size_t>(limit))
             continue;
@@ -149,7 +143,7 @@ EditorOperationResult ComponentAuthoringQueryService::QueryTypes(DocumentSceneBa
     for (const RuntimeFeatureInfo& info : scene.GetRuntimeFeatureCatalog().GetFeatureInfos()) {
         std::vector<std::string> components;
         for (const std::string& component : info.componentTypeNames) {
-            if (!info.active && (filter.empty() || folded(component).find(filter) != std::string::npos))
+            if (!info.active && TEXT::ContainsAsciiFold(component, keyword))
                 components.push_back(component);
         }
         if (!components.empty())

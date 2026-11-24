@@ -2,13 +2,18 @@
 
 #include <functional>
 #include <memory>
+#include <cstddef>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <any>
 #include <filesystem>
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
 
 namespace HIKARI::EDITOR {
+
+// authoring.preview の times に並べられる時刻の上限（宣言の maxItems と ReadPreviewTimes の検査で共用）。
+inline constexpr size_t kMaximumAuthoringPreviewTimes = 16u;
 
 // ワークスペースの文書・操作を UI の可視性から切り離す。各領域は既存の
 // コマンドと履歴を提供し、ホストは意味や別の Undo スタックを持たない。
@@ -20,6 +25,10 @@ public:
     virtual nlohmann::json Describe() const = 0;
     virtual std::any ControllerAddress() = 0;
     virtual void Tick(uint64_t, float) {}
+    // 編集器の一フレームの画面と操作（智能体の操作を含む）の前後。世界へ一時的に書くものは、BeginUiFrame で戻し、
+    // 次のフレームの更新と描画のためだけに EndUiFrame で書く（画面と操作からは見えない）。
+    virtual void BeginUiFrame() {}
+    virtual void EndUiFrame() {}
     virtual bool HasInteractiveEdit() const { return false; }
     virtual EditorOperationResult Preview(const nlohmann::json&) {
         return {false, "NO_VISUAL_PREVIEW",
@@ -30,6 +39,9 @@ public:
         return {false, "NO_CAPTURE", "No capture is pending."};
     }
     virtual void CancelPreview() {}
+    // authoring.preview の追加の選択肢（times、contactSheet、background、grid）のうち、この会話が使うもの。
+    // 使わない選択肢を渡されたら宿主が断る（黙って無視しない）。
+    virtual bool SupportsPreviewOption(std::string_view) const { return false; }
     // 表示先から外す前に、文書を借用している描画要求を解除する。
     virtual void DetachVisible() {}
     virtual nlohmann::json Checkpoint() const { return nullptr; }
@@ -50,6 +62,9 @@ public:
     void RegisterOperations(EditorOperationRegistry& registry);
     EditorOperationResult Execute(const std::string& action, const nlohmann::json& parameters);
     void Tick(uint64_t frameIndex, float deltaSeconds);
+    // 全会話へ転送する。BeginUiFrame は智能体の操作の前、EndUiFrame は画面を描き終えた後に呼ぶ。
+    void BeginUiFrame();
+    void EndUiFrame();
     void Reset();
     void SetRecoveryRoot(const std::filesystem::path& libraryRoot);
     void FlushRecovery();

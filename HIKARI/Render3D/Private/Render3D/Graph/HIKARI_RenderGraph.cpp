@@ -4,18 +4,12 @@
 #include <cstdio>
 #include <cstring>
 
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
+
 namespace HIKARI::RENDER3D::GRAPH {
 namespace {
 
 std::atomic<uint64_t> gNextRenderGraphGeneration{1u};
-
-uint64_t AllocateRenderGraphGeneration() noexcept {
-    uint64_t generation = 0u;
-    do {
-        generation = gNextRenderGraphGeneration.fetch_add(1u, std::memory_order_relaxed);
-    } while (generation == 0u);
-    return generation;
-}
 
 } // namespace
 
@@ -49,7 +43,7 @@ bool RenderGraph::BeginFrame(RenderFrameToken frame) noexcept {
         SetDiagnostic(RenderGraphResultCode::InvalidFrame, "RenderGraph requires a valid frame token.");
         return false;
     }
-    graphGeneration_ = AllocateRenderGraphGeneration();
+    graphGeneration_ = NUMERIC::AllocateNonZero(gNextRenderGraphGeneration);
     ClearDiagnostic();
     return true;
 }

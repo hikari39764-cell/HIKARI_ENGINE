@@ -1,5 +1,8 @@
 #include "Editor/Agent/HIKARI_AgentConnection.h"
 
+#include <algorithm>
+#include <cstdio>
+#include <cwctype>
 #include <fstream>
 #include <iterator>
 #include <string_view>
@@ -37,8 +40,76 @@ bool ReadText(const std::filesystem::path& path, std::string& outText) {
 
 } // namespace
 
-std::filesystem::path AgentConnectionPath(const std::filesystem::path& libraryRoot) {
-    return libraryRoot / "EditorAI" / "bridge.json";
+bool IsValidHeadlessSessionName(std::string_view name) noexcept {
+    return !name.empty() && name.size() <= 32u && std::all_of(name.begin(), name.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+    });
+}
+
+std::filesystem::path HeadlessSessionsRoot(const std::filesystem::path& libraryRoot) {
+    return libraryRoot / "EditorAI" / "Sessions";
+}
+
+std::filesystem::path HeadlessSessionFolder(const std::filesystem::path& libraryRoot, std::string_view session) {
+    return HeadlessSessionsRoot(libraryRoot) / std::filesystem::path(session);
+}
+
+std::filesystem::path AgentConnectionPath(const std::filesystem::path& libraryRoot, std::string_view session) {
+    return (session.empty() ? libraryRoot / "EditorAI" : HeadlessSessionFolder(libraryRoot, session)) / "bridge.json";
+}
+
+void RemoveHeadlessSessionFolder(const std::filesystem::path& libraryRoot, std::string_view session) {
+    if (!IsValidHeadlessSessionName(session))
+        return;
+    std::error_code ignored;
+    std::filesystem::remove_all(HeadlessSessionFolder(libraryRoot, session), ignored);
+}
+
+std::filesystem::path HeadlessSessionProcessPath(const std::filesystem::path& sessionFolder) {
+    return sessionFolder / "process.json";
+}
+
+bool WriteHeadlessSessionProcess(const std::filesystem::path& sessionFolder, const HeadlessSessionProcess& process) {
+    std::ofstream output(HeadlessSessionProcessPath(sessionFolder), std::ios::binary | std::ios::trunc);
+    output << nlohmann::json{{"processId", process.processId},
+                             {"creationTime", process.creationTime},
+                             {"idleMinutes", process.idleMinutes},
+                             {"projectQuality", process.projectQuality}}
+                  .dump(2);
+    return static_cast<bool>(output);
+}
+
+std::optional<HeadlessSessionProcess> ReadHeadlessSessionProcess(const std::filesystem::path& sessionFolder) {
+    std::string text;
+    if (!ReadText(HeadlessSessionProcessPath(sessionFolder), text))
+        return std::nullopt;
+    const nlohmann::json value = nlohmann::json::parse(text, nullptr, false);
+    if (!value.is_object() || !value.value("processId", uint32_t{0}))
+        return std::nullopt;
+    HeadlessSessionProcess process{};
+    process.processId = value.value("processId", uint32_t{0});
+    process.creationTime = value.value("creationTime", uint64_t{0});
+    process.idleMinutes = value.value("idleMinutes", uint32_t{0});
+    process.projectQuality = value.value("projectQuality", false);
+    return process;
+}
+
+std::wstring HeadlessSessionMutexName(const std::filesystem::path& libraryRoot, std::string_view session,
+                                      std::wstring_view purpose) {
+    std::error_code error;
+    std::filesystem::path normalized =
+        std::filesystem::weakly_canonical(std::filesystem::absolute(libraryRoot, error), error);
+    std::wstring key = normalized.generic_wstring();
+    for (wchar_t& character : key)
+        character = static_cast<wchar_t>(std::towlower(character));
+    // 名前に使えない \ を含むパスの代わりに、FNV-1a 64 bit のハッシュを使う。
+    uint64_t hash = 14695981039346656037ull;
+    for (const wchar_t character : key)
+        hash = (hash ^ static_cast<uint64_t>(character)) * 1099511628211ull;
+    wchar_t digits[17]{};
+    swprintf_s(digits, L"%016llx", hash);
+    return L"Local\\HIKARI.Session" + std::wstring(purpose) + L"." + digits + L"." +
+           std::wstring(session.begin(), session.end());
 }
 
 std::filesystem::path FindProjectLibraryRoot(const std::filesystem::path& projectRoot) {
@@ -54,8 +125,8 @@ std::filesystem::path FindProjectLibraryRoot(const std::filesystem::path& projec
     return library.is_absolute() ? library : projectRoot / library;
 }
 
-std::filesystem::path FindAgentConnectionPath(const std::filesystem::path& projectRoot) {
-    return AgentConnectionPath(FindProjectLibraryRoot(projectRoot));
+std::filesystem::path FindAgentConnectionPath(const std::filesystem::path& projectRoot, std::string_view session) {
+    return AgentConnectionPath(FindProjectLibraryRoot(projectRoot), session);
 }
 
 bool WriteAgentConnection(const std::filesystem::path& path, const AgentConnection& connection, std::string& outError) {
@@ -142,6 +213,61 @@ std::optional<AgentConnection> ReadAgentConnection(const std::filesystem::path& 
     }
     return connection;
 }
+
+#ifdef _WIN32
+namespace {
+
+uint64_t ProcessCreationTime(HANDLE process) {
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (!GetProcessTimes(process, &created, &exited, &kernel, &user))
+        return 0u;
+    return (static_cast<uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+}
+
+} // namespace
+
+std::optional<HeadlessSessionProcess> DescribeProcess(void* processHandle) {
+    const uint64_t creationTime = ProcessCreationTime(processHandle);
+    const DWORD processId = GetProcessId(processHandle);
+    if (creationTime == 0u || processId == 0u)
+        return std::nullopt;
+    HeadlessSessionProcess process{};
+    process.processId = processId;
+    process.creationTime = creationTime;
+    return process;
+}
+
+void* OpenHeadlessSessionProcess(const HeadlessSessionProcess& process, unsigned long access) {
+    HANDLE handle = OpenProcess(access | SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process.processId);
+    if (handle == nullptr)
+        return nullptr;
+    // 終わった進程のハンドルは開けても、待てば直ちに返る。作成時刻が違えば番号が使い回されている。
+    if (WaitForSingleObject(handle, 0) != WAIT_TIMEOUT || ProcessCreationTime(handle) != process.creationTime) {
+        CloseHandle(handle);
+        return nullptr;
+    }
+    return handle;
+}
+
+bool HeadlessSessionLock::TryAcquire(const std::filesystem::path& libraryRoot, std::string_view session) {
+    const std::wstring name = HeadlessSessionMutexName(libraryRoot, session, L"Engine");
+    HANDLE handle = CreateMutexW(nullptr, FALSE, name.c_str());
+    if (handle == nullptr)
+        return false;
+    // 排他は存在するだけで足りる（握り続ける）。同じ名前がもうあれば、先に起きた引擎の会話。
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(handle);
+        return false;
+    }
+    handle_ = handle;
+    return true;
+}
+
+HeadlessSessionLock::~HeadlessSessionLock() {
+    if (handle_ != nullptr)
+        CloseHandle(static_cast<HANDLE>(handle_));
+}
+#endif
 
 void RemoveAgentConnection(const std::filesystem::path& path, uint32_t processId) {
     std::string error;

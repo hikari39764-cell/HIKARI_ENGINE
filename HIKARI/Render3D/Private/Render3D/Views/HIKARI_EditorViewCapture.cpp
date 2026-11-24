@@ -28,6 +28,8 @@ struct PreviewCaptureRequest {
     uint64_t outputRevision = 0;
     RenderViewId viewId{};
     uint64_t frameIndex = 0, sceneRevision = 0;
+    // 記録した時の固定歩長の完了数（ゲームのコードが数える tick と同じ）。
+    uint64_t fixedTickIndex = 0;
     ResolvedCameraFrame cameraFrame{};
     std::string path;
     std::string error;
@@ -164,42 +166,10 @@ void CollectCaptureReadbacks() {
     }
 }
 
-} // namespace
-void SetPrimaryViewCaptureFrame(const ResolvedCameraFrame& camera, uint64_t sceneRevision) {
-    g_primaryCaptureCamera = camera;
-    g_primaryCaptureSceneRevision = sceneRevision;
-    g_primaryCaptureFrame = TIME::GetFrameContext().frameIndex;
-}
-void RecordViewCapture(RenderViewId viewId, bool ready, uint64_t outputRevision, ID3D12Resource* resource,
-                       D3D12_RESOURCE_STATES resourceState, uint32_t width, uint32_t height,
-                       const ResolvedCameraFrame* camera, uint64_t sceneRevision) {
-    if (viewId == kPrimaryRenderViewId) {
-        if (g_primaryCaptureFrame != TIME::GetFrameContext().frameIndex)
-            return;
-        camera = &g_primaryCaptureCamera;
-        sceneRevision = g_primaryCaptureSceneRevision;
-    }
-    PreviewCaptureRequest request{};
-    {
-        std::lock_guard<std::mutex> lock(g_captureMutex);
-        const auto found = std::find_if(g_captureRequests.begin(), g_captureRequests.end(), [&](const auto& entry) {
-            const auto& capture = entry.second;
-            return capture.pending && capture.scheduled && capture.viewId == viewId && ready &&
-                   outputRevision >= capture.minimumOutputRevision;
-        });
-        if (found == g_captureRequests.end())
-            return;
-        request = found->second;
-        found->second.pending = false;
-        found->second.width = width;
-        found->second.height = height;
-        found->second.outputRevision = outputRevision;
-        found->second.frameIndex = TIME::GetFrameContext().frameIndex;
-        found->second.sceneRevision = sceneRevision;
-        if (camera)
-            found->second.cameraFrame = *camera;
-    }
-    const auto finish = [id = request.id](std::string error) {
+// 要求 id の画面を読み戻し用の資源へ写す。現在のフレームと同じリストへ記録し、完了後のフレームで回収する。
+void RecordCaptureCopy(PreviewCaptureId id, ID3D12Resource* resource, D3D12_RESOURCE_STATES resourceState,
+                       uint32_t width, uint32_t height) {
+    const auto finish = [id](std::string error) {
         std::lock_guard<std::mutex> lock(g_captureMutex);
         const auto found = g_captureRequests.find(id);
         if (found == g_captureRequests.end())
@@ -225,7 +195,7 @@ void RecordViewCapture(RenderViewId viewId, bool ready, uint64_t outputRevision,
     const UINT64 totalBytes = static_cast<UINT64>(sourcePitch) * static_cast<UINT64>(height);
 
     CaptureReadback readback{};
-    readback.id = request.id;
+    readback.id = id;
     readback.source = resource;
     readback.fence = context.frameFence;
     readback.fenceValue = context.currentFrameRetireFenceValue;
@@ -264,6 +234,48 @@ void RecordViewCapture(RenderViewId viewId, bool ready, uint64_t outputRevision,
     // 現在のフレームと同じリストへ記録し、完了後のフレームで回収する。
     // UI スレッドは GPU を待たず、取消時もリソースは fence まで保持する。
     g_captureReadbacks.push_back(std::move(readback));
+}
+
+} // namespace
+void SetPrimaryViewCaptureFrame(const ResolvedCameraFrame& camera, uint64_t sceneRevision) {
+    g_primaryCaptureCamera = camera;
+    g_primaryCaptureSceneRevision = sceneRevision;
+    g_primaryCaptureFrame = TIME::GetFrameContext().frameIndex;
+}
+void RecordViewCapture(RenderViewId viewId, bool ready, uint64_t outputRevision, ID3D12Resource* resource,
+                       D3D12_RESOURCE_STATES resourceState, uint32_t width, uint32_t height,
+                       const ResolvedCameraFrame* camera, uint64_t sceneRevision) {
+    if (viewId == kPrimaryRenderViewId) {
+        if (g_primaryCaptureFrame != TIME::GetFrameContext().frameIndex)
+            return;
+        camera = &g_primaryCaptureCamera;
+        sceneRevision = g_primaryCaptureSceneRevision;
+    }
+    // 主画面は、このフレームに間に合った要求を全部同じ画面から記録する（連拍で同じフレームに二枚以上頼まれる）。
+    // 他の視図は 1 フレームに 1 件。
+    std::vector<PreviewCaptureId> recorded;
+    {
+        std::lock_guard<std::mutex> lock(g_captureMutex);
+        for (auto& [id, capture] : g_captureRequests) {
+            if (!(capture.pending && capture.scheduled && capture.viewId == viewId && ready &&
+                  outputRevision >= capture.minimumOutputRevision))
+                continue;
+            capture.pending = false;
+            capture.width = width;
+            capture.height = height;
+            capture.outputRevision = outputRevision;
+            capture.frameIndex = TIME::GetFrameContext().frameIndex;
+            capture.fixedTickIndex = TIME::GetFrameContext().fixedTickIndex;
+            capture.sceneRevision = sceneRevision;
+            if (camera)
+                capture.cameraFrame = *camera;
+            recorded.push_back(id);
+            if (viewId != kPrimaryRenderViewId)
+                break;
+        }
+    }
+    for (const PreviewCaptureId id : recorded)
+        RecordCaptureCopy(id, resource, resourceState, width, height);
 }
 
 PreviewCaptureId RequestViewCapture(RenderViewId viewId, const std::string& outputPath) {
@@ -310,8 +322,9 @@ PreviewCaptureResult GetViewCaptureResult(PreviewCaptureId id) {
     if (found == g_captureRequests.end())
         return {true, {}, "Capture expired or was not found."};
     const auto& request = found->second;
-    return {request.done,   request.path,           request.error,      request.viewId,        request.width,
-            request.height, request.outputRevision, request.frameIndex, request.sceneRevision, request.cameraFrame};
+    return {request.done,          request.path,        request.error,          request.viewId,
+            request.width,         request.height,      request.outputRevision, request.frameIndex,
+            request.sceneRevision, request.cameraFrame, request.fixedTickIndex};
 }
 
 void ScheduleViewCaptures(const std::function<std::optional<uint64_t>(RenderViewId)>& schedule) {

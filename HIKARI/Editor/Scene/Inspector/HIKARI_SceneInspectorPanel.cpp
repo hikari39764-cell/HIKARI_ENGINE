@@ -1,7 +1,7 @@
 #include "Editor/Scene/Inspector/HIKARI_SceneInspectorPanel.h"
 
 #include "Core/HIKARI_MathConfig.h"
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 
 #include <algorithm>
@@ -64,10 +64,10 @@ bool MatchesComponent(const ComponentTypeInfo& info, std::string_view search) {
         return true;
     }
     // 訳した名前・分類と英文の原文のどちらでも引ける。
-    const std::string haystack = TEXT::ToLowerAsciiCopy(
-        InspectorText(info.presentation.displayName) + " " + info.presentation.displayName + " " +
-        InspectorText(info.presentation.category) + " " + info.presentation.category + " " + info.typeName);
-    return haystack.find(TEXT::ToLowerAsciiCopy(search)) != std::string::npos;
+    const std::string haystack = InspectorText(info.presentation.displayName) + " " + info.presentation.displayName +
+                                 " " + InspectorText(info.presentation.category) + " " + info.presentation.category +
+                                 " " + info.typeName;
+    return TEXT::ContainsAsciiFold(haystack, search);
 }
 
 void SelectObject(EditorContext& context, GameObject& object) {

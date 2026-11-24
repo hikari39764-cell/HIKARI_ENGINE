@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cctype>
 #include <string>
 #include <string_view>
@@ -30,6 +31,16 @@ inline bool AsciiEqualFold(std::string_view lhs, std::string_view rhs) {
         }
     }
     return true;
+}
+
+// ASCII 大文字小文字を区別しない部分文字列検索。needle が空なら常に true。
+inline bool ContainsAsciiFold(std::string_view haystack, std::string_view needle) {
+    if (needle.empty()) {
+        return true;
+    }
+    return std::search(haystack.begin(), haystack.end(), needle.begin(), needle.end(),
+                       [](unsigned char lhs, unsigned char rhs) { return std::tolower(lhs) == std::tolower(rhs); }) !=
+           haystack.end();
 }
 
 } // namespace HIKARI::TEXT

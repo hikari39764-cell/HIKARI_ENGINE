@@ -39,7 +39,7 @@ EditorOperationResult BackgroundPlayRun::Start(const Request& request) {
 
     runId_ = nextId_++;
     finished_.reset();
-    const std::filesystem::path folder = request.libraryRoot / "EditorAI" / "BackgroundPlay" / std::to_string(runId_);
+    const std::filesystem::path folder = request.runRoot / std::to_string(runId_);
     std::error_code error;
     std::filesystem::remove_all(folder, error);
     std::filesystem::create_directories(folder, error);
@@ -73,6 +73,8 @@ EditorOperationResult BackgroundPlayRun::Start(const Request& request) {
     data["module"] = moduleSource_;
     return OperationOk("Background Play started; the editor stays free.", std::move(data));
 }
+
+bool BackgroundPlayRun::Running() const noexcept { return process_ && process_->Running(); }
 
 EditorOperationResult BackgroundPlayRun::Failure(std::string code, std::string message, uint32_t exitCode) const {
     EditorOperationResult result = OperationFailure(std::move(code), std::move(message));

@@ -1,3 +1,4 @@
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialWorkspaceController.h"
 
@@ -37,19 +38,7 @@ void ModelMaterialWorkspaceController::DrawMaterialGraphNodePalette(DocumentScen
     const std::string searchText = graphSearch_.data();
     const bool searching = !searchText.empty();
     const auto matchesSearch = [&searchText](std::string_view text) {
-        if (searchText.empty()) {
-            return true;
-        }
-        std::string folded(text);
-        std::string query = searchText;
-        const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-        for (char& c : folded) {
-            c = lower(c);
-        }
-        for (char& c : query) {
-            c = lower(c);
-        }
-        return folded.find(query) != std::string::npos;
+        return TEXT::ContainsAsciiFold(text, searchText);
     };
 
     const auto acceptsDraggedInput = [&](const MaterialNodeDefinition& definition) {

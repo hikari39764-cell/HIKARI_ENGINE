@@ -8,6 +8,9 @@ void AddNode(MaterialAssetData&, std::string id, std::string displayName, Materi
              float y, std::string referenceId = {});
 void ConnectNodeInput(MaterialAssetData&, std::string id, std::string sourceNode, std::string sourcePin,
                       std::string targetNode, std::string targetPin);
+// 標準 PBR の表面ノードへつなぐ。
+void ConnectSurfaceInput(MaterialAssetData&, std::string id, std::string sourceNode, std::string sourcePin,
+                         std::string targetPin);
 
 void AddSkinLightingGraph(MaterialAssetData& data);
 void AddFabricSheenGraph(MaterialAssetData& data);

@@ -1,4 +1,6 @@
 #include "Editor/Workspaces/ModelCollision/HIKARI_ModelCollisionSourceOutline.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 
 #include <algorithm>
 #include <cmath>
@@ -56,9 +58,7 @@ size_t HashCoordinate(int64_t value) noexcept {
 struct WeldedEdgeKeyHash {
     size_t operator()(const WeldedEdgeKey& key) const noexcept {
         size_t hash = HashCoordinate(key.first.x);
-        const auto combine = [&hash](int64_t value) {
-            hash ^= HashCoordinate(value) + static_cast<size_t>(0x9e3779b9u) + (hash << 6u) + (hash >> 2u);
-        };
+        const auto combine = [&hash](int64_t value) { hash = HASH::Combine(hash, HashCoordinate(value)); };
         combine(key.first.y);
         combine(key.first.z);
         combine(key.second.x);
@@ -84,22 +84,8 @@ MATH::Vec3 FaceNormal(const MATH::Vec3& first, const MATH::Vec3& second, const M
     return length > kNormalEpsilon ? normal * (1.0f / length) : MATH::Vec3{};
 }
 
-bool ProjectPoint(const Camera3D& camera, const MATH::Vec3& point, const ImVec2& origin, const ImVec2& size,
-                  ImVec2& outPoint) noexcept {
-    const MATH::Vec4 clip = camera.GetViewProj().TransformPoint({point.x, point.y, point.z, 1.0f});
-    if (clip.w <= 1.0e-5f) {
-        return false;
-    }
-    const float inverseW = 1.0f / clip.w;
-    const float x = clip.x * inverseW;
-    const float y = clip.y * inverseW;
-    if (!std::isfinite(x) || !std::isfinite(y)) {
-        return false;
-    }
-    outPoint.x = origin.x + (x * 0.5f + 0.5f) * size.x;
-    outPoint.y = origin.y + (0.5f - y * 0.5f) * size.y;
-    return true;
-}
+// 視口へ重ねて描く線。深度範囲の外の点も写す（頂点が近平面の手前でも線は途切れさせない）。
+constexpr ViewportProjectionOptions kLineProjection{.minimumW = 1.0e-5f, .requireDepthRange = false};
 
 } // namespace
 
@@ -255,8 +241,8 @@ bool ModelCollisionSourceOutlineCache::Draw(ImDrawList* drawList, const Camera3D
 
         ImVec2 first{};
         ImVec2 second{};
-        if (!ProjectPoint(camera, edge.first, origin, size, first) ||
-            !ProjectPoint(camera, edge.second, origin, size, second)) {
+        if (!ProjectWorldToViewport(camera, edge.first, origin, size, first, kLineProjection) ||
+            !ProjectWorldToViewport(camera, edge.second, origin, size, second, kLineProjection)) {
             continue;
         }
         drawList->AddLine(first, second, IM_COL32(12, 16, 20, 230), thickness + 2.6f);

@@ -8,6 +8,7 @@
 #include "Scene/Components/HIKARI_CameraComponent.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include "HIKARI/Project/WorldView.h"
+#include "Runtime/Project/Internal/HIKARI_GameProjectActionValidation.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectServiceBridgeInternal.h"
 
 namespace HIKARI {
@@ -170,9 +171,6 @@ bool SceneCaptureView::SetViews(GameProjectSceneCaptureHandle capture, const Gam
     if (count > kGameProjectSceneCaptureMaximumViewCount || (count > 0u && views == nullptr)) {
         return false;
     }
-    const auto finite3 = [](const GameProjectFloat3& v) {
-        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-    };
     for (uint32_t index = 0u; index < count; ++index) {
         const GameProjectSceneCaptureViewDesc& view = views[index];
         const GameProjectFloat3& f = view.forward;
@@ -184,9 +182,10 @@ bool SceneCaptureView::SetViews(GameProjectSceneCaptureHandle capture, const Gam
         const bool oriented = forwardLength > 1.0e-6f && upLength > 1.0e-6f &&
                               std::sqrt(cx * cx + cy * cy + cz * cz) > 1.0e-4f * forwardLength * upLength;
         if (view.structSize != kGameProjectSceneCaptureViewDescV1Size ||
-            view.version != kGameProjectSceneCaptureViewVersion || (view.flags & ~kGameProjectSceneCaptureKnownViewFlags) != 0u ||
-            view.orthographic > 1u ||
-            view.width == 0u || view.height == 0u || !finite3(view.eye) || !finite3(f) || !finite3(u) || !oriented ||
+            view.version != kGameProjectSceneCaptureViewVersion ||
+            (view.flags & ~kGameProjectSceneCaptureKnownViewFlags) != 0u || view.orthographic > 1u ||
+            view.width == 0u || view.height == 0u || !PROJECT::INTERNAL::IsFinite(view.eye) ||
+            !PROJECT::INTERNAL::IsFinite(f) || !PROJECT::INTERNAL::IsFinite(u) || !oriented ||
             !std::isfinite(view.left) || !std::isfinite(view.right) || !std::isfinite(view.bottom) ||
             !std::isfinite(view.top) || !std::isfinite(view.nearZ) || !std::isfinite(view.farZ) ||
             !(view.left < view.right) || !(view.bottom < view.top) || !(view.nearZ > 0.0f) ||

@@ -11,9 +11,9 @@
 #include <utility>
 #include <vector>
 
+#include "Core/Text/HIKARI_Trim.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "Assets/Models/Loading/Obj/HIKARI_ObjMaterialLibrary.h"
-#include "Assets/Models/Loading/Obj/HIKARI_ObjText.h"
 #include "Assets/Models/Processing/HIKARI_ModelGeometryPostprocess.h"
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
 
@@ -164,7 +164,7 @@ bool LoadObjModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* so
         } else if (tag == "mtllib") {
             std::string mtlName;
             std::getline(ss, mtlName);
-            mtlName = OBJ::TrimText(mtlName);
+            mtlName = TEXT::TrimCopy(mtlName);
             if (!mtlName.empty()) {
                 const std::filesystem::path objPath(asset.GetSourcePath());
                 mtllibPaths.push_back((objPath.parent_path() / mtlName).lexically_normal());
@@ -178,13 +178,13 @@ bool LoadObjModelSource(ModelAsset& asset, std::vector<AssetImportInputFile>* so
         } else if (tag == "o") {
             std::string name;
             std::getline(ss, name);
-            name = OBJ::TrimText(name);
+            name = TEXT::TrimCopy(name);
             currentObject = name.empty() ? "Object" : name;
             objectNames.insert(currentObject);
         } else if (tag == "g") {
             std::string name;
             std::getline(ss, name);
-            name = OBJ::TrimText(name);
+            name = TEXT::TrimCopy(name);
             currentGroup = name.empty() ? "Group" : name;
             groupNames.insert(currentGroup);
         } else if (tag == "s") {

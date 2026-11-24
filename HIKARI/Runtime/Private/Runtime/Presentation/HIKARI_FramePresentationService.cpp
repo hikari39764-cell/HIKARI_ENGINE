@@ -75,6 +75,7 @@ GameProjectCameraViewSnapshot gLatestPrimaryViewSnapshot{};
 bool gHasLatestPrimaryViewSnapshot = false;
 FramePresentationDestination gPreparedPresentationDestination = FramePresentationDestination::BackBuffer;
 
+// Presentation は Project の Internal を読まない（モジュール境界）。三成分を写すだけなのでここに置く。
 GameProjectFloat3 ToProject(const MATH::Vec3& value) noexcept { return {value.x, value.y, value.z}; }
 
 bool CopyPresentedLens(const RENDER3D::ResolvedCameraFrame& frame, uint64_t sourceCameraObjectHandle,

@@ -14,6 +14,7 @@
 #include "RenderContracts/Asset/HIKARI_AssetTypes.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "RenderContracts/Model/Policies/HIKARI_ModelMaterialPolicy.h"
+#include "Runtime/Project/Internal/HIKARI_GameProjectActionValidation.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectComponentAccess.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectFixedText.h"
 #include "Scene/Components/Lighting/HIKARI_LightComponent.h"
@@ -26,6 +27,7 @@
 namespace HIKARI {
 
 using Code = GameProjectWorldResultCode;
+using PROJECT::INTERNAL::IsFinite;
 using PROJECT::INTERNAL::MutateComponent;
 using PROJECT::INTERNAL::ReadComponent;
 
@@ -49,10 +51,6 @@ std::unique_ptr<Material> BuildImportedMaterialCopy(const ModelAsset& asset, uin
         return nullptr;
     }
     return copy;
-}
-
-bool Finite(GameProjectFloat3 value) noexcept {
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
 bool IsValidNodeName(std::string_view nodeName) noexcept {
@@ -120,7 +118,7 @@ GameProjectWorldResult LightView::ApplyPatch(const GameProjectLightPatch& patch)
         if (patch.structSize != kGameProjectLightPatchV3Size || patch.version != kGameProjectLightPatchVersion ||
             mask == 0u || (mask & ~kGameProjectLightPatchKnownFields) != 0u || NUMERIC::AnyNonZero(patch.reserved0) ||
             patch.reserved1 != 0u || patch.reserved2 != 0u || NUMERIC::AnyNonZero(patch.reserved3) ||
-            (Selected(Field::Enabled) && patch.enabled > 1u) || (Selected(Field::Color) && !Finite(patch.color)) ||
+            (Selected(Field::Enabled) && patch.enabled > 1u) || (Selected(Field::Color) && !IsFinite(patch.color)) ||
             (Selected(Field::Intensity) && !std::isfinite(patch.intensity)) ||
             (Selected(Field::Range) && !std::isfinite(patch.range)) ||
             (Selected(Field::SpotCone) &&
@@ -221,7 +219,7 @@ GameProjectWorldResult DecalView::ApplyPatch(const GameProjectDecalPatch& patch)
         if (patch.structSize != kGameProjectDecalPatchV1Size || patch.version != kGameProjectDecalPatchVersion ||
             mask == 0u || (mask & ~kGameProjectDecalPatchKnownFields) != 0u || NUMERIC::AnyNonZero(patch.reserved0) ||
             NUMERIC::AnyNonZero(patch.reserved1) || (Selected(Field::Enabled) && patch.enabled > 1u) ||
-            (Selected(Field::Size) && !Finite(patch.size)) || (Selected(Field::Color) && !Finite(patch.color)) ||
+            (Selected(Field::Size) && !IsFinite(patch.size)) || (Selected(Field::Color) && !IsFinite(patch.color)) ||
             (Selected(Field::Opacity) && !std::isfinite(patch.opacity)) ||
             (Selected(Field::Weights) && (!std::isfinite(patch.colorWeight) || !std::isfinite(patch.normalWeight) ||
                                           !std::isfinite(patch.materialWeight))) ||
@@ -316,7 +314,7 @@ GameProjectWorldResult ModelView::SetMaterialColorOverride(uint32_t materialInde
                                                            float opacity, GameProjectFloat3 emissiveColor,
                                                            float emissiveStrength) const noexcept {
     return MutateComponent<ModelComponent>(object_, [&](ModelComponent& model) {
-        if (!Finite(baseColor) || !std::isfinite(opacity) || !Finite(emissiveColor) ||
+        if (!IsFinite(baseColor) || !std::isfinite(opacity) || !IsFinite(emissiveColor) ||
             !std::isfinite(emissiveStrength)) {
             return Code::InvalidRequest;
         }
@@ -726,7 +724,7 @@ GameProjectWorldResult WorldSpriteView::ApplyPatch(const GameProjectWorldSpriteP
             (Selected(GameProjectWorldSpritePatchField::FlipX) && patch.flipX > 1u) ||
             (Selected(GameProjectWorldSpritePatchField::Size) &&
              (!std::isfinite(patch.size.x) || !std::isfinite(patch.size.y))) ||
-            (Selected(GameProjectWorldSpritePatchField::Tint) && !Finite(patch.tint)) ||
+            (Selected(GameProjectWorldSpritePatchField::Tint) && !IsFinite(patch.tint)) ||
             (Selected(GameProjectWorldSpritePatchField::Opacity) && !std::isfinite(patch.opacity)) ||
             (Selected(GameProjectWorldSpritePatchField::Pivot) &&
              (!std::isfinite(patch.pivot.x) || !std::isfinite(patch.pivot.y))) ||
@@ -805,7 +803,7 @@ GameProjectWorldResult WorldTextView::ApplyPatch(const GameProjectWorldTextPatch
         if (patch.structSize != sizeof(patch) || patch.version != 1u || patch.reserved || v.structSize != sizeof(v) ||
             v.version != 1u || v.reserved || !patch.fieldMask ||
             (patch.fieldMask & ~kGameProjectWorldTextPatchKnownFields) || (has(F::Visible) && v.visible > 1u) ||
-            (has(F::Color) && !Finite(v.color)) || (has(F::OutlineColor) && !Finite(v.outlineColor)) ||
+            (has(F::Color) && !IsFinite(v.color)) || (has(F::OutlineColor) && !IsFinite(v.outlineColor)) ||
             (has(F::Opacity) && !std::isfinite(v.opacity)) ||
             (has(F::RevealAmount) && !std::isfinite(v.revealAmount)) ||
             (has(F::OutlineWidth) && !std::isfinite(v.outlineWidth)) ||

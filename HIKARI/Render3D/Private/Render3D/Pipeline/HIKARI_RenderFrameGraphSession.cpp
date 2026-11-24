@@ -4,6 +4,7 @@
 #include <mutex>
 #include <thread>
 
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
 #include "Render3D/Graph/HIKARI_RenderGraph.h"
 #include "Render3D/Pipeline/Internal/HIKARI_RenderFrameGraphStageInternal.h"
 #include "Render3D/Surface/HIKARI_SceneSurfaceSet.h"
@@ -31,14 +32,6 @@ struct SessionState {
 SessionState& State() {
     static SessionState state{};
     return state;
-}
-
-uint64_t AllocateGeneration(SessionState& state) noexcept {
-    uint64_t generation = state.nextGeneration++;
-    if (generation == 0u) {
-        generation = state.nextGeneration++;
-    }
-    return generation;
 }
 
 void ResetProjectCommandGate(SessionSlot& slot) noexcept {
@@ -138,7 +131,7 @@ bool BeginRenderFrameGraphSession(SURFACE::RenderFrameSurfaceReceipt surfaces,
     if (!CheckOwnerThread(state, false) || selected->active) {
         return false;
     }
-    const RenderFrameGraphSessionReceipt receipt{surfaces, AllocateGeneration(state)};
+    const RenderFrameGraphSessionReceipt receipt{surfaces, NUMERIC::TakeNonZero(state.nextGeneration)};
     ResetProjectCommandGate(*selected);
     selected->stageState = {};
     selected->stageState.projectCommandGate = &selected->projectCommandGate;

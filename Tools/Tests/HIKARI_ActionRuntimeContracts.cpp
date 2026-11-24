@@ -109,17 +109,23 @@ void TestCpuProfileRollingSystemTiming() {
               "rolling CPU statistics must stay finite and non-negative");
     }
 
-    // 名前域が所属モジュールを決める。地形の区間は Terrain（地形のシミュレーションの区間）で、Scene の費用になる。
-    const PROFILE::DynamicPassHandle terrain = PROFILE::RegisterDynamicPass("Terrain/Contract");
+    // 名前域が所属モジュールを決める：表にある域（System は Scene）はその所属、表に無い域は域名がそのままモジュール名。
+    const PROFILE::DynamicPassHandle listed = PROFILE::RegisterDynamicPass("System/Contract");
+    const PROFILE::DynamicPassHandle unlisted = PROFILE::RegisterDynamicPass("Vfx/Contract");
     PROFILE::BeginFrame(43u, 0.0);
     {
-        PROFILE::ScopedDynamicCpuTimer timer(terrain);
+        PROFILE::ScopedDynamicCpuTimer timer(listed);
+    }
+    {
+        PROFILE::ScopedDynamicCpuTimer timer(unlisted);
     }
     PROFILE::EndFrame();
     readings = METRIC::Snapshot(43u);
-    const METRIC::MetricReading* terrainMs = METRIC::FindReading(readings, "cpu.Terrain/Contract.ms");
-    Check(terrainMs != nullptr && terrainMs->descriptor->module == "Scene",
-          "a Terrain/ CPU segment must be attributed to the Scene module");
+    const METRIC::MetricReading* listedMs = METRIC::FindReading(readings, "cpu.System/Contract.ms");
+    const METRIC::MetricReading* unlistedMs = METRIC::FindReading(readings, "cpu.Vfx/Contract.ms");
+    Check(listedMs != nullptr && listedMs->descriptor->module == "Scene" && unlistedMs != nullptr &&
+              unlistedMs->descriptor->module == "Vfx",
+          "a listed CPU segment domain maps to its module and an unlisted one is its own module");
     // 実行しなかった区間は公開されないので、両方を実行した 1 フレームで読む。
     PROFILE::BeginFrame(44u, 0.0);
     {

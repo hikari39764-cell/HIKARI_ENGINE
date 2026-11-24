@@ -42,23 +42,39 @@ constexpr const char* kUsage =
     "  play start|stop|status|pause|resume\n"
     "  play step <ticks>            按固定步长精确前进\n"
     "  play input <轨道文件|-|stop>  回放或停止输入轨道（InputTrack JSON）\n"
-    "  play run <ticks> [--track 文件] [--capture 30,60] [--no-pause]\n"
+    "  play run <ticks> [--track 文件] [--capture 30,60] [--capture-every 起:间隔:张数] [--sheet 列数]\n"
+    "           [--camera 机位文件] [--actions 文件] [--no-pause]\n"
     "                               一次完成：需要时开始 Play、回放输入、前进、截图，返回截图与警告\n"
-    "  play background <ticks> [--track 文件] [--capture 120,240] [--track-objects 11,21] [--quality project]\n"
+    "  play background <ticks> [--track 文件] [--capture 120,240] [--capture-every 起:间隔:张数] [--sheet 列数]\n"
+    "           [--camera 机位文件] [--track-objects 11,21] [--actions 文件] [--quality project]\n"
     "                               后台无头运行当前场景（不用保存，不占用编辑器），结果同 play run，\n"
     "                               --track-objects 每 30 tick 记录这些物体的位置\n"
     "  logs [--since N] [--level info|warning|error] [--contains 文本] [--limit N]\n"
-    "  headless <ticks> [--track 文件] [--capture 120,240] [--track-objects 11,21] [--quality project]\n"
-    "           [--allow-missing-module] [--perf 300-1500]\n"
+    "  headless <ticks> [--track 文件] [--capture 120,240] [--capture-every 起:间隔:张数] [--sheet 列数]\n"
+    "           [--camera 机位文件] [--track-objects 11,21] [--actions 文件] [--quality project]\n"
+    "           [--allow-missing-module]\n"
+    "           [--perf 300-1500]\n"
     "                               编辑器没开时，用保存的开始场景无头运行一次（同 play background），\n"
+    "                               --capture-every 连拍（和 --capture 合计最多 64 张），--sheet 拼成一张接触表\n"
+    "                               （--sheet-crop x,y,w,h 按比例裁切，--sheet-cell 每格宽度）\n"
     "                               --perf 在这段 tick 里测帧间隔、各 GPU 通道和 CPU 段的耗时（结果的 perf）\n"
+    "                               --actions 文件是 [{tick, operation, parameters}]，到该 tick 执行 vfx.spawn、\n"
+    "                               vfx.clear、sequence.play 或 sequence.stop\n"
+    "                               --camera 文件是 {position, target} 或 {objectId, azimuth, elevation, distance}，\n"
+    "                               可带 fovDegrees，所有截图用这个机位\n"
     "  compare <A> <B> [--mask 遮罩.png] [--rect x,y,宽,高] [--threshold ΔE] [--out 热图]\n"
     "                               比较两张 PNG（或两个文件夹里的同名 PNG）：CIEDE2000 色差的平均、P95、最大，\n"
     "                               超过阈值（默认 1）的像素比例与包围盒、通道最大差、热图；不需要项目和编辑器\n"
-    "  mcp                          作为 MCP 服务器运行（标准输入输出）\n"
+    "  session start [--session 名字] [--idle 分钟] [--quality project] [--allow-missing-module]\n"
+    "                               没有人开编辑器时：起一个无头会话（不带界面的编辑器，带本地桥、免审批），\n"
+    "                               名字默认 agent；没有请求 --idle 分钟（默认 15）后自己退出，未保存的修改丢弃\n"
+    "  session stop [--session 名字]  停掉无头会话\n"
+    "  session list                  列出这个项目的无头会话\n"
+    "  mcp [--no-sessions]          作为 MCP 服务器运行（标准输入输出）；--no-sessions 不提供无头会话\n"
     "\n"
     "选项：\n"
     "  --project <目录>   项目目录；默认从当前目录向上查找 Project.hikari\n"
+    "  --session <名字>   连无头会话，而不是人开着的编辑器（先 session start）\n"
     "  --timeout <秒>     单个请求最长等待时间，默认 600（包括等待用户审批）\n"
     "  --pretty           缩进输出 JSON\n"
     "\n"
@@ -66,9 +82,11 @@ constexpr const char* kUsage =
 
 // 値を取る選択肢と、値を取らない旗。
 const std::set<std::string> kValueOptions = {
-    "--project",  "--timeout", "--source",        "--out",     "--track", "--capture", "--since", "--level",
-    "--contains", "--limit",   "--track-objects", "--quality", "--perf",  "--mask",    "--rect",  "--threshold"};
-const std::set<std::string> kFlags = {"--pretty", "--no-pause", "--allow-missing-module"};
+    "--project", "--timeout",    "--source",     "--out",       "--track",         "--capture",
+    "--since",   "--level",      "--contains",   "--limit",     "--track-objects", "--quality",
+    "--perf",    "--mask",       "--rect",       "--threshold", "--actions",       "--capture-every",
+    "--sheet",   "--sheet-crop", "--sheet-cell", "--camera",    "--session",       "--idle"};
+const std::set<std::string> kFlags = {"--pretty", "--no-pause", "--allow-missing-module", "--no-sessions"};
 
 std::string ToUtf8(const wchar_t* text) {
     const int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
@@ -150,6 +168,68 @@ bool ParseCountList(const std::string& text, const char* option, nlohmann::json&
     return true;
 }
 
+// --capture-every <起>:<間隔>:<枚数>：連写（play run の captureEvery）。範囲の確かめは编辑器がする。
+bool ParseCaptureEvery(const std::string& text, nlohmann::json& outArguments, std::string& outError) {
+    std::vector<std::optional<uint64_t>> parts;
+    std::stringstream list(text);
+    for (std::string item; std::getline(list, item, ':');)
+        parts.push_back(ParseCount(item));
+    if (parts.size() != 3u || !parts[0] || !parts[1] || !parts[2]) {
+        outError = "--capture-every 需要 <起tick>:<间隔>:<张数>，例如 60:2:32";
+        return false;
+    }
+    outArguments["captureEvery"] = {{"from", *parts[0]}, {"every", *parts[1]}, {"count", *parts[2]}};
+    return true;
+}
+
+// --sheet <列数>（0 は自動）、--sheet-crop x,y,w,h、--sheet-cell <幅>：接触表（play run の contactSheet）。
+bool ParseContactSheet(const CommandLine& line, nlohmann::json& outArguments, std::string& outError) {
+    const std::string columnsText = line.Value("--sheet");
+    if (columnsText.empty()) {
+        if (!line.Value("--sheet-crop").empty() || !line.Value("--sheet-cell").empty()) {
+            outError = "--sheet-crop / --sheet-cell 要和 --sheet 一起用";
+            return false;
+        }
+        return true;
+    }
+    const std::optional<uint64_t> columns = ParseCount(columnsText);
+    if (!columns) {
+        outError = "--sheet 需要列数（0 表示自动）";
+        return false;
+    }
+    nlohmann::json sheet = nlohmann::json::object();
+    if (*columns > 0u)
+        sheet["columns"] = *columns;
+    if (!line.Value("--sheet-crop").empty()) {
+        nlohmann::json crop = nlohmann::json::array();
+        std::stringstream list(line.Value("--sheet-crop"));
+        for (std::string item; std::getline(list, item, ',');) {
+            char* end = nullptr;
+            const double number = std::strtod(item.c_str(), &end);
+            if (item.empty() || end != item.c_str() + item.size()) {
+                crop.clear();
+                break;
+            }
+            crop.push_back(number);
+        }
+        if (crop.size() != 4u) {
+            outError = "--sheet-crop 需要 x,y,w,h 四个 0 到 1 的小数，例如 0.25,0.25,0.5,0.5";
+            return false;
+        }
+        sheet["crop"] = std::move(crop);
+    }
+    if (!line.Value("--sheet-cell").empty()) {
+        const std::optional<uint64_t> cellWidth = ParseCount(line.Value("--sheet-cell"));
+        if (!cellWidth) {
+            outError = "--sheet-cell 需要每格的像素宽度";
+            return false;
+        }
+        sheet["cellWidth"] = *cellWidth;
+    }
+    outArguments["contactSheet"] = std::move(sheet);
+    return true;
+}
+
 // play run / play background / headless の共通の引数（ticks は位置 index の単語）。
 bool BuildRunArguments(const CommandLine& line, size_t index, nlohmann::json& outArguments, std::string& outError) {
     const std::vector<std::string>& words = line.positional;
@@ -164,8 +244,19 @@ bool BuildRunArguments(const CommandLine& line, size_t index, nlohmann::json& ou
     if (!line.Value("--capture").empty() &&
         !ParseCountList(line.Value("--capture"), "--capture", outArguments["captureAt"], outError))
         return false;
+    if (!line.Value("--capture-every").empty() &&
+        !ParseCaptureEvery(line.Value("--capture-every"), outArguments, outError))
+        return false;
+    // 機位：{position, target} か {objectId, azimuth, elevation, distance} の JSON 文件。構造の検査は编辑器がする。
+    if (!line.Value("--camera").empty() && !ReadJsonFile(line.Value("--camera"), outArguments["camera"], outError))
+        return false;
+    if (!ParseContactSheet(line, outArguments, outError))
+        return false;
     if (!line.Value("--track-objects").empty() &&
         !ParseCountList(line.Value("--track-objects"), "--track-objects", outArguments["trackObjects"], outError))
+        return false;
+    // 動作表：[{tick, operation, parameters}] の JSON 文件（- なら标准输入）。構造の検査は编辑器がする。
+    if (!line.Value("--actions").empty() && !ReadJsonFile(line.Value("--actions"), outArguments["actions"], outError))
         return false;
     return true;
 }
@@ -289,16 +380,42 @@ int wmain(int argc, wchar_t** argv) {
         }
         return print(RunHeadless(headless));
     }
+    if (command == "session") {
+        const std::string action = line.positional.size() == 2u ? line.positional[1] : std::string{};
+        const std::string name = line.Value("--session").empty() ? kDefaultHeadlessSession : line.Value("--session");
+        if (action == "start") {
+            HeadlessSessionOptions session{};
+            session.projectRoot = project;
+            session.session = name;
+            if (const std::optional<uint64_t> idle = ParseCount(line.Value("--idle")))
+                session.idleMinutes = static_cast<uint32_t>((std::min)(*idle, uint64_t{1440}));
+            session.projectQuality = line.Value("--quality") == "project";
+            session.allowMissingModule = line.flags.contains("--allow-missing-module");
+            return print(StartHeadlessSession(session));
+        }
+        if (action == "stop")
+            return print(StopHeadlessSession(project, name));
+        if (action == "list")
+            return print(ListHeadlessSessions(project));
+        PrintUtf8("session 需要子命令：start、stop、list", stderr);
+        return kExitUsage;
+    }
 
     AgentClientOptions options{};
     options.projectRoot = project;
+    options.session = line.Value("--session");
     if (const std::optional<uint64_t> timeout = ParseCount(line.Value("--timeout")))
         options.requestTimeout = std::chrono::seconds((std::max)(*timeout, uint64_t{1}));
     if (command == "mcp") {
         // MCP は智能体のセッションの間ずっと動くので、編集器の再起動を長めに待つ。
         options.reconnectWait = std::chrono::seconds(60);
-        AgentClient mcpClient(options);
-        return RunMcpServer(mcpClient);
+        // --no-sessions（编辑器面板起动的智能体）：会话不经审批，不能让它们绕开面板的审批。
+        const bool allowSessions = !line.flags.contains("--no-sessions");
+        if (!allowSessions && !options.session.empty()) {
+            PrintUtf8("--no-sessions 不能和 --session 一起用", stderr);
+            return kExitUsage;
+        }
+        return RunMcpServer(options, allowSessions);
     }
     AgentClient client(options);
 

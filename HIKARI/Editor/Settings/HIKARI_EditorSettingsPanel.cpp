@@ -5,7 +5,7 @@
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Platform/HIKARI_EditorShellActions.h"
 #include "Core/Text/HIKARI_Localization.h"
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include <cmath>
 #include "imgui.h"
 
@@ -15,10 +15,7 @@ void EditorSettingsPanel::DrawContents(EditorContext& context, const std::functi
     bool changed = false;
     const auto tr = [](const char* key) { return TEXT::Localize(key); };
     SearchField("settingsSearch", tr("shell.searchSettings").c_str(), search_, sizeof(search_));
-    const auto matches = [&](const char* key) {
-        return !search_[0] ||
-               TEXT::ToLowerAsciiCopy(tr(key)).find(TEXT::ToLowerAsciiCopy(search_)) != std::string::npos;
-    };
+    const auto matches = [&](const char* key) { return !search_[0] || TEXT::ContainsAsciiFold(tr(key), search_); };
     const char* categories[]{"shell.general", "shell.appearance", "shell.controls", "shell.ai", "shell.diagnostics"};
     ImGui::BeginChild("settingsCategories", {0, ImGui::GetFrameHeightWithSpacing() * 3}, false);
     for (int i = 0; i < 5; ++i) {

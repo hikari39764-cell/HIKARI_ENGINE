@@ -1,5 +1,6 @@
 #include "Editor/Panels/HIKARI_InputActionMapEditor.h"
 
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include <algorithm>
 
@@ -24,8 +25,8 @@ void InputActionMapEditor::DrawActionsTab(INPUT::InputService& inputService) {
         ImGui::Separator();
         for (int index = 0; index < static_cast<int>(map.actions.size()); ++index) {
             const INPUT::InputActionDefinition& action = map.actions[index];
-            if (!MatchesFilter(action.actionId, actionFilter_.data()) &&
-                !MatchesFilter(action.displayName, actionFilter_.data())) {
+            if (!TEXT::ContainsAsciiFold(action.actionId, actionFilter_.data()) &&
+                !TEXT::ContainsAsciiFold(action.displayName, actionFilter_.data())) {
                 continue;
             }
             ImGui::PushID(index);

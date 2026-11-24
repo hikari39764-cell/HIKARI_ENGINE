@@ -1,13 +1,13 @@
 #include "Editor/Projects/HIKARI_ProjectCodeJob.h"
 #include "Editor/Projects/HIKARI_ProjectCodeWorkspace.h"
 #include "Editor/Projects/HIKARI_EditorChildProcess.h"
+#include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Core/Paths/HIKARI_ExecutablePath.h"
 #include "Project/HIKARI_ProjectContext.h"
 
 #include <Windows.h>
 #include <chrono>
-#include <fstream>
 
 namespace HIKARI::EDITOR {
 ProjectCodeJob::ProjectCodeJob() = default;
@@ -71,8 +71,9 @@ void ProjectCodeJob::Poll() {
     if (Running() && now - lastPoll_ < std::chrono::milliseconds(100))
         return;
     lastPoll_ = now;
-    std::ifstream input(job_ / "result.json");
-    const auto result = nlohmann::json::parse(input, nullptr, false);
+    // 読めない・書きかけの間は null のまま、次の回に回す。
+    nlohmann::json result;
+    (void)SERIALIZATION::JSON::ReadJsonFile(job_ / "result.json", result);
     if (result.is_object()) {
         for (const auto* field : {"build", "behavior", "message"}) {
             if (result.contains(field) && result[field].is_string())

@@ -103,15 +103,7 @@ void RuntimeBindingWorkspaceController::DrawToolbarWindow(DocumentSceneBase& sce
     }
     if (ImGui::BeginPopup("AddRuntimeBindingItem")) {
         if (ImGui::BeginMenu(TEXT::LocalizeWindow("editor.ui.variable.19de69", "Variable").c_str())) {
-            for (const BINDING::ValueType type : {
-                     BINDING::ValueType::Bool,
-                     BINDING::ValueType::Int,
-                     BINDING::ValueType::Float,
-                     BINDING::ValueType::Float2,
-                     BINDING::ValueType::Float3,
-                     BINDING::ValueType::Float4,
-                     BINDING::ValueType::Color,
-                 }) {
+            for (const BINDING::ValueType type : BINDING::kAllValueTypes) {
                 if (ImGui::MenuItem(std::string(BINDING::ToString(type)).c_str())) {
                     std::string id{};
                     CreateVariable(scene, type, {}, {}, id, statusMessage_);
@@ -125,15 +117,7 @@ void RuntimeBindingWorkspaceController::DrawToolbarWindow(DocumentSceneBase& sce
         }
         if (ImGui::BeginMenu(
                 TEXT::LocalizeWindow("editor.ui.event.with.payload.7a9778", "Event with payload").c_str())) {
-            for (const BINDING::ValueType type : {
-                     BINDING::ValueType::Bool,
-                     BINDING::ValueType::Int,
-                     BINDING::ValueType::Float,
-                     BINDING::ValueType::Float2,
-                     BINDING::ValueType::Float3,
-                     BINDING::ValueType::Float4,
-                     BINDING::ValueType::Color,
-                 }) {
+            for (const BINDING::ValueType type : BINDING::kAllValueTypes) {
                 const std::string label = std::string(BINDING::ToString(type)) + " payload";
                 if (ImGui::MenuItem(label.c_str())) {
                     std::string id{};

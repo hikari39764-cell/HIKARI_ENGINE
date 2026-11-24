@@ -29,6 +29,8 @@ struct EngineHostRunOptions {
     EngineHostProduct product = EngineHostProduct::Game;
     EngineHostProjectPolicy projectPolicy = EngineHostProjectPolicy::Required;
     bool loadRuntimeConfig = true;
+    // 無頭描画でも --exit-after-frame を求めない（自分で終わる常駐の起動。編集器の無頭の会話）。
+    bool allowUnboundedHeadless = false;
     const char* windowTitle = "HIKARI_Ver1.3";
     bool enableStreamline = true;
     std::function<void()> onFirstApplicationPresented;

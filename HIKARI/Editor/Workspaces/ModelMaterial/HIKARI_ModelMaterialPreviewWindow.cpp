@@ -6,6 +6,7 @@
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Views/HIKARI_EditorViewInputGate.h"
+#include "Editor/Views/HIKARI_EditorViewImGuiInput.h"
 #include "Editor/Workspaces/HIKARI_EditorWorkspaceHost.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
@@ -265,20 +266,9 @@ void ModelMaterialWorkspaceController::DrawPreviewWindow(DocumentSceneBase& scen
     const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     const ImGuiIO& io = ImGui::GetIO();
     const EditorViewInputBlockState block = QueryEditorViewInputBlockState();
-    EditorViewInputSubmission submission{};
-    submission.rect = {origin.x, origin.y, canvasSize.x, canvasSize.y};
-    submission.visible = canvasVisible;
-    submission.focused = focused;
-    submission.hovered = hovered;
-    submission.rightMouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
-    submission.rightMouseClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
-    submission.middleMouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Middle);
-    submission.middleMouseClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Middle);
-    submission.leftMouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left);
-    submission.leftMouseClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-    submission.altDown = io.KeyAlt;
+    EditorViewInputSubmission submission = BuildEditorViewInputSubmission(
+        {origin.x, origin.y, canvasSize.x, canvasSize.y}, canvasVisible, focused, hovered, block);
     submission.pointerBlocked = block.pointer || lightInteraction.glyphHovered || lightInteraction.gizmoInteracting;
-    submission.keyboardBlocked = block.keyboard;
     inputRouter_.SetGizmoCapture(view.renderViewId, lightInteraction.gizmoInteracting);
     const EditorViewInputState& input = inputRouter_.Submit(view.renderViewId, submission);
     view.interaction.visible = canvasVisible;
@@ -288,22 +278,7 @@ void ModelMaterialWorkspaceController::DrawPreviewWindow(DocumentSceneBase& scen
     view.interaction.keyboardActive = input.AcceptsKeyboard();
     view.interaction.gizmoCaptured = lightInteraction.gizmoInteracting;
 
-    EditorDirectorCameraInput cameraInput{};
-    cameraInput.lookActive = input.rightMouseCaptured;
-    cameraInput.orbitActive = input.orbitMouseCaptured;
-    cameraInput.panActive = input.middleMouseCaptured;
-    cameraInput.mouseDeltaX = io.MouseDelta.x;
-    cameraInput.mouseDeltaY = io.MouseDelta.y;
-    cameraInput.wheelDelta = input.AcceptsWheel() ? io.MouseWheel * (io.KeyShift ? 4.0f : 1.0f) : 0.0f;
-    cameraInput.fast = io.KeyShift;
-    if (input.rightMouseCaptured) {
-        cameraInput.moveForward = ImGui::IsKeyDown(ImGuiKey_W);
-        cameraInput.moveBackward = ImGui::IsKeyDown(ImGuiKey_S);
-        cameraInput.moveRight = ImGui::IsKeyDown(ImGuiKey_D);
-        cameraInput.moveLeft = ImGui::IsKeyDown(ImGuiKey_A);
-        cameraInput.moveUp = ImGui::IsKeyDown(ImGuiKey_E);
-        cameraInput.moveDown = ImGui::IsKeyDown(ImGuiKey_Q);
-    }
+    const EditorDirectorCameraInput cameraInput = BuildEditorViewCameraInput(input, 4.0f);
     const float aspect = (std::max)(0.05f, canvasSize.x / canvasSize.y);
     if (cameraController_.Update(cameraInput, TIME::GetFrameContext().unscaledDt, aspect)) {
         ++cameraRevision_;

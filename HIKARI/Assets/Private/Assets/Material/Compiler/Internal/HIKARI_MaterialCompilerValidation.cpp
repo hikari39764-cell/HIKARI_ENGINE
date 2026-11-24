@@ -7,19 +7,25 @@
 #include <unordered_set>
 #include <utility>
 
+#include "RenderContracts/Material/HIKARI_MaterialGraphQuery.h"
 #include "RenderContracts/Material/HIKARI_MaterialRampRasterizer.h"
 #include "Assets/Material/Graph/HIKARI_MaterialGraphValidation.h"
 #include "Assets/Material/Authoring/HIKARI_MaterialSemanticNodeFactory.h"
 
 namespace HIKARI::MATERIAL_COMPILER_INTERNAL {
 
-namespace {
-
 void AddDiagnostic(MaterialCompileResult& result, MaterialCompileDiagnosticSeverity severity, std::string code,
-                   std::string message, std::string subjectId = {}) {
+                   std::string message, std::string subjectId) {
     result.diagnostics.push_back(
         MaterialCompileDiagnostic{severity, std::move(code), std::move(message), std::move(subjectId)});
 }
+
+void AddError(MaterialCompileResult& result, std::string code, std::string message, std::string subjectId) {
+    AddDiagnostic(result, MaterialCompileDiagnosticSeverity::Error, std::move(code), std::move(message),
+                  std::move(subjectId));
+}
+
+namespace {
 
 bool ValidateStableValueList(const std::vector<MaterialGraphParameterData>& values, std::string_view listName,
                              MaterialCompileResult& result) {
@@ -70,22 +76,7 @@ RuntimeGraphView BuildRuntimeGraphView(const MaterialGraphData& graph) {
     for (const MaterialGraphEdgeData& edge : graph.edges) {
         view.inputs.emplace(InputKey(edge.targetNodeId, edge.targetPin), &edge);
     }
-    std::vector<std::string> pending{};
-    if (!graph.outputNodeId.empty()) {
-        pending.push_back(graph.outputNodeId);
-    }
-    while (!pending.empty()) {
-        std::string nodeId = std::move(pending.back());
-        pending.pop_back();
-        if (!view.reachable.emplace(nodeId).second) {
-            continue;
-        }
-        for (const MaterialGraphEdgeData& edge : graph.edges) {
-            if (edge.targetNodeId == nodeId) {
-                pending.push_back(edge.sourceNodeId);
-            }
-        }
-    }
+    view.reachable = CollectMaterialGraphUpstreamNodes(graph);
     return view;
 }
 

@@ -1,6 +1,7 @@
 #include "Scene/Sequencer/Tracks/HIKARI_PresentationCueTrack.h"
 #include <algorithm>
 #include "Scene/Sequencer/HIKARI_SequenceTrack.h"
+#include "Scene/Sequencer/Tracks/HIKARI_ClipsContentEnd.h"
 #include <cmath>
 #include <unordered_set>
 
@@ -50,13 +51,7 @@ bool ValidatePresentationCueTrack(const PresentationCueTrack& track, std::string
     }
     return true;
 }
-float GetPresentationCueContentEnd(const PresentationCueTrack& track) noexcept {
-    float end = 0.0f;
-    for (const auto& clip : track.clips)
-        if (std::isfinite(clip.startSeconds) && std::isfinite(clip.durationSeconds))
-            end = (std::max)(end, clip.startSeconds + clip.durationSeconds);
-    return end;
-}
+float GetPresentationCueContentEnd(const PresentationCueTrack& track) noexcept { return ClipsContentEnd(track.clips); }
 float GetPresentationCueFadeGain(const PresentationCueClip& clip, float localTimeSeconds) noexcept {
     float gain = 1.0f;
     if (clip.fadeInSeconds > 0.0f)

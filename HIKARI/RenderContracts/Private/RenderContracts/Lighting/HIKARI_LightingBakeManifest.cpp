@@ -320,6 +320,21 @@ std::filesystem::path BuildLightingBakeManifestPath(const std::filesystem::path&
     return BuildLightingBakeRoot(projectRoot, sceneGuid) / "bake_manifest.json";
 }
 
+std::filesystem::path BuildReflectionProbeOutputDirectory(const std::filesystem::path& projectRoot,
+                                                          const std::string& sceneGuid) {
+    return (BuildLightingBakeRoot(projectRoot, sceneGuid) / "reflection_probes").lexically_normal();
+}
+
+std::filesystem::path BuildLightProbeOutputDirectory(const std::filesystem::path& projectRoot,
+                                                     const std::string& sceneGuid) {
+    return (BuildLightingBakeRoot(projectRoot, sceneGuid) / "light_probes").lexically_normal();
+}
+
+std::filesystem::path BuildLightmapOutputDirectory(const std::filesystem::path& projectRoot,
+                                                   const std::string& sceneGuid) {
+    return (BuildLightingBakeRoot(projectRoot, sceneGuid) / "lightmaps").lexically_normal();
+}
+
 bool IsLightingBakeCaptureFile(std::string_view path) {
     const std::string lower = TEXT::ToLowerAsciiCopy(path);
     return lower.find("/captures/") != std::string::npos || lower.ends_with("_capture.dds");

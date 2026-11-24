@@ -1,4 +1,5 @@
 #include "Scene/HIKARI_PresentationModelService.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 #include "Core/Numeric/HIKARI_NonZero.h"
 #include "Core/Math/HIKARI_MathValidation.h"
 
@@ -68,7 +69,7 @@ void AddUnique(std::vector<uint64_t>& ids, std::unordered_set<uint64_t>& members
 
 size_t PresentationModelService::KeyHash::operator()(const Key& key) const noexcept {
     uint64_t value = key.ownerObjectHandle + 0x9E3779B97F4A7C15ull;
-    value ^= key.instanceId + 0x9E3779B97F4A7C15ull + (value << 6u) + (value >> 2u);
+    value = HASH::Combine(value, key.instanceId);
     value ^= value >> 33u;
     value *= 0xFF51AFD7ED558CCDull;
     value ^= value >> 33u;

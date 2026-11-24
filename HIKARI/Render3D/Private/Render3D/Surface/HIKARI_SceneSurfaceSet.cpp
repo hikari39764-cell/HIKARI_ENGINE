@@ -1,4 +1,6 @@
 #include "Render3D/Surface/HIKARI_SceneSurfaceSet.h"
+
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
 namespace HIKARI::RENDER3D::SURFACE {
 namespace {
 constexpr size_t SurfaceIndex(GRAPH::RenderGraphSurfaceKey key) noexcept {
@@ -339,19 +341,9 @@ bool SceneSurfaceSet::IsDepthPyramidSampleable(const DEPTH::DepthPyramidView& py
 }
 
 uint64_t SceneSurfaceSet::AllocatePublicationGeneration() noexcept {
-    uint64_t generation = nextPublicationGeneration_++;
-    if (generation == 0u) {
-        generation = nextPublicationGeneration_++;
-    }
-    return generation;
+    return NUMERIC::TakeNonZero(nextPublicationGeneration_);
 }
 
-uint64_t SceneSurfaceSet::AllocateStorageGeneration() noexcept {
-    uint64_t generation = nextStorageGeneration_++;
-    if (generation == 0u) {
-        generation = nextStorageGeneration_++;
-    }
-    return generation;
-}
+uint64_t SceneSurfaceSet::AllocateStorageGeneration() noexcept { return NUMERIC::TakeNonZero(nextStorageGeneration_); }
 
 } // namespace HIKARI::RENDER3D::SURFACE

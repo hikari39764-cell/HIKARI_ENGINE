@@ -3,7 +3,7 @@
 #include <cmath>
 #include <string>
 
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/NodeGraph/HIKARI_NodeGraphViewInternal.h"
 
@@ -460,7 +460,7 @@ void NodeGraphView::DrawContextMenu(const EditorNodeGraphDesc& desc, EditorNodeG
             const bool pickFirst = ImGui::InputText("##NodeGraphFilter", menuFilter_.data(), menuFilter_.size(),
                                                     ImGuiInputTextFlags_EnterReturnsTrue) &&
                                    menuFilter_[0] != '\0';
-            const std::string filter = TEXT::ToLowerAsciiCopy(menuFilter_.data());
+            const std::string_view filter = menuFilter_.data();
             const uint32_t modeBit = 1u << static_cast<uint32_t>(createMode_);
             const auto shown = [&](const EditorNodeGraphMenuItem& entry) {
                 return entry.modes == 0u || (entry.modes & modeBit) != 0u;
@@ -483,8 +483,8 @@ void NodeGraphView::DrawContextMenu(const EditorNodeGraphDesc& desc, EditorNodeG
                 }
                 if (!filter.empty()) {
                     // 絞り込み中は小見出しを開かずに、名前か手がかりの字に合う種類を並べる。
-                    if (TEXT::ToLowerAsciiCopy(View(entry.label)).find(filter) != std::string::npos ||
-                        TEXT::ToLowerAsciiCopy(View(entry.keywords)).find(filter) != std::string::npos) {
+                    if (TEXT::ContainsAsciiFold(View(entry.label), filter) ||
+                        TEXT::ContainsAsciiFold(View(entry.keywords), filter)) {
                         if (pickFirst && outResult.createItemIndex < 0) {
                             outResult.createItemIndex = static_cast<int32_t>(index);
                             outResult.createPosition = {menuPosition_.x, menuPosition_.y};

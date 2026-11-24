@@ -1,8 +1,10 @@
 #include "Editor/Controllers/DocumentScene/HIKARI_DocumentSceneEditorController.h"
 
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
+#include "Core/HIKARI_AssetGuid.h"
 #include "Core/HIKARI_Logger.h"
 #include "Core/HIKARI_TimeService.h"
+#include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Serialization/Json/HIKARI_JsonMath.h"
 #include "Core/Text/HIKARI_EnumNames.h"
 #include "Core/Text/HIKARI_UtfPath.h"
@@ -11,9 +13,12 @@
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Runtime/Diagnostics/HIKARI_PerformanceCapture.h"
 #include "Core/Paths/HIKARI_ExecutablePath.h"
+#include "Editor/Agent/HIKARI_AgentConnection.h"
 #include "Editor/Agent/HIKARI_HeadlessEngineRun.h"
 #include "Editor/Play/HIKARI_EditorPlaySession.h"
+#include "Editor/Preview/HIKARI_EditorPreviewCapture.h"
 #include "Physics/HIKARI_PhysicsWorldService.h"
+#include "Runtime/Presentation/HIKARI_FramePresentationService.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Physics/Components/HIKARI_ColliderComponent.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
@@ -25,7 +30,9 @@
 #include <cmath>
 #include <fstream>
 #include <memory>
+#include <numbers>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -36,14 +43,19 @@ using EDITOR::EditorOperationParameterType;
 
 constexpr uint32_t kMaximumStepTicks = 3600u;
 constexpr uint32_t kMaximumRunTicks = 36000u;
-constexpr size_t kMaximumRunCaptures = 8u;
+constexpr size_t kMaximumRunCaptures = 64u;
+constexpr size_t kMaximumRunActions = 64u;
 constexpr size_t kMaximumRuntimeObjects = 64u;
 constexpr size_t kMaximumLogRecords = 500u;
+// 結果の problems の総数の上限と、そのうち起動の間の分の上限（回の分に最低 30 件を残す）。
 constexpr size_t kMaximumRunLogRecords = 50u;
+constexpr size_t kMaximumStartupLogRecords = 20u;
 // trackObjects：記録する物体の数、記録の間隔（tick）、結果に残す最大の数。
 constexpr size_t kMaximumTrackedObjects = 16u;
 constexpr uint64_t kTrackSampleTicks = 30u;
 constexpr size_t kMaximumTrackSamples = 21u;
+// 動作表（actions）で使える操作。schema の enum と文書はここから来る。
+constexpr std::string_view kRunActionOperations[] = {"vfx.spawn", "vfx.clear", "sequence.play", "sequence.stop"};
 
 constexpr TEXT::EnumName<EDITOR::EditorPlayState> kPlayStateNames[] = {
     {EDITOR::EditorPlayState::Stopped, "stopped"},          {EDITOR::EditorPlayState::Starting, "starting"},
@@ -73,6 +85,30 @@ bool ReadVec3Parameter(const nlohmann::json& parameters, const char* key, MATH::
     return MATH::IsFinite(outValue.x) && MATH::IsFinite(outValue.y) && MATH::IsFinite(outValue.z);
 }
 
+// camera と captureAt の {tick, camera} の機位（構造は schema が検証済み）。固定機位は position と target が有限で
+// 重ならないこと。物体の周りは azimuth・elevation・distance（既定 0・20・6）。物体が実在するかは撮る時に確かめる。
+bool ReadViewpoint(const nlohmann::json& value, CAMERA::ViewCameraOverride& outView, std::string& outError) {
+    outView = {};
+    outView.fovDegrees = value.value("fovDegrees", 0.0f);
+    if (value.contains("objectId")) {
+        outView.orbit = true;
+        outView.objectId = SceneObjectId{value["objectId"].get<uint64_t>()};
+        outView.azimuthDegrees = value.value("azimuth", 0.0f);
+        outView.elevationDegrees = value.value("elevation", 20.0f);
+        outView.distance = value.value("distance", 6.0f);
+        if (MATH::IsFinite(outView.azimuthDegrees) && MATH::IsFinite(outView.elevationDegrees) &&
+            MATH::IsFinite(outView.distance))
+            return true;
+        outError = "camera azimuth, elevation and distance must be finite numbers.";
+        return false;
+    }
+    if (ReadVec3Parameter(value, "position", outView.position) && ReadVec3Parameter(value, "target", outView.target) &&
+        MATH::Length(outView.target - outView.position) > 1.0e-3f)
+        return true;
+    outError = "camera position and target must be finite [x, y, z] points that are not the same point.";
+    return false;
+}
+
 // 入力轨道は引数の track（JSON 本体）か path（.hinputtrack、相対パスは项目根から）で受け取る。
 bool ReadTrackParameter(const nlohmann::json& parameters, const std::filesystem::path& projectRoot,
                         INPUT::InputTrack& outTrack, std::string& outError) {
@@ -88,7 +124,119 @@ bool ReadTrackParameter(const nlohmann::json& parameters, const std::filesystem:
     return INPUT::LoadInputTrack(path, outTrack, outError);
 }
 
-// play.run と play.background の共通の引数（ticks、track / path、captureAt、trackObjects、pauseAfter、perf）を読む。
+// 指定機位の schema（camera と captureAt の {tick, camera} が共用）：{position, target} か、物体の表示位置の周りの
+// {objectId, azimuth, elevation, distance}。どちらも fovDegrees を付けられる。allowGame は "game"（ゲームの相机）も許す。
+nlohmann::json ViewpointSchema(bool allowGame) {
+    const nlohmann::json fov{{"type", "number"}, {"minimum", 10}, {"maximum", 120}};
+    nlohmann::json choices =
+        nlohmann::json::array({{{"type", "object"},
+                                {"required", nlohmann::json::array({"position", "target"})},
+                                {"additionalProperties", false},
+                                {"properties",
+                                 {{"position", EDITOR::EditorOperationVec3Schema()},
+                                  {"target", EDITOR::EditorOperationVec3Schema()},
+                                  {"fovDegrees", fov}}}},
+                               {{"type", "object"},
+                                {"required", nlohmann::json::array({"objectId"})},
+                                {"additionalProperties", false},
+                                {"properties",
+                                 {{"objectId", {{"type", "integer"}, {"minimum", 1}}},
+                                  {"azimuth", {{"type", "number"}}},
+                                  {"elevation", {{"type", "number"}, {"minimum", -89}, {"maximum", 89}}},
+                                  {"distance", {{"type", "number"}, {"minimum", 0.1}, {"maximum", 10000}}},
+                                  {"fovDegrees", fov}}}}});
+    if (allowGame)
+        choices.push_back({{"type", "string"}, {"enum", nlohmann::json::array({"game"})}});
+    return {{"oneOf", std::move(choices)}};
+}
+
+// play.run と play.background の共通の引数宣言。ticks だけは範囲が違うので呼び出し側から受け取る。
+// 無頭の依頼（request.json）も play.run の宣言で検証するので、依頼に書ける引数はここに揃える。
+std::vector<EDITOR::EditorOperationParameter> AgentRunParameters(EDITOR::EditorOperationParameter ticks) {
+    nlohmann::json actionOperations = nlohmann::json::array();
+    for (const std::string_view operation : kRunActionOperations)
+        actionOperations.push_back(std::string(operation));
+    const nlohmann::json actionSchema{{"type", "array"},
+                                      {"maxItems", kMaximumRunActions},
+                                      {"items",
+                                       {{"type", "object"},
+                                        {"required", nlohmann::json::array({"tick", "operation"})},
+                                        {"additionalProperties", false},
+                                        {"properties",
+                                         {{"tick", {{"type", "integer"}, {"minimum", 0}}},
+                                          {"operation", {{"type", "string"}, {"enum", std::move(actionOperations)}}},
+                                          {"parameters", {{"type", "object"}}}}}}}};
+    const nlohmann::json perfSchema{
+        {"type", "object"},
+        {"required", nlohmann::json::array({"from", "to"})},
+        {"additionalProperties", false},
+        {"properties",
+         {{"from", {{"type", "integer"}, {"minimum", 0}}}, {"to", {{"type", "integer"}, {"minimum", 1}}}}}};
+    const nlohmann::json captureEverySchema{
+        {"type", "object"},
+        {"required", nlohmann::json::array({"every", "count"})},
+        {"additionalProperties", false},
+        {"properties",
+         {{"from", {{"type", "integer"}, {"minimum", 0}, {"maximum", kMaximumRunTicks}}},
+          {"every", {{"type", "integer"}, {"minimum", 1}, {"maximum", kMaximumRunTicks}}},
+          {"count", {{"type", "integer"}, {"minimum", 1}, {"maximum", kMaximumRunCaptures}}}}}};
+    const nlohmann::json captureAtSchema{
+        {"type", "array"},
+        {"maxItems", kMaximumRunCaptures},
+        {"items",
+         {{"oneOf", nlohmann::json::array(
+                        {{{"type", "integer"}, {"minimum", 0}},
+                         {{"type", "object"},
+                          {"required", nlohmann::json::array({"tick"})},
+                          {"additionalProperties", false},
+                          {"properties",
+                           {{"tick", {{"type", "integer"}, {"minimum", 0}}}, {"camera", ViewpointSchema(true)}}}}})}}}};
+    return {std::move(ticks),
+            {"track", EditorOperationParameterType::Json, false, "Optional InputTrack object"},
+            {"path", EditorOperationParameterType::String, false, "Optional .hinputtrack file instead of track"},
+            {"captureAt", EditorOperationParameterType::Json, false,
+             "Ticks to capture the game view; with captureEvery at most " + std::to_string(kMaximumRunCaptures) +
+                 " captures in total. The capture of tick N shows the world after tick N is simulated (tick 0 is the "
+                 "same frame as tick 1); each result reports its simulatedTick and the game code's fixedTickIndex. An "
+                 "item may be {tick, camera} with its own viewpoint, or camera \"game\" for the game camera.",
+             captureAtSchema},
+            {"camera", EditorOperationParameterType::Json, false,
+             "Default viewpoint for every capture: {position, target} or {objectId, azimuth, elevation, distance} "
+             "around the object's displayed position, optional fovDegrees. Only the rendered view changes; game "
+             "cameras, audio, game code and fluid simulation keep the game camera.",
+             ViewpointSchema(false)},
+            {"captureEvery", EditorOperationParameterType::Json, false,
+             "Burst captures: count captures every `every` ticks from `from` (default 0), merged with captureAt, "
+             "using the default camera",
+             captureEverySchema},
+            {"contactSheet", EditorOperationParameterType::Json, false,
+             "Also write one contact sheet of all captures, each cell labelled with its tick: columns (default about "
+             "square), crop [x, y, width, height] as fractions of the frame (default whole frame), cellWidth in "
+             "pixels (default 384). The MCP tool returns only this sheet to the model; the frames stay on disk with "
+             "their paths in captures.",
+             EDITOR::ContactSheetSchema()},
+            {"trackObjects",
+             EditorOperationParameterType::Json,
+             false,
+             "Up to 16 scene object ids whose world positions are recorded every 30 ticks (evidence of where things "
+             "moved)",
+             {{"type", "array"}, {"items", {{"type", "integer"}, {"minimum", 1}}}}},
+            {"actions", EditorOperationParameterType::Json, false,
+             "Up to " + std::to_string(kMaximumRunActions) +
+                 " actions run during the run, each {tick, operation, parameters}: operation is vfx.spawn, vfx.clear, "
+                 "sequence.play or sequence.stop and parameters are that operation's own. An action at tick N runs "
+                 "after tick N is simulated; its effect first appears in the capture of tick N+1. A failed action is "
+                 "reported in actions and problems; the run goes on.",
+             actionSchema},
+            {"perf", EditorOperationParameterType::Json, false,
+             "Optional {from, to} tick range (from < to <= ticks) to time frame interval, GPU passes and CPU sections "
+             "(result perf)",
+             perfSchema}};
+}
+
+// play.run と play.background の共通の引数
+// （ticks、track / path、captureAt、captureEvery、contactSheet、trackObjects、actions、pauseAfter、perf）を読む。
+// 構造は引数宣言の schema が検証済みとして読む（登録操作の実行か、無頭の依頼の検証を通ってくる）。
 EDITOR::EditorOperationResult ReadAgentPlayRun(const nlohmann::json& parameters,
                                                const std::filesystem::path& projectRoot,
                                                EDITOR::AGENT::AgentPlayRun& run) {
@@ -101,14 +249,89 @@ EDITOR::EditorOperationResult ReadAgentPlayRun(const nlohmann::json& parameters,
             return EDITOR::OperationFailure("INVALID_INPUT_TRACK", std::move(error));
         run.input = std::move(track);
     }
-    for (const nlohmann::json& tick : parameters.value("captureAt", nlohmann::json::array())) {
+    // 整次の既定機位。captureAt の整数と captureEvery の截图はこれで撮り、無ければゲームの相机。
+    std::optional<CAMERA::ViewCameraOverride> defaultCamera{};
+    std::string cameraError;
+    if (const auto camera = parameters.find("camera"); camera != parameters.end()) {
+        CAMERA::ViewCameraOverride view;
+        if (!ReadViewpoint(*camera, view, cameraError))
+            return EDITOR::OperationFailure("INVALID_CAPTURE_CAMERA", std::move(cameraError));
+        defaultCamera = view;
+    }
+    // captureAt の項は整数（既定機位で撮る）か {tick, camera}（camera は機位か "game"）。
+    for (const nlohmann::json& item : parameters.value("captureAt", nlohmann::json::array())) {
+        const nlohmann::json& tick = item.is_object() ? item["tick"] : item;
         if (tick.get<uint64_t>() > run.ticks)
             return EDITOR::OperationFailure("INVALID_CAPTURE_TICK", "captureAt ticks must be within ticks.");
-        run.captureTicks.push_back(tick.get<uint32_t>());
+        EDITOR::AGENT::AgentPlayRun::Capture capture{tick.get<uint32_t>(), defaultCamera};
+        if (item.is_object() && item.contains("camera")) {
+            capture.camera.reset();
+            if (!item["camera"].is_string()) {
+                CAMERA::ViewCameraOverride view;
+                if (!ReadViewpoint(item["camera"], view, cameraError))
+                    return EDITOR::OperationFailure("INVALID_CAPTURE_CAMERA", std::move(cameraError));
+                capture.camera = view;
+            }
+        }
+        run.captureSchedule.push_back(std::move(capture));
     }
-    if (run.captureTicks.size() > kMaximumRunCaptures)
-        return EDITOR::OperationFailure("TOO_MANY_CAPTURES", "captureAt allows at most 8 ticks.");
-    std::sort(run.captureTicks.begin(), run.captureTicks.end());
+    if (const auto burst = parameters.find("captureEvery"); burst != parameters.end()) {
+        const uint64_t from = burst->value("from", uint64_t{0});
+        const uint64_t every = burst->at("every").get<uint64_t>();
+        const uint64_t count = burst->at("count").get<uint64_t>();
+        // from と every は schema が kMaximumRunTicks 以下に、count は kMaximumRunCaptures 以下に抑えているので、
+        // 64 ビットで掛けても足しても溢れない。
+        const uint64_t last = from + every * (count - 1u);
+        if (last > run.ticks)
+            return EDITOR::OperationFailure("INVALID_CAPTURE_TICK",
+                                            "captureEvery ends at tick " + std::to_string(last) + ", beyond ticks.");
+        for (uint64_t index = 0u; index < count; ++index)
+            run.captureSchedule.push_back({static_cast<uint32_t>(from + every * index), defaultCamera});
+    }
+    std::stable_sort(run.captureSchedule.begin(), run.captureSchedule.end(),
+                     [](const EDITOR::AGENT::AgentPlayRun::Capture& left,
+                        const EDITOR::AGENT::AgentPlayRun::Capture& right) { return left.tick < right.tick; });
+    // 同じフレームに記録する截图は同じ機位でなければならない（锁歩の 1 フレームの主ビューは 1 つ）。同じ tick で機位も
+    // 同じなら 1 枚にまとめる。
+    std::vector<EDITOR::AGENT::AgentPlayRun::Capture> schedule;
+    for (EDITOR::AGENT::AgentPlayRun::Capture& capture : run.captureSchedule) {
+        if (!schedule.empty() && schedule.back().FrameTick() == capture.FrameTick()) {
+            const std::optional<CAMERA::ViewCameraOverride>& previous = schedule.back().camera;
+            if (previous.has_value() != capture.camera.has_value() ||
+                (previous && !CAMERA::SameViewpoint(*previous, *capture.camera)))
+                return EDITOR::OperationFailure(
+                    "INVALID_CAPTURE_CAMERA",
+                    "captures at tick " + std::to_string(capture.FrameTick()) +
+                        " ask for different cameras; one frame has one camera, use neighbouring ticks.");
+            if (schedule.back().tick == capture.tick)
+                continue;
+        }
+        schedule.push_back(std::move(capture));
+    }
+    run.captureSchedule = std::move(schedule);
+    if (run.captureSchedule.size() > kMaximumRunCaptures)
+        return EDITOR::OperationFailure("TOO_MANY_CAPTURES", "captureAt and captureEvery allow at most " +
+                                                                 std::to_string(kMaximumRunCaptures) +
+                                                                 " captures in total.");
+    if (const auto sheet = parameters.find("contactSheet"); sheet != parameters.end()) {
+        EDITOR::ContactSheetLayout layout{};
+        std::string error;
+        if (!EDITOR::ReadContactSheetLayout(*sheet, layout, error))
+            return EDITOR::OperationFailure("INVALID_CONTACT_SHEET", std::move(error));
+        run.contactSheet = layout;
+    }
+    for (const nlohmann::json& item : parameters.value("actions", nlohmann::json::array())) {
+        const size_t index = run.actions.size();
+        if (item.at("tick").get<uint64_t>() > run.ticks)
+            return EDITOR::OperationFailure("INVALID_ACTION_TICK",
+                                            "actions[" + std::to_string(index) + "].tick must be within ticks.");
+        run.actions.push_back({index, item.at("tick").get<uint32_t>(), item.at("operation").get<std::string>(),
+                               item.value("parameters", nlohmann::json::object())});
+    }
+    // 同じ tick の動作は依頼の順のまま。
+    std::stable_sort(run.actions.begin(), run.actions.end(),
+                     [](const EDITOR::AGENT::AgentPlayRun::Action& left,
+                        const EDITOR::AGENT::AgentPlayRun::Action& right) { return left.tick < right.tick; });
     run.trackObjects = parameters.value("trackObjects", std::vector<uint64_t>{});
     if (run.trackObjects.size() > kMaximumTrackedObjects)
         return EDITOR::OperationFailure("TOO_MANY_TRACKED_OBJECTS", "trackObjects allows at most 16 objects.");
@@ -117,8 +340,34 @@ EDITOR::EditorOperationResult ReadAgentPlayRun(const nlohmann::json& parameters,
         run.perfTo = perf->is_object() ? perf->value("to", 0u) : 0u;
         if (run.perfFrom >= run.perfTo || run.perfTo > run.ticks)
             return EDITOR::OperationFailure("INVALID_PERF_RANGE", "perf needs {from, to} with from < to <= ticks.");
+        // 指定機位の截图は、その前の截图の次のフレームから主ビューを置き換える。その区間が perf にかかると測れない。
+        uint32_t previousFrame = 0u;
+        for (const EDITOR::AGENT::AgentPlayRun::Capture& capture : run.captureSchedule) {
+            if (capture.camera && capture.FrameTick() >= run.perfFrom && previousFrame < run.perfTo)
+                return EDITOR::OperationFailure(
+                    "INVALID_PERF_RANGE",
+                    "perf measures the game camera, but a custom-camera capture holds the view from the frame after the "
+                    "previous capture until its own tick; keep those frames out of the perf range, for example by adding "
+                    "a {tick, camera: \"game\"} capture right after perf ends.");
+            previousFrame = capture.FrameTick();
+        }
     }
     return EDITOR::OperationOk("", {});
+}
+
+// 撮れた截图を tick の順に接触表へ並べて書く。結果は WriteContactSheet の data、書けなければ {error}。
+nlohmann::json WriteRunContactSheet(const EDITOR::AGENT::AgentPlayRun& run, const std::filesystem::path& folder) {
+    std::vector<EDITOR::ContactSheetCell> cells;
+    for (const nlohmann::json& capture : run.captures) {
+        if (capture.value("ok", false) && capture.contains("path") && capture["path"].is_string())
+            cells.push_back({TEXT::PathFromUtf8(capture["path"].get<std::string>()),
+                             "t=" + std::to_string(capture.value("simulatedTick", uint64_t{0}))});
+    }
+    const EDITOR::EditorOperationResult written =
+        EDITOR::WriteContactSheet(cells, *run.contactSheet, folder / (GenerateAssetGuid().value + "_sheet.png"));
+    if (!written.ok)
+        return {{"error", written.code + ": " + written.message}};
+    return written.data;
 }
 
 // 記録する物体の今の世界位置（無くなった物は null）。
@@ -160,21 +409,64 @@ nlohmann::json DescribeLogRecord(const CORE::LogRecord& record) {
     return entry;
 }
 
+bool PassesLogFilter(const CORE::LogRecord& record, CORE::LogLevel minimum, std::string_view contains) {
+    // D3D12 の記録は初期化の経過（デバイスや堆の作成）で、警告でも错误でもない。
+    const bool passes = minimum == CORE::LogLevel::Info ||
+                        (minimum == CORE::LogLevel::Warn &&
+                         (record.level == CORE::LogLevel::Warn || record.level == CORE::LogLevel::Error)) ||
+                        (minimum == CORE::LogLevel::Error && record.level == CORE::LogLevel::Error);
+    return passes && (contains.empty() || record.message.find(contains) != std::string::npos ||
+                      record.source.find(contains) != std::string::npos);
+}
+
 nlohmann::json ReadLogs(uint64_t afterSequence, CORE::LogLevel minimum, size_t limit, std::string_view contains) {
     nlohmann::json records = nlohmann::json::array();
     for (const CORE::LogRecord& record : CORE::ReadLogHistory(afterSequence)) {
         if (records.size() >= limit)
             break;
-        // D3D12 の記録は初期化の経過（デバイスや堆の作成）で、警告でも错误でもない。
-        const bool passes = minimum == CORE::LogLevel::Info ||
-                            (minimum == CORE::LogLevel::Warn &&
-                             (record.level == CORE::LogLevel::Warn || record.level == CORE::LogLevel::Error)) ||
-                            (minimum == CORE::LogLevel::Error && record.level == CORE::LogLevel::Error);
-        if (passes && (contains.empty() || record.message.find(contains) != std::string::npos ||
-                       record.source.find(contains) != std::string::npos))
+        if (PassesLogFilter(record, minimum, contains))
             records.push_back(DescribeLogRecord(record));
     }
     return records;
+}
+
+// 失敗した動作は警告を 2 件残す：登録表の「[EditorOperation][n] end id=<操作> ok=false …」と、続く「[PlayRun] actions[i]
+// <操作> at tick …」。前者は後者と同じ事実なので、後者がすぐ後ろに続く前者は problems から省く。
+bool IsActionFailureEcho(const CORE::LogRecord& registry, const CORE::LogRecord& playRun) {
+    constexpr std::string_view kRegistryPrefix = "[EditorOperation][";
+    constexpr std::string_view kPlayRunPrefix = "[PlayRun] actions[";
+    if (!registry.message.starts_with(kRegistryPrefix) || !playRun.message.starts_with(kPlayRunPrefix))
+        return false;
+    const size_t operationStart = playRun.message.find("] ", kPlayRunPrefix.size());
+    const size_t operationEnd =
+        operationStart == std::string::npos ? std::string::npos : playRun.message.find(" at tick ", operationStart);
+    if (operationEnd == std::string::npos)
+        return false;
+    const std::string operation = playRun.message.substr(operationStart + 2u, operationEnd - operationStart - 2u);
+    return registry.message.find("] end id=" + operation + " ok=false ") != std::string::npos;
+}
+
+// 結果の problems の一段：afterSequence 以降の警告とエラーを limit 件まで（動作の失敗の重複は省く）。入りきらずに
+// 省いた件数は omitted に数える。
+struct ProblemRecords {
+    nlohmann::json records = nlohmann::json::array();
+    size_t omitted = 0u;
+};
+
+ProblemRecords ReadProblems(uint64_t afterSequence, size_t limit) {
+    std::vector<CORE::LogRecord> problems = CORE::ReadLogHistory(afterSequence);
+    std::erase_if(problems,
+                  [](const CORE::LogRecord& record) { return !PassesLogFilter(record, CORE::LogLevel::Warn, {}); });
+    ProblemRecords result;
+    for (size_t index = 0u; index < problems.size(); ++index) {
+        if (index + 1u < problems.size() && IsActionFailureEcho(problems[index], problems[index + 1u]))
+            continue;
+        if (result.records.size() < limit)
+            result.records.push_back(DescribeLogRecord(problems[index]));
+        else
+            ++result.omitted;
+    }
+    return result;
 }
 
 // perf の区間の性能捕獲を始める（熱身なし）。摘要は内部の捕獲として run.perfReport に受け取る。
@@ -360,29 +652,17 @@ void DocumentSceneEditorController::RegisterPlayOperations() {
     EDITOR::EditorOperationDefinition run{
         "play.run",
         "One call for a gameplay check: start Play if needed, play an optional input track, advance exactly ticks fixed "
-        "ticks (lockstep), capture the game view at captureAt ticks, then pause. Poll play.run.status for captures, "
-        "warnings and errors.",
+        "ticks (lockstep), run actions (play a VFX or a Sequence) at given ticks, capture the game view at captureAt "
+        "ticks, then pause. Poll play.run.status for captures, action results, warnings and errors.",
         "runtime",
-        {{"ticks",
-          EditorOperationParameterType::Int,
-          true,
-          "1 to 36000 fixed ticks",
-          {{"minimum", 1}, {"maximum", kMaximumRunTicks}}},
-         {"track", EditorOperationParameterType::Json, false, "Optional InputTrack object"},
-         {"path", EditorOperationParameterType::String, false, "Optional .hinputtrack file"},
-         {"captureAt",
-          EditorOperationParameterType::Json,
-          false,
-          "Up to 8 tick numbers to capture",
-          {{"type", "array"}, {"items", {{"type", "integer"}, {"minimum", 0}}}}},
-         {"trackObjects",
-          EditorOperationParameterType::Json,
-          false,
-          "Up to 16 scene object ids whose world positions are recorded every 30 ticks (evidence of where things "
-          "moved)",
-          {{"type", "array"}, {"items", {{"type", "integer"}, {"minimum", 1}}}}},
-         {"pauseAfter", EditorOperationParameterType::Bool, false, "Pause when done (default true)"}},
+        AgentRunParameters({"ticks",
+                            EditorOperationParameterType::Int,
+                            true,
+                            "1 to 36000 fixed ticks",
+                            {{"minimum", 1}, {"maximum", kMaximumRunTicks}}}),
         [this](const nlohmann::json& parameters) { return StartAgentPlayRun(parameters); }};
+    run.parameters.push_back(
+        {"pauseAfter", EditorOperationParameterType::Bool, false, "Pause when done (default true)"});
     run.entryPoint = true;
     add(std::move(run), EDITOR::EditorOperationKind::Session, modify,
         {"run", "test gameplay", "playtest", "跑一遍", "试玩", "自测"});
@@ -396,37 +676,27 @@ void DocumentSceneEditorController::RegisterPlayOperations() {
     EDITOR::EditorOperationDefinition background{
         "play.background",
         "Play the current scene once in a separate headless editor, without saving it and without touching the "
-        "user's editor, view or Play: the same run as play.run (optional input track, exactly ticks fixed ticks, game "
-        "view captures at captureAt ticks, positions of trackObjects every 30 ticks), then captures, positions and "
-        "log warnings and errors. Poll play.background.status. Prefer this to play.run for gameplay checks while the "
-        "user is working. Only the current scene's unsaved changes are carried over; other assets (materials, VFX, "
-        "cameras) are read from disk, so save them first. After C++ changes, a successful project.build is used "
-        "directly (module: projectBuild), so no project.reload is needed to test rules.",
+        "user's editor, view or Play: the same run as play.run (optional input track, exactly ticks fixed ticks, "
+        "actions at given ticks, game view captures at captureAt ticks, positions of trackObjects every 30 ticks), "
+        "then captures, action results, positions and log warnings and errors. Poll play.background.status. Prefer "
+        "this to play.run for gameplay checks while the user is working. Only the current scene's unsaved changes "
+        "are carried over; other assets (materials, VFX, cameras) are read from disk, so save them first. After C++ "
+        "changes, a successful project.build is used directly (module: projectBuild), so no project.reload is needed to "
+        "test rules.",
         "runtime",
-        {{"ticks",
-          EditorOperationParameterType::Int,
-          false,
-          "Fixed ticks after Play starts, 1 to 7200 (default 600; 60 ticks per second of game time)",
-          {{"minimum", 1}, {"maximum", EDITOR::AGENT::kMaximumHeadlessTicks}}},
-         {"track", EditorOperationParameterType::Json, false, "Optional InputTrack object"},
-         {"path", EditorOperationParameterType::String, false, "Optional .hinputtrack file instead of track"},
-         {"captureAt",
-          EditorOperationParameterType::Json,
-          false,
-          "Up to 8 tick numbers to capture the game view",
-          {{"type", "array"}, {"items", {{"type", "integer"}, {"minimum", 0}}}}},
-         {"trackObjects",
-          EditorOperationParameterType::Json,
-          false,
-          "Up to 16 scene object ids whose world positions are recorded every 30 ticks",
-          {{"type", "array"}, {"items", {{"type", "integer"}, {"minimum", 1}}}}},
-         {"quality",
-          EditorOperationParameterType::String,
-          false,
-          "light (default: 1280x720, low GI and volumetrics, so it shares the GPU with the user) or project "
-          "(1920x1080 at the project's render quality, when the captures must match the game's look)",
-          {{"enum", nlohmann::json::array({"light", "project"})}}}},
+        AgentRunParameters({"ticks",
+                            EditorOperationParameterType::Int,
+                            false,
+                            "Fixed ticks after Play starts, 1 to 7200 (default 600; 60 ticks per second of game time)",
+                            {{"minimum", 1}, {"maximum", EDITOR::AGENT::kMaximumHeadlessTicks}}}),
         [this](const nlohmann::json& parameters) { return StartBackgroundPlay(parameters); }};
+    background.parameters.push_back(
+        {"quality",
+         EditorOperationParameterType::String,
+         false,
+         "light (default: 1280x720, low GI and volumetrics, so it shares the GPU with the user) or project "
+         "(1920x1080 at the project's render quality, when the captures must match the game's look)",
+         {{"enum", nlohmann::json::array({"light", "project"})}}});
     background.entryPoint = true;
     add(std::move(background), EDITOR::EditorOperationKind::Session,
         EDITOR::EditorOperationPermission::ExecuteExternalProcess,
@@ -693,18 +963,28 @@ void DocumentSceneEditorController::TickAgentPlayRun() {
     // 終わったら同じ目录の result.json に play.run.status と同じ結果を書く（起動した側が読んで引擎を止める）。
     if (pendingBackgroundRun_ && aiOperationScene_ != nullptr && aiPlaySession_ != nullptr) {
         const std::filesystem::path request = *std::exchange(pendingBackgroundRun_, std::nullopt);
-        std::ifstream file(request, std::ios::binary);
-        const nlohmann::json parameters = nlohmann::json::parse(file, nullptr, false);
+        nlohmann::json parameters;
+        (void)SERIALIZATION::JSON::ReadJsonFile(request,
+                                                parameters); // 読めない依頼は null のまま下で INVALID_REQUEST にする。
         // 起動の間の警告とエラーも結果に入れる。長い回では日志の履歴から押し出されるので、始める前に取っておく。
-        nlohmann::json startupProblems = ReadLogs(0u, CORE::LogLevel::Warn, kMaximumRunLogRecords, {});
+        // この回の分を食わないよう、起動の分は kMaximumStartupLogRecords 件まで（省いた件数は problemsTruncated）。
+        ProblemRecords startupProblems = ReadProblems(0u, kMaximumStartupLogRecords);
+        // 依頼は登録操作を通らないので、play.run の引数宣言で検証してから始める。
+        const EDITOR::EditorOperationDefinition* definition = operationRegistry_.Find("play.run");
         EDITOR::EditorOperationResult started =
-            parameters.is_object() ? StartAgentPlayRun(parameters)
-                                   : EDITOR::OperationFailure("INVALID_REQUEST", "The run request is not JSON.");
+            !parameters.is_object() || definition == nullptr
+                ? EDITOR::OperationFailure("INVALID_REQUEST", "The run request is not JSON.")
+                : operationRegistry_.Validate(*definition, parameters);
+        if (started.ok)
+            started = StartAgentPlayRun(parameters);
         backgroundResult_ = request.parent_path() / "result.json";
         if (started.ok) {
-            agentPlayRun_->startupProblems = std::move(startupProblems);
+            agentPlayRun_->startupProblems = std::move(startupProblems.records);
+            agentPlayRun_->startupProblemsOmitted = startupProblems.omitted;
         } else {
-            started.data["problems"] = std::move(startupProblems);
+            started.data["problems"] = std::move(startupProblems.records);
+            if (startupProblems.omitted != 0u)
+                started.data["problemsTruncated"] = {{"startup", startupProblems.omitted}, {"run", 0u}};
             WriteBackgroundResult(started);
         }
     }
@@ -716,10 +996,89 @@ void DocumentSceneEditorController::TickAgentPlayRun() {
         return;
     using Phase = EDITOR::AGENT::AgentPlayRun::Phase;
     EDITOR::AGENT::AgentPlayRun& run = *agentPlayRun_;
-    const auto fail = [&run](std::string message) {
+    const auto fail = [this, &run](std::string message) {
         run.phase = Phase::Failed;
         run.error = std::move(message);
         TIME::SetLockstepFrames(0u);
+        if (aiOperationScene_ != nullptr)
+            aiOperationScene_->SetViewCameraOverride(std::nullopt);
+    };
+    // 動作表：elapsed に達した動作を順に実行する。失敗しても運行は続け、結果の actions と日志（problems）に残す。
+    const auto runDueActions = [this, &run](uint64_t elapsed) {
+        while (run.nextAction < run.actions.size() && elapsed >= run.actions[run.nextAction].tick) {
+            const EDITOR::AGENT::AgentPlayRun::Action& action = run.actions[run.nextAction++];
+            const EDITOR::EditorOperationResult result =
+                operationRegistry_.Execute(action.operation, action.parameters);
+            nlohmann::json entry{{"index", action.index},         {"tick", action.tick}, {"executedTick", elapsed},
+                                 {"operation", action.operation}, {"ok", result.ok},     {"code", result.code},
+                                 {"message", result.message}};
+            if (!result.details.empty())
+                entry["details"] = result.details;
+            if (!result.ok)
+                HIKARI_LOG_WARN("[PlayRun] actions[" + std::to_string(action.index) + "] " + action.operation +
+                                " at tick " + std::to_string(action.tick) + " failed: " + result.code + " " +
+                                result.message);
+            run.actionResults.push_back(std::move(entry));
+        }
+    };
+    // 時刻に達した截图を頼み、次のフレームの主ビューの機位を決める。tick N の截图は N − 1 の時に頼む：頼んだ截图は次の
+    // フレームの呈現が記録するので、そのフレームがちょうど N tick 目になる（tick 0 は tick 1 と同じフレーム）。前の分が
+    // 撮れるのを待たず、同時に何枚でも在途にできる。
+    const auto requestDueCaptures = [this, &run](uint64_t elapsed) {
+        const World& world = aiOperationScene_->GetWorld();
+        while (run.nextCapture < run.captureSchedule.size() &&
+               elapsed + 1u >= run.captureSchedule[run.nextCapture].tick) {
+            const EDITOR::AGENT::AgentPlayRun::Capture& scheduled = run.captureSchedule[run.nextCapture++];
+            if (!SERVICES::IsEditorGameViewportVisible()) {
+                nlohmann::json entry{{"requestedTick", scheduled.tick},
+                                     {"ok", false},
+                                     {"message", "Show the Game View / output monitor before capturing game output."}};
+                run.captures.push_back(std::move(entry));
+                continue;
+            }
+            if (scheduled.camera && scheduled.camera->orbit &&
+                world.FindObject(scheduled.camera->objectId) == nullptr) {
+                run.captures.push_back(
+                    {{"requestedTick", scheduled.tick},
+                     {"ok", false},
+                     {"code", "OBJECT_NOT_FOUND"},
+                     {"message", "The capture camera's objectId " + std::to_string(scheduled.camera->objectId.value) +
+                                     " is not in the running scene."}});
+                continue;
+            }
+            const EDITOR::EditorOperationResult capture = EDITOR::StartEditorPreviewCapture(
+                RENDER3D::kPrimaryRenderViewId,
+                aiOperationScene_->GetAssetDatabase().GetLibraryRoot() / "EditorAI" / "Captures");
+            if (capture.ok && capture.data.contains("poll")) {
+                run.pendingCaptures.push_back({capture.data["poll"]["parameters"].value("captureId", uint64_t{0}),
+                                               scheduled.tick, scheduled.camera.has_value()});
+            } else {
+                nlohmann::json entry{
+                    {"requestedTick", scheduled.tick}, {"ok", capture.ok}, {"message", capture.message}};
+                if (capture.ok && capture.data.contains("images") && !capture.data["images"].empty())
+                    entry["path"] = capture.data["images"][0].value("path", std::string{});
+                run.captures.push_back(std::move(entry));
+            }
+        }
+        // 次のフレームの主ビューの機位：まだ記録していない最初の截图（記録するフレームが elapsed + 1 以後）の機位。
+        // 物体の周りで物体が無い時と、ゲームの相机の截图・後ろに截图が無い時はゲームの相机。
+        std::optional<CAMERA::ViewCameraOverride> wanted{};
+        for (const EDITOR::AGENT::AgentPlayRun::Capture& capture : run.captureSchedule) {
+            if (capture.FrameTick() < elapsed + 1u)
+                continue;
+            if (capture.camera && (!capture.camera->orbit || world.FindObject(capture.camera->objectId) != nullptr))
+                wanted = capture.camera;
+            break;
+        }
+        if (wanted.has_value() == run.appliedCamera.has_value() &&
+            (!wanted || CAMERA::SameViewpoint(*wanted, *run.appliedCamera)))
+            return;
+        if (wanted)
+            wanted->revision = ++run.viewOverrideRevision;
+        run.appliedCamera = wanted;
+        aiOperationScene_->SetViewCameraOverride(wanted);
+        // 変えた機位は次のフレームから効く。その番号を残して、截图が切り替えから何フレーム目かを結果に書く。
+        run.cameraCutFrames.push_back(TIME::GetFrameContext().frameIndex + 1u);
     };
     if (run.phase == Phase::Done || run.phase == Phase::Failed)
         return;
@@ -744,53 +1103,81 @@ void DocumentSceneEditorController::TickAgentPlayRun() {
             return;
         }
         run.startTick = now;
+        run.startFrame = TIME::GetFrameContext().frameIndex;
         TIME::SetLockstepFrames(run.ticks);
         run.phase = Phase::Running;
+        // tick 0 の動作は最初の前進の前に実行する。tick 0 と tick 1 の截图は、その最初の前進のフレームが記録する。
+        runDueActions(0u);
+        requestDueCaptures(0u);
         return;
     }
     const uint64_t elapsed = now - run.startTick;
+    // 同じ tick の動作は、その tick の截图の依頼より先に実行する。
+    runDueActions(elapsed);
     if (run.perfTo != 0u && !run.perfReport && elapsed >= run.perfFrom)
         StartRunPerf(run);
     if (!run.trackObjects.empty() && elapsed >= run.nextSampleTick && elapsed <= run.ticks) {
         run.samples.push_back(SampleTrackedObjects(aiOperationScene_->GetWorld(), run.trackObjects, elapsed));
         run.nextSampleTick = elapsed + kTrackSampleTicks;
     }
-    if (run.pendingCaptureId != 0u) {
-        const EDITOR::EditorOperationResult capture = PollAiPreviewCapture(run.pendingCaptureId);
-        if (!capture.ok || !capture.data.value("pending", false)) {
-            nlohmann::json entry{{"requestedTick", run.pendingCaptureTick}, {"ok", capture.ok}};
-            if (capture.ok && capture.data.contains("images") && !capture.data["images"].empty())
-                entry["path"] = capture.data["images"][0].value("path", std::string{});
-            else if (!capture.ok)
-                entry["message"] = capture.message;
-            entry["frameIndex"] = capture.data.value("frameIndex", uint64_t{0});
-            run.captures.push_back(std::move(entry));
-            run.pendingCaptureId = 0u;
+    // 撮れた截图を受け取る。
+    for (auto pending = run.pendingCaptures.begin(); pending != run.pendingCaptures.end();) {
+        const EDITOR::EditorOperationResult capture = EDITOR::PollEditorPreviewCapture(pending->captureId);
+        if (capture.ok && capture.data.value("pending", false)) {
+            ++pending;
+            continue;
         }
-    }
-    if (run.pendingCaptureId == 0u && run.nextCapture < run.captureTicks.size() &&
-        elapsed >= run.captureTicks[run.nextCapture]) {
-        const uint32_t tick = run.captureTicks[run.nextCapture++];
-        const EDITOR::EditorOperationResult capture = ExecuteAiCapturePreview({{"source", "game"}});
-        if (capture.ok && capture.data.contains("poll")) {
-            run.pendingCaptureId = capture.data["poll"]["parameters"].value("captureId", uint64_t{0});
-            run.pendingCaptureTick = tick;
-        } else {
-            nlohmann::json entry{{"requestedTick", tick}, {"ok", capture.ok}, {"message", capture.message}};
-            if (capture.ok && capture.data.contains("images") && !capture.data["images"].empty())
-                entry["path"] = capture.data["images"][0].value("path", std::string{});
-            run.captures.push_back(std::move(entry));
+        nlohmann::json entry{{"requestedTick", pending->tick}, {"ok", capture.ok}};
+        if (capture.ok && capture.data.contains("images") && !capture.data["images"].empty())
+            entry["path"] = capture.data["images"][0].value("path", std::string{});
+        else if (!capture.ok)
+            entry["message"] = capture.message;
+        const uint64_t frameIndex = capture.data.value("frameIndex", uint64_t{0});
+        entry["frameIndex"] = frameIndex;
+        if (capture.ok) {
+            // 実際に撮れたフレームの tick（運行の始まりから数える simulatedTick と、ゲームのコードが数える絶対の
+            // fixedTickIndex）、実際に描いた相机、機位が切り替わってから何フレーム目か。
+            const uint64_t fixedTick = capture.data.value("fixedTickIndex", uint64_t{0});
+            entry["simulatedTick"] = fixedTick >= run.startTick ? fixedTick - run.startTick : uint64_t{0};
+            entry["fixedTickIndex"] = fixedTick;
+            nlohmann::json camera{{"source", pending->customCamera ? "custom" : "game"}};
+            if (const auto rendered = capture.data.find("camera");
+                rendered != capture.data.end() && rendered->value("valid", false)) {
+                camera["position"] = (*rendered)["position"];
+                camera["target"] = (*rendered)["target"];
+                camera["fovDegrees"] = rendered->value("verticalFovRadians", 0.0f) * 180.0f / std::numbers::pi_v<float>;
+            }
+            entry["camera"] = std::move(camera);
+            uint64_t lastCutFrame = run.startFrame;
+            for (const uint64_t cutFrame : run.cameraCutFrames) {
+                if (cutFrame <= frameIndex)
+                    lastCutFrame = (std::max)(lastCutFrame, cutFrame);
+            }
+            entry["framesSinceCut"] = frameIndex >= lastCutFrame ? frameIndex - lastCutFrame : uint64_t{0};
         }
+        run.captures.push_back(std::move(entry));
+        pending = run.pendingCaptures.erase(pending);
     }
-    if (run.phase == Phase::Running && TIME::GetLockstepFramesRemaining() == 0u && elapsed >= run.ticks)
+    requestDueCaptures(elapsed);
+    if (run.phase == Phase::Running && TIME::GetLockstepFramesRemaining() == 0u && elapsed >= run.ticks) {
         run.phase = Phase::Finishing;
-    // perf の捕獲は最後の標本の GPU 時間を数フレーム後に回収するので、それも待つ。
-    const bool perfPending = run.perfReport && run.perfReport->is_null();
-    if (run.phase == Phase::Finishing && run.pendingCaptureId == 0u && run.nextCapture >= run.captureTicks.size() &&
-        !perfPending) {
-        // 最後の位置（間隔の途中で終わっても終点を残す）。
+        // 終点の位置は锁歩が終わったこのフレームで取る（Finishing の間、世界は実時間で進み続ける）。
         if (!run.trackObjects.empty() && (run.samples.empty() || run.samples.back()["tick"] != run.ticks))
             run.samples.push_back(SampleTrackedObjects(aiOperationScene_->GetWorld(), run.trackObjects, run.ticks));
+    }
+    // perf の捕獲は最後の標本の GPU 時間を数フレーム後に回収するので、それも待つ。
+    const bool perfPending = run.perfReport && run.perfReport->is_null();
+    if (run.phase == Phase::Finishing && run.pendingCaptures.empty() && run.nextCapture >= run.captureSchedule.size() &&
+        !perfPending) {
+        // 撮れた順は頼んだ順と限らない（失敗した分は先に入る）ので、tick の順に並べる。
+        std::stable_sort(run.captures.begin(), run.captures.end(),
+                         [](const nlohmann::json& left, const nlohmann::json& right) {
+                             return left.value("requestedTick", 0u) < right.value("requestedTick", 0u);
+                         });
+        if (run.contactSheet)
+            run.contactSheetResult = WriteRunContactSheet(run, aiOperationScene_->GetAssetDatabase().GetLibraryRoot() /
+                                                                   "EditorAI" / "Captures");
+        aiOperationScene_->SetViewCameraOverride(std::nullopt);
         if (run.pauseAfter && aiPlaySession_->IsRunning() && !aiPlaySession_->IsPaused())
             aiPlaySession_->TogglePause();
         run.phase = Phase::Done;
@@ -823,19 +1210,26 @@ EDITOR::EditorOperationResult DocumentSceneEditorController::PollAgentPlayRun(ui
     nlohmann::json data{{"runId", run.id},
                         {"pending", pending},
                         {"ticks", run.ticks},
+                        {"startTick", run.startTick},
                         {"completedTicks", run.phase == Phase::WaitingForPlay
                                                ? 0u
                                                : (std::min)(now - run.startTick, uint64_t{run.ticks})},
                         {"captures", run.captures}};
+    if (!run.contactSheetResult.is_null())
+        data["contactSheet"] = run.contactSheetResult;
+    if (!run.actions.empty())
+        data["actions"] = run.actionResults;
     if (pending) {
         data["poll"] = {{"operation", "play.run.status"}, {"parameters", {{"runId", run.id}}}};
         return EDITOR::OperationOk("Run in progress.", std::move(data));
     }
     nlohmann::json problems = run.startupProblems;
-    for (nlohmann::json& record :
-         ReadLogs(run.logSequenceAtStart, CORE::LogLevel::Warn, kMaximumRunLogRecords - problems.size(), {}))
+    ProblemRecords runProblems = ReadProblems(run.logSequenceAtStart, kMaximumRunLogRecords - problems.size());
+    for (nlohmann::json& record : runProblems.records)
         problems.push_back(std::move(record));
     data["problems"] = std::move(problems);
+    if (run.startupProblemsOmitted != 0u || runProblems.omitted != 0u)
+        data["problemsTruncated"] = {{"startup", run.startupProblemsOmitted}, {"run", runProblems.omitted}};
     if (!run.samples.empty())
         data["tracked"] = ThinSamples(run.samples);
     if (run.perfReport)
@@ -858,6 +1252,10 @@ EDITOR::EditorOperationResult DocumentSceneEditorController::StartBackgroundPlay
     request.engine = PLATFORM::GetExecutablePath();
     request.descriptor = EDITOR::AGENT::FindProjectDescriptor(assets.GetProjectRoot());
     request.libraryRoot = assets.GetLibraryRoot();
+    request.runRoot =
+        (headlessSession_.empty() ? assets.GetLibraryRoot() / "EditorAI"
+                                  : EDITOR::AGENT::HeadlessSessionFolder(assets.GetLibraryRoot(), headlessSession_)) /
+        "BackgroundPlay";
     // 编辑器と同じ项目模块で遊ばせる。project.build がそれより新しい模块を作っていればそれを使う
     // （C++ の规则を直すたびに编辑器を重载しなくても試せる）。
     request.projectModule = ReadRuntimeCommandLinePath(L"--project-module").value_or(std::filesystem::path{});

@@ -1,46 +1,36 @@
 #include "Scene/Navigation/HIKARI_NavigationBuild.h"
 
 #include <algorithm>
+#include "Core/Hashing/HIKARI_FnvHash.h"
 #include "HIKARI/Project/NavigationSource.h"
 #include "Scene/HIKARI_World.h"
 
 namespace HIKARI::NAVIGATION::BUILD {
-constexpr uint64_t kHashOffset = 1469598103934665603ull;
-constexpr uint64_t kHashPrime = 1099511628211ull;
-
-uint64_t HashValue(uint64_t hash, uint64_t value) noexcept {
-    for (uint32_t byte = 0u; byte < 8u; ++byte) {
-        hash ^= (value >> (byte * 8u)) & 0xFFu;
-        hash *= kHashPrime;
-    }
-    return hash;
-}
-
 NavigationSourceStamp GatherNavigationSourceStamp(World& world) {
     NavigationSourceStamp result{};
     for (const INavigationGeometrySource* source : world.GetNavigationGeometrySources()) {
         result.hasSources = true;
         const uint64_t sourceValue = reinterpret_cast<uintptr_t>(source);
         const uint32_t chunkCount = source->GetNavigationChunkCount();
-        uint64_t revisions = kHashOffset;
+        uint64_t revisions = HASH::kFnv1a64OffsetBasis;
         for (uint32_t index = 0u; index < chunkCount; ++index) {
             int32_t x = 0;
             int32_t z = 0;
             uint64_t revision = 0u;
             if (source->GetNavigationChunk(index, x, z, revision)) {
-                revisions = HashValue(revisions, revision);
+                revisions = HASH::Fnv1aCombine(revisions, revision);
             }
         }
         result.objectSignatures[sourceValue] = chunkCount;
         result.collisionRevisions[sourceValue] = revisions;
     }
 
-    uint64_t hash = kHashOffset;
+    uint64_t hash = HASH::kFnv1a64OffsetBasis;
     for (const auto& [object, signature] : result.objectSignatures) {
-        hash = HashValue(hash, object);
-        hash = HashValue(hash, signature);
+        hash = HASH::Fnv1aCombine(hash, object);
+        hash = HASH::Fnv1aCombine(hash, signature);
         const auto collision = result.collisionRevisions.find(object);
-        hash = HashValue(hash, collision != result.collisionRevisions.end() ? collision->second : 0u);
+        hash = HASH::Fnv1aCombine(hash, collision != result.collisionRevisions.end() ? collision->second : 0u);
     }
     result.revision = result.hasSources ? hash : 0u;
     return result;
@@ -64,10 +54,10 @@ CurrentNavigationSources GatherCurrentSources(World& world, const NavigationSour
 
     uint64_t hash = stamp.revision;
     for (const auto& [key, source] : result.chunks) {
-        hash = HashValue(hash, key.object);
-        hash = HashValue(hash, static_cast<uint64_t>(static_cast<int64_t>(key.x)));
-        hash = HashValue(hash, static_cast<uint64_t>(static_cast<int64_t>(key.z)));
-        hash = HashValue(hash, source.revision);
+        hash = HASH::Fnv1aCombine(hash, key.object);
+        hash = HASH::Fnv1aCombine(hash, static_cast<uint64_t>(static_cast<int64_t>(key.x)));
+        hash = HASH::Fnv1aCombine(hash, static_cast<uint64_t>(static_cast<int64_t>(key.z)));
+        hash = HASH::Fnv1aCombine(hash, source.revision);
     }
     result.revision = stamp.hasSources ? hash : 0u;
     return result;

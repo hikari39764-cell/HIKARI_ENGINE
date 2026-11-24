@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 
+#include "Runtime/Project/Internal/HIKARI_GameProjectActionValidation.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Scene/HIKARI_World.h"
 #include "Scene/Navigation/HIKARI_NavigationWorldService.h"
@@ -16,9 +17,8 @@ NAVIGATION::NavigationWorldService* FindNavigationService(World* world) noexcept
     return world != nullptr ? world->Services().Find<NAVIGATION::NavigationWorldService>() : nullptr;
 }
 
-MATH::Vec3 ToRuntime(GameProjectFloat3 value) noexcept { return {value.x, value.y, value.z}; }
-
-GameProjectFloat3 ToProject(const MATH::Vec3& value) noexcept { return {value.x, value.y, value.z}; }
+using PROJECT::INTERNAL::ToProject;
+using PROJECT::INTERNAL::ToRuntime;
 
 GameProjectNavigationStatus ToProject(NAVIGATION::QueryStatus status) noexcept {
     switch (status) {

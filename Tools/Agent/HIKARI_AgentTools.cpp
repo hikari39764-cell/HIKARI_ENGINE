@@ -1,6 +1,7 @@
 #include "HIKARI_AgentTools.h"
 
 #include "HIKARI_AgentCompare.h"
+#include "HIKARI_AgentHeadless.h"
 
 #include <algorithm>
 #include <chrono>
@@ -15,7 +16,7 @@ std::filesystem::path FromUtf8(const std::string& text) {
     return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
 }
 
-// 截图（data.images）と play.run の截图（data.captures）のパス。
+// 截图（data.images）と play.run の截图（data.captures）のパス。模型へ渡すのは kMaximumModelImages 枚まで。
 std::vector<std::filesystem::path> CollectImages(const nlohmann::json& result) {
     std::vector<std::filesystem::path> images;
     if (!result.contains("data") || !result["data"].is_object())
@@ -29,14 +30,33 @@ std::vector<std::filesystem::path> CollectImages(const nlohmann::json& result) {
                 images.push_back(FromUtf8(image["path"].get<std::string>()));
         }
     }
+    if (images.size() > kMaximumModelImages)
+        images.resize(kMaximumModelImages);
     return images;
+}
+
+// play.run の接触表（data.contactSheet.path）。
+std::optional<std::filesystem::path> FindContactSheet(const nlohmann::json& result) {
+    if (!result.contains("data") || !result["data"].is_object())
+        return std::nullopt;
+    const auto sheet = result["data"].find("contactSheet");
+    if (sheet == result["data"].end() || !sheet->is_object() || !sheet->contains("path") ||
+        !(*sheet)["path"].is_string())
+        return std::nullopt;
+    return FromUtf8((*sheet)["path"].get<std::string>());
 }
 
 std::optional<AgentToolOutcome> Finish(std::optional<nlohmann::json> result, bool fullSizeImages = false) {
     if (!result)
         return std::nullopt;
     AgentToolOutcome outcome{};
-    outcome.images = CollectImages(*result);
+    // 接触表があれば模型にはその一枚だけ渡す（コマの原图は結果のパスから読める）。
+    if (const std::optional<std::filesystem::path> sheet = FindContactSheet(*result)) {
+        outcome.images = {*sheet};
+        outcome.imageLongSide = kContactSheetLongSide;
+    } else {
+        outcome.images = CollectImages(*result);
+    }
     outcome.result = std::move(*result);
     outcome.fullSizeImages = fullSizeImages;
     return outcome;
@@ -94,7 +114,8 @@ std::optional<AgentToolOutcome> InvokePlay(AgentClient& client, const nlohmann::
                                            std::string& outError) {
     const std::string action = arguments.value("action", std::string{});
     nlohmann::json parameters = nlohmann::json::object();
-    for (const char* key : {"ticks", "track", "path", "captureAt", "trackObjects", "pauseAfter"}) {
+    for (const char* key : {"ticks", "track", "path", "captureAt", "captureEvery", "camera", "contactSheet",
+                            "trackObjects", "actions", "perf", "pauseAfter"}) {
         if (arguments.contains(key))
             parameters[key] = arguments[key];
     }
@@ -133,7 +154,46 @@ std::optional<AgentToolOutcome> InvokeLogs(AgentClient& client, const nlohmann::
     return Finish(client.Call("log.read", parameters, outError));
 }
 
+std::optional<AgentToolOutcome> InvokeSession(AgentClient& client, const nlohmann::json& arguments,
+                                              std::string& outError) {
+    const std::string action = arguments.value("action", std::string{});
+    const std::filesystem::path& project = client.Options().projectRoot;
+    const std::string session = arguments.value("session", std::string(kDefaultHeadlessSession));
+    if (action == "start") {
+        HeadlessSessionOptions options{};
+        options.projectRoot = project;
+        options.session = session;
+        // 型違いは例外にせず、理由を返す（0 以下を黙って既定や上限に直さない）。
+        if (const auto idle = arguments.find("idleMinutes"); idle != arguments.end()) {
+            if (!idle->is_number_integer() || idle->get<int64_t>() < 1) {
+                outError = "idleMinutes must be an integer from 1 to 1440";
+                return std::nullopt;
+            }
+            options.idleMinutes = static_cast<uint32_t>((std::min<int64_t>)(idle->get<int64_t>(), 1440));
+        }
+        const auto missingModule = arguments.find("allowMissingModule");
+        if (missingModule != arguments.end() && !missingModule->is_boolean()) {
+            outError = "allowMissingModule must be a boolean";
+            return std::nullopt;
+        }
+        options.allowMissingModule = missingModule != arguments.end() && missingModule->get<bool>();
+        options.projectQuality = arguments.value("quality", std::string("light")) == "project";
+        return Finish(std::make_optional(StartHeadlessSession(options)));
+    }
+    if (action == "stop")
+        return Finish(std::make_optional(StopHeadlessSession(project, session)));
+    if (action == "list")
+        return Finish(std::make_optional(ListHeadlessSessions(project)));
+    outError = "action must be start, stop or list";
+    return std::nullopt;
+}
+
 nlohmann::json Schema(nlohmann::json properties, nlohmann::json required = nlohmann::json::array()) {
+    // どの道具も、人の编辑器の代わりに無頭の会話へ送れる。
+    if (!properties.contains("session"))
+        properties["session"] = {
+            {"type", "string"},
+            {"description", "Headless session name from hikari_session; omit for the user's open editor"}};
     return {{"type", "object"}, {"properties", std::move(properties)}, {"required", std::move(required)}};
 }
 
@@ -187,8 +247,9 @@ const std::vector<AgentTool>& AgentTools() {
         {"hikari_run",
          "Run one editor operation. Edits are visible in the editor and can be undone there; while the user is "
          "dragging something in the scene, edits wait until they let go. Asynchronous operations are followed for up "
-         "to 30 seconds. Saving, imports and external processes wait for the user's approval in the editor. Images in "
-         "the result are scaled to 768 px on the long side unless full is true.",
+         "to 30 seconds. Saving, imports and external processes wait for the user's approval in the editor (a headless "
+         "session runs saving and imports immediately, and of the external processes only play.background). Images "
+         "in the result are scaled to 768 px on the long side unless full is true.",
          Schema({{"operation", {{"type", "string"}, {"description", "Operation id"}}},
                  {"parameters", {{"type", "object"}, {"description", "Parameters of the operation"}}},
                  {"full", {{"type", "boolean"}, {"description", "Return images at their original size"}}}},
@@ -229,8 +290,10 @@ const std::vector<AgentTool>& AgentTools() {
          InvokeCapture},
         {"hikari_play",
          "Run and test the game. action background (use this by default): play the current scene, saved or not, once "
-         "in a separate headless editor for ticks fixed ticks (60 per second) with an optional track, capture the game "
-         "view at captureAt ticks, record positions of trackObjects every 30 ticks, and return captures, positions and "
+         "in a separate headless editor for ticks fixed ticks (60 per second) with an optional track, run actions "
+         "(play a VFX or a Sequence) at given ticks, capture the game "
+         "view at captureAt ticks (captureEvery bursts frames; contactSheet returns them as one labelled image), "
+         "record positions of trackObjects every 30 ticks, and return captures, positions and "
          "log warnings and errors; the user's editor is untouched and the user approves starting the process. The "
          "other actions run Play in the user's editor (it takes over the game view and needs the scene saved), so use "
          "them only when the user wants to watch: "
@@ -244,11 +307,39 @@ const std::vector<AgentTool>& AgentTools() {
                  {"ticks", {{"type", "integer"}, {"description", "step: 1-3600, run: 1-36000, background: 1-7200"}}},
                  {"track", {{"type", "object"}, {"description", "InputTrack for input or run"}}},
                  {"path", {{"type", "string"}, {"description", ".hinputtrack file instead of track"}}},
-                 {"captureAt", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
+                 {"captureAt",
+                  {{"type", "array"},
+                   {"items", nlohmann::json::object()},
+                   {"description",
+                    "Ticks to capture (at most 64 together with captureEvery); each is a tick number or "
+                    "{tick, camera} with its own viewpoint (camera: a viewpoint or \"game\"). The capture of tick N "
+                    "shows the world after tick N is simulated; the result gives simulatedTick and fixedTickIndex"}}},
+                 {"camera",
+                  {{"type", "object"},
+                   {"description",
+                    "run/background: default viewpoint for every capture: {position, target} or {objectId, azimuth, "
+                    "elevation, distance} around the object's displayed position, optional fovDegrees. Only the "
+                    "rendered view changes; game cameras, audio, game code and fluid simulation keep the game "
+                    "camera"}}},
+                 {"captureEvery",
+                  {{"type", "object"},
+                   {"description", "run/background: {from, every, count} burst captures; with captureAt at most 64"}}},
+                 {"contactSheet",
+                  {{"type", "object"},
+                   {"description",
+                    "run/background: {columns, crop [x,y,w,h] fractions, cellWidth}; only this one sheet image is "
+                    "returned"}}},
                  {"trackObjects",
                   {{"type", "array"},
                    {"items", {{"type", "integer"}}},
                    {"description", "run/background: object ids whose positions are recorded every 30 ticks"}}},
+                 {"actions",
+                  {{"type", "array"},
+                   {"items", {{"type", "object"}}},
+                   {"description",
+                    "run/background: up to 64 {tick, operation, parameters}; operation is vfx.spawn, vfx.clear, "
+                    "sequence.play or sequence.stop"}}},
+                 {"perf", {{"type", "object"}, {"description", "run/background: {from, to} tick range to time"}}},
                  {"pauseAfter", {{"type", "boolean"}}},
                  {"stop", {{"type", "boolean"}, {"description", "input: stop the current track"}}},
                  {"quality",
@@ -265,6 +356,24 @@ const std::vector<AgentTool>& AgentTools() {
                  {"contains", {{"type", "string"}}},
                  {"limit", {{"type", "integer"}}}}),
          InvokeLogs},
+        {"hikari_session",
+         "Headless editor sessions, for when nobody has the editor open. start launches a hidden editor with the "
+         "bridge and no approvals (saving and creating assets run immediately; content access mode; builds and exports "
+         "are not available, only play.background; the engine directory stays read-only) and returns when it is ready; then pass its name as session to the other "
+         "hikari_* tools. It is a separate process from the user's editor: it sees what is saved on disk, not their "
+         "unsaved edits, and while they have the project open do not save the scene they are editing. It exits by "
+         "itself after idleMinutes without calls and discards unsaved changes. stop ends it; list shows sessions.",
+         Schema({{"action", {{"type", "string"}, {"enum", {"start", "stop", "list"}}}},
+                 {"session", {{"type", "string"}, {"description", "Session name, default agent"}}},
+                 {"idleMinutes", {{"type", "integer"}, {"description", "start: 1-1440, default 15"}}},
+                 {"quality",
+                  {{"type", "string"},
+                   {"enum", {"light", "project"}},
+                   {"description", "start: light (default, 1280x720) or project (the game's render quality)"}}},
+                 {"allowMissingModule",
+                  {{"type", "boolean"}, {"description", "start: run without the project's code module"}}}},
+                {"action"}),
+         InvokeSession},
     };
     return tools;
 }
@@ -297,15 +406,21 @@ const AgentTool* FindAgentTool(std::string_view name) {
     return found != tools.end() ? &*found : nullptr;
 }
 
-const char* AgentUsageInstructions() {
+std::string AgentUsageInstructions(bool allowSessions) {
     // 本地桥は便利な道具の一つで、智能体の作業方法を縛らない。文件の直接編集・脚本・命令行・無頭運行・引擎源码の
     // 修改と構築も同じく使ってよい。利用者と同じ编辑器を使う時の気配りだけを伝える。
-    return "Optional HIKARI editor tools. Use them when they are the quickest way to inspect or change the open "
-           "editor; editing project files directly, scripts, the command line, headless runs (hikari headless) and "
-           "changing or building the engine source are equally valid, so never stop work because the editor, this "
-           "bridge or an approval is unavailable. hikari_state shows the live editor and hikari_search finds "
-           "operations. While the user works in the same editor, avoid moving their view or selection unless asked. "
-           "Read AGENTS.md in the project root for project conventions.";
+    std::string text =
+        "Optional HIKARI editor tools. Use them when they are the quickest way to inspect or change the open "
+        "editor; editing project files directly, scripts, the command line, headless runs (hikari headless) and "
+        "changing or building the engine source are equally valid, so never stop work because the editor, this "
+        "bridge or an approval is unavailable. ";
+    if (allowSessions)
+        text += "When nobody has the editor open, hikari_session start gives you a headless editor; pass session to "
+                "the other tools. ";
+    text += "hikari_state shows the live editor and hikari_search finds operations. While the user works in the same "
+            "editor, avoid moving their view or selection unless asked. Read AGENTS.md in the project root for "
+            "project conventions.";
+    return text;
 }
 
 } // namespace HIKARI::AGENT_CLI

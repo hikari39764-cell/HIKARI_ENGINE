@@ -277,9 +277,15 @@ bool BeginFrameInternal(const GFX::Context& graphics, const Camera3D& camera, co
     gMeshRendererState.frameObjectIndex = 0;
     SyncSurfaceGpuSceneMaterialFrame(graphics);
     const MeshFrameResources& activeFrame = gMeshRendererState.frameResources.Active();
+    // 流体の解算の観測者。指定があればその相机（指定機位で描く時もゲームの相机で解く）、無ければ描画する相机。
+    const Camera3D* observer = cameraOverrides != nullptr ? cameraOverrides->simulationObserver : nullptr;
     const auto& cameraPosition = activeFrame.view.camera.cameraPos;
     PrepareFluidFrame(graphics, gMeshRendererState.particleFrameSource,
-                      {cameraPosition.x, cameraPosition.y, cameraPosition.z}, activeFrame.cameraRelativeViewProj,
+                      observer != nullptr ? observer->GetPosition()
+                                          : MATH::Vec3{cameraPosition.x, cameraPosition.y, cameraPosition.z},
+                      observer != nullptr
+                          ? RENDER3D::FLUID::MakeCameraRelativeViewProj(observer->GetView(), observer->GetProj())
+                          : activeFrame.cameraRelativeViewProj,
                       activeFrame.view.camera.screenParams.y);
     const RENDER3D::FLUID::FluidFlowView fluidFlow = gMeshRendererState.fluidPass.GetFlowView();
     if (!gMeshRendererState.particlePass.PrepareFrame(graphics, gMeshRendererState.particleFrameSource,

@@ -256,7 +256,8 @@ nlohmann::json CinematicsWorkspaceController::DescribeDocumentState() const {
         {"name", document.GetAssetSequence() ? document.GetAssetSequence()->name : std::string{}},
         {"dirty", IsSequenceDocumentDirty()},
         {"previewScope",
-         "Sequence camera at requested time over the current scene; scene simulation and sequence post effects are not sampled."}};
+         "Sequence frame at the requested time(s) over the current scene: shot camera, object tracks and sequence screen "
+         "effects are evaluated; VFX cues, text clips, audio, physics and game code are not."}};
 }
 
 } // namespace HIKARI::EDITOR

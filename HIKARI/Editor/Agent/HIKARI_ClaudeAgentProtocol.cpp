@@ -38,7 +38,9 @@ public:
             {"mcpServers",
              {{"hikari",
                {{"command", AgentGenericPath(request.hikariExecutable)},
-                {"args", nlohmann::json::array({"mcp", "--project", AgentGenericPath(request.projectRoot)})}}}}}};
+                // --no-sessions：面板の智能体は無頭の会話（審批なしで動く）を使えない。編集器自身の承認を迂回させない。
+                {"args", nlohmann::json::array(
+                             {"mcp", "--project", AgentGenericPath(request.projectRoot), "--no-sessions"})}}}}}};
         std::ofstream output(config, std::ios::binary | std::ios::trunc);
         output << mcp.dump(2);
         if (!output) {
@@ -279,7 +281,8 @@ private:
             const std::filesystem::path path = TEXT::PathFromUtf8(target);
             if (TouchesEngineRoots(settings.protectedRoots, path, settings.projectRoot))
                 return Block(session, approval, "engine", target,
-                             "HIKARI blocks writes into the engine directory. Change only files inside the project.");
+                             "HIKARI blocks writes into the engine directory and the editor's user settings. Change "
+                             "only files inside the project.");
             if (!settings.allowProjectEdits)
                 return Block(
                     session, approval, "content", target,
@@ -290,8 +293,9 @@ private:
         } else if (!command.empty()) {
             if (MentionsEngineRoots(settings.protectedRoots, command))
                 return Block(session, approval, "engine", command,
-                             "HIKARI blocks commands that reference the engine directory. Read engine files with "
-                             "Read, Glob or Grep, and write only inside the project.");
+                             "HIKARI blocks commands that reference the engine directory or the editor's user "
+                             "settings. Read engine files with Read, Glob or Grep, and write only inside the "
+                             "project.");
             approval.warning = "command";
         }
         if (session.AddApproval(approval))

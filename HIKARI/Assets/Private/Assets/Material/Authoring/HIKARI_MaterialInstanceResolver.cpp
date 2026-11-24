@@ -1,9 +1,9 @@
 #include "Assets/Material/Authoring/HIKARI_MaterialInstanceResolver.h"
 
+#include "Core/Math/HIKARI_MathValidation.h"
 #include "RenderContracts/Material/HIKARI_MaterialGraphQuery.h"
 
 #include <algorithm>
-#include <cmath>
 #include <unordered_set>
 #include <utility>
 
@@ -21,8 +21,7 @@ bool IsFinite(const MaterialValueData& value) noexcept {
     if (value.type == MaterialValueType::Bool) {
         return true;
     }
-    return IsMaterialNumericType(value.type) && std::isfinite(value.numeric.x) && std::isfinite(value.numeric.y) &&
-           std::isfinite(value.numeric.z) && std::isfinite(value.numeric.w);
+    return IsMaterialNumericType(value.type) && MATH::IsFinite(value.numeric);
 }
 
 MaterialTextureSlotData* SelectPbrTextureSlot(MaterialAssetData& material, MaterialResourceSemantic semantic) noexcept {

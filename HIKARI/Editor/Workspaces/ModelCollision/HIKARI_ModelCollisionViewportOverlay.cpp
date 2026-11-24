@@ -1,6 +1,7 @@
 #include "Editor/Workspaces/ModelCollision/HIKARI_ModelCollisionViewportOverlay.h"
 
 #include "Core/HIKARI_MathConfig.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 
 #include <algorithm>
 #include <array>
@@ -34,22 +35,8 @@ MATH::Vec3 ShapeDisplaySize(const ASSETS::COLLISION::ModelCollisionShape& shape)
     return shape.size;
 }
 
-bool ProjectPoint(const Camera3D& camera, const MATH::Vec3& point, const ImVec2& origin, const ImVec2& size,
-                  ImVec2& out) {
-    const MATH::Vec4 clip = camera.GetViewProj().TransformPoint({point.x, point.y, point.z, 1.0f});
-    if (clip.w <= 1.0e-5f) {
-        return false;
-    }
-    const float inverseW = 1.0f / clip.w;
-    const float x = clip.x * inverseW;
-    const float y = clip.y * inverseW;
-    if (!std::isfinite(x) || !std::isfinite(y)) {
-        return false;
-    }
-    out.x = origin.x + (x * 0.5f + 0.5f) * size.x;
-    out.y = origin.y + (0.5f - y * 0.5f) * size.y;
-    return true;
-}
+// 視口へ重ねて描く線。深度範囲の外の点も写す（頂点が近平面の手前でも線は途切れさせない）。
+constexpr ViewportProjectionOptions kLineProjection{.minimumW = 1.0e-5f, .requireDepthRange = false};
 
 MATH::Vec3 TransformLocalPoint(const MATH::Mat4& matrix, const MATH::Vec3& point) {
     const MATH::Vec4 transformed = matrix.TransformPoint({point.x, point.y, point.z, 1.0f});
@@ -60,8 +47,8 @@ void DrawWorldLine(ImDrawList* drawList, const Camera3D& camera, const ImVec2& o
                    const MATH::Vec3& first, const MATH::Vec3& second, ImU32 color, float thickness) {
     ImVec2 screenFirst{};
     ImVec2 screenSecond{};
-    if (ProjectPoint(camera, first, origin, size, screenFirst) &&
-        ProjectPoint(camera, second, origin, size, screenSecond)) {
+    if (ProjectWorldToViewport(camera, first, origin, size, screenFirst, kLineProjection) &&
+        ProjectWorldToViewport(camera, second, origin, size, screenSecond, kLineProjection)) {
         drawList->AddLine(screenFirst, screenSecond, color, thickness);
     }
 }
@@ -201,7 +188,7 @@ void DrawModelCollisionShapeOverlay(ImDrawList* drawList, const Camera3D& camera
         }
     }
     ImVec2 center{};
-    if (ProjectPoint(camera, shape.center, origin, size, center)) {
+    if (ProjectWorldToViewport(camera, shape.center, origin, size, center, kLineProjection)) {
         drawList->AddCircleFilled(center, selected ? 4.0f : 2.5f, color);
     }
 }

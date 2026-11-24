@@ -25,13 +25,13 @@ void ConnectNodeInput(MaterialAssetData& data, std::string id, std::string sourc
                                                      std::move(targetNode), std::move(targetPin)});
 }
 
-namespace {
 void ConnectSurfaceInput(MaterialAssetData& data, std::string id, std::string sourceNode, std::string sourcePin,
                          std::string targetPin) {
     ConnectNodeInput(data, std::move(id), std::move(sourceNode), std::move(sourcePin), "node.standardPbr",
                      std::move(targetPin));
 }
 
+namespace {
 void RetargetEdge(MaterialAssetData& data, std::string_view edgeId, std::string targetNode, std::string targetPin) {
     const auto edge = std::find_if(data.graph.edges.begin(), data.graph.edges.end(),
                                    [edgeId](const MaterialGraphEdgeData& value) { return value.id == edgeId; });

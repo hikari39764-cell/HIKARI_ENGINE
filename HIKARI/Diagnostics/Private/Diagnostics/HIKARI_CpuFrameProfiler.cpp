@@ -71,9 +71,8 @@ std::string ModuleOfSegment(std::string_view name) {
         const char* module;
     };
     static constexpr Domain kDomains[] = {
-        {"Cache", "Scene"},   {"Frame", "Runtime"},   {"Graph", "Render3D"},
-        {"Main", "Render3D"}, {"Render", "Render3D"}, {"ShadowSource", "Render3D"},
-        {"System", "Scene"},  {"Terrain", "Scene"},   {"Text", "Render3D"},
+        {"Cache", "Scene"},     {"Frame", "Runtime"},         {"Graph", "Render3D"}, {"Main", "Render3D"},
+        {"Render", "Render3D"}, {"ShadowSource", "Render3D"}, {"System", "Scene"},   {"Text", "Render3D"},
     };
     const std::string_view domain = name.substr(0, name.find_first_of("./"));
     for (const Domain& entry : kDomains) {

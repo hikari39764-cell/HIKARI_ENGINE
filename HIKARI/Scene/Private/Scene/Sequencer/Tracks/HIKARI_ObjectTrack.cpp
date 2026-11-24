@@ -4,14 +4,19 @@
 #include <cmath>
 #include <unordered_set>
 
+#include "Core/Math/HIKARI_MathValidation.h"
+#include "Core/Text/HIKARI_EnumNames.h"
 #include "Scene/Sequencer/HIKARI_SequenceTrack.h"
 
 namespace HIKARI::SEQUENCER {
 namespace {
-bool Finite(const MATH::Vec3& v) noexcept { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
-bool Finite(const MATH::Quat& q) noexcept {
-    return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w);
-}
+constexpr TEXT::EnumName<ObjectKeyInterpolation> kInterpolationNames[] = {
+    {ObjectKeyInterpolation::Smooth, "smooth"},
+    {ObjectKeyInterpolation::Linear, "linear"},
+    {ObjectKeyInterpolation::Ease, "ease"},
+    {ObjectKeyInterpolation::Step, "step"},
+};
+
 MATH::Quat Unit(const MATH::Quat& q) noexcept {
     const float length = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
     if (!std::isfinite(length) || length < 1.0e-6f)
@@ -34,10 +39,10 @@ void NormalizeObjectTracks(std::vector<ObjectTrack>& tracks) {
         for (auto& key : track.keys) {
             if (!std::isfinite(key.time) || key.time < 0.0f)
                 key.time = 0.0f;
-            if (!Finite(key.position))
+            if (!MATH::IsFinite(key.position))
                 key.position = {};
-            key.rotation = Finite(key.rotation) ? Unit(key.rotation) : MATH::Quat::Identity();
-            if (!Finite(key.scale))
+            key.rotation = MATH::IsFinite(key.rotation) ? Unit(key.rotation) : MATH::Quat::Identity();
+            if (!MATH::IsFinite(key.scale))
                 key.scale = {1.0f, 1.0f, 1.0f};
             if (!std::isfinite(key.light) || key.light < 0.0f)
                 key.light = 1.0f;
@@ -66,8 +71,8 @@ bool ValidateObjectTracks(const std::vector<ObjectTrack>& tracks, std::string& e
         for (const auto& key : track.keys) {
             if (!std::isfinite(key.time) || key.time < 0.0f || key.time > kMaxSequenceDurationSeconds)
                 return invalid("invalid key time");
-            if (!Finite(key.position) || !Finite(key.rotation) || !Finite(key.scale) || !std::isfinite(key.light) ||
-                key.light < 0.0f)
+            if (!MATH::IsFinite(key.position) || !MATH::IsFinite(key.rotation) || !MATH::IsFinite(key.scale) ||
+                !std::isfinite(key.light) || key.light < 0.0f)
                 return invalid("invalid key value");
             if (key.interpolation > ObjectKeyInterpolation::Step)
                 return invalid("unknown interpolation");
@@ -131,25 +136,10 @@ bool SampleObjectTrack(const ObjectTrack& track, float timeSeconds, ObjectTrackS
 }
 
 const char* ToString(ObjectKeyInterpolation interpolation) noexcept {
-    switch (interpolation) {
-    case ObjectKeyInterpolation::Linear: return "linear";
-    case ObjectKeyInterpolation::Ease: return "ease";
-    case ObjectKeyInterpolation::Step: return "step";
-    default: return "smooth";
-    }
+    return TEXT::EnumToName(kInterpolationNames, interpolation, "smooth");
 }
 
 bool ParseObjectKeyInterpolation(const std::string& text, ObjectKeyInterpolation& out) noexcept {
-    if (text == "smooth")
-        out = ObjectKeyInterpolation::Smooth;
-    else if (text == "linear")
-        out = ObjectKeyInterpolation::Linear;
-    else if (text == "ease")
-        out = ObjectKeyInterpolation::Ease;
-    else if (text == "step")
-        out = ObjectKeyInterpolation::Step;
-    else
-        return false;
-    return true;
+    return TEXT::TryParseEnum(kInterpolationNames, text, out);
 }
 } // namespace HIKARI::SEQUENCER

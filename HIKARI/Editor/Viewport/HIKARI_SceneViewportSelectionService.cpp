@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Editor/Views/HIKARI_EditorViewportGeometry.h"
+#include "Editor/Viewport/HIKARI_ViewportProjection.h"
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
 #include "Render3D/Core/HIKARI_Camera3D.h"
 #include "Render3D/Runtime/HIKARI_SceneRenderCache.h"
@@ -51,23 +52,8 @@ MATH::Vec3 DenormalizePointInBounds(const MATH::Vec3& normalized, const Bounds& 
 
 bool ProjectPoint(const Camera3D& camera, const SceneViewportRect& viewport, const MATH::Vec3& worldPosition,
                   ImVec2& outScreenPosition) {
-    const MATH::Vec4 clip =
-        camera.GetViewProj().TransformPoint({worldPosition.x, worldPosition.y, worldPosition.z, 1.0f});
-    if (clip.w <= kRayEpsilon) {
-        return false;
-    }
-
-    const float inverseW = 1.0f / clip.w;
-    const float depth = clip.z * inverseW;
-    if (depth < 0.0f || depth > 1.0f) {
-        return false;
-    }
-
-    const float ndcX = clip.x * inverseW;
-    const float ndcY = clip.y * inverseW;
-    outScreenPosition.x = viewport.x + (ndcX * 0.5f + 0.5f) * viewport.width;
-    outScreenPosition.y = viewport.y + (-ndcY * 0.5f + 0.5f) * viewport.height;
-    return true;
+    return ProjectWorldToViewport(camera, worldPosition, {viewport.x, viewport.y}, {viewport.width, viewport.height},
+                                  outScreenPosition, {.minimumW = kRayEpsilon});
 }
 
 float Cross2D(const ImVec2& origin, const ImVec2& first, const ImVec2& second) {

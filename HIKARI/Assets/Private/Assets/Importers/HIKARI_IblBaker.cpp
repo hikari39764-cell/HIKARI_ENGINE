@@ -15,7 +15,6 @@
 #endif
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -25,6 +24,7 @@
 
 #include "Core/HIKARI_Logger.h"
 #include "Core/IO/HIKARI_FileReplacementTransaction.h"
+#include "Core/IO/HIKARI_StagedFilePath.h"
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Math/HIKARI_Math3D.h"
 
@@ -426,17 +426,9 @@ DirectX::ScratchImage GenerateBrdfLutImage(uint32_t size, uint32_t sampleCount) 
     return image;
 }
 
-std::filesystem::path MakeIblStagedPath(const std::filesystem::path& outputPath) {
-    static std::atomic_uint64_t sequence{0};
-    auto staged = outputPath;
-    staged += ".ibl-stage-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" +
-              std::to_string(sequence.fetch_add(1, std::memory_order_relaxed));
-    return staged;
-}
-
 bool SaveDdsAtomically(const DirectX::ScratchImage& image, const std::filesystem::path& outputPath,
                        std::string& outError) {
-    const auto staged = MakeIblStagedPath(outputPath);
+    const auto staged = IO::MakeStagedPath(outputPath, "ibl-stage");
     const HRESULT hr = DirectX::SaveToDDSFile(image.GetImages(), image.GetImageCount(), image.GetMetadata(),
                                               DirectX::DDS_FLAGS_NONE, staged.c_str());
     if (SUCCEEDED(hr) && IO::CommitStagedFile(staged, outputPath, outError))
@@ -592,8 +584,8 @@ bool IblBaker::EnsureSharedBrdfLut(const std::filesystem::path& outputBrdfLutDds
             SetMessage(outMessage, "BRDF LUT generation failed");
             return false;
         }
-        const auto stagedDds = MakeIblStagedPath(outputBrdfLutDds);
-        const auto stagedStamp = MakeIblStagedPath(stampPath);
+        const auto stagedDds = IO::MakeStagedPath(outputBrdfLutDds, "ibl-stage");
+        const auto stagedStamp = IO::MakeStagedPath(stampPath, "ibl-stage");
         const std::array<IO::FileReplacementOperation, 2> replacements{
             {{outputBrdfLutDds, stagedDds, false}, {stampPath, stagedStamp, false}}};
         // DDS と焼き付け条件を同一トランザクションで公開する。

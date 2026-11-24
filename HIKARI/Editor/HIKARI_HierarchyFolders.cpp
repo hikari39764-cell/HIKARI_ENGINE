@@ -4,7 +4,7 @@
 #include "Editor/HIKARI_EditorContext.h"
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
 #include "Editor/Style/HIKARI_EditorTheme.h"
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 #include <algorithm>
@@ -71,7 +71,7 @@ void HierarchyPanel::DrawFolderContents(World& world, EditorSelection& selection
     std::set<std::string> visible;
     for (const auto& folder : folders) {
         children[parent(folder)].push_back(folder);
-        if (search.empty() || TEXT::ToLowerAsciiCopy(folder).find(search) != std::string::npos) {
+        if (TEXT::ContainsAsciiFold(folder, search)) {
             for (auto path = folder; !path.empty(); path = parent(path))
                 visible.insert(path);
         }

@@ -1,9 +1,9 @@
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphUi.h"
 
 #include "RenderContracts/Material/HIKARI_MaterialGraphQuery.h"
 #include <algorithm>
-#include <cctype>
 #include <unordered_set>
 
 #include "RenderContracts/Material/HIKARI_MaterialRampRasterizer.h"
@@ -63,11 +63,9 @@ std::vector<std::string_view> InputPins(const MaterialGraphNodeData& node) {
 }
 
 bool LooksLikeColor(std::string_view displayName, std::string_view id) {
-    std::string folded(displayName);
-    folded.append(id);
-    std::transform(folded.begin(), folded.end(), folded.begin(),
-                   [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
-    return folded.find("color") != std::string::npos || folded.find("tint") != std::string::npos;
+    std::string combined(displayName);
+    combined.append(id);
+    return TEXT::ContainsAsciiFold(combined, "color") || TEXT::ContainsAsciiFold(combined, "tint");
 }
 
 namespace {

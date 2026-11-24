@@ -1,8 +1,8 @@
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialWorkspaceController.h"
 
 #include <algorithm>
-#include <cctype>
 #include <string_view>
 
 #include "Assets/HIKARI_AssetDatabase.h"
@@ -17,15 +17,6 @@
 
 namespace HIKARI::EDITOR {
 namespace {
-
-bool ContainsText(std::string_view value, std::string_view query) {
-    if (query.empty()) {
-        return true;
-    }
-    return std::search(value.begin(), value.end(), query.begin(), query.end(), [](char left, char right) {
-               return std::tolower(static_cast<unsigned char>(left)) == std::tolower(static_cast<unsigned char>(right));
-           }) != value.end();
-}
 
 const char* BindingLabel(ModelMaterialBindingSource source) noexcept {
     switch (source) {
@@ -120,7 +111,8 @@ void ModelMaterialWorkspaceController::DrawModelAndSlotsWindow(DocumentSceneBase
                     choice.materialKind != MaterialAssetKind::Instance) {
                     continue;
                 }
-                if (!ContainsText(choice.label, query) && !ContainsText(choice.guid.value, query)) {
+                if (!TEXT::ContainsAsciiFold(choice.label, query) &&
+                    !TEXT::ContainsAsciiFold(choice.guid.value, query)) {
                     continue;
                 }
                 const bool selected = choice.guid == authoringDocument_.GetMaterialAssetGuid();
@@ -144,7 +136,7 @@ void ModelMaterialWorkspaceController::DrawModelAndSlotsWindow(DocumentSceneBase
         ImGui::Separator();
         const std::string_view query(modelSearch_.data());
         for (const AssetChoice& choice : modelChoices_) {
-            if (!ContainsText(choice.label, query) && !ContainsText(choice.guid.value, query)) {
+            if (!TEXT::ContainsAsciiFold(choice.label, query) && !TEXT::ContainsAsciiFold(choice.guid.value, query)) {
                 continue;
             }
             ImGui::PushID(choice.guid.value.c_str());
@@ -304,7 +296,7 @@ void ModelMaterialWorkspaceController::DrawModelAndSlotsWindow(DocumentSceneBase
         const std::string_view query(slotSearch_.data());
         for (const SlotState& slot : slots_) {
             const std::string slotId = ASSETS::MODELS::MaterialSlotIdToString(slot.view.slotId);
-            if (!ContainsText(slot.view.displayName, query) && !ContainsText(slotId, query)) {
+            if (!TEXT::ContainsAsciiFold(slot.view.displayName, query) && !TEXT::ContainsAsciiFold(slotId, query)) {
                 continue;
             }
             ImGui::PushID(static_cast<int>(slot.view.materialIndex));

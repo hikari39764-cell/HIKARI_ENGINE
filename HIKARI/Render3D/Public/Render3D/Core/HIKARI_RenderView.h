@@ -84,6 +84,8 @@ struct RenderViewContext {
     RenderViewId viewId{};
     RenderViewPurpose purpose = RenderViewPurpose::Game;
     const ResolvedCameraFrame* cameraFrame = nullptr;
+    // 流体の解算 LOD と域の選択に使う相机（指定機位で描く時もゲームの相机で解く）。null なら視図の相机。
+    const Camera3D* simulationObserver = nullptr;
     const PARTICLES::ParticleRenderFrameSource* particleFrameSource = nullptr;
     const WORLD_SPRITES::WorldSpriteFrameSource* worldSpriteFrameSource = nullptr;
     const WORLD_TEXT::WorldTextFrameSource* worldTextFrameSource = nullptr;

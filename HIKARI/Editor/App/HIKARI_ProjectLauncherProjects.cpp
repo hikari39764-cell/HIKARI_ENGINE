@@ -1,7 +1,7 @@
 #include "HIKARI_ProjectLauncherApp.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Core/Text/HIKARI_UtfPath.h"
-#include "Core/Text/HIKARI_AsciiCase.h"
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Editor/Platform/HIKARI_EditorFileDialog.h"
 #include "Editor/Platform/HIKARI_EditorShellActions.h"
 #include "Editor/Projects/HIKARI_ProjectCreationService.h"
@@ -29,7 +29,7 @@ void ProjectLauncherApp::DrawRecentProjectsPanel() {
     ImGui::SameLine();
     ImGui::TextDisabled("%zu", recentProjects_.GetEntries().size());
     ImGui::Separator();
-    const auto filter = TEXT::ToLowerAsciiCopy(search_.data());
+    const std::string_view filter = search_.data();
     const auto entries = recentProjects_.GetEntries();
     size_t visible = 0;
     const int columns = ImGui::GetContentRegionAvail().x >= 1000.0f ? 2 : 1;
@@ -40,7 +40,7 @@ void ProjectLauncherApp::DrawRecentProjectsPanel() {
         const auto path = TEXT::PathToUtf8(entry.root);
         if (pinnedOnly_ && !entry.pinned)
             continue;
-        if (!filter.empty() && TEXT::ToLowerAsciiCopy(entry.name + " " + path).find(filter) == std::string::npos)
+        if (!filter.empty() && !TEXT::ContainsAsciiFold(entry.name + " " + path, filter))
             continue;
         ++visible;
         ImGui::TableNextColumn();

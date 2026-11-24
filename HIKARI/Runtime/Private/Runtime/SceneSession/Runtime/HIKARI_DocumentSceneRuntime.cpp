@@ -244,6 +244,9 @@ bool DocumentSceneBase::EndRuntimePlay() {
     // 自由視点は Play の間だけ。速度も含めて次の Play へ持ち越さない。
     state_->camera.freeCameraActive = false;
     state_->camera.freeCamera = {};
+    // play.run の指定機位も Play の間だけ。
+    state_->camera.viewCameraOverride.reset();
+    state_->camera.appliedViewCameraOverrideRevision = 0;
     AUDIO::StopOwner(state_->runtime.world.GetRuntimeIdentity());
     state_->runtime.fixedStepClock.Reset();
     if (state_->runtime.inputContextSnapshotValid) {

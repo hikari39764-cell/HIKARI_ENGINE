@@ -31,15 +31,6 @@ void AddBakeError(TOOLS::BAKING::LightingBakeReport& report, std::string message
     report.errors.push_back(std::move(message));
 }
 
-std::filesystem::path ReflectionProbeOutputDirectory(const std::filesystem::path& projectRoot,
-                                                     const std::string& sceneGuid) {
-    return (ASSETS::LIGHTING::BuildLightingBakeRoot(projectRoot, sceneGuid) / "reflection_probes").lexically_normal();
-}
-
-std::filesystem::path LightmapOutputDirectory(const std::filesystem::path& projectRoot, const std::string& sceneGuid) {
-    return (ASSETS::LIGHTING::BuildLightingBakeRoot(projectRoot, sceneGuid) / "lightmaps").lexically_normal();
-}
-
 static std::string MakeBakeGuid() {
     const auto now = std::chrono::system_clock::now();
     const std::time_t time = std::chrono::system_clock::to_time_t(now);

@@ -5,7 +5,6 @@
 #include "Assets/Material/Compiler/HIKARI_MaterialProgramSerialization.h"
 
 #include "Render3D/Material/Program/HIKARI_MaterialExpressionProgram.h"
-#include <atomic>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -15,6 +14,7 @@
 #include <utility>
 
 #include "Core/IO/HIKARI_FileReplacementTransaction.h"
+#include "Core/IO/HIKARI_StagedFilePath.h"
 
 namespace HIKARI::VFX {
 namespace {
@@ -944,13 +944,6 @@ bool ReadProgram(BinaryReader& reader, VfxProgram& program) {
     }
     return true;
 }
-
-std::filesystem::path MakeStagedPath(const std::filesystem::path& finalPath) {
-    static std::atomic_uint64_t sequence{0u};
-    std::filesystem::path path = finalPath;
-    path += ".hikari-hvfxc-" + std::to_string(sequence.fetch_add(1u, std::memory_order_relaxed));
-    return path;
-}
 } // namespace
 
 bool SerializeVfxProgram(const VfxProgram& program, std::string& outPayload, std::string& outError) {
@@ -1027,7 +1020,7 @@ bool WriteHvfxcFile(const std::filesystem::path& path, const VfxProgram& program
         kHvfxcMagic,        kHvfxcFormatVersion, sizeof(HvfxcHeader), static_cast<uint32_t>(payload.size()),
         program.sourceHash,
     };
-    const std::filesystem::path stagedPath = MakeStagedPath(path);
+    const std::filesystem::path stagedPath = IO::MakeStagedPath(path, "hvfxc");
     std::ofstream output(stagedPath, std::ios::binary | std::ios::trunc);
     if (!output.is_open()) {
         outError = "failed to open staged HVFXC file";

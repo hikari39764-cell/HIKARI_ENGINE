@@ -3,8 +3,14 @@
 #include <utility>
 #include <algorithm>
 #include "Core/HIKARI_AssetGuid.h"
+#include "Editor/Preview/HIKARI_ContactSheet.h"
 
 namespace HIKARI::EDITOR {
+namespace {
+// authoring.preview の追加の選択肢。会話が SupportsPreviewOption で名乗らない限り受け付けない。
+constexpr const char* kExtendedPreviewOptions[] = {"times", "contactSheet", "background", "grid"};
+} // namespace
+
 bool EditorAuthoringSessionHost::RegisterWorkspace(EditorAuthoringWorkspace workspace) {
     if (workspace.id.empty() || !workspace.create)
         return false;
@@ -94,9 +100,13 @@ EditorOperationResult EditorAuthoringSessionHost::Execute(const std::string& act
                 "The authoring session no longer exists. Open a session in the current project."};
     auto& backend = *found->second.backend;
     EditorOperationResult result;
-    if (action == "authoring.preview")
+    if (action == "authoring.preview") {
+        for (const char* option : kExtendedPreviewOptions)
+            if (parameters.contains(option) && !backend.SupportsPreviewOption(option))
+                return {false, "UNSUPPORTED_PREVIEW_OPTION",
+                        std::string(option) + " is not supported by " + found->second.workspace + " previews."};
         result = backend.Preview(parameters);
-    else if (action == "authoring.cancel_preview") {
+    } else if (action == "authoring.cancel_preview") {
         backend.CancelPreview();
         result = {true, "OK", "Preview cancelled; document retained."};
     } else if (action == "authoring.capture_status")
@@ -169,6 +179,16 @@ void EditorAuthoringSessionHost::Tick(uint64_t frameIndex, float deltaSeconds) {
         recoveryElapsed_ = 0;
         FlushRecovery();
     }
+}
+
+void EditorAuthoringSessionHost::BeginUiFrame() {
+    for (auto& [id, session] : sessions_)
+        session.backend->BeginUiFrame();
+}
+
+void EditorAuthoringSessionHost::EndUiFrame() {
+    for (auto& [id, session] : sessions_)
+        session.backend->EndUiFrame();
 }
 
 void EditorAuthoringSessionHost::Reset() {
@@ -288,10 +308,34 @@ void EditorAuthoringSessionHost::RegisterOperations(EditorOperationRegistry& reg
     };
     registerSessionOperation("authoring.describe", "Inspect document state and available operations.", {},
                              EditorOperationKind::Query);
-    registerSessionOperation("authoring.preview", "Render a document preview without switching the workspace.",
-                             {{"time", T::Float, false, "Preview time in seconds"},
-                              {"width", T::Int, false, "Preview width"},
-                              {"height", T::Int, false, "Preview height"}});
+    registerSessionOperation(
+        "authoring.preview", "Render a document preview without switching the workspace.",
+        {{"time", T::Float, false, "Preview time in seconds"},
+         {"width", T::Int, false, "Preview width"},
+         {"height", T::Int, false, "Preview height"},
+         {"times",
+          T::Json,
+          false,
+          "VFX and Cinematics: 1 to " + std::to_string(kMaximumAuthoringPreviewTimes) +
+              " preview times in seconds, one image each, captured in order",
+          {{"type", "array"},
+           {"minItems", 1},
+           {"maxItems", kMaximumAuthoringPreviewTimes},
+           {"items", {{"type", "number"}, {"minimum", 0}}}}},
+         {"contactSheet", T::Json, false,
+          "VFX and Cinematics with times: also write one contact sheet of the frames, each cell labelled with "
+          "its time",
+          ContactSheetSchema()},
+         {"background",
+          T::Json,
+          false,
+          "VFX: backdrop as a grey 0-1 or [r, g, b] (display values) for this preview only",
+          {{"oneOf", nlohmann::json::array({{{"type", "number"}, {"minimum", 0}, {"maximum", 1}},
+                                            {{"type", "array"},
+                                             {"items", {{"type", "number"}, {"minimum", 0}, {"maximum", 1}}},
+                                             {"minItems", 3},
+                                             {"maxItems", 3}}})}}},
+         {"grid", T::Bool, false, "VFX: draw the reference ground grid (default: the workspace's setting)"}});
     registerSessionOperation("authoring.cancel_preview", "Cancel a preview request without changing the document.", {});
     registerSessionOperation("authoring.capture_status", "Poll the document preview and return image attachments.", {},
                              EditorOperationKind::Query);

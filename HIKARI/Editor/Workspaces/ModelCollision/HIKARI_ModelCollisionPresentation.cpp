@@ -3,8 +3,6 @@
 
 #include <string>
 
-#include "Core/Text/HIKARI_AsciiCase.h"
-
 namespace HIKARI::EDITOR::MODEL_COLLISION_PRESENTATION {
 
 const char* ShapeTypeLabel(ASSETS::COLLISION::CollisionGeometryShapeType type) noexcept {
@@ -20,15 +18,6 @@ const char* ShapeTypeLabel(ASSETS::COLLISION::CollisionGeometryShapeType type) n
     case ASSETS::COLLISION::CollisionGeometryShapeType::Box:
     default: return TEXT::Localize("ui.sceneCreation.box").c_str();
     }
-}
-
-bool MatchesSearch(std::string_view text, std::string_view query) {
-    if (query.empty()) {
-        return true;
-    }
-    const std::string lowerText = TEXT::ToLowerAsciiCopy(text);
-    const std::string lowerQuery = TEXT::ToLowerAsciiCopy(query);
-    return lowerText.find(lowerQuery) != std::string::npos;
 }
 
 } // namespace HIKARI::EDITOR::MODEL_COLLISION_PRESENTATION

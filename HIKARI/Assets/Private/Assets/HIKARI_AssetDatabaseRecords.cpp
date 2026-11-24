@@ -7,6 +7,7 @@
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/HIKARI_Logger.h"
+#include "Core/IO/HIKARI_NativeFilePath.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Project/Paths/HIKARI_ProjectPath.h"
 #include <algorithm>
@@ -89,12 +90,20 @@ AssetRecord AssetDatabase::BuildRecordForSource(const std::filesystem::path& sou
     record.sourcePath = normalizedSource;
     record.metaPath = GetMetaPathForSource(normalizedSource);
     record.sourceExists = std::filesystem::exists(absoluteSource);
-    record.metaExists = std::filesystem::exists(record.metaPath);
+    // 作成（CreateMetaIfAbsent）と同じ物理パスで有無を見る。長いパスでずれると、作成側は「既にある」と答えるのに
+    // こちらは「無い」のままになる。
+    record.metaExists = std::filesystem::exists(IO::NativeFilePath(record.metaPath));
     record.type = GuessAssetTypeFromPath(normalizedSource);
     record.displayName = TEXT::PathToUtf8(normalizedSource.stem());
     bool metadataChanged = false;
+    bool metadataCreated = false;
 
-    if (record.metaExists) {
+    // 既にあるメタを読んで record に反映する（読めなければ空のメタに失敗を記録する）。別のプロセスが先に作った
+    // メタを使う時も同じ手順。
+    const auto adoptExistingMeta = [&] {
+        record.guid = {};
+        record.type = GuessAssetTypeFromPath(normalizedSource);
+        record.displayName = TEXT::PathToUtf8(normalizedSource.stem());
         AssetMeta meta{};
         if (ReadMeta(record.metaPath, meta)) {
             record.meta = std::move(meta);
@@ -113,6 +122,10 @@ AssetRecord AssetDatabase::BuildRecordForSource(const std::filesystem::path& sou
             record.meta.type = record.type;
             record.lastImportMessage = "[AssetDatabase] meta JSON parse failed";
         }
+    };
+
+    if (record.metaExists) {
+        adoptExistingMeta();
     } else if (createMissingMeta) {
         AssetGuid guid = GenerateAssetGuid();
         while (recordsByGuid_.find(guid.value) != recordsByGuid_.end()) {
@@ -134,6 +147,7 @@ AssetRecord AssetDatabase::BuildRecordForSource(const std::filesystem::path& sou
         record.guid = record.meta.guid;
         record.displayName = record.meta.displayName;
         metadataChanged = true;
+        metadataCreated = true;
     } else {
         record.meta = AssetMeta{};
         record.meta.type = record.type;
@@ -168,8 +182,17 @@ AssetRecord AssetDatabase::BuildRecordForSource(const std::filesystem::path& sou
     }
 
     // 全ての補正を一度だけ保存し、失敗時は ScanAssets の snapshot を戻す。
-    if (createMissingMeta && metadataChanged && !WriteMeta(record)) {
-        throw std::runtime_error("Failed to persist asset metadata: " + TEXT::PathToUtf8(record.metaPath));
+    if (createMissingMeta && metadataChanged) {
+        bool alreadyExisted = false;
+        if (metadataCreated ? !CreateMetaIfAbsent(record, alreadyExisted) : !WriteMeta(record)) {
+            throw std::runtime_error("Failed to persist asset metadata: " + TEXT::PathToUtf8(record.metaPath));
+        }
+        // 新規作成は上書きしない。別のプロセスが先に同じ資産のメタを作っていたら、再帰せずそれを読んで使う
+        // （読めなければ「meta JSON parse failed」として扱う）。
+        if (alreadyExisted) {
+            record.metaExists = true;
+            adoptExistingMeta();
+        }
     }
 
     if (!record.guid.IsValid() && record.meta.guid.IsValid()) {
@@ -193,7 +216,7 @@ AssetRecord AssetDatabase::BuildRecordForSource(const std::filesystem::path& sou
 void AssetDatabase::RefreshRecordState(AssetRecord& record) {
     const std::filesystem::path absoluteSource = PROJECT_PATHS::ResolveProjectPath(projectRoot_, record.sourcePath);
     record.sourceExists = std::filesystem::exists(absoluteSource);
-    record.metaExists = std::filesystem::exists(record.metaPath);
+    record.metaExists = std::filesystem::exists(IO::NativeFilePath(record.metaPath));
     record.importerMissing =
         !record.meta.importerId.empty() && importerRegistry_.FindById(record.meta.importerId) == nullptr;
 

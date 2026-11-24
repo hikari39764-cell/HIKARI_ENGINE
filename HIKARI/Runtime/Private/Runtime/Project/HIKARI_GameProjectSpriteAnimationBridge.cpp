@@ -7,9 +7,9 @@
 #include "Assets/Sprite/HIKARI_SpriteAssetStore.h"
 #include "Core/Math/HIKARI_MathValidation.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
+#include "Runtime/Project/Internal/HIKARI_GameProjectComponentAccess.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectWorldBridgeInternal.h"
 #include "Scene/Components/Rendering/WorldSprite/HIKARI_WorldSpriteComponent.h"
-#include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 
 namespace HIKARI {
@@ -30,36 +30,17 @@ struct GameProjectSpriteAnimationBridgeAccess {
     static GameProjectWorldResult Resolve(const SpriteAnimationView& view,
                                           ResolvedSpriteAnimationTarget& outTarget) noexcept {
         outTarget = {};
-        try {
-            RuntimeWorldAccessResult access{};
-            World* world = World::ResolveRuntimeWorld(view.object_.world.value, &access);
-            if (world == nullptr) {
-                return PROJECT::INTERNAL::MakeWorldAccessFailure(access);
-            }
-            if (!world->IsOwnerThread()) {
-                return MakeResult(view, GameProjectWorldResultCode::WrongThread);
-            }
-            if (!PROJECT::INTERNAL::IsObjectHandleForWorld(view.object_, *world)) {
-                return MakeResult(view, GameProjectWorldResultCode::InvalidObject);
-            }
-            if (GameProjectSdkAccess::IsWorldClosing(*world)) {
-                return MakeResult(view, GameProjectWorldResultCode::WorldClosing);
-            }
-
-            GameObject* object = world->FindObject(PROJECT::INTERNAL::DecodeRuntimeHandle(view.object_));
-            if (object == nullptr) {
-                return MakeResult(view, GameProjectWorldResultCode::InvalidObject);
-            }
-            WorldSpriteComponent* component = object->GetComponent<WorldSpriteComponent>();
-            if (component == nullptr || component->IsCanvasSourceOnly()) {
-                return MakeResult(view, GameProjectWorldResultCode::Unsupported);
-            }
-            outTarget = {world, component};
-            return MakeResult(view, GameProjectWorldResultCode::Success);
-        } catch (...) {
-            outTarget = {};
-            return MakeResult(view, GameProjectWorldResultCode::InternalError);
+        World* world = nullptr;
+        WorldSpriteComponent* component = nullptr;
+        const GameProjectWorldResult resolved = PROJECT::INTERNAL::ResolveComponent(view.object_, component, &world);
+        if (!resolved.Succeeded()) {
+            return resolved;
         }
+        if (component->IsCanvasSourceOnly()) {
+            return MakeResult(view, GameProjectWorldResultCode::Unsupported);
+        }
+        outTarget = {world, component};
+        return resolved;
     }
 };
 

@@ -61,29 +61,15 @@ void AddResource(MaterialAssetData& data, std::string id, std::string displayNam
     data.graph.resources.push_back(std::move(resource));
 }
 
+using TEMPLATE_FACTORY_INTERNAL::ConnectNodeInput;
+using TEMPLATE_FACTORY_INTERNAL::ConnectSurfaceInput;
+
+// 既製ノードは追加直後に、既定のパラメータと表示名を初期化する。
 void AddNode(MaterialAssetData& data, std::string id, std::string displayName, MaterialNodeKind kind,
              MaterialValueType valueType, float x, float y, std::string referenceId = {}) {
-    MaterialGraphNodeData node{};
-    node.id = std::move(id);
-    node.displayName = std::move(displayName);
-    node.kind = kind;
-    node.valueType = valueType;
-    node.position = {x, y};
-    node.referenceId = std::move(referenceId);
-    InitializeReadyMadeMaterialNode(data, node);
-    data.graph.nodes.push_back(std::move(node));
-}
-
-void Connect(MaterialAssetData& data, std::string id, std::string sourceNode, std::string sourcePin,
-             std::string targetPin) {
-    data.graph.edges.push_back(MaterialGraphEdgeData{std::move(id), std::move(sourceNode), std::move(sourcePin),
-                                                     "node.standardPbr", std::move(targetPin)});
-}
-
-void Connect(MaterialAssetData& data, std::string id, std::string sourceNode, std::string sourcePin,
-             std::string targetNode, std::string targetPin) {
-    data.graph.edges.push_back(MaterialGraphEdgeData{std::move(id), std::move(sourceNode), std::move(sourcePin),
-                                                     std::move(targetNode), std::move(targetPin)});
+    TEMPLATE_FACTORY_INTERNAL::AddNode(data, std::move(id), std::move(displayName), kind, valueType, x, y,
+                                       std::move(referenceId));
+    InitializeReadyMadeMaterialNode(data, data.graph.nodes.back());
 }
 
 void AddRampInputs(MaterialAssetData& data, bool multiRamp) {
@@ -124,7 +110,7 @@ void AddRamp(MaterialAssetData& data, bool multiRamp = false) {
     AddNode(data, "node.diffuseRamp", "Diffuse Ramp",
             multiRamp ? MaterialNodeKind::MultiRampDiffuse : MaterialNodeKind::RampDiffuse,
             MaterialValueType::DiffuseResponse, -320.0f, 420.0f, "resource.diffuseRamp");
-    Connect(data, "edge.diffuseRamp.response", "node.diffuseRamp", "Response", "DiffuseResponse");
+    ConnectSurfaceInput(data, "edge.diffuseRamp.response", "node.diffuseRamp", "Response", "DiffuseResponse");
 }
 
 void AddSpecularBand(MaterialAssetData& data) {
@@ -140,7 +126,7 @@ void AddSpecularBand(MaterialAssetData& data) {
                  MakeMaterialValue(MaterialValueType::Float3, 1.0f, 1.0f, 1.0f));
     AddNode(data, "node.specularBand", "Specular Band", MaterialNodeKind::SpecularBand,
             MaterialValueType::SpecularResponse, -320.0f, 760.0f);
-    Connect(data, "edge.specularBand.response", "node.specularBand", "Response", "SpecularResponse");
+    ConnectSurfaceInput(data, "edge.specularBand.response", "node.specularBand", "Response", "SpecularResponse");
 }
 
 void AddFresnelRim(MaterialAssetData& data) {
@@ -153,7 +139,7 @@ void AddFresnelRim(MaterialAssetData& data) {
                  MakeMaterialValue(MaterialValueType::Float1, 0.35f));
     AddNode(data, "node.fresnelRim", "Fresnel Rim", MaterialNodeKind::FresnelRim, MaterialValueType::Float3, -320.0f,
             1040.0f);
-    Connect(data, "edge.fresnelRim.color", "node.fresnelRim", "Color", "Additive");
+    ConnectSurfaceInput(data, "edge.fresnelRim.color", "node.fresnelRim", "Color", "Additive");
 }
 
 void AddOutline(MaterialAssetData& data, float mode) {
@@ -165,7 +151,7 @@ void AddOutline(MaterialAssetData& data, float mode) {
     if (parameter != data.graph.parameters.end()) {
         parameter->defaultValue.numeric.x = mode;
     }
-    Connect(data, "edge.outline.response", "node.outline", "Response", "Outline");
+    ConnectSurfaceInput(data, "edge.outline.response", "node.outline", "Response", "Outline");
 }
 
 void ConfigureGenericToon(MaterialAssetData& data) {
@@ -205,8 +191,8 @@ void ConfigureFace(MaterialAssetData& data) {
             -320.0f, 420.0f);
     AddNode(data, "node.texture.faceSdf", "Face SDF Texture", MaterialNodeKind::TextureSample,
             MaterialValueType::Float4, -700.0f, 420.0f, "resource.faceSdf");
-    Connect(data, "edge.faceSdf.texture", "node.texture.faceSdf", "R", "node.faceSdf", "SDF");
-    Connect(data, "edge.faceSdf.response", "node.faceSdf", "Response", "DiffuseResponse");
+    ConnectNodeInput(data, "edge.faceSdf.texture", "node.texture.faceSdf", "R", "node.faceSdf", "SDF");
+    ConnectSurfaceInput(data, "edge.faceSdf.response", "node.faceSdf", "Response", "DiffuseResponse");
     AddParameter(data, "parameter.hairShadowStrength", "Hair Shadow Strength",
                  MakeMaterialValue(MaterialValueType::Float1, 0.65f));
     AddResource(data, "resource.hairShadow", "Hair Shadow Visibility (linear R)", MaterialResourceType::Texture2D,
@@ -215,7 +201,7 @@ void ConfigureFace(MaterialAssetData& data) {
             MaterialValueType::DiffuseResponse, 20.0f, 420.0f);
     AddNode(data, "node.texture.hairShadow", "Hair Shadow Texture", MaterialNodeKind::TextureSample,
             MaterialValueType::Float4, -700.0f, 700.0f, "resource.hairShadow");
-    Connect(data, "edge.hairShadow.texture", "node.texture.hairShadow", "R", "node.hairShadow", "ShadowMask");
+    ConnectNodeInput(data, "edge.hairShadow.texture", "node.texture.hairShadow", "R", "node.hairShadow", "ShadowMask");
     const auto faceResponse =
         std::find_if(data.graph.edges.begin(), data.graph.edges.end(),
                      [](const MaterialGraphEdgeData& edge) { return edge.id == "edge.faceSdf.response"; });
@@ -223,7 +209,7 @@ void ConfigureFace(MaterialAssetData& data) {
         faceResponse->targetNodeId = "node.hairShadow";
         faceResponse->targetPin = "DiffuseResponse";
     }
-    Connect(data, "edge.hairShadow.response", "node.hairShadow", "Response", "DiffuseResponse");
+    ConnectSurfaceInput(data, "edge.hairShadow.response", "node.hairShadow", "Response", "DiffuseResponse");
     AddOutline(data, 2.0f);
     data.featureRequests.clear();
 }
@@ -251,7 +237,7 @@ void ConfigureHair(MaterialAssetData& data) {
                  MakeMaterialValue(MaterialValueType::Float3, 1.0f, 0.92f, 0.84f));
     AddNode(data, "node.anisotropicHair", "Anisotropic Hair", MaterialNodeKind::AnisotropicHair,
             MaterialValueType::SpecularResponse, -320.0f, 760.0f);
-    Connect(data, "edge.hair.response", "node.anisotropicHair", "Response", "SpecularResponse");
+    ConnectSurfaceInput(data, "edge.hair.response", "node.anisotropicHair", "Response", "SpecularResponse");
     data.featureRequests.clear();
 }
 
@@ -289,13 +275,13 @@ void ConfigureEye(MaterialAssetData& data) {
                  MakeMaterialValue(MaterialValueType::Float1, 1.0f));
     AddNode(data, "node.eyeLighting", "Eye Layer", MaterialNodeKind::EyeLighting, MaterialValueType::Float3, -320.0f,
             420.0f);
-    Connect(data, "edge.eyeLighting.color", "node.eyeLighting", "Color", "Eye");
+    ConnectSurfaceInput(data, "edge.eyeLighting.color", "node.eyeLighting", "Color", "Eye");
     AddResource(data, "resource.matCap", "Eye MatCap", MaterialResourceType::Texture2D,
                 MaterialResourceSemantic::MatCap);
     AddNode(data, "node.texture.eyeMatCap", "Eye MatCap Texture", MaterialNodeKind::TextureSample,
             MaterialValueType::Float4, -680.0f, 760.0f, "resource.matCap");
     AddNode(data, "node.eyeMatCap", "Eye MatCap", MaterialNodeKind::MatCap, MaterialValueType::Float3, -320.0f, 760.0f);
-    Connect(data, "edge.eyeMatCap.image", "node.texture.eyeMatCap", "Color", "node.eyeMatCap", "Image");
+    ConnectNodeInput(data, "edge.eyeMatCap.image", "node.texture.eyeMatCap", "Color", "node.eyeMatCap", "Image");
     AddOutline(data, 1.0f);
     data.featureRequests.clear();
 }
@@ -372,22 +358,26 @@ void ConfigureParticleUnlit(MaterialAssetData& data, bool textured) {
                 MaterialValueType::Float4, -320.0f, -160.0f);
         AddNode(data, "node.multiply.particleOpacity", "Texture Alpha x Opacity", MaterialNodeKind::Multiply,
                 MaterialValueType::Float1, -320.0f, 40.0f);
-        Connect(data, "edge.particleTexture.color", "node.texture.particle", "Color", "node.multiply.particleColor",
-                "A");
-        Connect(data, "edge.particleTint", "node.particleTint", "Value", "node.multiply.particleColor", "B");
-        Connect(data, "edge.particleColor.output", "node.multiply.particleColor", "Result", "node.particleOutput",
-                "Color");
-        Connect(data, "edge.particleTexture.alpha", "node.texture.particle", "A", "node.multiply.particleOpacity", "A");
-        Connect(data, "edge.particleOpacity", "node.particleOpacity", "Value", "node.multiply.particleOpacity", "B");
-        Connect(data, "edge.particleOpacity.output", "node.multiply.particleOpacity", "Result", "node.particleOutput",
-                "Opacity");
+        ConnectNodeInput(data, "edge.particleTexture.color", "node.texture.particle", "Color",
+                         "node.multiply.particleColor", "A");
+        ConnectNodeInput(data, "edge.particleTint", "node.particleTint", "Value", "node.multiply.particleColor", "B");
+        ConnectNodeInput(data, "edge.particleColor.output", "node.multiply.particleColor", "Result",
+                         "node.particleOutput", "Color");
+        ConnectNodeInput(data, "edge.particleTexture.alpha", "node.texture.particle", "A",
+                         "node.multiply.particleOpacity", "A");
+        ConnectNodeInput(data, "edge.particleOpacity", "node.particleOpacity", "Value", "node.multiply.particleOpacity",
+                         "B");
+        ConnectNodeInput(data, "edge.particleOpacity.output", "node.multiply.particleOpacity", "Result",
+                         "node.particleOutput", "Opacity");
     } else {
-        Connect(data, "edge.particleTint", "node.particleTint", "Value", "node.particleOutput", "Color");
-        Connect(data, "edge.particleOpacity", "node.particleOpacity", "Value", "node.particleOutput", "Opacity");
+        ConnectNodeInput(data, "edge.particleTint", "node.particleTint", "Value", "node.particleOutput", "Color");
+        ConnectNodeInput(data, "edge.particleOpacity", "node.particleOpacity", "Value", "node.particleOutput",
+                         "Opacity");
     }
-    Connect(data, "edge.particleEmissive", "node.particleEmissive", "Value", "node.particleOutput", "Emissive");
-    Connect(data, "edge.particleAlphaClip", "node.particleAlphaClip", "Value", "node.particleOutput",
-            "AlphaClipThreshold");
+    ConnectNodeInput(data, "edge.particleEmissive", "node.particleEmissive", "Value", "node.particleOutput",
+                     "Emissive");
+    ConnectNodeInput(data, "edge.particleAlphaClip", "node.particleAlphaClip", "Value", "node.particleOutput",
+                     "AlphaClipThreshold");
     data.graph.outputNodeId = "node.particleOutput";
     data.featureRequests.clear();
 }

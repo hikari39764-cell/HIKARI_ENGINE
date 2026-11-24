@@ -22,6 +22,7 @@
 #include "Editor/Views/Director/HIKARI_DirectorCameraPose.h"
 #include "Editor/Views/Director/HIKARI_DirectorViewInternal.h"
 #include "Editor/Views/HIKARI_EditorViewInputGate.h"
+#include "Editor/Views/HIKARI_EditorViewImGuiInput.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
@@ -178,20 +179,9 @@ DirectorViewPanelResult DirectorViewPanel::DrawContents(const DocumentSceneBase&
     const bool windowFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     const ImGuiIO& io = ImGui::GetIO();
     const EditorViewInputBlockState inputBlock = QueryEditorViewInputBlockState();
-    EditorViewInputSubmission inputSubmission{};
-    inputSubmission.rect = {imageOrigin.x, imageOrigin.y, imageSize.x, imageSize.y};
-    inputSubmission.visible = ImGui::IsItemVisible();
-    inputSubmission.focused = windowFocused;
-    inputSubmission.hovered = imageHovered;
-    inputSubmission.rightMouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
-    inputSubmission.rightMouseClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
-    inputSubmission.middleMouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Middle);
-    inputSubmission.middleMouseClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Middle);
-    inputSubmission.leftMouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left);
-    inputSubmission.leftMouseClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-    inputSubmission.altDown = io.KeyAlt;
-    inputSubmission.pointerBlocked = inputBlock.pointer;
-    inputSubmission.keyboardBlocked = inputBlock.keyboard;
+    const EditorViewInputSubmission inputSubmission =
+        BuildEditorViewInputSubmission({imageOrigin.x, imageOrigin.y, imageSize.x, imageSize.y}, ImGui::IsItemVisible(),
+                                       windowFocused, imageHovered, inputBlock);
     // Gizmo capture belongs to the current frame. Clear the previous-frame
     // value before arbitrating a new RMB/MMB/Alt+LMB press.
     inputRouter_.SetGizmoCapture(view.renderViewId, false);
@@ -215,27 +205,11 @@ DirectorViewPanelResult DirectorViewPanel::DrawContents(const DocumentSceneBase&
         SetMode(DirectorViewMode::Free);
     }
 
-    EditorDirectorCameraInput cameraInput{};
     const bool allowNavigation = mode_ != DirectorViewMode::LookThrough &&
                                  (!runtimePlayActive || mode_ == DirectorViewMode::Free) && !inputState.gizmoCaptured &&
                                  !inputBlock.pointer;
-    if (allowNavigation) {
-        cameraInput.lookActive = inputState.rightMouseCaptured;
-        cameraInput.orbitActive = inputState.orbitMouseCaptured;
-        cameraInput.panActive = inputState.middleMouseCaptured;
-        cameraInput.mouseDeltaX = io.MouseDelta.x;
-        cameraInput.mouseDeltaY = io.MouseDelta.y;
-        cameraInput.wheelDelta = inputState.AcceptsWheel() ? io.MouseWheel : 0.0f;
-        cameraInput.fast = io.KeyShift;
-        if (inputState.rightMouseCaptured) {
-            cameraInput.moveForward = ImGui::IsKeyDown(ImGuiKey_W);
-            cameraInput.moveBackward = ImGui::IsKeyDown(ImGuiKey_S);
-            cameraInput.moveRight = ImGui::IsKeyDown(ImGuiKey_D);
-            cameraInput.moveLeft = ImGui::IsKeyDown(ImGuiKey_A);
-            cameraInput.moveUp = ImGui::IsKeyDown(ImGuiKey_E);
-            cameraInput.moveDown = ImGui::IsKeyDown(ImGuiKey_Q);
-        }
-    }
+    const EditorDirectorCameraInput cameraInput =
+        allowNavigation ? BuildEditorViewCameraInput(inputState, 1.0f) : EditorDirectorCameraInput{};
 
     bool cameraChanged = toolbarCameraChanged;
     if (allowNavigation && inputState.AcceptsKeyboard() && imageHovered && !io.WantTextInput &&

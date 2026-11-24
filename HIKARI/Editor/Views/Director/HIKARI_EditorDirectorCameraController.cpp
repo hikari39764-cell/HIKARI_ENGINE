@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Core/Math/HIKARI_MathValidation.h"
+
 namespace HIKARI::EDITOR {
 
 namespace {
@@ -15,10 +17,6 @@ MATH::Vec3 RotationForward(const MATH::Quat& rotation) {
     const MATH::Vec4 direction = matrix.TransformPoint({0.0f, 0.0f, 1.0f, 0.0f});
     const MATH::Vec3 forward{direction.x, direction.y, direction.z};
     return MATH::Length(forward) > 1.0e-5f ? MATH::Normalize(forward) : MATH::Vec3{0.0f, 0.0f, 1.0f};
-}
-
-bool IsFiniteVec3(const MATH::Vec3& value) {
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
 bool IsFiniteSettings(const EditorDirectorCameraSettings& settings) {
@@ -88,7 +86,7 @@ bool EditorDirectorCameraController::RestoreState(const EditorDirectorCameraStat
                                  std::isfinite(state.aspect) && state.aspect >= kMinimumAspect &&
                                  std::isfinite(state.nearZ) && state.nearZ > 0.0f && std::isfinite(state.farZ) &&
                                  state.farZ > state.nearZ;
-    if (!IsFiniteVec3(state.position) || !IsFiniteVec3(state.orbitPivot) || !std::isfinite(state.orbitDistance) ||
+    if (!MATH::IsFinite(state.position) || !MATH::IsFinite(state.orbitPivot) || !std::isfinite(state.orbitDistance) ||
         !std::isfinite(state.yaw) || !std::isfinite(state.pitch) || state.orbitDistance <= 0.0f || !projectionValid ||
         !IsFiniteSettings(state.settings)) {
         return false;

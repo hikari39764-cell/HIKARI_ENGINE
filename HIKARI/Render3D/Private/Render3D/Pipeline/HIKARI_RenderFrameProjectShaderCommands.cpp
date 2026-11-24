@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
 #include "Diagnostics/HIKARI_DebugLogBuffer.h"
 #include "Render3D/Pipeline/HIKARI_ProjectComputeShaderRuntime.h"
 #include "Render3D/Pipeline/HIKARI_ProjectFullscreenShaderRuntime.h"
@@ -18,14 +19,6 @@ namespace HIKARI::RENDER3D::PIPELINE::INTERNAL {
 
 namespace {
 std::atomic<uint64_t> gNextProjectPassCommandGeneration{1u};
-
-uint64_t AllocateProjectPassCommandGeneration() noexcept {
-    uint64_t generation = 0u;
-    do {
-        generation = gNextProjectPassCommandGeneration.fetch_add(1u, std::memory_order_relaxed);
-    } while (generation == 0u);
-    return generation;
-}
 
 bool FindPassDescriptor(const RenderFrameProjectExtensionSink& extensions, std::string_view stableId,
                         GameProjectRenderPassDesc& outDescriptor) noexcept {
@@ -266,7 +259,7 @@ bool ExecuteProjectRenderPass(const GRAPH::RenderGraphPassContext& graphPass, vo
         gate->pass = descriptor;
         gate->frame = graphPass.frame;
         gate->ownerThread = std::this_thread::get_id();
-        gate->generation = AllocateProjectPassCommandGeneration();
+        gate->generation = NUMERIC::AllocateNonZero(gNextProjectPassCommandGeneration);
         commandGeneration = gate->generation;
         gate->active = true;
         gate->failed = false;

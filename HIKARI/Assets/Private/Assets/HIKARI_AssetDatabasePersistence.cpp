@@ -102,22 +102,8 @@ nlohmann::json SerializeImportResult(const AssetRecord& record, const AssetImpor
     return root;
 }
 
-} // namespace
-
-bool AssetDatabase::WriteMeta(const AssetRecord& record) {
-    if (!CheckOwnerThread("asset metadata write")) {
-        return false;
-    }
-    if (cookedContent_) {
-        HIKARI_LOG_ERROR("[AssetDatabase] cooked content is read-only; "
-                         "WriteMeta was rejected.");
-        return false;
-    }
-
-    if (record.metaPath.empty()) {
-        return false;
-    }
-
+// WriteMeta と CreateMetaIfAbsent が同じ内容を書くための組み立て。
+nlohmann::json BuildMetaJson(const AssetRecord& record) {
     nlohmann::json settings = nlohmann::json::parse(record.meta.importSettingsJson, nullptr, false);
     if (!settings.is_object()) {
         settings = nlohmann::json::object();
@@ -133,10 +119,46 @@ bool AssetDatabase::WriteMeta(const AssetRecord& record) {
         {"displayName", record.meta.displayName},
         {"importSettings", settings},
     };
+    return root;
+}
+
+} // namespace
+
+bool AssetDatabase::CanWriteMeta(const AssetRecord& record) {
+    if (!CheckOwnerThread("asset metadata write")) {
+        return false;
+    }
+    if (cookedContent_) {
+        HIKARI_LOG_ERROR("[AssetDatabase] cooked content is read-only; "
+                         "WriteMeta was rejected.");
+        return false;
+    }
+    return !record.metaPath.empty();
+}
+
+bool AssetDatabase::WriteMeta(const AssetRecord& record) {
+    if (!CanWriteMeta(record)) {
+        return false;
+    }
 
     std::string writeMessage{};
-    if (!SERIALIZATION::JSON::WriteJsonFile(record.metaPath, root, &writeMessage)) {
+    if (!SERIALIZATION::JSON::WriteJsonFile(record.metaPath, BuildMetaJson(record), &writeMessage)) {
         HIKARI_LOG_ERROR("[AssetDatabase] failed to write meta: " + writeMessage);
+        return false;
+    }
+    return true;
+}
+
+bool AssetDatabase::CreateMetaIfAbsent(const AssetRecord& record, bool& outAlreadyExisted) {
+    outAlreadyExisted = false;
+    if (!CanWriteMeta(record)) {
+        return false;
+    }
+
+    std::string writeMessage{};
+    if (!SERIALIZATION::JSON::WriteJsonFileIfAbsent(record.metaPath, BuildMetaJson(record), outAlreadyExisted,
+                                                    &writeMessage)) {
+        HIKARI_LOG_ERROR("[AssetDatabase] failed to create meta: " + writeMessage);
         return false;
     }
     return true;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -39,6 +40,9 @@ public:
     bool IsRunning() const noexcept { return running_.load(); }
     std::string GetEndpoint() const;
     std::filesystem::path GetConnectionPath() const;
+    // 最後に令牌の確認を通った要求（の開始か終了）からの経過。処理中の要求があれば 0。/health は数えない。
+    // 無頭の会話（--headless-session）が空闲で終わる判定に使う。
+    std::chrono::steady_clock::duration IdleFor() const noexcept;
 
 private:
     struct Connection {
@@ -50,6 +54,7 @@ private:
     void Serve(uintptr_t clientSocket) const;
     void ReapFinishedConnections();
     void UnpublishConnection();
+    void MarkRequest() const noexcept;
 
     std::atomic<bool> running_{false};
     std::atomic<bool> stopRequested_{false};
@@ -62,6 +67,10 @@ private:
     std::string token_{};
     Executor executor_{};
     std::filesystem::path connectionPath_{};
+    // Serve は const なので mutable。
+    mutable std::atomic<std::chrono::steady_clock::rep> lastRequestTicks_{
+        std::chrono::steady_clock::now().time_since_epoch().count()};
+    mutable std::atomic<size_t> servingRequests_{0};
 };
 
 } // namespace HIKARI::EDITOR::AGENT

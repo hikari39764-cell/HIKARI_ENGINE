@@ -7,6 +7,8 @@
 #include <mutex>
 #include <utility>
 
+#include "Core/Math/HIKARI_MathValidation.h"
+
 namespace HIKARI::WATER {
 
 namespace {
@@ -20,7 +22,7 @@ bool ResolveWorldPlanePoint(const WaterSurfaceSnapshotEntry& surface, const MATH
     outPoint = {worldXZ.x,
                 origin.y - (normal.x * (worldXZ.x - origin.x) + normal.z * (worldXZ.y - origin.z)) / normal.y,
                 worldXZ.y};
-    return std::isfinite(outPoint.x) && std::isfinite(outPoint.y) && std::isfinite(outPoint.z);
+    return MATH::IsFinite(outPoint);
 }
 
 MATH::Vec2 WorldDeltaToLocalXZ(const WaterSurfaceSnapshotEntry& surface, const MATH::Vec2& worldDelta) noexcept {

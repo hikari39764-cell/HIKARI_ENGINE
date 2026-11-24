@@ -1,6 +1,7 @@
 #include "Scene/Vfx/HIKARI_VfxPlaybackState.h"
 #include "Core/Math/HIKARI_MathValidation.h"
 #include "Core/Numeric/HIKARI_NonZero.h"
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackService.h"
 #include "Render3D/Vfx/HIKARI_ParticleCpuSimulation.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackSchedule.h"
@@ -24,14 +25,7 @@ constexpr float kMaximumSpawnRateMultiplier = 1024.0f;
 constexpr float kMaximumMotionMultiplier = 1024.0f;
 constexpr float kMaximumHdrColorMultiplier = 64.0f;
 
-uint64_t AllocatePlaybackNamespace() noexcept {
-    static std::atomic_uint64_t nextNamespace{1u};
-    uint64_t value = nextNamespace.fetch_add(1u, std::memory_order_relaxed);
-    if (value == 0u) {
-        value = nextNamespace.fetch_add(1u, std::memory_order_relaxed);
-    }
-    return value;
-}
+std::atomic_uint64_t gNextPlaybackNamespace{1u};
 
 bool IsCompatible(const VfxValue& value, VfxValueType type) noexcept { return value.type == type; }
 
@@ -119,7 +113,8 @@ bool RequiresLiveOwnerAttachment(const VfxProgram& program) noexcept {
 } // namespace
 
 VfxPlaybackService::VfxPlaybackService(uint64_t playbackNamespace)
-    : playbackNamespace_(playbackNamespace != 0u ? playbackNamespace : AllocatePlaybackNamespace()) {
+    : playbackNamespace_(playbackNamespace != 0u ? playbackNamespace
+                                                 : NUMERIC::AllocateNonZero(gNextPlaybackNamespace)) {
     renderInput_.sourceIdentity = playbackNamespace_;
 }
 

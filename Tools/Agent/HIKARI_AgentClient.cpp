@@ -37,32 +37,9 @@ struct WinsockSession {
     }
 };
 
-} // namespace
-
-std::optional<std::filesystem::path> FindProjectRoot(const std::filesystem::path& start) {
-    std::error_code error;
-    std::filesystem::path current = std::filesystem::absolute(start, error);
-    while (!error && !current.empty()) {
-        if (IsProjectFolder(current))
-            return current;
-        const std::filesystem::path parent = current.parent_path();
-        if (parent == current)
-            break;
-        current = parent;
-    }
-    return std::nullopt;
-}
-
-AgentClient::AgentClient(AgentClientOptions options) : options_(std::move(options)) {
-    connectionPath_ = EDITOR::AGENT::FindAgentConnectionPath(options_.projectRoot);
-}
-
-bool AgentClient::Refresh(std::string& outError) {
-    connection_ = EDITOR::AGENT::ReadAgentConnection(connectionPath_, outError);
-    return connection_.has_value();
-}
-
-int AgentClient::Post(const std::string& body, std::string& outResponse, std::string& outError) const {
+// 127.0.0.1:port へ request を送り、閉じられるまで受け取る。HTTP の状態を返し、本文を outResponse へ。接続できなければ 0。
+int Exchange(uint16_t port, const std::string& request, std::chrono::seconds timeout, std::string& outResponse,
+             std::string& outError) {
     WinsockSession winsock;
     if (!winsock.ok) {
         outError = "WSAStartup 失败";
@@ -76,17 +53,12 @@ int AgentClient::Post(const std::string& body, std::string& outResponse, std::st
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    address.sin_port = htons(connection_->port);
+    address.sin_port = htons(port);
     if (connect(client, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
         closesocket(client);
-        outError = "无法连接编辑器（127.0.0.1:" + std::to_string(connection_->port) + "）。编辑器是否还在运行？";
+        outError = "无法连接编辑器（127.0.0.1:" + std::to_string(port) + "）。编辑器是否还在运行？";
         return 0;
     }
-    std::string request =
-        "POST /v2/operation HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(connection_->port) +
-        "\r\nAuthorization: Bearer " + connection_->token +
-        "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + std::to_string(body.size()) +
-        "\r\n\r\n" + body;
     for (size_t sent = 0u; sent < request.size();) {
         const int result = send(client, request.data() + sent, static_cast<int>(request.size() - sent), 0);
         if (result <= 0) {
@@ -96,7 +68,7 @@ int AgentClient::Post(const std::string& body, std::string& outResponse, std::st
         }
         sent += static_cast<size_t>(result);
     }
-    const auto deadline = std::chrono::steady_clock::now() + options_.requestTimeout;
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
     std::string response;
     while (true) {
         if (std::chrono::steady_clock::now() >= deadline) {
@@ -107,8 +79,8 @@ int AgentClient::Post(const std::string& body, std::string& outResponse, std::st
         fd_set readSet;
         FD_ZERO(&readSet);
         FD_SET(client, &readSet);
-        timeval timeout{0, 200000};
-        const int ready = select(0, &readSet, nullptr, nullptr, &timeout);
+        timeval pollTimeout{0, 200000};
+        const int ready = select(0, &readSet, nullptr, nullptr, &pollTimeout);
         if (ready == SOCKET_ERROR)
             break;
         if (ready == 0)
@@ -135,14 +107,101 @@ int AgentClient::Post(const std::string& body, std::string& outResponse, std::st
     }
 }
 
+} // namespace
+
+std::optional<std::filesystem::path> FindProjectRoot(const std::filesystem::path& start) {
+    std::error_code error;
+    std::filesystem::path current = std::filesystem::absolute(start, error);
+    while (!error && !current.empty()) {
+        if (IsProjectFolder(current))
+            return current;
+        const std::filesystem::path parent = current.parent_path();
+        if (parent == current)
+            break;
+        current = parent;
+    }
+    return std::nullopt;
+}
+
+std::optional<uint32_t> QueryBridgeProcessId(uint16_t port) {
+    const std::string request =
+        "GET /health HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\nConnection: close\r\n\r\n";
+    std::string response;
+    std::string error;
+    if (Exchange(port, request, std::chrono::seconds(3), response, error) != 200)
+        return std::nullopt;
+    const nlohmann::json value = nlohmann::json::parse(response, nullptr, false);
+    if (!value.is_object() || !value.value("ok", false) || !value.contains("processId") ||
+        !value["processId"].is_number_unsigned())
+        return std::nullopt;
+    return value["processId"].get<uint32_t>();
+}
+
+AgentClient::AgentClient(AgentClientOptions options) : options_(std::move(options)) {
+    sessionValid_ = options_.session.empty() || EDITOR::AGENT::IsValidHeadlessSessionName(options_.session);
+    if (sessionValid_)
+        connectionPath_ = EDITOR::AGENT::FindAgentConnectionPath(options_.projectRoot, options_.session);
+}
+
+bool AgentClient::SessionGone() const {
+    if (options_.session.empty())
+        return false;
+    // 進程の記録があれば、それが生きているかで決める。記録が無ければ、連接文件も無い時だけ「起こされていない」。
+    if (const auto record = EDITOR::AGENT::ReadHeadlessSessionProcess(connectionPath_.parent_path())) {
+        void* alive = EDITOR::AGENT::OpenHeadlessSessionProcess(*record);
+        if (alive != nullptr)
+            CloseHandle(alive);
+        return alive == nullptr;
+    }
+    std::error_code ignored;
+    return !std::filesystem::exists(connectionPath_, ignored);
+}
+
+std::string AgentClient::SessionGoneMessage() const {
+    return "无头会话 " + options_.session + " 没有在运行（可能已经空闲退出）；用 hikari session start --session " +
+           options_.session + " 重新启动。";
+}
+
+bool AgentClient::Refresh(std::string& outError) {
+    connection_ = EDITOR::AGENT::ReadAgentConnection(connectionPath_, outError);
+    if (connection_)
+        return true;
+    // 連接文件が無いだけなら、次にすることだけを伝える（会話ではファイルが無い理由の方が要点なので、桥の案内は付けない）。
+    // 在るのに読めない時（沙箱など）は読み取りの案内のまま。
+    std::error_code ignored;
+    if (std::filesystem::exists(connectionPath_, ignored))
+        return false;
+    if (options_.session.empty())
+        outError += " 没有人开编辑器时，可以用 hikari session start 起一个无头会话，再给命令加 --session <名字>。";
+    else if (SessionGone())
+        outError = SessionGoneMessage();
+    else
+        outError = "无头会话 " + options_.session + " 正在启动，桥还没有就绪；稍后再试。";
+    return false;
+}
+
+int AgentClient::Post(const std::string& body, std::string& outResponse, std::string& outError) const {
+    const std::string request =
+        "POST /v2/operation HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(connection_->port) +
+        "\r\nAuthorization: Bearer " + connection_->token +
+        "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + std::to_string(body.size()) +
+        "\r\n\r\n" + body;
+    return Exchange(connection_->port, request, options_.requestTimeout, outResponse, outError);
+}
+
 std::optional<nlohmann::json> AgentClient::Call(const std::string& operation, const nlohmann::json& parameters,
                                                 std::string& outError) {
+    if (!sessionValid_)
+        return nlohmann::json{{"ok", false},
+                              {"code", "INVALID_SESSION"},
+                              {"message", "会话名只能用英文字母、数字、_ 和 -，最多 32 个字符。"}};
     const std::string body = nlohmann::json{{"operation", operation}, {"parameters", parameters}}.dump();
     const auto giveUp = std::chrono::steady_clock::now() + options_.reconnectWait;
     bool refreshed = false;
     while (true) {
         if (!connection_ && !Refresh(outError)) {
-            if (std::chrono::steady_clock::now() >= giveUp)
+            // 会話が動いていないなら待っても現れない（人の編集器は再起動を待つ）。
+            if (SessionGone() || std::chrono::steady_clock::now() >= giveUp)
                 return std::nullopt;
             std::this_thread::sleep_for(kReconnectInterval);
             continue;
@@ -157,6 +216,10 @@ std::optional<nlohmann::json> AgentClient::Call(const std::string& operation, co
             }
             connection_.reset();
             refreshed = status == 401;
+            if (status == 0 && SessionGone()) {
+                outError = SessionGoneMessage();
+                return std::nullopt;
+            }
             if (status == 0 && std::chrono::steady_clock::now() >= giveUp)
                 return std::nullopt;
             if (status == 0)

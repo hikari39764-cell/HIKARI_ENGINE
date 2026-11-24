@@ -1,6 +1,5 @@
 #include "RenderContracts/Shader/HIKARI_HshadercFormat.h"
 
-#include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstring>
@@ -10,6 +9,7 @@
 
 #include "RenderContracts/Shader/Internal/HIKARI_HshadercMetadata.h"
 #include "Core/IO/HIKARI_FileReplacementTransaction.h"
+#include "Core/IO/HIKARI_StagedFilePath.h"
 #include "Core/IO/HIKARI_NativeFilePath.h"
 
 namespace HIKARI::ASSETS::SHADER {
@@ -61,13 +61,6 @@ bool ComputeContentHash(std::string_view metadata, std::span<const uint8_t> payl
                         HASH::Sha256Digest& outHash) noexcept {
     HASH::Sha256Hasher hasher{};
     return hasher.Append(metadata) && hasher.Append(std::as_bytes(payload)) && hasher.Finish(outHash);
-}
-
-std::filesystem::path MakeStagedPath(const std::filesystem::path& finalPath) {
-    static std::atomic_uint64_t sequence{0u};
-    std::filesystem::path staged = finalPath;
-    staged += ".hikari-hshaderc-" + std::to_string(sequence.fetch_add(1u, std::memory_order_relaxed));
-    return staged;
 }
 
 } // namespace
@@ -204,7 +197,7 @@ bool WriteHshadercFile(const std::filesystem::path& path, const ShaderCookedArti
         return false;
     }
 
-    const std::filesystem::path staged = MakeStagedPath(path);
+    const std::filesystem::path staged = IO::MakeStagedPath(path, "hshaderc");
     std::ofstream output(IO::NativeFilePath(staged), std::ios::binary | std::ios::trunc);
     if (!output.is_open()) {
         outError = "could not open staged shader artifact";

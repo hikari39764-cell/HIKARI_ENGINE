@@ -7,6 +7,7 @@
 #include <limits>
 
 #include "Core/Numeric/HIKARI_IntegerConversion.h"
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
 #include "Render3D/Runtime/HIKARI_RenderSurfaceResolver.h"
 
@@ -41,22 +42,6 @@ std::atomic<uint64_t> gNextObjectLifetimeGeneration{1u};
 // float pool の version は全 cache で一意にする。GPU slot は version だけで内容を
 // 照合するため、別 cache の同じ番号を「最新」と取り違えない。
 std::atomic<uint64_t> gNextSurfaceFloatPoolVersion{1u};
-
-uint64_t AllocateSurfaceFloatPoolVersion() noexcept {
-    uint64_t version = gNextSurfaceFloatPoolVersion.fetch_add(1u, std::memory_order_relaxed);
-    if (version == 0u) {
-        version = gNextSurfaceFloatPoolVersion.fetch_add(1u, std::memory_order_relaxed);
-    }
-    return version;
-}
-
-uint64_t AllocateObjectLifetimeGeneration() noexcept {
-    uint64_t generation = gNextObjectLifetimeGeneration.fetch_add(1u, std::memory_order_relaxed);
-    if (generation == 0u) {
-        generation = gNextObjectLifetimeGeneration.fetch_add(1u, std::memory_order_relaxed);
-    }
-    return generation;
-}
 
 bool EqualMaterialFxValues(const DirectX::XMFLOAT4* lhs, const DirectX::XMFLOAT4* rhs) {
     for (int i = 0; i < VFX::kMaterialFxUserCount; ++i) {
@@ -295,7 +280,7 @@ void SceneRenderCache::Upsert(const SceneRenderObjectDesc& desc) {
         object.materialDirty = true;
         object.modelDirty = true;
         object.lastTouchedFrame = currentSyncFrame_;
-        object.lifetimeGeneration = AllocateObjectLifetimeGeneration();
+        object.lifetimeGeneration = NUMERIC::AllocateNonZero(gNextObjectLifetimeGeneration);
         object.version = 1;
 
         indexById_[desc.id.value] = objects_.size();
@@ -482,7 +467,7 @@ void SceneRenderCache::RepackSurfaceFloatPool(uint64_t dataVersionBeforePacking)
         ++surfaceDataVersion_;
     }
     // GPU 側は version が変われば全量を転送し直す。
-    surfaceFloatPoolVersion_ = AllocateSurfaceFloatPoolVersion();
+    surfaceFloatPoolVersion_ = NUMERIC::AllocateNonZero(gNextSurfaceFloatPoolVersion);
     surfaceFloatPoolDirty_ = false;
 }
 

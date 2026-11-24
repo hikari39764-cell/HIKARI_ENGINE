@@ -11,9 +11,14 @@ namespace HIKARI::PROJECT::INTERNAL {
 
 // 公開ビューが指すオブジェクトの組み込みコンポーネントを解決する。
 // World・所有スレッド・世代・終了中の確認をここに集め、失敗理由は結果コードで返す。
+// outWorld は、コンポーネントを解決できたときだけ所有 World を返す（World のサービスが要る呼び出し側用）。
 template <class Component>
-GameProjectWorldResult ResolveComponent(GameProjectObjectHandle handle, Component*& outComponent) noexcept {
+GameProjectWorldResult ResolveComponent(GameProjectObjectHandle handle, Component*& outComponent,
+                                        World** outWorld = nullptr) noexcept {
     outComponent = nullptr;
+    if (outWorld != nullptr) {
+        *outWorld = nullptr;
+    }
     try {
         RuntimeWorldAccessResult access{};
         World* world = World::ResolveRuntimeWorld(handle.world.value, &access);
@@ -34,11 +39,17 @@ GameProjectWorldResult ResolveComponent(GameProjectObjectHandle handle, Componen
             return MakeWorldResult(GameProjectWorldResultCode::InvalidObject, handle);
         }
         outComponent = object->GetComponent<Component>();
+        if (outComponent != nullptr && outWorld != nullptr) {
+            *outWorld = world;
+        }
         return MakeWorldResult(outComponent != nullptr ? GameProjectWorldResultCode::Success
                                                        : GameProjectWorldResultCode::Unsupported,
                                handle);
     } catch (...) {
         outComponent = nullptr;
+        if (outWorld != nullptr) {
+            *outWorld = nullptr;
+        }
         return MakeWorldResult(GameProjectWorldResultCode::InternalError, handle);
     }
 }

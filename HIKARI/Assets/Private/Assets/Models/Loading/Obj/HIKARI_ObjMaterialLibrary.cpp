@@ -10,7 +10,7 @@
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "RenderContracts/Model/HIKARI_ModelMaterialSlot.h"
 #include "Assets/Models/Loading/HIKARI_ModelSourcePath.h"
-#include "Assets/Models/Loading/Obj/HIKARI_ObjText.h"
+#include "Core/Text/HIKARI_Trim.h"
 
 namespace HIKARI::ASSETS::MODELS::OBJ {
 
@@ -36,7 +36,7 @@ std::string ExtractTexturePath(std::stringstream& stream) {
     for (size_t i = 1; i < tokens.size(); ++i) {
         path += " " + tokens[i];
     }
-    return TrimText(path);
+    return TEXT::TrimCopy(path);
 }
 
 float RoughnessFromPhongExponent(float exponent) {

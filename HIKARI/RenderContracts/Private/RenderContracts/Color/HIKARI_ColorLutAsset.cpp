@@ -7,29 +7,23 @@
 #include <string_view>
 
 #include "Core/Math/HIKARI_MathValidation.h"
+#include "Core/Text/HIKARI_Trim.h"
 
 namespace HIKARI::ASSETS::COLOR {
 namespace {
 
-std::string_view Trim(std::string_view text) noexcept {
-    const auto first = text.find_first_not_of(" \t\r");
-    if (first == std::string_view::npos) {
-        return {};
-    }
-    return text.substr(first, text.find_last_not_of(" \t\r") - first + 1u);
-}
-
-// 空白区切りの数を count 個読む。余りがあれば失敗。
+// 空白区切りの数を count 個読む。余りがあれば失敗。前後の空白は TEXT::TrimView（isspace 全般。以前の 空白・タブ・CR だけより
+// LF・FF・VT も含むが、行は getline で来るので結果は変わらない）。
 bool ParseFloats(std::string_view text, float* values, size_t count) noexcept {
     for (size_t i = 0; i < count; ++i) {
-        text = Trim(text);
+        text = TEXT::TrimView(text);
         const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), values[i]);
         if (ec != std::errc{} || !MATH::IsFinite(values[i])) {
             return false;
         }
         text.remove_prefix(static_cast<size_t>(end - text.data()));
     }
-    return Trim(text).empty();
+    return TEXT::TrimView(text).empty();
 }
 
 bool Fail(std::string& error, size_t line, const std::string& message) {
@@ -50,7 +44,7 @@ bool LoadColorLutAsset(const std::filesystem::path& path, ColorLutAsset& out, st
     size_t lineNumber = 0u;
     while (std::getline(file, text)) {
         ++lineNumber;
-        std::string_view line = Trim(text);
+        std::string_view line = TEXT::TrimView(text);
         if (line.empty() || line.front() == '#') {
             continue;
         }
@@ -73,7 +67,7 @@ bool LoadColorLutAsset(const std::filesystem::path& path, ColorLutAsset& out, st
         const std::string_view keyword = line.substr(0u, split);
         const std::string_view arguments = split == std::string_view::npos ? std::string_view{} : line.substr(split);
         if (keyword == "TITLE") {
-            lut.title = std::string(Trim(arguments));
+            lut.title = std::string(TEXT::TrimView(arguments));
             if (lut.title.size() >= 2u && lut.title.front() == '"' && lut.title.back() == '"') {
                 lut.title = lut.title.substr(1u, lut.title.size() - 2u);
             }

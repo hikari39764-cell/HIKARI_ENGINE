@@ -2,6 +2,7 @@
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetRecord.h"
 #include "Core/HIKARI_Logger.h"
+#include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Text/HIKARI_AsciiCase.h"
 #include "Editor/Export/HIKARI_GameExportModules.h"
 #include "Editor/Export/HIKARI_GameShippingArtifactValidator.h"
@@ -18,11 +19,8 @@
 namespace HIKARI::EDITOR {
 namespace {
 nlohmann::json Read(const std::filesystem::path& path) {
-    std::ifstream input(path);
-    if (!input)
-        return nlohmann::json::object();
-    auto value = nlohmann::json::parse(input, nullptr, false);
-    return value.is_object() ? value : nlohmann::json::object();
+    nlohmann::json value;
+    return SERIALIZATION::JSON::ReadJsonFile(path, value) && value.is_object() ? value : nlohmann::json::object();
 }
 void Write(const std::filesystem::path& path, const nlohmann::json& value) {
     std::ofstream output(path, std::ios::binary | std::ios::trunc);

@@ -1,23 +1,17 @@
 #include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
 #include "Core/Numeric/HIKARI_NonZero.h"
+#include "Core/Numeric/HIKARI_NonZeroCounter.h"
 
 #include <atomic>
 
 namespace HIKARI {
 namespace {
 
-uint64_t AllocateAssetRegistryInstanceId() noexcept {
-    static std::atomic_uint64_t nextId{1u};
-    uint64_t id = nextId.fetch_add(1u, std::memory_order_relaxed);
-    if (id == 0u) {
-        id = nextId.fetch_add(1u, std::memory_order_relaxed);
-    }
-    return id;
-}
+std::atomic_uint64_t gNextAssetRegistryInstanceId{1u};
 
 } // namespace
 
-AssetRegistry::AssetRegistry() noexcept : instanceId_(AllocateAssetRegistryInstanceId()) {}
+AssetRegistry::AssetRegistry() noexcept : instanceId_(NUMERIC::AllocateNonZero(gNextAssetRegistryInstanceId)) {}
 
 bool AssetRegistry::RegisterDescriptor(std::unique_ptr<AssetDescriptor> descriptor) {
     if (!descriptor || descriptor->id.value.empty()) {

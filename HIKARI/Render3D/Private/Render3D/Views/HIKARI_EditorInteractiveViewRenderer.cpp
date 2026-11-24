@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -36,6 +38,7 @@
 #include "Vfx/Post/HIKARI_PostProcessingStage.h"
 #include "Vfx/Post/HIKARI_PostQuadDrawer.h"
 #include "Vfx/Post/HIKARI_PostSystem.h"
+#include "Vfx/Post/HIKARI_ScreenEffectApply.h"
 
 namespace HIKARI::RENDER3D::EDITORVIEW {
 
@@ -259,6 +262,7 @@ bool RequestsDiffer(const EditorInteractiveViewRequest& previous,
            previous.environmentOverride != current.environmentOverride ||
            previous.lightingOverride != current.lightingOverride ||
            previous.particleInputOverride != current.particleInputOverride ||
+           previous.sequenceEffects != current.sequenceEffects ||
            previous.guideOverlay.showGroundGrid != current.guideOverlay.showGroundGrid ||
            previous.guideOverlay.showWorldAxes != current.guideOverlay.showWorldAxes ||
            previous.suppressSpatialLightingProviders != current.suppressSpatialLightingProviders ||
@@ -880,9 +884,26 @@ bool RenderPending(const SceneEnvironment& environment, const LIGHTING::SceneLig
         FailOutput(*selected, EditorInteractiveViewFailure::RenderTargetUnavailable);
         return false;
     }
-    const SceneEnvironment& effectiveEnvironment =
+    const SceneEnvironment& baseEnvironment =
         selected->request.environmentOverride != nullptr ? *selected->request.environmentOverride : environment;
-    const COLOR::ExposureFrameState viewExposure = ResolveViewExposureFrame(*selected, effectiveEnvironment);
+    // 演出の画面効果：設定に混ぜる分はこの視点の環境の写しへ入れ、残りは bloom の前の後処理へ回す。
+    std::optional<SceneEnvironment> sequencedEnvironment{};
+    std::vector<HIKARI::SEQUENCER::ScreenEffectSample> sequencePostEffects{};
+    if (selected->request.sequenceEffects != nullptr && !selected->request.sequenceEffects->empty()) {
+        sequencedEnvironment.emplace(baseEnvironment);
+        HIKARI::SEQUENCER::ApplyScreenEffectSamples(*selected->request.sequenceEffects, sequencedEnvironment->bloom,
+                                                    sequencedEnvironment->toneMapping, sequencedEnvironment->exposure,
+                                                    sequencePostEffects);
+    }
+    const SceneEnvironment& effectiveEnvironment = sequencedEnvironment ? *sequencedEnvironment : baseEnvironment;
+    COLOR::ExposureFrameState viewExposure = ResolveViewExposureFrame(*selected, effectiveEnvironment);
+    if (viewExposure.mode == COLOR::ExposureMode::Automatic) {
+        // 自動露出は主ビューの測光を借りる。測光の状態には主ビューが今のフレームに使った露出補正（演出の補正を含む）が
+        // 既に入っているので、この視点が要る補正との差をここで掛ける（効果を持たない視点も、主ビューの演出で明暗が
+        // 動かないように）。手動露出は補正込みで解かれるので掛けない。
+        viewExposure.exposure *=
+            std::exp2(effectiveEnvironment.exposure.compensationEv - POST::PostSystem::GetExposureCompensationEv());
+    }
     const COLOR::ScopedViewExposure viewExposureScope(viewExposure);
     const std::array<float, 4>& background = selected->request.backgroundColor;
     const bool uniformBackground = background[3] > 0.0f;
@@ -984,8 +1005,9 @@ bool RenderPending(const SceneEnvironment& environment, const LIGHTING::SceneLig
 
     // プレビューでも本編と同じ bloom を掛ける。この display 経路は
     // トーンマッピングしか持たないため、HDR のままここで後処理段を通し、
-    // その結果をトーンマッピングへ渡す (本編と同じ順序)。
-    if (displaySource != nullptr && effectiveEnvironment.bloom.enabled &&
+    // その結果をトーンマッピングへ渡す (本編と同じ順序)。演出の画面効果も本編と同じ順序
+    // （画面効果 → bloom → トーンマッピング）で通す。
+    if (displaySource != nullptr && (effectiveEnvironment.bloom.enabled || !sequencePostEffects.empty()) &&
         // QuadDrawer は display パイプラインが作る。先に用意しないと
         // 初回フレームで未初期化のまま参照してしまう。
         EnsureDisplayPipeline() && EnsurePreviewPostStage()) {
@@ -999,10 +1021,11 @@ bool RenderPending(const SceneEnvironment& environment, const LIGHTING::SceneLig
         previewBloom.radius = effectiveEnvironment.bloom.radius;
         previewBloom.downsampleCount = effectiveEnvironment.bloom.downsampleCount;
         g_previewPostStage->SetBloomSettings(previewBloom);
-        // ツールプレビューは bloom 専用の入口を使う。ResolveHdr は画面衝撃・
+        g_previewPostStage->SetSequenceEffects(sequencePostEffects);
+        // ツールプレビューは専用の入口を使う。ResolveHdr は画面衝撃・
         // 自動露出計測・サングレア・遷移などゲーム状態に紐づく段を含み、
         // 静止中のプレビューでもフレーム毎に結果が揺れる (ちらつきの原因)。
-        RenderTarget2D* bloomed = g_previewPostStage->ResolveHdrBloomOnly(*displaySource, *g_displayQuad);
+        RenderTarget2D* bloomed = g_previewPostStage->ResolveHdrPreview(*displaySource, *g_displayQuad);
         if (bloomed != nullptr && bloomed != displaySource) {
             displaySource = bloomed;
         }

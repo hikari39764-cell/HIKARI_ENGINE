@@ -1,6 +1,7 @@
 #include "Assets/Text/HIKARI_UiTextStyle.h"
 #include "Authoring/HIKARI_IInspectorBuilder.h"
 #include "Core/HIKARI_JsonRead.h"
+#include "Core/Math/HIKARI_MathValidation.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include <algorithm>
 #include <array>
@@ -12,7 +13,7 @@ nlohmann::json Color(const GameProjectUiColor& c) { return {c.r, c.g, c.b, c.a};
 GameProjectUiColor ReadColor(const nlohmann::json& in, const char* key, GameProjectUiColor fallback) {
     if (const auto* node = JSONREAD::FindMember(in, key)) {
         const auto v = JSONREAD::Vec4Or(*node, {fallback.r, fallback.g, fallback.b, fallback.a});
-        if (std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w))
+        if (MATH::IsFinite(v))
             return {std::clamp(v.x, 0.f, 16.f), std::clamp(v.y, 0.f, 16.f), std::clamp(v.z, 0.f, 16.f),
                     std::clamp(v.w, 0.f, 1.f)};
     }

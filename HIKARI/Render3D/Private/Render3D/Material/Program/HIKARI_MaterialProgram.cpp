@@ -1,4 +1,5 @@
 #include "Render3D/Material/Program/HIKARI_MaterialProgram.h"
+#include "Core/Hashing/HIKARI_HashCombine.h"
 
 #include <functional>
 #include <algorithm>
@@ -49,8 +50,8 @@ bool MaterialProgramRuntimeCapabilities::Requires(MaterialProgramVertexSemantic 
 
 size_t MaterialProgramKeyHasher::operator()(const MaterialProgramKey& key) const noexcept {
     size_t seed = std::hash<uint64_t>{}(key.structureHash);
-    seed ^= std::hash<uint64_t>{}(key.capabilityMask) + 0x9e3779b9u + (seed << 6u) + (seed >> 2u);
-    seed ^= std::hash<uint32_t>{}(static_cast<uint32_t>(key.domain)) + 0x9e3779b9u + (seed << 6u) + (seed >> 2u);
+    seed = HASH::Combine(seed, std::hash<uint64_t>{}(key.capabilityMask));
+    seed = HASH::Combine(seed, std::hash<uint32_t>{}(static_cast<uint32_t>(key.domain)));
     return seed;
 }
 

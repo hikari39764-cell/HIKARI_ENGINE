@@ -1,10 +1,10 @@
+#include "Core/Text/HIKARI_AsciiId.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxInspectorControls.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxParticleMaterialField.h"
 
-#include <algorithm>
-#include <cctype>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -229,17 +229,9 @@ bool DrawVfxParticleTextureField(AssetDatabase& assetDatabase, const AssetRegist
         ImGui::SetNextItemWidth(280.0f);
         ImGui::InputTextWithHint("##vfx_texture_search", VfxUiText("Search").c_str(), catalog.search.data(),
                                  catalog.search.size());
-        std::string filter = catalog.search.data();
-        std::transform(filter.begin(), filter.end(), filter.begin(),
-                       [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
-        const auto matchesFilter = [&filter](const VfxParticleTextureChoice& choice) {
-            if (filter.empty()) {
-                return true;
-            }
-            std::string haystack = choice.label + " " + choice.guid.value;
-            std::transform(haystack.begin(), haystack.end(), haystack.begin(),
-                           [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
-            return haystack.find(filter) != std::string::npos;
+        const std::string_view filter = catalog.search.data();
+        const auto matchesFilter = [filter](const VfxParticleTextureChoice& choice) {
+            return filter.empty() || TEXT::ContainsAsciiFold(choice.label + " " + choice.guid.value, filter);
         };
         if (ImGui::BeginChild("VfxParticleTextureGrid", ImVec2(0.0f, 420.0f), ImGuiChildFlags_Border)) {
             int column = 0;
