@@ -1,5 +1,7 @@
 #include "Editor/Assets/HIKARI_AssetFileValidation.h"
 #include "Editor/Documents/HIKARI_VfxEditorDocument.h"
+#include "Editor/Preview/HIKARI_PreviewAnalysis.h"
+#include "Editor/Workspaces/Vfx/HIKARI_VfxPreviewCamera.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxPreviewSession.h"
 #include <algorithm>
 #include <array>
@@ -348,6 +350,139 @@ void PreviewOwnership() {
     capture.StopPreview();
 }
 
+// 特効プレビューの分析（黒背景・白背景の 2 枚から覆う面積と明るい面積）と、機位の預設。
+void PreviewAnalysisContracts() {
+    using namespace HIKARI::EDITOR;
+    const auto closeTo = [](float actual, float expected) { return std::fabs(actual - expected) < 1.0e-4f; };
+    constexpr uint32_t kSide = 8u;
+    const auto makeImage = [](std::vector<uint8_t>& storage, uint8_t level) {
+        storage.assign(size_t{kSide} * kSide * 4u, level);
+        for (size_t index = 3u; index < storage.size(); index += 4u)
+            storage[index] = 255u;
+        PreviewAnalysisImage image;
+        image.width = kSide;
+        image.height = kSide;
+        image.pixels = storage.data();
+        return image;
+    };
+    const auto setPixel = [](std::vector<uint8_t>& storage, uint32_t x, uint32_t y, uint8_t level) {
+        uint8_t* pixel = storage.data() + (size_t{y} * kSide + x) * 4u;
+        pixel[0] = pixel[1] = pixel[2] = level;
+    };
+
+    // 何も描かれていない（黒背景は全部黒、白背景は全部白）：覆う画素も明るい画素も無い。
+    std::vector<uint8_t> blackPixels, whitePixels;
+    PreviewAnalysisImage black = makeImage(blackPixels, 0u);
+    PreviewAnalysisImage white = makeImage(whitePixels, 255u);
+    PreviewAnalysisResult result;
+    std::string error;
+    assert(AnalyzePreviewBackdrops(black, white, {}, result, error));
+    assert(result.metrics.coverage == 0.0f && result.metrics.brightArea == 0.0f);
+    assert(result.metrics.peakLuminance == 0.0f && result.metrics.meanLuminanceCovered == 0.0f);
+    assert(!result.metrics.boundsPx.has_value() && result.alphaImage.empty() && result.luminanceImage.empty());
+    assert(PreviewAnalysisMetricsToJson(result.metrics)["boundsPx"].is_null());
+
+    // 背景が透けない（黒でも白でも同じ色）：全画素が覆われ、外接矩形は画像全体。
+    std::vector<uint8_t> greyPixels;
+    PreviewAnalysisImage grey = makeImage(greyPixels, 128u);
+    assert(AnalyzePreviewBackdrops(grey, grey, {}, result, error));
+    assert(result.metrics.coverage == 1.0f && result.metrics.brightArea == 0.0f);
+    assert(closeTo(result.metrics.meanLuminanceCovered, 128.0f / 255.0f));
+    assert(result.metrics.boundsPx && result.metrics.boundsPx->width == kSide &&
+           result.metrics.boundsPx->height == kSide);
+
+    // 半透明の白い 4x4 の四角（黒背景 128、白背景 255：不透明度 ≈ 0.5）と、(0,0) の不透明な白い 2x2（255、255）。
+    // 覆う画素は 16 + 4 = 20 / 64、明るい画素は 4 / 64（二つは重ならない位置）。
+    for (uint32_t y = 2u; y < 6u; ++y)
+        for (uint32_t x = 2u; x < 6u; ++x) {
+            setPixel(blackPixels, x, y, 128u);
+            setPixel(whitePixels, x, y, 255u);
+        }
+    for (uint32_t y = 0u; y < 2u; ++y)
+        for (uint32_t x = 0u; x < 2u; ++x) {
+            setPixel(blackPixels, x, y, 255u);
+            setPixel(whitePixels, x, y, 255u);
+        }
+    PreviewAnalysisOptions options;
+    options.produceAlphaImage = true;
+    options.produceLuminanceImage = true;
+    assert(AnalyzePreviewBackdrops(black, white, options, result, error));
+    assert(closeTo(result.metrics.coverage, 20.0f / 64.0f));
+    assert(closeTo(result.metrics.brightArea, 4.0f / 64.0f));
+    assert(closeTo(result.metrics.peakLuminance, 1.0f));
+    assert(closeTo(result.metrics.meanLuminanceCovered, (16.0f * (128.0f / 255.0f) + 4.0f) / 20.0f));
+    assert(result.metrics.boundsPx && result.metrics.boundsPx->x == 0u && result.metrics.boundsPx->y == 0u &&
+           result.metrics.boundsPx->width == 6u && result.metrics.boundsPx->height == 6u);
+    assert(result.alphaImage.size() == size_t{kSide} * kSide &&
+           result.luminanceImage.size() == result.alphaImage.size());
+    assert(result.alphaImage[3u * kSide + 3u] == 128u && result.luminanceImage[3u * kSide + 3u] == 128u);
+    assert(result.alphaImage[7u * kSide + 7u] == 0u && result.alphaImage[0] == 255u);
+    const nlohmann::json json = PreviewAnalysisMetricsToJson(result.metrics);
+    assert(closeTo(json["coverage"].get<float>(), 0.3125f) && json["boundsPx"]["width"] == 6);
+
+    // 背景の「白」が画面で 200（0.78）にしかならないパイプラインでは、何も描かない画面の白黒差を物差しにする：
+    // 差を測ると 200/255、物差しに使えば何も描かない画面の覆う画素は 0、全面が半透明（黒 100、白 180 → 白黒差 80/255）
+    // なら α = 1 - 80/200 = 0.6 で全画素が覆われる。差の無い（同じ画面の）二枚は物差しにできない。
+    std::vector<uint8_t> dimWhitePixels, halfBlackPixels, halfWhitePixels;
+    PreviewAnalysisImage dimWhite = makeImage(dimWhitePixels, 200u);
+    PreviewAnalysisImage emptyBlack = makeImage(blackPixels, 0u);
+    float contrast = 0.0f;
+    assert(MeasureBackdropContrast(emptyBlack, dimWhite, contrast, error) && closeTo(contrast, 200.0f / 255.0f));
+    const float measuredContrast = contrast;
+    assert(!MeasureBackdropContrast(emptyBlack, emptyBlack, contrast, error) && contrast == 0.0f);
+    options = {};
+    options.backdropContrast = measuredContrast;
+    assert(AnalyzePreviewBackdrops(emptyBlack, dimWhite, options, result, error) && result.metrics.coverage == 0.0f);
+    PreviewAnalysisImage halfBlack = makeImage(halfBlackPixels, 100u);
+    PreviewAnalysisImage halfWhite = makeImage(halfWhitePixels, 180u);
+    options.produceAlphaImage = true;
+    assert(AnalyzePreviewBackdrops(halfBlack, halfWhite, options, result, error) && result.metrics.coverage == 1.0f);
+    assert(result.alphaImage[0] == 153u);
+
+    // 大きさの違う画像・画素の無い画像は受け付けない。
+    PreviewAnalysisImage small = black;
+    small.width = kSide / 2u;
+    assert(!AnalyzePreviewBackdrops(small, white, {}, result, error) && !error.empty());
+    assert(!AnalyzePreviewBackdrops(PreviewAnalysisImage{}, white, {}, result, error));
+    // 画素の並び（Bgra / Rgba）で赤の輝度が決まる：黒背景に赤 1 画素、白背景は同じ画素が白。
+    const uint8_t redBgra[4] = {0u, 0u, 255u, 255u};
+    const uint8_t whiteOnePixel[4] = {255u, 255u, 255u, 255u};
+    PreviewAnalysisImage oneBlack{1u, 1u, redBgra, 4u, PreviewAnalysisPixelOrder::Bgra};
+    PreviewAnalysisImage oneWhite{1u, 1u, whiteOnePixel, 4u, PreviewAnalysisPixelOrder::Bgra};
+    assert(AnalyzePreviewBackdrops(oneBlack, oneWhite, {}, result, error));
+    assert(closeTo(result.metrics.peakLuminance, 0.2126f));
+    oneBlack.order = PreviewAnalysisPixelOrder::Rgba; // 同じ並びのバイト列を RGBA と読むと、青 255 になる。
+    assert(AnalyzePreviewBackdrops(oneBlack, oneWhite, {}, result, error));
+    assert(closeTo(result.metrics.peakLuminance, 0.0722f));
+
+    // 機位：名前か明示の位置。
+    VfxPreviewCameraSpec spec;
+    assert(ReadVfxPreviewCameraSpec(nlohmann::json("gameplay_top"), spec, error));
+    assert(spec.preset == VfxPreviewCameraPreset::GameplayTop && spec.label == "gameplay_top");
+    assert(!ReadVfxPreviewCameraSpec(nlohmann::json("diagonal"), spec, error) && !error.empty());
+    assert(ReadVfxPreviewCameraSpec(
+        nlohmann::json{{"position", {0, 2, -4}}, {"target", {0, 1, 0}}, {"fovDegrees", 40}, {"label", "mine"}}, spec,
+        error));
+    assert(!spec.preset && spec.label == "mine" && closeTo(*spec.fovDegrees, 40.0f));
+    assert(!ReadVfxPreviewCameraSpec(nlohmann::json{{"position", {1, 1, 1}}, {"target", {1, 1, 1}}}, spec, error));
+    assert(!ReadVfxPreviewCameraSpec(nlohmann::json{{"position", {0, 2, -4}}, {"target", {0, 1, 0}}, {"fov", 40}}, spec,
+                                     error));
+    // gameplay_top：55° 見下ろし、外接球の直径が画面の短辺の 40%。
+    VfxPreviewBounds bounds;
+    bounds.valid = true;
+    bounds.center = {0.0f, 1.0f, 0.0f};
+    bounds.radius = 2.0f;
+    HIKARI::Camera3D base;
+    VfxPreviewCameraSpec top;
+    top.preset = VfxPreviewCameraPreset::GameplayTop;
+    const HIKARI::Camera3D camera = ResolveVfxPreviewCamera(top, bounds, base, 1.0f);
+    const float tanHalf = std::tan(base.GetFovYRad() * 0.5f);
+    const HIKARI::MATH::Vec3 offset = camera.GetPosition() - bounds.center;
+    assert(closeTo(HIKARI::MATH::Length(offset), 2.0f / (kGameplayTopFrameFraction * tanHalf)));
+    assert(closeTo(offset.y / HIKARI::MATH::Length(offset), std::sin(kGameplayTopPitchDegrees * 3.14159265f / 180.0f)));
+    assert(closeTo(HIKARI::MATH::Length(camera.GetTarget() - bounds.center), 0.0f));
+}
+
 bool HasDiagnostic(const HIKARI::VFX::VfxCompileResult& result, const char* code) {
     for (const auto& diagnostic : result.diagnostics) {
         if (diagnostic.code == code) {
@@ -387,6 +522,7 @@ int main() {
     PostProcessModeContracts();
     RingRuntimeBindings();
     PreviewOwnership();
+    PreviewAnalysisContracts();
     HIKARI::TESTS::AssertVfxLocalAdjustments();
     using namespace HIKARI;
 

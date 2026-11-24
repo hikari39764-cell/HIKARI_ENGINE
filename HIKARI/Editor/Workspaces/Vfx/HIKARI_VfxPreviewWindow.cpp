@@ -1,6 +1,7 @@
 #include "Editor/Commands/HIKARI_EditorCommandRouter.h"
 #include "Core/Numeric/HIKARI_NonZero.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxInspectorControls.h"
+#include "Editor/Workspaces/Vfx/HIKARI_VfxPreviewCamera.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxWorkspaceController.h"
 
 #include <algorithm>
@@ -51,6 +52,32 @@ void VfxWorkspaceController::DrawPreviewWindow(EditorViewInstance& previewView, 
         ImGui::SameLine();
         if (ImGui::Checkbox(TEXT::Localize("ui.vfx.view.clean").c_str(), &preview_.previewCleanView_))
             preview_.previewNeedsRedraw_ = true;
+        // 機位の預設（authoring.preview の camera と同じ）。選ぶと特効の範囲から機位を置く。マウスで動かすと自由に戻る。
+        const char* presetLabels[] = {"Front", "Side", "Top", "Three-quarter", "Gameplay top"};
+        const bool presetShown = previewCameraPreset_ >= 0 && previewCameraPresetRevision_ == preview_.cameraRevision_;
+        ImGui::SetNextItemWidth(150.0f);
+        if (ImGui::BeginCombo(VfxUiText("Camera").c_str(),
+                              presetShown ? VfxUiText(presetLabels[previewCameraPreset_]).c_str() : "-")) {
+            for (int index = 0; index < static_cast<int>(kVfxPreviewCameraPresets.size()); ++index) {
+                if (!ImGui::Selectable(VfxUiText(presetLabels[index]).c_str(),
+                                       presetShown && previewCameraPreset_ == index))
+                    continue;
+                VfxPreviewCameraSpec spec{};
+                spec.preset = kVfxPreviewCameraPresets[static_cast<size_t>(index)];
+                if (preview_.ApplyCameraSpec(spec, previewView.extent.Aspect())) {
+                    previewCameraPreset_ = index;
+                    previewCameraPresetRevision_ = preview_.cameraRevision_;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        bool analysisEnabled = liveAnalysis_.IsEnabled();
+        if (ImGui::Checkbox(VfxUiText("Analysis").c_str(), &analysisEnabled))
+            liveAnalysis_.SetEnabled(analysisEnabled);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", VfxUiText("Measure how much of the frame the effect covers and how much is bright. "
+                                              "Renders black and white copies in the background a few times a second.")
+                                        .c_str());
         ImGui::Checkbox(TEXT::Localize("ui.vfx.view.hud").c_str(), &showPreviewHud_);
         if (ImGui::Checkbox(TEXT::Localize("ui.vfx.view.bypassAdjustments").c_str(),
                             &preview_.previewBypassAdjustments_))
@@ -282,6 +309,26 @@ void VfxWorkspaceController::DrawPreviewWindow(EditorViewInstance& previewView, 
                               {corner.x + 8, corner.y + 5 + 2 * ImGui::GetTextLineHeightWithSpacing()},
                               IM_COL32(255, 205, 112, 255), flags.c_str(), nullptr, hudWidth - 16);
         drawList->PopClipRect();
+    }
+    if (liveAnalysis_.IsEnabled() && !preview_.previewCleanView_ && ready && canvasSize.x > 200) {
+        // 覆う面積と明るい面積（authoring.preview の analysis と同じ数え方）。右上に小さく出す。
+        char text[96];
+        const auto& latest = liveAnalysis_.Latest();
+        const bool failed = !liveAnalysis_.LastError().empty();
+        if (latest)
+            std::snprintf(text, sizeof(text), "%s %.1f%%  %s %.1f%%", VfxUiText("Coverage").c_str(),
+                          latest->coverage * 100.0f, VfxUiText("Bright area").c_str(), latest->brightArea * 100.0f);
+        else
+            std::snprintf(text, sizeof(text), "%s ...", VfxUiText("Analysis").c_str());
+        const ImVec2 textSize = ImGui::CalcTextSize(text);
+        const ImVec2 corner{origin.x + canvasSize.x - textSize.x - 26.0f, origin.y + 10.0f};
+        drawList->AddRectFilled(corner, {corner.x + textSize.x + 16.0f, corner.y + textSize.y + 10.0f},
+                                IM_COL32(13, 18, 26, 205), 5.0f);
+        drawList->AddText({corner.x + 8.0f, corner.y + 5.0f},
+                          failed ? IM_COL32(255, 178, 170, 255) : IM_COL32(255, 205, 112, 255), text);
+        if (failed &&
+            ImGui::IsMouseHoveringRect(corner, {corner.x + textSize.x + 16.0f, corner.y + textSize.y + 10.0f}))
+            ImGui::SetTooltip("%s", liveAnalysis_.LastError().c_str());
     }
     if (!gizmoInteracting && !pickedLayer.empty() && ImGui::IsMouseClicked(0))
         Select({VfxWorkspaceSelectionKind::Emitter, pickedLayer, pickedLayer});

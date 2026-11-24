@@ -4,11 +4,31 @@
 #include <algorithm>
 #include "Core/HIKARI_AssetGuid.h"
 #include "Editor/Preview/HIKARI_ContactSheet.h"
+#include "Editor/Workspaces/Vfx/HIKARI_VfxPreviewCamera.h"
 
 namespace HIKARI::EDITOR {
 namespace {
 // authoring.preview の追加の選択肢。会話が SupportsPreviewOption で名乗らない限り受け付けない。
-constexpr const char* kExtendedPreviewOptions[] = {"times", "contactSheet", "background", "grid"};
+constexpr const char* kExtendedPreviewOptions[] = {"times", "contactSheet", "background", "grid",    "camera",
+                                                   "views", "layers",       "analysis",   "channels"};
+
+// VFX の機位：預設名か、明示の位置と注視点。形の検査は ReadVfxPreviewCameraSpec が行う。
+nlohmann::json VfxCameraSchema() {
+    nlohmann::json presets = nlohmann::json::array();
+    for (const VfxPreviewCameraPreset preset : kVfxPreviewCameraPresets)
+        presets.push_back(VfxPreviewCameraPresetName(preset));
+    const nlohmann::json vector3 = {
+        {"type", "array"}, {"items", {{"type", "number"}}}, {"minItems", 3}, {"maxItems", 3}};
+    return {{"oneOf", nlohmann::json::array({{{"type", "string"}, {"enum", presets}},
+                                             {{"type", "object"},
+                                              {"additionalProperties", false},
+                                              {"properties",
+                                               {{"preset", {{"type", "string"}, {"enum", presets}}},
+                                                {"position", vector3},
+                                                {"target", vector3},
+                                                {"fovDegrees", {{"type", "number"}, {"minimum", 5}, {"maximum", 150}}},
+                                                {"label", {{"type", "string"}, {"minLength", 1}}}}}}})}};
+}
 } // namespace
 
 bool EditorAuthoringSessionHost::RegisterWorkspace(EditorAuthoringWorkspace workspace) {
@@ -335,7 +355,35 @@ void EditorAuthoringSessionHost::RegisterOperations(EditorOperationRegistry& reg
                                              {"items", {{"type", "number"}, {"minimum", 0}, {"maximum", 1}}},
                                              {"minItems", 3},
                                              {"maxItems", 3}}})}}},
-         {"grid", T::Bool, false, "VFX: draw the reference ground grid (default: the workspace's setting)"}});
+         {"grid", T::Bool, false, "VFX: draw the reference ground grid (default: the workspace's setting)"},
+         {"camera", T::Json, false,
+          "VFX: camera for this preview only, a preset (front, side, top, three_quarter, gameplay_top) or "
+          "{position:[x,y,z], target:[x,y,z], fovDegrees?, label?}. Presets are framed from the effect's estimated "
+          "bounds; gameplay_top looks down 55 degrees with the effect about 40% of the frame (the usual top-down "
+          "combat camera). Default: three_quarter framed on the effect (the workspace camera is not used)",
+          VfxCameraSchema()},
+         {"views",
+          T::Json,
+          false,
+          "VFX: 1 to 4 cameras (each like camera), instead of camera. Every camera is captured at every time; with "
+          "contactSheet the sheet has one row per camera and one column per time, each cell labelled 'camera · time'",
+          {{"type", "array"}, {"minItems", 1}, {"maxItems", 4}, {"items", VfxCameraSchema()}}},
+         {"layers",
+          T::Json,
+          false,
+          "VFX: draw only these layer ids (and their child layers) in this preview; framing still uses the whole "
+          "effect. The document and the layers' visibility settings are unchanged",
+          {{"type", "array"}, {"minItems", 1}, {"items", {{"type", "string"}, {"minLength", 1}}}}},
+         {"analysis", T::Bool, false,
+          "VFX: also render every frame on black and white backdrops (grid and axes off) and add metrics to each "
+          "image: coverage and brightArea (fractions 0-1 of the image), peakLuminance, meanLuminanceCovered, boundsPx"},
+         {"channels",
+          T::Json,
+          false,
+          "VFX, with analysis: also write grey images next to each colour image, alpha (opacity) and/or luminance "
+          "(on black); their paths are in images[].channels and, with contactSheet, they follow each colour cell",
+          {{"type", "array"},
+           {"items", {{"type", "string"}, {"enum", nlohmann::json::array({"alpha", "luminance"})}}}}}});
     registerSessionOperation("authoring.cancel_preview", "Cancel a preview request without changing the document.", {});
     registerSessionOperation("authoring.capture_status", "Poll the document preview and return image attachments.", {},
                              EditorOperationKind::Query);

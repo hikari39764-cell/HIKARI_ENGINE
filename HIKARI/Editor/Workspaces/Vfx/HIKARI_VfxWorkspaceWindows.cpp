@@ -63,6 +63,8 @@ VfxWorkspaceResult VfxWorkspaceController::Draw(AssetDatabase& database, const A
         NewAsset();
     }
     UpdatePreview(frameIndex, deltaSeconds);
+    liveAnalysis_.Update(preview_, frameIndex, deltaSeconds, document_.GetRevision(), database.GetLibraryRoot(),
+                         previewView.extent.width, previewView.extent.height);
     DrawToolbarWindow(database, result, commandRouter);
     DrawHierarchyWindow(database);
     DrawCurveDiagnosticsWindow();

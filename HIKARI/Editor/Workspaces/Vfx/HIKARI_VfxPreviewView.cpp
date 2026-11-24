@@ -20,6 +20,7 @@
 #include "Scene/Vfx/HIKARI_VfxLightOutput.h"
 
 #include "Editor/Workspaces/Vfx/HIKARI_VfxPreviewBounds.h"
+#include "Editor/Workspaces/Vfx/HIKARI_VfxPreviewCamera.h"
 #include "Render3D/GpuDriven/HIKARI_GpuDrivenSceneSource.h"
 #include "Render3D/Lighting/HIKARI_LightingProviderContract.h"
 
@@ -117,6 +118,26 @@ bool VfxPreviewSession::FocusPreviewAsset(std::string_view emitterId) {
     cameraController_.Focus(bounds.center, preferredDistance);
     ++cameraRevision_;
     cameraCutPending_ = true;
+    return true;
+}
+
+VfxPreviewBounds VfxPreviewSession::EstimateFramingBounds() const {
+    if (!source_)
+        return {};
+    return EstimateVfxPreviewBounds(*source_, {}, VfxPreviewBoundsPurpose::Framing);
+}
+
+void VfxPreviewSession::SetPreviewCamera(const Camera3D& camera) {
+    cameraController_.ResetFromCamera(camera);
+    ++cameraRevision_;
+    cameraCutPending_ = true;
+    previewNeedsRedraw_ = true;
+}
+
+bool VfxPreviewSession::ApplyCameraSpec(const VfxPreviewCameraSpec& spec, float aspect) {
+    if (!source_)
+        return false;
+    SetPreviewCamera(ResolveVfxPreviewCamera(spec, EstimateFramingBounds(), cameraController_.GetCamera(), aspect));
     return true;
 }
 

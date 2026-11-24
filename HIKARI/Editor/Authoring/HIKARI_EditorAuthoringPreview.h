@@ -18,13 +18,17 @@ uint64_t AllocateAuthoringPreviewViewId() noexcept;
 // fallbackSeconds を一つ読む。形が合わなければ INVALID_TIMES。
 EditorOperationResult ReadPreviewTimes(const nlohmann::json& parameters, float fallbackSeconds,
                                        std::vector<float>& times);
-// authoring.preview の contactSheet を読む。指定が無ければ layout は空のまま。times と一緒でなければ INVALID_CONTACT_SHEET。
+// authoring.preview の contactSheet を読む。指定が無ければ layout は空のまま。times と一緒でなければ INVALID_CONTACT_SHEET
+// （requireTimes を偽にすると、times が無くても読む。機位の配列 views など、時刻以外に並べるものがあるとき）。
 EditorOperationResult ReadPreviewContactSheet(const nlohmann::json& parameters,
-                                              std::optional<ContactSheetLayout>& layout);
+                                              std::optional<ContactSheetLayout>& layout, bool requireTimes = true);
 // 撮れた各時刻の画像を、時刻を添えて一枚の接触表に並べる。images と times は同じ順で同じ数。
 // 結果は WriteContactSheet の data、書けなければ {error}。
 nlohmann::json WriteTimelineContactSheet(const nlohmann::json& images, const std::vector<float>& times,
                                          const ContactSheetLayout& layout);
+// 見出しを自分で付けた複数コマを、最初のコマと同じ場所の一枚の接触表に並べる。結果は WriteContactSheet の data、
+// 書けなければ {error}。
+nlohmann::json WriteLabelledContactSheet(const std::vector<ContactSheetCell>& cells, const ContactSheetLayout& layout);
 
 // 文書の準備完了と画像読回しの境界を共有する。文書/再生状態は所有しない。
 class EditorAuthoringPreview {

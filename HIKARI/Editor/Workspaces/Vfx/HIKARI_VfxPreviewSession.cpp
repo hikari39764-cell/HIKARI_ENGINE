@@ -99,6 +99,8 @@ bool VfxPreviewSession::IsEmitterPreviewVisible(std::string_view emitterId) cons
         return false;
     const VFX::VfxAssetData& asset = *source_;
 
+    if (onlyLayersActive_ && !onlyLayerIds_.contains(std::string(emitterId)))
+        return false;
     if (!soloEmitterId_.empty()) {
         std::unordered_set<std::string> soloTree{};
         CollectSubtreeIds(asset, soloEmitterId_, soloTree);
@@ -232,7 +234,7 @@ bool VfxPreviewSession::PlayPreview(std::string& outMessage) {
 
 bool VfxPreviewSession::PublishPreviewRenderInput(VFX::VfxRenderInputPublishMode mode) {
     RENDER3D::PARTICLES::ParticleRenderInput input = playbackService_.GetRenderInput();
-    if (!hiddenEmitterIds_.empty() || !soloEmitterId_.empty()) {
+    if (!hiddenEmitterIds_.empty() || !soloEmitterId_.empty() || onlyLayersActive_) {
         // 描画添字はコンパイル済み順序。source 配列の並びとは一致しない。
         const auto visible = [this](size_t index) {
             return previewProgram_ && index < previewProgram_->emitters.size() &&
@@ -465,6 +467,26 @@ void VfxPreviewSession::SetPreviewNamespaceRetireCallback(PreviewNamespaceRetire
 }
 void VfxPreviewSession::SetPreviewPlaybackSpeed(float speed) noexcept {
     previewPlaybackSpeed_ = std::clamp(std::isfinite(speed) ? speed : 1.0f, 0.1f, 4.0f);
+}
+void VfxPreviewSession::SetOnlyLayers(const std::vector<std::string>& layerIds) {
+    onlyLayerIds_.clear();
+    if (source_)
+        for (const std::string& id : layerIds)
+            CollectSubtreeIds(*source_, id, onlyLayerIds_);
+    onlyLayersActive_ = true;
+    previewNeedsRedraw_ = true;
+}
+void VfxPreviewSession::ClearOnlyLayers() noexcept {
+    onlyLayerIds_.clear();
+    onlyLayersActive_ = false;
+    previewNeedsRedraw_ = true;
+}
+std::vector<std::string> VfxPreviewSession::LayerIds() const {
+    std::vector<std::string> ids;
+    if (source_)
+        for (const VFX::VfxEmitterData& emitter : source_->emitters)
+            ids.push_back(emitter.id);
+    return ids;
 }
 void VfxPreviewSession::SetSoloEmitter(std::string_view emitterId) noexcept {
     soloEmitterId_ = std::string(emitterId);

@@ -27,6 +27,8 @@ struct SceneLightingSet;
 }
 namespace HIKARI::EDITOR {
 struct EditorViewInstance;
+struct VfxPreviewBounds;
+struct VfxPreviewCameraSpec;
 class VfxWorkspaceController;
 class VfxPreviewSession final {
 public:
@@ -75,6 +77,23 @@ public:
             previewCleanView_ = false;
     }
     bool SetPreviewInput(std::string_view inputId, const VFX::VfxValue& value, std::string& outMessage);
+    // 参照網格と座標軸をまとめて消す（分析用の撮影で、覆う面積に網格が混ざらないように）。
+    void SetCleanView(bool clean) noexcept {
+        previewCleanView_ = clean;
+        previewNeedsRedraw_ = true;
+    }
+    // 後台撮影の副本で、指定した層（とその子孫）だけを描く。表示の設定や文書は動かさない。ClearOnlyLayers で戻す。
+    void SetOnlyLayers(const std::vector<std::string>& layerIds);
+    void ClearOnlyLayers() noexcept;
+    bool HasLayer(std::string_view layerId) const noexcept { return FindEmitter(layerId) != nullptr; }
+    std::vector<std::string> LayerIds() const;
+    // 特効全体の範囲（取景用）。文書が開いていなければ valid が false。
+    VfxPreviewBounds EstimateFramingBounds() const;
+    const Camera3D& GetPreviewCamera() const noexcept { return cameraController_.GetCamera(); }
+    // 機位を置く。操作用のカメラの状態も合わせるので、続けてマウスで動かせる。
+    void SetPreviewCamera(const Camera3D& camera);
+    // 預設や明示の機位を、特効の範囲から実際のカメラにして置く（aspect は描画先の縦横比）。
+    bool ApplyCameraSpec(const VfxPreviewCameraSpec& spec, float aspect);
     void SetPreviewLoopEnabled(bool enabled) noexcept;
     void SetPreviewLoopRange(float startSeconds, float endSeconds) noexcept;
     void SetPreviewNamespaceRetireCallback(PreviewNamespaceRetireCallback callback);
@@ -147,6 +166,9 @@ private:
     // 一様な背景の明るさ（表示参照）。
     std::array<float, 3> previewBackdrop_{0.025f, 0.025f, 0.025f};
     std::unordered_set<std::string> hiddenEmitterIds_{};
+    // SetOnlyLayers の指定（子孫まで広げたもの）。onlyLayersActive_ が偽なら無視する。
+    std::unordered_set<std::string> onlyLayerIds_{};
+    bool onlyLayersActive_ = false;
     std::string soloEmitterId_{};
     std::vector<VFX::VfxDiagnostic> diagnostics_{};
 };

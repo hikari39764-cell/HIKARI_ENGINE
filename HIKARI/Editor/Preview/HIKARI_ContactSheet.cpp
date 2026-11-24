@@ -252,9 +252,18 @@ EditorOperationResult WriteContactSheet(std::span<const ContactSheetCell> cells,
     if (canvas.dc == nullptr)
         return OperationFailure("CONTACT_SHEET_FAILED", "The contact sheet text surface could not be created.");
     canvas.previousBitmap = SelectObject(canvas.dc, canvas.bitmap);
-    canvas.font = CreateFontW(-(std::max)(12, static_cast<int>(cellHeight) / 10), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-                              FIXED_PITCH | FF_MODERN, L"Consolas");
+    // 見出しの文字の高さは一コマの高さの 1/10。長い見出し（「機位 · 時刻 · alpha」など）が切れないよう、
+    // 一番長い見出しが一コマの幅に収まる高さまで小さくする（等幅の字の幅は高さの約 0.6 倍、最小 10）。
+    size_t longestLabel = 1u;
+    for (size_t index = 0u; index < cells.size(); ++index)
+        longestLabel = (std::max)(
+            longestLabel, ToWide(present[index] ? cells[index].label : cells[index].label + " (missing)").size());
+    const int preferredFontHeight = (std::max)(12, static_cast<int>(cellHeight) / 10);
+    const int fittedFontHeight =
+        static_cast<int>(static_cast<double>(cellWidth) / (0.6 * static_cast<double>(longestLabel)));
+    canvas.font = CreateFontW(-(std::max)(10, (std::min)(preferredFontHeight, fittedFontHeight)), 0, 0, 0, FW_BOLD,
+                              FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                              ANTIALIASED_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
     if (canvas.font != nullptr)
         canvas.previousFont = SelectObject(canvas.dc, canvas.font);
     SetBkMode(canvas.dc, OPAQUE);

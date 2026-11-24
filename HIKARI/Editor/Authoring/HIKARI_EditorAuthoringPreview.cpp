@@ -38,14 +38,14 @@ EditorOperationResult ReadPreviewTimes(const nlohmann::json& parameters, float f
 }
 
 EditorOperationResult ReadPreviewContactSheet(const nlohmann::json& parameters,
-                                              std::optional<ContactSheetLayout>& layout) {
+                                              std::optional<ContactSheetLayout>& layout, bool requireTimes) {
     layout.reset();
     const auto sheet = parameters.find("contactSheet");
     if (sheet == parameters.end())
         return OperationOk(std::string{});
     ContactSheetLayout parsed{};
     std::string error;
-    if (!parameters.contains("times"))
+    if (requireTimes && !parameters.contains("times"))
         return OperationFailure("INVALID_CONTACT_SHEET", "contactSheet needs times.");
     if (!ReadContactSheetLayout(*sheet, parsed, error))
         return OperationFailure("INVALID_CONTACT_SHEET", std::move(error));
@@ -53,24 +53,27 @@ EditorOperationResult ReadPreviewContactSheet(const nlohmann::json& parameters,
     return OperationOk(std::string{});
 }
 
+nlohmann::json WriteLabelledContactSheet(const std::vector<ContactSheetCell>& cells, const ContactSheetLayout& layout) {
+    // 出力は最初のコマと同じ場所に置く。
+    const std::filesystem::path folder = cells.empty() ? std::filesystem::path{} : cells.front().image.parent_path();
+    const EditorOperationResult written =
+        WriteContactSheet(cells, layout, folder / (GenerateAssetGuid().value + "_sheet.png"));
+    if (!written.ok)
+        return {{"error", written.code + ": " + written.message}};
+    return written.data;
+}
+
 nlohmann::json WriteTimelineContactSheet(const nlohmann::json& images, const std::vector<float>& times,
                                          const ContactSheetLayout& layout) {
     std::vector<ContactSheetCell> cells;
-    std::filesystem::path folder;
     for (size_t index = 0; index < images.size() && index < times.size(); ++index) {
         if (!images[index].contains("path") || !images[index]["path"].is_string())
             continue;
         char label[32];
         std::snprintf(label, sizeof(label), "%.2fs", times[index]);
         cells.push_back({TEXT::PathFromUtf8(images[index]["path"].get<std::string>()), label});
-        if (folder.empty())
-            folder = cells.back().image.parent_path();
     }
-    const EditorOperationResult written =
-        WriteContactSheet(cells, layout, folder / (GenerateAssetGuid().value + "_sheet.png"));
-    if (!written.ok)
-        return {{"error", written.code + ": " + written.message}};
-    return written.data;
+    return WriteLabelledContactSheet(cells, layout);
 }
 EditorAuthoringPreview::~EditorAuthoringPreview() { Cancel(); }
 

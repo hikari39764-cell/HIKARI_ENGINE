@@ -1,5 +1,6 @@
 #pragma once
 #include <utility>
+#include "Editor/Workspaces/Vfx/HIKARI_VfxLiveAnalysis.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxPathEditing.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxPreviewSession.h"
 
@@ -346,6 +347,11 @@ private:
     int previewTimelineDragMode_ = 0;
 
     bool showPreviewHud_ = true;
+    // プレビュー窓の機位の預設（kVfxPreviewCameraPresets の添字。-1 は預設を選んでいない＝自由）と、覆う面積の分析。
+    // 預設を置いたときの cameraRevision_。その後にカメラが動いたら（版が違えば）預設の表示をやめる。
+    int previewCameraPreset_ = -1;
+    uint64_t previewCameraPresetRevision_ = 0;
+    VfxLiveAnalysis liveAnalysis_;
     std::vector<MaterialEffectStep> effectClipboard_;
     std::vector<VFX::VfxParameterTrackData> effectTrackClipboard_;
     char effectSearch_[128]{};

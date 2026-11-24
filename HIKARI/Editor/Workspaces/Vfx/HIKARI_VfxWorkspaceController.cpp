@@ -46,6 +46,7 @@ void VfxWorkspaceController::Deactivate(RENDER3D::RenderViewId previewViewId) {
     EndTimelineEdit(false);
     viewportHandle_ = {};
     layerGizmoEditing_ = false;
+    liveAnalysis_.Cancel();
     preview_.Deactivate(previewViewId);
 }
 
