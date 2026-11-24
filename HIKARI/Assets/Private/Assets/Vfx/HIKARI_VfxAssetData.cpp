@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "Assets/Vfx/HIKARI_VfxEnumNames.h"
+#include "Assets/Vfx/HIKARI_VfxFieldLimits.h"
 #include "Core/Math/HIKARI_MathValidation.h"
 
 namespace HIKARI::VFX {
@@ -53,25 +54,24 @@ bool IsValidVfxSpecialOutputProfile(const VfxSpecialOutputData& output) noexcept
     }
     case VfxSpecialOutputType::Light: {
         const auto& light = output.light;
-        return MATH::IsFinite(light.color) && std::isfinite(light.luminousFlux) && light.luminousFlux >= 0 &&
-               std::isfinite(light.range) && light.range > 0 && std::isfinite(light.sourceRadius) &&
-               light.sourceRadius >= 0 && std::isfinite(light.flickerFrequency) &&
-               std::isfinite(light.flickerAmplitude) && std::isfinite(light.glowShare) &&
-               light.glowShare >= kVfxLightGlowShareMin && light.glowShare <= kVfxLightGlowShareMax;
+        return MATH::IsFinite(light.color) && LIMITS::kLightFlux.Allows(light.luminousFlux) &&
+               LIMITS::kLightRange.Allows(light.range) && LIMITS::kLightSourceRadius.Allows(light.sourceRadius) &&
+               std::isfinite(light.flickerFrequency) && std::isfinite(light.flickerAmplitude) &&
+               LIMITS::kLightGlowShare.Allows(light.glowShare);
     }
     default: return false;
     }
 }
 
 bool IsValidVfxHistory(const VfxHistoryData& h) noexcept {
-    return static_cast<uint32_t>(h.mode) <= 2u && std::isfinite(h.duration) && h.duration >= 0.01f &&
-           h.duration <= 2.0f && h.samples >= 2u && h.samples <= MaxVfxHistorySamples(h.mode) &&
-           std::isfinite(h.breakDistance) && h.breakDistance > 0.0f && h.breakDistance <= 10000.0f &&
-           std::isfinite(h.tailWidth) && h.tailWidth >= 0 && h.tailWidth <= 4 && std::isfinite(h.fadePower) &&
-           h.fadePower >= 0.05f && h.fadePower <= 8 && MATH::IsFinite(h.tailColor) && h.tailColor.x >= 0 &&
-           h.tailColor.y >= 0 && h.tailColor.z >= 0 && h.tailColor.w >= 0 && h.tailColor.w <= 1 &&
-           std::isfinite(h.speedFadeStart) && std::isfinite(h.speedFadeEnd) && h.speedFadeStart >= 0 &&
-           h.speedFadeEnd <= kMaxVfxHistoryFadeSpeed && (h.speedFadeEnd == 0 || h.speedFadeStart < h.speedFadeEnd);
+    return static_cast<uint32_t>(h.mode) <= 2u && LIMITS::kHistoryDuration.Allows(h.duration) && h.samples >= 2u &&
+           h.samples <= MaxVfxHistorySamples(h.mode) && LIMITS::kHistoryBreakDistance.Allows(h.breakDistance) &&
+           LIMITS::kHistoryTailWidth.Allows(h.tailWidth) && LIMITS::kHistoryFadePower.Allows(h.fadePower) &&
+           MATH::IsFinite(h.tailColor) && h.tailColor.x >= 0 && h.tailColor.y >= 0 && h.tailColor.z >= 0 &&
+           LIMITS::kHistoryTailColorAlpha.Allows(h.tailColor.w) &&
+           LIMITS::kHistorySpeedFadeStart.Allows(h.speedFadeStart) && std::isfinite(h.speedFadeEnd) &&
+           h.speedFadeEnd <= LIMITS::kHistorySpeedFadeEnd.maximum &&
+           (h.speedFadeEnd == 0 || h.speedFadeStart < h.speedFadeEnd);
 }
 
 // 範囲外の値は各列挙の既定値の名前として書く。

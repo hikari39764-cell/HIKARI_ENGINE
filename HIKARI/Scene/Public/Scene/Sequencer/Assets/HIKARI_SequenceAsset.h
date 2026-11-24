@@ -19,6 +19,14 @@ struct SequenceAsset {
 
 std::vector<AssetDependencyDesc> CollectSequenceDependencies(const CinematicSequence& sequence);
 
+struct SequenceValidationIssue {
+    // 問題のあったトラック名（保存形式の sequence 以下のキー）。
+    std::string track{};
+    std::string message{};
+};
+// 保存前の検査（演出キュー・イベント・文字の各トラック）。保存と校验コマンドが同じ検査を使う。問題が無ければ空。
+std::vector<SequenceValidationIssue> ValidateSequenceTracks(const CinematicSequence& sequence);
+
 bool LoadSequenceAsset(const std::filesystem::path& path, const AssetGuid& authoritativeGuid, SequenceAsset& outAsset,
                        std::string* outError = nullptr);
 bool SaveSequenceAsset(const std::filesystem::path& path, const SequenceAsset& asset, std::string* outError = nullptr);

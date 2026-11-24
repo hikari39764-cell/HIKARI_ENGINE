@@ -34,6 +34,25 @@ struct HeadlessSessionOptions {
     bool allowMissingModule = false;
 };
 
+// 引擎の一括命令（窓もグラフィックスも使わず、結果を出して終わる）の結果。
+struct EngineBatchOutcome {
+    // 引擎の終了コード。引擎を起こせなかった・時間切れは 4。
+    int exitCode = 4;
+    // 引擎が標準出力へ出した文字（validate の診断 JSON）。
+    std::string output{};
+    // 標準エラー出力の文字、または引擎を起こせなかった理由。
+    std::string message{};
+};
+
+// hikari validate：引擎の --validate-asset を起こして、target（ファイルまたはフォルダ）の診断 JSON を受ける。
+// projectRoot が空でなければ --project も渡し、資産データベースを開いて貼図の色空間も検査させる。
+// compile なら特効の材質の組み立てまで行う（--compile）。
+// 終了コードは 0（エラー無し）、1（エラーあり）、2（読めない）、3（項目が開けない）。
+EngineBatchOutcome RunVfxValidate(const std::filesystem::path& target, const std::filesystem::path& projectRoot,
+                                  bool compile);
+// hikari describe-vfx：引擎の --vfx-capabilities で能力一覧を outputFile に書かせる（成功は 0）。
+EngineBatchOutcome RunVfxDescribe(const std::filesystem::path& outputFile);
+
 // 無頭の会話を起こし、本地桥が応えるまで待つ（引擎の起動の猶予まで）。もう動いていれば二つ目は起こさず、起動中なら
 // その就绪を待つ（data.alreadyRunning。別の --idle・画質で呼ばれたら data.note で無視したと知らせる）。
 // {ok, code, message, data: {session, processId, connectionFile, idleMinutes, module, log}}。

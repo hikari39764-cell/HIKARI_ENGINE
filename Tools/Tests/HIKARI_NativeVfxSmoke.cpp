@@ -19,7 +19,10 @@
 #include "Assets/Formats/HIKARI_HvfxcFormat.h"
 #include "Assets/Vfx/Compiler/HIKARI_VfxCompiler.h"
 #include "Assets/Vfx/HIKARI_VfxBuiltinTextureCatalog.h"
+#include "Assets/Vfx/HIKARI_VfxCapabilities.h"
+#include "Assets/Vfx/HIKARI_VfxFieldLimits.h"
 #include "Assets/Vfx/HIKARI_VfxPropertySchema.h"
+#include "Assets/Vfx/HIKARI_VfxValidation.h"
 #include "Assets/Vfx/Serialization/HIKARI_VfxSourceJson.h"
 #include "Authoring/HIKARI_IInspectorBuilder.h"
 #include "Core/Serialization/Json/HIKARI_JsonFieldPath.h"
@@ -41,6 +44,66 @@
 #include "Internal/HIKARI_VfxLocalAdjustmentContracts.h"
 
 namespace {
+// 能力一覧と格式の見本：見本は検証を通り、目録・表の説明は欠けず、範囲表と描画形状の約定は実在の欄を指す。
+void VfxCapabilitiesContracts() {
+    using namespace HIKARI;
+    const auto example = VFX::MakeVfxFormatExampleAsset();
+    const auto diagnostics = VFX::ValidateVfxAsset(example);
+    for (const auto& diagnostic : diagnostics)
+        std::fprintf(stderr, "format example diagnostic: %s %s (%s)\n", diagnostic.code.c_str(),
+                     diagnostic.message.c_str(), diagnostic.subjectId.c_str());
+    assert(!VFX::HasVfxErrors(diagnostics));
+    std::string json, error;
+    VFX::VfxAssetData parsed;
+    assert(VFX::SERIALIZATION::SerializeVfxSourceJson(example, json, error));
+    assert(VFX::SERIALIZATION::ParseVfxSourceJson(json, parsed, error));
+    // 誤りの欄が読み手の失敗文に出る（blendMode に未知の名前）。
+    auto broken = nlohmann::json::parse(json);
+    broken["emitters"][1]["modules"]["renderCommon"]["blendMode"] = "Foo";
+    assert(!VFX::SERIALIZATION::ParseVfxSourceJson(broken.dump(), parsed, error));
+    assert(error.find("emitters[1].modules.renderCommon.blendMode") != std::string::npos);
+
+    const nlohmann::json capabilities = VFX::DescribeVfxCapabilities();
+    assert(capabilities["schema"] == "hikari.vfx.capabilities");
+    assert(capabilities["versions"]["vfxSourceVersion"] == VFX::kVfxSourceVersion);
+    assert(capabilities["format"]["exampleValid"] == true);
+    // 材質効果：全種類が載り、全パラメーターに説明があり、概述と代価がある。
+    const auto& kinds = capabilities["materialEffects"]["kinds"];
+    assert(kinds.size() == GetMaterialEffectKindNames().size());
+    for (const auto& kind : kinds) {
+        assert(!kind["overview"].get<std::string>().empty());
+        assert(kind.contains("cost") && kind["cost"].contains("tier"));
+        for (const char* key : {"parameters", "secondaryParameters"})
+            for (const auto& parameter : kind[key])
+                assert(!parameter["description"].get<std::string>().empty());
+        assert(kind["default"]["kind"] == kind["name"]);
+    }
+    // 列挙：全ての値に説明があり、廃止した二つの特殊出力に印がある。
+    for (const auto& entry : capabilities["enums"].items())
+        for (const auto& value : entry.value())
+            assert(!value["description"].get<std::string>().empty());
+    size_t retired = 0;
+    for (const auto& value : capabilities["enums"]["specialOutputType"])
+        retired += value.value("retired", false) ? 1u : 0u;
+    assert(retired == 2u);
+    for (const auto& property : capabilities["bindableProperties"])
+        assert(!property["description"].get<std::string>().empty());
+    assert(capabilities["bindableProperties"].size() == VFX::GetVfxPropertySchemas().size());
+    assert(capabilities["builtinTextures"]["textures"].size() == VFX::GetVfxBuiltinTextureCatalog().size());
+    // 描画形状の約定が挙げる欄は、見本の modules.renderShape に実在する。
+    const auto& fields = capabilities["format"]["fields"];
+    for (const auto& shape : capabilities["renderShapes"]["shapes"])
+        for (const auto& field : shape["fields"])
+            assert(fields.contains("emitters[].modules.renderShape." + field.get<std::string>()));
+    for (const auto& field : capabilities["renderShapes"]["common"]["uvFields"])
+        assert(fields.contains("emitters[].modules.renderShape." + field.get<std::string>()));
+    // 範囲表の全項目が、見本のどれかの欄に付いて出る（死んだ項目が無い）。
+    assert(capabilities["format"]["unmatchedLimits"].empty());
+    assert(fields["emitters[].modules.spawn.ratePerSecond"]["maximum"] == VFX::LIMITS::kSpawnRate.maximum);
+    assert(fields["emitters[].modules.renderShape.type"]["enum"] == "renderShapeType");
+    assert(fields["emitters[].id"]["required"] == true);
+}
+
 void PostProcessModeContracts() {
     using namespace HIKARI;
     using VFX::VfxPostProcessMode;
@@ -240,6 +303,7 @@ void AssertVfxComponentDecodeRejected(HIKARI::VfxPlayerComponent& component, con
 } // namespace
 
 int main() {
+    VfxCapabilitiesContracts();
     PostProcessModeContracts();
     RingRuntimeBindings();
     PreviewOwnership();

@@ -12,6 +12,34 @@
 
 namespace HIKARI::VFX::SERIALIZATION::INTERNAL {
 namespace {
+// 最初に読めなかった欄のパス（emitters[1].modules.renderCommon.blendMode のような形）。
+struct ReadFailureState {
+    std::vector<std::string> scope{};
+    std::string text{};
+};
+thread_local ReadFailureState gReadFailure{};
+} // namespace
+
+void ResetReadFailure() { gReadFailure = {}; }
+std::string ReadFailureText() { return gReadFailure.text; }
+bool FailReadAt(const char* key, const char* reason) {
+    if (!gReadFailure.text.empty())
+        return false;
+    std::string path{};
+    for (const std::string& name : gReadFailure.scope) {
+        if (!path.empty() && name.front() != '[')
+            path += '.';
+        path += name;
+    }
+    if (!path.empty())
+        path += '.';
+    gReadFailure.text = path + key + " " + reason;
+    return false;
+}
+ReadFailureScope::ReadFailureScope(std::string name) { gReadFailure.scope.push_back(std::move(name)); }
+ReadFailureScope::~ReadFailureScope() { gReadFailure.scope.pop_back(); }
+
+namespace {
 using Json = nlohmann::json;
 
 bool ReadUint32(const Json& node, uint32_t& outValue) {
@@ -39,7 +67,7 @@ bool OptionalFloat(const Json& object, const char* key, float& target) {
     if (member == object.end())
         return true;
     if (!member->is_number())
-        return false;
+        return FailReadAt(key);
     target = member->get<float>();
     return true;
 }
@@ -49,7 +77,7 @@ bool OptionalBool(const Json& object, const char* key, bool& target) {
     if (member == object.end())
         return true;
     if (!member->is_boolean())
-        return false;
+        return FailReadAt(key);
     target = member->get<bool>();
     return true;
 }
@@ -59,7 +87,7 @@ bool OptionalString(const Json& object, const char* key, std::string& target) {
     if (member == object.end())
         return true;
     if (!member->is_string())
-        return false;
+        return FailReadAt(key);
     target = member->get<std::string>();
     return true;
 }
@@ -70,58 +98,74 @@ bool OptionalGuid(const Json& object, const char* key, AssetGuid& target) {
 
 bool OptionalUint32(const Json& object, const char* key, uint32_t& target) {
     const auto member = object.find(key);
-    return member == object.end() || ReadUint32(*member, target);
+    return member == object.end() || ReadUint32(*member, target) || FailReadAt(key);
 }
 
 bool OptionalVec3(const Json& object, const char* key, MATH::Vec3& target) {
     const auto member = object.find(key);
-    return member == object.end() || ReadVec3(*member, target);
+    return member == object.end() || ReadVec3(*member, target) || FailReadAt(key);
 }
 
 bool OptionalVec4(const Json& object, const char* key, MATH::Vec4& target) {
     const auto member = object.find(key);
-    return member == object.end() || ReadVec4(*member, target);
+    return member == object.end() || ReadVec4(*member, target) || FailReadAt(key);
 }
 
 template <class E, size_t N>
 bool OptionalEnum(const Json& object, const char* key, const TEXT::EnumName<E> (&names)[N], E& target) {
     const auto member = object.find(key);
     return member == object.end() ||
-           (member->is_string() && TEXT::TryParseEnum(names, member->get_ref<const std::string&>(), target));
+           (member->is_string() && TEXT::TryParseEnum(names, member->get_ref<const std::string&>(), target)) ||
+           FailReadAt(key, "has an unknown name or the wrong type");
 }
 
 // 必須の欄。キーが無ければ失敗する。
+bool Present(const Json& object, const char* key) { return object.contains(key) || FailReadAt(key, "is missing"); }
+
 bool RequiredFloat(const Json& object, const char* key, float& target) {
-    return object.contains(key) && OptionalFloat(object, key, target);
+    return Present(object, key) && OptionalFloat(object, key, target);
 }
 
 bool RequiredBool(const Json& object, const char* key, bool& target) {
-    return object.contains(key) && OptionalBool(object, key, target);
+    return Present(object, key) && OptionalBool(object, key, target);
 }
 
 bool RequiredString(const Json& object, const char* key, std::string& target) {
-    return object.contains(key) && OptionalString(object, key, target);
+    return Present(object, key) && OptionalString(object, key, target);
 }
 
 bool RequiredGuid(const Json& object, const char* key, AssetGuid& target) {
-    return object.contains(key) && OptionalGuid(object, key, target);
+    return Present(object, key) && OptionalGuid(object, key, target);
 }
 
 bool RequiredUint32(const Json& object, const char* key, uint32_t& target) {
-    return object.contains(key) && OptionalUint32(object, key, target);
+    return Present(object, key) && OptionalUint32(object, key, target);
 }
 
 bool RequiredVec3(const Json& object, const char* key, MATH::Vec3& target) {
-    return object.contains(key) && OptionalVec3(object, key, target);
+    return Present(object, key) && OptionalVec3(object, key, target);
 }
 
 bool RequiredVec4(const Json& object, const char* key, MATH::Vec4& target) {
-    return object.contains(key) && OptionalVec4(object, key, target);
+    return Present(object, key) && OptionalVec4(object, key, target);
 }
 
 template <class E, size_t N>
 bool RequiredEnum(const Json& object, const char* key, const TEXT::EnumName<E> (&names)[N], E& target) {
-    return object.contains(key) && OptionalEnum(object, key, names, target);
+    return Present(object, key) && OptionalEnum(object, key, names, target);
+}
+
+// 入れ子のオブジェクトを読む補助読み手で読む。失敗でパスが空なら、そのキーを失敗位置にする。
+template <class Reader, class Target>
+bool NestedField(const Json& object, const char* key, Reader&& reader, Target& target) {
+    if (!Present(object, key))
+        return false;
+    bool ok = false;
+    {
+        ReadFailureScope scope{key};
+        ok = reader(object[key], target);
+    }
+    return ok || FailReadAt(key, "could not be read (check its structure and values)");
 }
 
 // 省略可能な配列。キーが有る時は上限以内の配列であること。無い時と不正な時は nullptr。
@@ -134,21 +178,24 @@ const Json* OptionalArray(const Json& object, const char* key, size_t maximumCou
 // 配列の各要素を reader で読み、outItems へ追加する。
 template <class T, class Reader>
 bool ReadItems(const Json& items, std::vector<T>& outItems, Reader&& reader) {
+    size_t index = 0;
     for (const Json& item : items) {
         T value{};
+        ReadFailureScope scope{"[" + std::to_string(index++) + "]"};
         if (!reader(item, value))
-            return false;
+            return FailReadAt("(item)", "could not be read");
         outItems.push_back(std::move(value));
     }
     return true;
 }
 
 bool ReadAttachment(const Json& node, VfxAttachmentData& attachment) {
+    ReadFailureScope scope{"attachment"};
     return node.is_object() && RequiredString(node, "id", attachment.id) &&
            RequiredEnum(node, "mode", kVfxAttachmentModeNames, attachment.mode) &&
            RequiredEnum(node, "follow", kVfxFollowModeNames, attachment.follow) &&
            OptionalString(node, "socketName", attachment.socketName) &&
-           (!node.contains("offset") || ReadTransform(node["offset"], attachment.offset));
+           (!node.contains("offset") || ReadTransform(node["offset"], attachment.offset) || FailReadAt("offset"));
 }
 
 bool ReadSpecialOutput(const Json& node, VfxSpecialOutputData& output) {
@@ -158,6 +205,7 @@ bool ReadSpecialOutput(const Json& node, VfxSpecialOutputData& output) {
         return false;
     }
     if (const auto profile = node.find("weaponPathDistortion"); profile != node.end()) {
+        ReadFailureScope scope{"weaponPathDistortion"};
         auto& value = output.weaponPathDistortion;
         if (!profile->is_object() || !OptionalFloat(*profile, "distortion", value.distortion) ||
             !OptionalFloat(*profile, "blur", value.blur) || !OptionalFloat(*profile, "opacity", value.opacity) ||
@@ -170,6 +218,7 @@ bool ReadSpecialOutput(const Json& node, VfxSpecialOutputData& output) {
         }
     }
     if (const auto profile = node.find("screenImpulse"); profile != node.end()) {
+        ReadFailureScope scope{"screenImpulse"};
         auto& value = output.screenImpulse;
         if (!profile->is_object() || !OptionalFloat(*profile, "durationSeconds", value.durationSeconds) ||
             !OptionalFloat(*profile, "maxRadius", value.maxRadius) ||
@@ -186,6 +235,7 @@ bool ReadSpecialOutput(const Json& node, VfxSpecialOutputData& output) {
         }
     }
     if (const auto profile = node.find("skinnedAfterimage"); profile != node.end()) {
+        ReadFailureScope scope{"skinnedAfterimage"};
         auto& value = output.skinnedAfterimage;
         if (!profile->is_object() || !OptionalUint32(*profile, "sampleCount", value.sampleCount) ||
             !OptionalFloat(*profile, "lifetimeSeconds", value.lifetimeSeconds) ||
@@ -197,6 +247,7 @@ bool ReadSpecialOutput(const Json& node, VfxSpecialOutputData& output) {
         }
     }
     if (const auto profile = node.find("light"); profile != node.end()) {
+        ReadFailureScope scope{"light"};
         auto& value = output.light;
         if (!profile->is_object() || !OptionalVec4(*profile, "color", value.color) ||
             !OptionalFloat(*profile, "luminousFlux", value.luminousFlux) ||
@@ -215,6 +266,7 @@ bool ReadSpecialOutput(const Json& node, VfxSpecialOutputData& output) {
 }
 
 bool ReadConnectTarget(const Json& node, VfxConnectTargetData& target) {
+    ReadFailureScope scope{"connectTarget"};
     return node.is_object() && RequiredEnum(node, "mode", kVfxConnectTargetModeNames, target.mode) &&
            OptionalString(node, "targetLayerId", target.targetLayerId) &&
            OptionalVec3(node, "localPosition", target.localPosition) && OptionalFloat(node, "pivot", target.pivot) &&
@@ -225,6 +277,7 @@ bool ReadConnectTarget(const Json& node, VfxConnectTargetData& target) {
 }
 
 bool ReadMeshOutput(const Json& node, VfxMeshOutputData& mesh) {
+    ReadFailureScope scope{"meshOutput"};
     return node.is_object() && OptionalBool(node, "enabled", mesh.enabled) &&
            OptionalGuid(node, "meshAssetGuid", mesh.meshAssetGuid) &&
            OptionalBool(node, "castShadows", mesh.castShadows) &&
@@ -232,22 +285,26 @@ bool ReadMeshOutput(const Json& node, VfxMeshOutputData& mesh) {
 }
 
 bool ReadMatte(const Json& node, VfxTrackMatteData& matte) {
+    ReadFailureScope scope{"matte"};
     return node.is_object() && OptionalString(node, "sourceLayerId", matte.sourceLayerId) &&
            OptionalBool(node, "luminance", matte.luminance) && OptionalBool(node, "inverted", matte.inverted) &&
            OptionalBool(node, "sourceOnly", matte.sourceOnly);
 }
 
 bool ReadHistory(const Json& node, VfxHistoryData& history) {
+    ReadFailureScope scope{"history"};
     return node.is_object() && RequiredEnum(node, "mode", kVfxHistoryModeNames, history.mode) &&
            RequiredFloat(node, "duration", history.duration) && RequiredUint32(node, "samples", history.samples) &&
            RequiredFloat(node, "breakDistance", history.breakDistance) &&
            OptionalFloat(node, "tailWidth", history.tailWidth) && OptionalFloat(node, "fadePower", history.fadePower) &&
            OptionalVec4(node, "tailColor", history.tailColor) &&
            OptionalFloat(node, "speedFadeStart", history.speedFadeStart) &&
-           OptionalFloat(node, "speedFadeEnd", history.speedFadeEnd) && IsValidVfxHistory(history);
+           OptionalFloat(node, "speedFadeEnd", history.speedFadeEnd) &&
+           (IsValidVfxHistory(history) || FailReadAt("(values)", "are outside the history ranges"));
 }
 
 bool ReadSpawn(const Json& node, VfxSpawnModuleData& spawn) {
+    ReadFailureScope scope{"spawn"};
     if (!RequiredFloat(node, "ratePerSecond", spawn.ratePerSecond) ||
         !RequiredEnum(node, "capacityMode", kVfxParticleCapacityModeNames, spawn.capacityMode) ||
         !RequiredUint32(node, "maximumParticles", spawn.maximumParticles) ||
@@ -260,15 +317,15 @@ bool ReadSpawn(const Json& node, VfxSpawnModuleData& spawn) {
     }
     const auto timeline = node.find("burstTimeline");
     if (timeline == node.end() || !timeline->is_array() || timeline->size() > kMaximumVfxProgramBurstKeys) {
-        return false;
+        return FailReadAt("burstTimeline", "is missing, not an array, or longer than the burst key budget");
     }
-    for (const Json& item : *timeline) {
-        VfxBurstKeyData key{};
-        if (!item.is_object() || !RequiredString(item, "id", key.id) || !RequiredFloat(item, "time", key.time) ||
-            !RequiredUint32(item, "count", key.count)) {
+    {
+        ReadFailureScope timelineScope{"burstTimeline"};
+        if (!ReadItems(*timeline, spawn.burstTimeline, [](const Json& item, VfxBurstKeyData& key) {
+                return item.is_object() && RequiredString(item, "id", key.id) &&
+                       RequiredFloat(item, "time", key.time) && RequiredUint32(item, "count", key.count);
+            }))
             return false;
-        }
-        spawn.burstTimeline.push_back(std::move(key));
     }
     std::sort(spawn.burstTimeline.begin(), spawn.burstTimeline.end(),
               [](const VfxBurstKeyData& left, const VfxBurstKeyData& right) {
@@ -282,8 +339,12 @@ bool ReadSpawn(const Json& node, VfxSpawnModuleData& spawn) {
 
 bool ReadShape(const Json& node, VfxShapeModuleData& shape) {
     // circleArcDegrees は放出角度範囲。省略時は既定 360 (全周)。
-    return RequiredEnum(node, "type", kVfxShapeTypeNames, shape.type) && node.contains("radius") &&
-           ReadDistribution(node["radius"], shape.radius) &&
+    ReadFailureScope scope{"shape"};
+    return RequiredEnum(node, "type", kVfxShapeTypeNames, shape.type) &&
+           NestedField(
+               node, "radius",
+               [](const Json& value, VfxFloatDistributionData& out) { return ReadDistribution(value, out); },
+               shape.radius) &&
            RequiredFloat(node, "coneAngleDegrees", shape.coneAngleDegrees) &&
            OptionalVec3(node, "boxHalfExtents", shape.boxHalfExtents) &&
            OptionalFloat(node, "cylinderHeight", shape.cylinderHeight) &&
@@ -294,6 +355,7 @@ bool ReadShape(const Json& node, VfxShapeModuleData& shape) {
 }
 
 bool ReadForces(const Json& node, VfxForcesModuleData& forces) {
+    ReadFailureScope scope{"forces"};
     if (!RequiredVec3(node, "gravity", forces.gravity) || !RequiredFloat(node, "drag", forces.drag) ||
         !OptionalBool(node, "collisionPlaneEnabled", forces.collisionPlaneEnabled) ||
         !OptionalFloat(node, "collisionPlaneHeight", forces.collisionPlaneHeight) ||
@@ -310,6 +372,7 @@ bool ReadForces(const Json& node, VfxForcesModuleData& forces) {
     const auto field = node.find("field");
     if (field == node.end())
         return true;
+    ReadFailureScope fieldScope{"field"};
     auto& value = forces.field;
     return field->is_object() && RequiredVec3(*field, "center", value.center) &&
            RequiredVec3(*field, "axis", value.axis) && RequiredFloat(*field, "radius", value.radius) &&
@@ -320,6 +383,7 @@ bool ReadForces(const Json& node, VfxForcesModuleData& forces) {
 
 bool ReadRenderCommon(const Json& node, VfxRenderCommonModuleData& render) {
     // flowMap / detailNoise は 2 つ目のノイズ場（省略可能）。
+    ReadFailureScope scope{"renderCommon"};
     return RequiredGuid(node, "materialAssetGuid", render.materialAssetGuid) &&
            RequiredEnum(node, "blendMode", kVfxBlendModeNames, render.blendMode) &&
            OptionalEnum(node, "postProcessMode", kVfxPostProcessModeNames, render.postProcessMode) &&
@@ -341,6 +405,7 @@ bool ReadRenderCommon(const Json& node, VfxRenderCommonModuleData& render) {
 }
 
 bool ReadRenderShape(const Json& node, VfxRenderShapeModuleData& shape) {
+    ReadFailureScope scope{"renderShape"};
     return RequiredEnum(node, "type", kVfxRenderShapeTypeNames, shape.type) &&
            RequiredEnum(node, "billboardMode", kVfxBillboardModeNames, shape.billboardMode) &&
            OptionalEnum(node, "billboardAxis", kVfxBillboardAxisNames, shape.billboardAxis) &&
@@ -372,19 +437,19 @@ bool ReadMaterialEffect(const Json& node, MaterialEffectStep& step) {
         return false;
     if (const auto mask = node.find("mask"); mask != node.end()) {
         if (!mask->is_number_integer() || mask->get<int>() < 0 || mask->get<int>() > 5)
-            return false;
+            return FailReadAt("mask", "must be an integer 0..5");
         step.mask = static_cast<MaterialEffectMask>(mask->get<int>());
     }
     const auto kind = node.find("kind");
     if (kind == node.end() || !kind->is_string() ||
         !ParseMaterialEffectKind(kind->get_ref<const std::string&>(), step.kind)) {
-        return false;
+        return FailReadAt("kind", "is missing or is not a material effect kind name");
     }
     if (const auto target = node.find("textureTarget");
         target != node.end() &&
         (!target->is_string() ||
          !ParseMaterialEffectTextureTarget(target->get_ref<const std::string&>(), step.textureTarget))) {
-        return false;
+        return FailReadAt("textureTarget", "is not a texture target name");
     }
     if (!RequiredString(node, "id", step.id) || !RequiredBool(node, "enabled", step.enabled) ||
         !OptionalFloat(node, "mix", step.mix) || !OptionalBool(node, "maskInvert", step.maskInvert) ||
@@ -397,10 +462,15 @@ bool ReadMaterialEffect(const Json& node, MaterialEffectStep& step) {
     // 多段グラデーションのストップ。無い資産は colorA/colorB のまま。
     bool valid = false;
     const Json* stops = OptionalArray(node, "colorStops", kMaximumMaterialEffectColorStops, valid);
-    return valid && (stops == nullptr || ReadItems(*stops, step.colorStops, [](const Json& entry, auto& stop) {
-                         return entry.is_object() && RequiredString(entry, "id", stop.id) &&
-                                RequiredFloat(entry, "time", stop.time) && RequiredVec4(entry, "color", stop.color);
-                     }));
+    if (!valid)
+        return FailReadAt("colorStops", "must be an array of at most 8 stops");
+    if (stops == nullptr)
+        return true;
+    ReadFailureScope stopsScope{"colorStops"};
+    return ReadItems(*stops, step.colorStops, [](const Json& entry, auto& stop) {
+        return entry.is_object() && RequiredString(entry, "id", stop.id) && RequiredFloat(entry, "time", stop.time) &&
+               RequiredVec4(entry, "color", stop.color);
+    });
 }
 
 bool ReadInputLink(const Json& node, VfxInputLinkData& link) {
@@ -408,8 +478,11 @@ bool ReadInputLink(const Json& node, VfxInputLinkData& link) {
         !RequiredFloat(node, "scale", link.scale) || !RequiredFloat(node, "bias", link.bias)) {
         return false;
     }
+    if (!Present(node, "target"))
+        return false;
     const auto target = node.find("target");
-    return target != node.end() && target->is_object() && RequiredString(*target, "emitterId", link.target.emitterId) &&
+    ReadFailureScope scope{"target"};
+    return target->is_object() && RequiredString(*target, "emitterId", link.target.emitterId) &&
            RequiredString(*target, "moduleId", link.target.moduleId) &&
            RequiredString(*target, "propertyId", link.target.propertyId);
 }
@@ -417,7 +490,8 @@ bool ReadInputLink(const Json& node, VfxInputLinkData& link) {
 bool ReadParameterTrack(const Json& node, VfxParameterTrackData& track) {
     return node.is_object() && RequiredString(node, "id", track.id) &&
            RequiredString(node, "targetId", track.targetId) && RequiredString(node, "propertyId", track.propertyId) &&
-           node.contains("curve") && ReadCurve(node["curve"], track.curve);
+           NestedField(
+               node, "curve", [](const Json& value, VfxCurveData& out) { return ReadCurve(value, out); }, track.curve);
 }
 
 // 流体層の模块は、その種類の層では必須、他の層には書かない。値は字段表で厳密に読む（型違い・未知の名前は失敗）。
@@ -425,13 +499,16 @@ template <class Module, class Fields>
 bool ReadFluidModule(const Json& modules, const char* key, bool required, Module& module, const Fields& fields) {
     const auto found = modules.find(key);
     if (found == modules.end())
-        return !required;
-    if (!required || !found->is_object() || !RequiredString(*found, "id", module.id))
+        return !required || FailReadAt(key, "is missing (this layer kind requires it)");
+    ReadFailureScope scope{key};
+    if (!required)
+        return FailReadAt("(module)", "must not be present on this layer kind");
+    if (!found->is_object() || !RequiredString(*found, "id", module.id))
         return false;
     try {
         JSONFIELDS::Read(*found, module, fields);
-    } catch (const std::exception&) {
-        return false;
+    } catch (const std::exception& error) {
+        return FailReadAt("(field)", error.what());
     }
     return true;
 }
@@ -444,15 +521,18 @@ bool ReadFluidModules(const Json& modules, VfxEmitterData& emitter) {
 }
 
 bool ReadModules(const Json& modules, VfxEmitterData& emitter) {
+    ReadFailureScope modulesScope{"modules"};
     constexpr const char* kModuleNames[] = {
         "basic", "emitterTransform", "attachment", "spawn",        "shape",       "position", "rotation",
         "scale", "forces",           "color",      "renderCommon", "renderShape",
     };
     for (const char* name : kModuleNames) {
-        if (!modules.contains(name) || !modules[name].is_object() || !modules[name].contains("id") ||
-            !modules[name]["id"].is_string()) {
+        if (!Present(modules, name))
             return false;
-        }
+        ReadFailureScope moduleScope{name};
+        std::string moduleId{};
+        if (!modules[name].is_object() || !RequiredString(modules[name], "id", moduleId))
+            return false;
     }
     const Json& basic = modules["basic"];
     const Json& transform = modules["emitterTransform"];
@@ -472,24 +552,52 @@ bool ReadModules(const Json& modules, VfxEmitterData& emitter) {
     emitter.renderCommon.id = modules["renderCommon"]["id"].get<std::string>();
     emitter.renderShape.id = modules["renderShape"]["id"].get<std::string>();
 
-    return RequiredBool(basic, "enabled", emitter.basic.enabled) && basic.contains("lifetime") &&
-           ReadDistribution(basic["lifetime"], emitter.basic.lifetime) &&
-           OptionalBool(basic, "localSimulation", emitter.basic.localSimulation) && transform.contains("transform") &&
-           ReadTransform(transform["transform"], emitter.emitterTransform.transform) &&
+    const auto distribution = [](const Json& value, VfxFloatDistributionData& out) {
+        return ReadDistribution(value, out);
+    };
+    const auto animatedVec3 = [](const Json& value, VfxAnimatedVec3Data& out) { return ReadAnimatedVec3(value, out); };
+    const auto animatedColor = [](const Json& value, VfxAnimatedColorData& out) {
+        return ReadAnimatedColor(value, out);
+    };
+    const auto transformReader = [](const Json& value, VfxTransformData& out) { return ReadTransform(value, out); };
+    // 各モジュールの欄は、そのモジュール名を失敗位置の外側に積んでから読む。
+    const auto inModule = [&modules](const char* name, auto&& body) {
+        ReadFailureScope scope{name};
+        return body(modules[name]);
+    };
+    return inModule("basic",
+                    [&](const Json&) {
+                        return RequiredBool(basic, "enabled", emitter.basic.enabled) &&
+                               NestedField(basic, "lifetime", distribution, emitter.basic.lifetime) &&
+                               OptionalBool(basic, "localSimulation", emitter.basic.localSimulation);
+                    }) &&
+           inModule("emitterTransform",
+                    [&](const Json&) {
+                        return NestedField(transform, "transform", transformReader, emitter.emitterTransform.transform);
+                    }) &&
            ReadAttachment(modules["attachment"], emitter.attachment) && ReadSpawn(modules["spawn"], emitter.spawn) &&
            ReadShape(modules["shape"], emitter.shape) &&
-           OptionalBool(position, "orientAlongPath", emitter.position.orientAlongPath) &&
-           position.contains("radialSpeed") &&
-           ReadDistribution(position["radialSpeed"], emitter.position.radialSpeed) && position.contains("value") &&
-           ReadAnimatedVec3(position["value"], emitter.position.value) && rotation.contains("eulerDegrees") &&
-           ReadAnimatedVec3(rotation["eulerDegrees"], emitter.rotation.eulerDegrees) && scale.contains("value") &&
-           ReadAnimatedVec3(scale["value"], emitter.scale.value) && ReadForces(modules["forces"], emitter.forces) &&
-           color.contains("value") && ReadAnimatedColor(color["value"], emitter.color.value) &&
+           inModule("position",
+                    [&](const Json&) {
+                        return OptionalBool(position, "orientAlongPath", emitter.position.orientAlongPath) &&
+                               NestedField(position, "radialSpeed", distribution, emitter.position.radialSpeed) &&
+                               NestedField(position, "value", animatedVec3, emitter.position.value);
+                    }) &&
+           inModule("rotation",
+                    [&](const Json&) {
+                        return NestedField(rotation, "eulerDegrees", animatedVec3, emitter.rotation.eulerDegrees);
+                    }) &&
+           inModule("scale",
+                    [&](const Json&) { return NestedField(scale, "value", animatedVec3, emitter.scale.value); }) &&
+           ReadForces(modules["forces"], emitter.forces) &&
+           inModule("color",
+                    [&](const Json&) { return NestedField(color, "value", animatedColor, emitter.color.value); }) &&
            ReadRenderCommon(modules["renderCommon"], emitter.renderCommon) &&
            ReadRenderShape(modules["renderShape"], emitter.renderShape) && ReadFluidModules(modules, emitter);
 }
 
 bool ReadAnimationTiming(const Json& node, VfxAnimationTiming& timing) {
+    ReadFailureScope scope{"animationTiming"};
     return node.is_object() && RequiredFloat(node, "sourceDuration", timing.sourceDuration) &&
            RequiredFloat(node, "offset", timing.offset) && RequiredFloat(node, "rate", timing.rate);
 }
@@ -500,19 +608,30 @@ bool ReadOptionalItems(const Json& object, const char* key, size_t maximumCount,
                        Reader&& reader) {
     bool valid = false;
     const Json* items = OptionalArray(object, key, maximumCount, valid);
-    return valid && (items == nullptr || ReadItems(*items, outItems, reader));
+    if (!valid)
+        return FailReadAt(key, "must be an array within its size limit");
+    if (items == nullptr)
+        return true;
+    ReadFailureScope scope{key};
+    return ReadItems(*items, outItems, reader);
 }
 } // namespace
 
 bool ReadVfxSourceEmitter(const Json& node, VfxEmitterData& outEmitter) {
-    if (!node.is_object() || !node.contains("modules") || !node["modules"].is_object() ||
-        !node.contains("inputLinks") || !node["inputLinks"].is_array()) {
-        return false;
-    }
+    if (!node.is_object())
+        return FailReadAt("(layer)", "must be an object");
+    if (!Present(node, "modules") || !node["modules"].is_object())
+        return FailReadAt("modules", "must be an object");
+    if (!Present(node, "inputLinks") || !node["inputLinks"].is_array())
+        return FailReadAt("inputLinks", "must be an array");
     VfxEmitterData emitter{};
     const auto optionalObject = [&node](const char* key, auto&& reader, auto& target) {
         const auto member = node.find(key);
         return member == node.end() || reader(*member, target);
+    };
+    const auto inputLinksReader = [&node, &emitter] {
+        ReadFailureScope scope{"inputLinks"};
+        return ReadItems(node["inputLinks"], emitter.inputLinks, ReadInputLink);
     };
     if (!RequiredString(node, "id", emitter.id) || !RequiredString(node, "name", emitter.name) ||
         !RequiredString(node, "parentEmitterId", emitter.parentEmitterId) ||
@@ -525,7 +644,7 @@ bool ReadVfxSourceEmitter(const Json& node, VfxEmitterData& outEmitter) {
         !optionalObject("matte", ReadMatte, emitter.matte) ||
         !optionalObject("history", ReadHistory, emitter.history) ||
         !optionalObject("animationTiming", ReadAnimationTiming, emitter.animationTiming) ||
-        !ReadModules(node["modules"], emitter) || !ReadItems(node["inputLinks"], emitter.inputLinks, ReadInputLink) ||
+        !ReadModules(node["modules"], emitter) || !inputLinksReader() ||
         !ReadOptionalItems(node, "specialOutputs", kMaximumVfxProgramSpecialOutputs, emitter.specialOutputs,
                            ReadSpecialOutput) ||
         !ReadOptionalItems(node, "effects", kMaximumVfxEffectsPerLayer, emitter.effects, ReadMaterialEffect) ||

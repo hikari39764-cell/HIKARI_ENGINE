@@ -11,6 +11,8 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <thread>
+#include <vector>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -181,7 +183,111 @@ nlohmann::json AlreadyRunningResult(const HeadlessSessionOptions& options, uint3
     return {{"ok", true}, {"code", "OK"}, {"message", "无头会话已经在运行。"}, {"data", std::move(data)}};
 }
 
+// パイプの終わりまで読む。
+void DrainPipe(HANDLE pipe, std::string& outText) {
+    char buffer[4096];
+    DWORD read = 0;
+    while (ReadFile(pipe, buffer, sizeof(buffer), &read, nullptr) && read > 0)
+        outText.append(buffer, read);
+}
+
+// 引擎を窓なしで起こして終わりを待ち、標準出力と標準エラー出力を集める。
+EngineBatchOutcome RunEngineBatch(const std::vector<std::wstring>& arguments,
+                                  const std::filesystem::path& workingDirectory, std::chrono::seconds timeout) {
+    EngineBatchOutcome outcome{};
+    const std::filesystem::path engine = ExecutableDirectory() / "Runtime" / "HIKARI_Engine.exe";
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(engine, error)) {
+        outcome.message = "找不到引擎：" + ToUtf8(engine);
+        return outcome;
+    }
+    SECURITY_ATTRIBUTES inheritable{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE outputRead = nullptr, outputWrite = nullptr, errorRead = nullptr, errorWrite = nullptr;
+    if (!CreatePipe(&outputRead, &outputWrite, &inheritable, 0) ||
+        !CreatePipe(&errorRead, &errorWrite, &inheritable, 0)) {
+        outcome.message = "无法创建管道（Win32 error " + std::to_string(GetLastError()) + "）";
+        return outcome;
+    }
+    SetHandleInformation(outputRead, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(errorRead, HANDLE_FLAG_INHERIT, 0);
+    HANDLE input =
+        CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inheritable, OPEN_EXISTING, 0, nullptr);
+    std::wstring commandLine = Quote(engine.wstring());
+    for (const std::wstring& argument : arguments)
+        commandLine += L" " + Quote(argument);
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = input;
+    startup.hStdOutput = outputWrite;
+    startup.hStdError = errorWrite;
+    PROCESS_INFORMATION process{};
+    const std::wstring directory = workingDirectory.wstring();
+    const BOOL started = CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr, TRUE,
+                                        CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, nullptr,
+                                        directory.empty() ? nullptr : directory.c_str(), &startup, &process);
+    const DWORD startError = started ? 0u : GetLastError();
+    // 親が持つ書き込み側を閉じないと、引擎が終わってもパイプが終わらない。
+    CloseHandle(outputWrite);
+    CloseHandle(errorWrite);
+    if (input != INVALID_HANDLE_VALUE)
+        CloseHandle(input);
+    if (!started) {
+        CloseHandle(outputRead);
+        CloseHandle(errorRead);
+        outcome.message = "无法启动引擎（Win32 error " + std::to_string(startError) + "）";
+        return outcome;
+    }
+    CloseHandle(process.hThread);
+    std::string errorText{};
+    std::thread errorReader([&] { DrainPipe(errorRead, errorText); });
+    std::thread outputReader([&] { DrainPipe(outputRead, outcome.output); });
+    DWORD exitCode = 0;
+    const bool finished =
+        WaitForSingleObject(process.hProcess, static_cast<DWORD>(timeout.count() * 1000)) == WAIT_OBJECT_0;
+    if (!finished)
+        TerminateProcess(process.hProcess, 0);
+    WaitForSingleObject(process.hProcess, 5000);
+    GetExitCodeProcess(process.hProcess, &exitCode);
+    CloseHandle(process.hProcess);
+    outputReader.join();
+    errorReader.join();
+    CloseHandle(outputRead);
+    CloseHandle(errorRead);
+    outcome.message = std::move(errorText);
+    outcome.exitCode = finished ? static_cast<int>(exitCode) : 4;
+    if (!finished)
+        outcome.message += "引擎没有按时结束，已终止。";
+    return outcome;
+}
+
 } // namespace
+
+EngineBatchOutcome RunVfxValidate(const std::filesystem::path& target, const std::filesystem::path& projectRoot,
+                                  bool compile) {
+    std::vector<std::wstring> arguments{L"--validate-asset", std::filesystem::absolute(target).wstring()};
+    if (compile)
+        arguments.push_back(L"--compile");
+    std::filesystem::path workingDirectory{};
+    if (!projectRoot.empty()) {
+        const std::filesystem::path descriptor = EDITOR::AGENT::FindProjectDescriptor(projectRoot);
+        if (descriptor.empty()) {
+            EngineBatchOutcome outcome{};
+            outcome.message = "项目目录里没有 .hikari 描述文件：" + ToUtf8(projectRoot);
+            outcome.exitCode = 3;
+            return outcome;
+        }
+        arguments.push_back(L"--project");
+        arguments.push_back(descriptor.wstring());
+        workingDirectory = projectRoot;
+    }
+    return RunEngineBatch(arguments, workingDirectory, std::chrono::seconds(600));
+}
+
+EngineBatchOutcome RunVfxDescribe(const std::filesystem::path& outputFile) {
+    return RunEngineBatch({L"--vfx-capabilities", std::filesystem::absolute(outputFile).wstring()}, {},
+                          std::chrono::seconds(120));
+}
 
 nlohmann::json RunHeadless(const HeadlessRunOptions& options) {
     const std::filesystem::path engine = ExecutableDirectory() / "Runtime" / "HIKARI_Engine.exe";

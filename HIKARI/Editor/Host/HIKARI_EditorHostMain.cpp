@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -9,11 +10,13 @@
 #include <Windows.h>
 
 #include "Assets/HIKARI_AssetDatabase.h"
+#include "Assets/Vfx/HIKARI_VfxCapabilities.h"
 #include "Core/Content/HIKARI_EngineContentContext.h"
 #include "Core/HIKARI_Logger.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Editor/App/HIKARI_EditorEngineApp.h"
 #include "Editor/App/HIKARI_ProjectLauncherApp.h"
+#include "Editor/Assets/HIKARI_AssetFileValidation.h"
 #include "Editor/Export/HIKARI_GameExportJob.h"
 #include "Editor/Host/HIKARI_EditorUiServices.h"
 #include "Editor/Projects/HIKARI_ProjectCreationService.h"
@@ -157,6 +160,84 @@ std::optional<int> RunHeadlessAssetImportIfRequested() {
     return result.failed == 0 ? 0 : 5;
 }
 
+// --vfx-capabilities <出力.json>：特効の能力一覧（層・形状の約定・材質効果・内蔵貼図・上限・格式の見本）を書いて終わる。
+// 編集器・D3D・窓は使わない。成功は 0、書けなければ標準エラー出力に理由を出して 2。
+std::optional<int> RunVfxCapabilitiesIfRequested() {
+    const std::optional<std::filesystem::path> output = HIKARI::ReadRuntimeCommandLinePath(L"--vfx-capabilities");
+    if (!output) {
+        return std::nullopt;
+    }
+    std::error_code ec{};
+    const std::filesystem::path absolute = std::filesystem::absolute(*output, ec).lexically_normal();
+    if (!ec && absolute.has_parent_path()) {
+        std::filesystem::create_directories(absolute.parent_path(), ec);
+    }
+    std::string text{};
+    try {
+        text =
+            HIKARI::VFX::DescribeVfxCapabilities().dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + '\n';
+    } catch (const std::exception& error) {
+        std::fputs((std::string("cannot build the capability list: ") + error.what() + "\n").c_str(), stderr);
+        return 2;
+    }
+    std::ofstream file(absolute, std::ios::binary | std::ios::trunc);
+    file.write(text.data(), static_cast<std::streamsize>(text.size()));
+    if (ec || !file) {
+        std::fputs(
+            ("cannot write " + HIKARI::TEXT::PathToUtf8(absolute) + (ec ? ": " + ec.message() : std::string{})).c_str(),
+            stderr);
+        std::fputc('\n', stderr);
+        return 2;
+    }
+    return 0;
+}
+
+// --validate-asset <ファイルまたはフォルダ> [--project <Project.hikari>] [--compile]：.hvfx と .hsequence を取り込みと同じ読み手・検証で
+// 調べ、診断を JSON にして標準出力へ出す。--project があれば資産データベースも開き、特効の貼図の色空間も検査する。
+// エラーがあれば 1、警告だけなら 0、読めない・対応しない拡張子・見つからなければ 2、項目が開けなければ 3。
+std::optional<int> RunHeadlessAssetValidationIfRequested() {
+    const std::optional<std::filesystem::path> target = HIKARI::ReadRuntimeCommandLinePath(L"--validate-asset");
+    if (!target) {
+        return std::nullopt;
+    }
+    std::error_code ec{};
+    // 項目の作業フォルダーへ移る前に絶対パスにする。
+    const std::filesystem::path absolute = std::filesystem::absolute(*target, ec).lexically_normal();
+    std::unique_ptr<HIKARI::AssetDatabase> database{};
+    const std::optional<std::filesystem::path> projectPath = HIKARI::ReadRuntimeCommandLinePath(L"--project");
+    if (projectPath) {
+        HIKARI::ProjectLaunchOptions launchOptions{};
+        launchOptions.explicitProjectPath = projectPath;
+        std::string message{};
+        if (!HIKARI::OpenProjectForLaunch(launchOptions, &message) || !HIKARI::ApplyProjectWorkingDirectory(&message)) {
+            std::fputs(message.c_str(), stderr);
+            std::fputc('\n', stderr);
+            HIKARI::GetProjectContext().Close();
+            return 3;
+        }
+        database = std::make_unique<HIKARI::AssetDatabase>();
+        if (!database->Initialize(HIKARI::GetProjectContext().GetRoot()) || !database->ScanAssets(false)) {
+            std::fputs("cannot scan the project's assets\n", stderr);
+            HIKARI::GetProjectContext().Close();
+            return 3;
+        }
+    }
+    int exitCode = 2;
+    try {
+        const HIKARI::EDITOR::AssetFileValidation validation = HIKARI::EDITOR::ValidateAuthoredAssets(
+            absolute, database.get(), HIKARI::HasRuntimeCommandLineFlag(L"--compile"));
+        const std::string text = validation.report.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + '\n';
+        std::fwrite(text.data(), 1u, text.size(), stdout);
+        std::fflush(stdout);
+        exitCode = validation.exitCode;
+    } catch (const std::exception& error) {
+        std::fputs((std::string("validation failed unexpectedly: ") + error.what() + "\n").c_str(), stderr);
+    }
+    database.reset();
+    HIKARI::GetProjectContext().Close();
+    return exitCode;
+}
+
 std::optional<int> RunHeadlessGamePackageIfRequested() {
     const auto requestPath = HIKARI::ReadRuntimeCommandLinePath(L"--export-request");
     const std::optional<std::filesystem::path> outputDirectory = HIKARI::ReadRuntimeCommandLinePath(L"--package-game");
@@ -284,6 +365,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         return *created;
     }
     if (HIKARI::ReadRuntimeCommandLinePath(L"--import-assets") ||
+        HIKARI::ReadRuntimeCommandLinePath(L"--vfx-capabilities") ||
+        HIKARI::ReadRuntimeCommandLinePath(L"--validate-asset") ||
         HIKARI::ReadRuntimeCommandLinePath(L"--package-game") ||
         HIKARI::ReadRuntimeCommandLinePath(L"--export-request") ||
         HIKARI::ReadRuntimeCommandLinePath(L"--shader-playground")) {
@@ -294,7 +377,11 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
             HIKARI_LOG_ERROR(message);
             return 3;
         }
-        std::optional<int> exitCode = RunHeadlessShaderPlaygroundIfRequested();
+        std::optional<int> exitCode = RunVfxCapabilitiesIfRequested();
+        if (!exitCode)
+            exitCode = RunHeadlessAssetValidationIfRequested();
+        if (!exitCode)
+            exitCode = RunHeadlessShaderPlaygroundIfRequested();
         if (!exitCode)
             exitCode = RunHeadlessAssetImportIfRequested();
         if (!exitCode)

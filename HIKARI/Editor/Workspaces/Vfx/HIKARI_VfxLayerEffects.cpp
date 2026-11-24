@@ -258,6 +258,8 @@ void VfxWorkspaceController::DrawLayerEffects(AssetDatabase& database, const VFX
                     (void)AddLayerEffect(layer.id, kind, statusMessage_);
                     ImGui::CloseCurrentPopup();
                 }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s", VfxUiText(GetMaterialEffectInfo(kind).overview).c_str());
             }
         }
         if (!any)
@@ -289,6 +291,15 @@ void VfxWorkspaceController::DrawLayerEffects(AssetDatabase& database, const VFX
         VfxInspectorPropertyEditor edit(*this, database, effect.id, statusMessage_);
         const auto label = TEXT::Localize("ui.vfx.effect." + std::string(MaterialEffectName(effect.kind)));
         const bool open = ImGui::TreeNodeEx("settings", ImGuiTreeNodeFlags_DefaultOpen, "%s", label.c_str());
+        if (ImGui::IsItemHovered()) {
+            // 効果の説明と代価は目録（GetMaterialEffectInfo）が唯一の宣言。
+            const MaterialEffectInfo info = GetMaterialEffectInfo(effect.kind);
+            std::string tip = VfxUiText(info.overview) + "\n" + VfxUiText("Cost") + ": " +
+                              std::string(MaterialEffectCostName(info.cost));
+            if (!info.costNote.empty())
+                tip += " - " + VfxUiText(info.costNote);
+            ImGui::SetTooltip("%s", tip.c_str());
+        }
         if (ImGui::BeginPopupContextItem()) {
             const auto position = std::find(ordered.begin(), ordered.end(), entry);
             const auto compatible = [&](const auto* adjacent) {
@@ -396,6 +407,8 @@ void VfxWorkspaceController::DrawLayerEffects(AssetDatabase& database, const VFX
                         ImGui::DragFloat(name.c_str(), &values[p], (table[p].maximum - table[p].minimum) * 0.002f,
                                          table[p].minimum, table[p].maximum, "%.3f", ImGuiSliderFlags_AlwaysClamp);
                     seal |= ImGui::IsItemDeactivatedAfterEdit();
+                    if (table[p].description != nullptr && ImGui::IsItemHovered())
+                        ImGui::SetTooltip("%s", VfxUiText(table[p].description).c_str());
                 }
                 if (changed)
                     (void)SetProperty(effect.id, slot, {values[0], values[1], values[2], values[3]}, statusMessage_,

@@ -1,5 +1,6 @@
 #include "Editor/Workspaces/Vfx/HIKARI_VfxOperations.h"
 
+#include "Assets/Vfx/HIKARI_VfxCapabilities.h"
 #include "Assets/Vfx/HIKARI_VfxPresetRegistry.h"
 #include "Assets/Vfx/HIKARI_VfxEnumNames.h"
 
@@ -646,10 +647,29 @@ void RegisterEmitterOperations(EditorOperationRegistry& registry, VfxWorkspaceCo
         EditorOperationKind::Mutation);
 }
 
+// 特効の能力一覧。文書を開かずに読める。.hvfx を書く前に読む（hikari describe-vfx と同じ内容）。
+void RegisterCapabilitiesOperation(EditorOperationRegistry& registry) {
+    EditorOperationDefinition definition{
+        "vfx.capabilities",
+        "Read the full VFX capability list: layer kinds, render shapes with UV and orientation conventions, the "
+        "material effects with parameter ranges and costs, bindable properties, built-in textures, presets, limits and "
+        "a full-field .hvfx format example with every field's type, range, default and whether it is required. Read it "
+        "before writing a .hvfx file; the same JSON comes from 'hikari describe-vfx'.",
+        "vfx",
+        {},
+        [](const nlohmann::json&) {
+            return OperationOk("VFX capabilities.", nlohmann::json{{"capabilities", VFX::DescribeVfxCapabilities()}});
+        }};
+    definition.permission = EditorOperationPermission::ReadEditorState;
+    definition.searchTerms = {"vfx capabilities", "effect format", "hvfx schema", "特效能力", "特效格式", "エフェクト"};
+    registry.Register(std::move(definition), EditorOperationKind::Query, false);
+}
+
 } // namespace
 
 void RegisterVfxOperations(EditorOperationRegistry& registry, VfxWorkspaceController& controller,
                            std::function<AssetDatabase*()> databaseProvider) {
+    RegisterCapabilitiesOperation(registry);
     RegisterDocumentOperations(registry, controller, databaseProvider);
     RegisterTargetOperations(registry, controller, databaseProvider);
     RegisterBurstOperations(registry, controller, databaseProvider);

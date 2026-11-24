@@ -71,6 +71,14 @@ constexpr const char* kUsage =
     "  session stop [--session 名字]  停掉无头会话\n"
     "  session list                  列出这个项目的无头会话\n"
     "  mcp [--no-sessions]          作为 MCP 服务器运行（标准输入输出）；--no-sessions 不提供无头会话\n"
+    "  validate [<文件|目录>] [--project <目录>] [--compile]\n"
+    "                               不开编辑器，校验特效（.hvfx）和演出（.hsequence）文件：用取入时同一份读取与检查，\n"
+    "                               输出 JSON 诊断（severity、code、message、subjectId、path 字段路径与允许范围）；\n"
+    "                               给目录就查下面全部；文件在项目里（或给 --project）时一并检查贴图色彩空间；\n"
+    "                               --compile 对特效再做取入时的材质组装，材质指令/寄存器预算超了在这里报（较慢，并带使用量信息）\n"
+    "                               退出码：0 无错误（只有警告也是 0），1 有错误，2 读不了，3 项目打不开\n"
+    "  describe-vfx [--out 文件]    不开编辑器，输出特效能力清单 JSON：层、渲染形状的 UV 与朝向约定、37 种材质效果的参数与代价、\n"
+    "                               可绑定属性、内置贴图、预设、各种上限，以及全字段的 .hvfx 格式样例；写 .hvfx 之前先读它\n"
     "\n"
     "选项：\n"
     "  --project <目录>   项目目录；默认从当前目录向上查找 Project.hikari\n"
@@ -86,7 +94,7 @@ const std::set<std::string> kValueOptions = {
     "--since",   "--level",      "--contains",   "--limit",     "--track-objects", "--quality",
     "--perf",    "--mask",       "--rect",       "--threshold", "--actions",       "--capture-every",
     "--sheet",   "--sheet-crop", "--sheet-cell", "--camera",    "--session",       "--idle"};
-const std::set<std::string> kFlags = {"--pretty", "--no-pause", "--allow-missing-module", "--no-sessions"};
+const std::set<std::string> kFlags = {"--pretty", "--no-pause", "--allow-missing-module", "--no-sessions", "--compile"};
 
 std::string ToUtf8(const wchar_t* text) {
     const int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
@@ -315,6 +323,76 @@ bool BuildPlayArguments(const CommandLine& line, nlohmann::json& outArguments, s
     return true;
 }
 
+// validate [<文件|目录>] [--project <目录>]：不开编辑器，引擎一次读完并把诊断 JSON 原样转出。
+int RunValidateCommand(const CommandLine& line) {
+    if (line.positional.size() > 2u) {
+        PrintUtf8("validate 只接受一个文件或目录", stderr);
+        return kExitUsage;
+    }
+    std::filesystem::path project = FromUtf8(line.Value("--project"));
+    std::filesystem::path target =
+        line.positional.size() == 2u ? FromUtf8(line.positional[1]) : std::filesystem::path{};
+    if (target.empty()) {
+        if (project.empty()) {
+            PrintUtf8("validate 需要文件或目录，或 --project <项目目录>（校验它的 Assets）", stderr);
+            return kExitUsage;
+        }
+        target = project / "Assets";
+    }
+    if (project.empty()) {
+        // 文件在项目里就按这个项目检查贴图色彩空间；不在项目里就只做文件本身的检查。
+        std::error_code error;
+        const std::filesystem::path absolute = std::filesystem::absolute(target, error);
+        if (const std::optional<std::filesystem::path> found =
+                FindProjectRoot(std::filesystem::is_directory(absolute, error) ? absolute : absolute.parent_path()))
+            project = *found;
+    }
+    const EngineBatchOutcome outcome = RunVfxValidate(target, project, line.flags.contains("--compile"));
+    if (outcome.output.empty()) {
+        PrintUtf8(outcome.message.empty() ? std::string("引擎没有给出结果") : outcome.message, stderr);
+        return outcome.exitCode == 0 ? kExitOperationFailed : outcome.exitCode;
+    }
+    std::fwrite(outcome.output.data(), 1u, outcome.output.size(), stdout);
+    if (outcome.output.back() != '\n')
+        std::fputc('\n', stdout);
+    if (!outcome.message.empty())
+        PrintUtf8(outcome.message, stderr);
+    return outcome.exitCode;
+}
+
+// describe-vfx [--out 文件]：引擎把能力清单写到文件；没给 --out 就写临时文件、读出来原样转出再删掉。
+int RunDescribeVfxCommand(const CommandLine& line) {
+    if (line.positional.size() != 1u) {
+        PrintUtf8("describe-vfx 不需要参数，只有 --out 文件", stderr);
+        return kExitUsage;
+    }
+    const bool toFile = !line.Value("--out").empty();
+    const std::filesystem::path output =
+        toFile ? FromUtf8(line.Value("--out"))
+               : std::filesystem::temp_directory_path() /
+                     ("hikari_vfx_capabilities_" + std::to_string(GetCurrentProcessId()) + ".json");
+    const EngineBatchOutcome outcome = RunVfxDescribe(output);
+    if (outcome.exitCode != 0) {
+        PrintUtf8(outcome.message.empty() ? std::string("引擎没有写出能力清单") : outcome.message, stderr);
+        return kExitOperationFailed;
+    }
+    if (toFile) {
+        PrintUtf8(nlohmann::json{{"ok", true}, {"file", AbsoluteUtf8(line.Value("--out"))}}.dump(), stdout);
+        return kExitOk;
+    }
+    std::ifstream input(output, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    input.close();
+    std::error_code ignored;
+    std::filesystem::remove(output, ignored);
+    if (text.empty()) {
+        PrintUtf8("引擎写出的能力清单是空的", stderr);
+        return kExitOperationFailed;
+    }
+    std::fwrite(text.data(), 1u, text.size(), stdout);
+    return kExitOk;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -356,6 +434,12 @@ int wmain(int argc, wchar_t** argv) {
         std::vector<std::filesystem::path> heatmaps;
         return print(CompareImages(compare, heatmaps));
     }
+
+    // 这两个命令只起引擎做一次性检查，不连编辑器，也不要求在项目里运行。
+    if (line.positional[0] == "validate")
+        return RunValidateCommand(line);
+    if (line.positional[0] == "describe-vfx")
+        return RunDescribeVfxCommand(line);
 
     std::filesystem::path project = FromUtf8(line.Value("--project"));
     if (project.empty()) {

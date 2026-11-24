@@ -3,6 +3,7 @@
 #include "Assets/Vfx/HIKARI_VfxLayerAnimation.h"
 #include "Assets/Vfx/HIKARI_VfxValidation.h"
 #include "Assets/Vfx/HIKARI_VfxEnumNames.h"
+#include "Assets/Vfx/HIKARI_VfxFieldLimits.h"
 
 #include <algorithm>
 #include <array>
@@ -86,8 +87,8 @@ void ValidateCurve(const VfxCurveData& curve, std::string_view ownerId, std::uno
     std::unordered_set<float> times{};
     for (const VfxCurveKeyData& key : curve.keys) {
         (void)RegisterId(key.id, "curve key", ids, diagnostics);
-        if (!IsFinite(key.time) || key.time < 0.0f || key.time > 1.0f || !IsFinite(key.value) ||
-            !IsFinite(key.inTangent) || !IsFinite(key.outTangent)) {
+        if (!LIMITS::kCurveKeyTime.Allows(key.time) || !IsFinite(key.value) || !IsFinite(key.inTangent) ||
+            !IsFinite(key.outTangent)) {
             AddError(diagnostics, "Vfx.InvalidCurveKey",
                      "curve key values must be finite and time must be "
                      "within [0, 1]",
@@ -129,7 +130,7 @@ void ValidateGradient(const VfxColorGradientData& gradient, std::string_view own
     std::unordered_set<float> times{};
     for (const VfxColorStopData& stop : gradient.stops) {
         (void)RegisterId(stop.id, "color stop", ids, diagnostics);
-        if (!IsFinite(stop.time) || stop.time < 0.0f || stop.time > 1.0f || !IsFinite(stop.color)) {
+        if (!LIMITS::kGradientStopTime.Allows(stop.time) || !IsFinite(stop.color)) {
             AddError(diagnostics, "Vfx.InvalidColorStop",
                      "gradient values must be finite and time must be "
                      "within [0, 1]",
@@ -257,11 +258,10 @@ void ValidateActivation(const VfxAssetData& asset, const VfxEmitterData& emitter
                  emitter.emitterTransform.id);
     }
 
-    if (!IsFinite(emitter.startDelay) || !IsFinite(emitter.activeDuration) || emitter.startDelay < 0.0f ||
-        emitter.startDelay > 3600.0f || emitter.activeDuration < 0.0f || emitter.activeDuration > 3600.0f) {
+    if (!LIMITS::kStartDelay.Allows(emitter.startDelay) || !LIMITS::kActiveDuration.Allows(emitter.activeDuration)) {
         AddError(diagnostics, "Vfx.InvalidEmitterActivation",
                  "emitter startDelay and activeDuration must be within "
-                 "[0, 3600] seconds",
+                 "[0, 3600] seconds (startDelay, activeDuration)",
                  emitter.id);
     }
     if (IsFinite(emitter.startDelay) && IsFinite(emitter.activeDuration) &&
@@ -297,17 +297,17 @@ void ValidateAttachment(const VfxEmitterData& emitter, std::vector<VfxDiagnostic
 void ValidateSpawn(const VfxAssetData& asset, const VfxEmitterData& emitter, std::unordered_set<std::string>& ids,
                    std::vector<VfxDiagnostic>& diagnostics) {
     ValidateDistribution(emitter.basic.lifetime, emitter.basic.id, diagnostics);
-    if (emitter.basic.lifetime.minimum <= 0.0f || emitter.basic.lifetime.maximum <= 0.0f ||
-        emitter.basic.lifetime.maximum > 3600.0f) {
-        AddError(diagnostics, "Vfx.InvalidLifetime", "particle lifetime must be within (0, 3600]", emitter.basic.id);
+    if (emitter.basic.lifetime.minimum <= 0.0f || !LIMITS::kLifetime.Allows(emitter.basic.lifetime.maximum)) {
+        AddError(diagnostics, "Vfx.InvalidLifetime",
+                 "particle lifetime must be within (0, 3600] (modules.basic.lifetime)", emitter.basic.id);
     }
 
-    if (!IsFinite(emitter.spawn.ratePerSecond) || emitter.spawn.ratePerSecond < 0.0f ||
-        emitter.spawn.ratePerSecond > 1000000.0f ||
+    if (!LIMITS::kSpawnRate.Allows(emitter.spawn.ratePerSecond) ||
         !TEXT::IsNamedEnum(kVfxParticleCapacityModeNames, emitter.spawn.capacityMode) ||
-        emitter.spawn.maximumParticles == 0u ||
-        emitter.spawn.maximumParticles > RENDER3D::PARTICLES::kGpuParticlePoolCapacity) {
-        AddError(diagnostics, "Vfx.InvalidSpawnModule", "spawn rate, burst count, or particle capacity is invalid",
+        !LIMITS::kMaximumParticles.Allows(emitter.spawn.maximumParticles)) {
+        AddError(diagnostics, "Vfx.InvalidSpawnModule",
+                 "spawn rate (modules.spawn.ratePerSecond 0..1000000), burst count, or particle capacity "
+                 "(modules.spawn.maximumParticles 1..65536) is invalid",
                  emitter.spawn.id);
     }
     if (emitter.spawn.burstTimeline.size() > kMaximumVfxProgramBurstKeys) {
@@ -321,7 +321,7 @@ void ValidateSpawn(const VfxAssetData& asset, const VfxEmitterData& emitter, std
         if (!burstIds.emplace(key.id).second) {
             AddError(diagnostics, "Vfx.DuplicateBurstKeyId", "burst key stable ID is duplicated", key.id);
         }
-        if (!IsFinite(key.time) || key.time < 0.0f || key.time > 3600.0f || key.count == 0u) {
+        if (!LIMITS::kBurstTime.Allows(key.time) || !LIMITS::kBurstCount.Allows(key.count)) {
             AddError(diagnostics, "Vfx.InvalidBurstKey", "burst key time/count is invalid", key.id);
         }
         const double effectiveActiveDuration =
@@ -345,18 +345,21 @@ void ValidateSpawn(const VfxAssetData& asset, const VfxEmitterData& emitter, std
 void ValidateMotionModules(const VfxEmitterData& emitter, std::unordered_set<std::string>& ids,
                            std::vector<VfxDiagnostic>& diagnostics) {
     ValidateDistribution(emitter.shape.radius, emitter.shape.id, diagnostics);
-    if (emitter.shape.radius.minimum < 0.0f || emitter.shape.radius.maximum < 0.0f ||
-        !IsFinite(emitter.shape.coneAngleDegrees) || emitter.shape.coneAngleDegrees < 0.0f ||
-        emitter.shape.coneAngleDegrees > 180.0f || !IsFinite(emitter.shape.boxHalfExtents) ||
-        emitter.shape.boxHalfExtents.x < 0.0f || emitter.shape.boxHalfExtents.y < 0.0f ||
-        emitter.shape.boxHalfExtents.z < 0.0f || !IsFinite(emitter.shape.cylinderHeight) ||
-        emitter.shape.cylinderHeight < 0.0f || !IsFinite(emitter.shape.circleInnerRadius) ||
-        emitter.shape.circleInnerRadius < 0.0f || !IsFinite(emitter.shape.circleArcDegrees) ||
-        emitter.shape.circleArcDegrees <= 0.0f || emitter.shape.circleArcDegrees > 360.0f ||
-        !IsFinite(emitter.shape.edgeLength) || emitter.shape.edgeLength < 0.0f ||
-        (emitter.shape.type == VfxShapeType::Circle &&
-         emitter.shape.circleInnerRadius > emitter.shape.radius.minimum)) {
-        AddError(diagnostics, "Vfx.InvalidShapeModule", "shape radius or cone angle is invalid", emitter.shape.id);
+    const VfxShapeModuleData& shape = emitter.shape;
+    if (shape.radius.minimum < 0.0f || shape.radius.maximum < 0.0f ||
+        !LIMITS::kConeAngle.Allows(shape.coneAngleDegrees) || !IsFinite(shape.boxHalfExtents) ||
+        !LIMITS::kBoxHalfExtents.Allows(shape.boxHalfExtents.x) ||
+        !LIMITS::kBoxHalfExtents.Allows(shape.boxHalfExtents.y) ||
+        !LIMITS::kBoxHalfExtents.Allows(shape.boxHalfExtents.z) ||
+        !LIMITS::kCylinderHeight.Allows(shape.cylinderHeight) ||
+        !LIMITS::kCircleInnerRadius.Allows(shape.circleInnerRadius) ||
+        !LIMITS::kCircleArc.Allows(shape.circleArcDegrees) || !LIMITS::kEdgeLength.Allows(shape.edgeLength) ||
+        (shape.type == VfxShapeType::Circle && shape.circleInnerRadius > shape.radius.minimum)) {
+        AddError(
+            diagnostics, "Vfx.InvalidShapeModule",
+            "shape radius, cone angle (0..180), box half extents, cylinder height, circle inner radius, circle arc "
+            "(0..360, exclusive of 0) or edge length is invalid (modules.shape)",
+            shape.id);
     }
 
     ValidateDistribution(emitter.position.radialSpeed, emitter.position.id, diagnostics);
@@ -370,25 +373,23 @@ void ValidateMotionModules(const VfxEmitterData& emitter, std::unordered_set<std
                          emitter.kind == VfxLayerKind::Particles ? RENDER3D::PARTICLES::kMaxParticleCurveKeys
                                                                  : kMaxVfxLayerCurveKeys);
     if (!RENDER3D::PARTICLES::IsValidParticleForceField(emitter.forces.field) || !IsFinite(emitter.forces.gravity) ||
-        !IsFinite(emitter.forces.drag) || emitter.forces.drag < 0.0f || emitter.forces.drag > 1000.0f ||
-        !IsFinite(emitter.forces.collisionPlaneHeight) || !IsFinite(emitter.forces.collisionThickness) ||
-        emitter.forces.collisionThickness < 0.01f || emitter.forces.collisionThickness > 10.0f ||
-        !IsFinite(emitter.forces.restitution) || emitter.forces.restitution < 0.0f ||
-        emitter.forces.restitution > 1.0f || !IsFinite(emitter.forces.friction) || emitter.forces.friction < 0.0f ||
-        emitter.forces.friction > 1.0f || !IsFinite(emitter.forces.fluidFollow) || emitter.forces.fluidFollow < 0.0f ||
-        emitter.forces.fluidFollow > RENDER3D::PARTICLES::kMaxParticleFluidFollow) {
-        AddError(diagnostics, "Vfx.InvalidForcesModule", "particle gravity or drag is invalid", emitter.forces.id);
+        !LIMITS::kDrag.Allows(emitter.forces.drag) || !IsFinite(emitter.forces.collisionPlaneHeight) ||
+        !LIMITS::kCollisionThickness.Allows(emitter.forces.collisionThickness) ||
+        !LIMITS::kRestitution.Allows(emitter.forces.restitution) ||
+        !LIMITS::kFriction.Allows(emitter.forces.friction) ||
+        !LIMITS::kFluidFollow.Allows(emitter.forces.fluidFollow)) {
+        AddError(diagnostics, "Vfx.InvalidForcesModule",
+                 "particle gravity, drag (0..1000), collisionThickness (0.01..10), restitution/friction (0..1), "
+                 "fluidFollow (0..30) or the force field is invalid (modules.forces)",
+                 emitter.forces.id);
     }
-    const auto inRange = [](float value, float low, float high) {
-        return IsFinite(value) && value >= low && value <= high;
-    };
-    if (!inRange(emitter.forces.fluidSmoke, 0.0f, RENDER3D::PARTICLES::kMaxParticleFluidSmoke) ||
-        !inRange(emitter.forces.fluidTemperature, -RENDER3D::PARTICLES::kMaxParticleFluidTemperature,
-                 RENDER3D::PARTICLES::kMaxParticleFluidTemperature) ||
-        !inRange(emitter.forces.fluidCoupling, 0.0f, RENDER3D::PARTICLES::kMaxParticleFluidCoupling) ||
-        !inRange(emitter.forces.fluidRadius, RENDER3D::PARTICLES::kMinParticleFluidRadius,
-                 RENDER3D::PARTICLES::kMaxParticleFluidRadius)) {
-        AddError(diagnostics, "Vfx.InvalidFluidInjection", "particle fluid injection values are out of range",
+    if (!LIMITS::kFluidSmoke.Allows(emitter.forces.fluidSmoke) ||
+        !LIMITS::kFluidTemperature.Allows(emitter.forces.fluidTemperature) ||
+        !LIMITS::kFluidCoupling.Allows(emitter.forces.fluidCoupling) ||
+        !LIMITS::kFluidRadius.Allows(emitter.forces.fluidRadius)) {
+        AddError(diagnostics, "Vfx.InvalidFluidInjection",
+                 "particle fluid injection values are out of range (modules.forces fluidSmoke 0..1000, "
+                 "fluidTemperature -64..64, fluidCoupling 0..60, fluidRadius 0.01..4)",
                  emitter.forces.id);
     }
     ValidateAnimatedColor(emitter.color.value, emitter.color.id, ids, diagnostics,
@@ -406,15 +407,17 @@ void ValidateRenderMaterial(const VfxEmitterData& emitter, std::vector<VfxDiagno
         AddError(diagnostics, "Vfx.InvalidMaterialMode", "render material mode is invalid", emitter.renderCommon.id);
     }
     const bool validDepthMode = TEXT::IsNamedEnum(kVfxParticleDepthModeNames, emitter.renderCommon.depthMode);
-    const bool validSoftIntersection = IsFinite(emitter.renderCommon.softIntersectionDistance) &&
-                                       (emitter.renderCommon.depthMode != VfxParticleDepthMode::SoftIntersection ||
-                                        (emitter.renderCommon.softIntersectionDistance >= 0.001f &&
-                                         emitter.renderCommon.softIntersectionDistance <= 10.0f));
+    const bool validSoftIntersection =
+        IsFinite(emitter.renderCommon.softIntersectionDistance) &&
+        (emitter.renderCommon.depthMode != VfxParticleDepthMode::SoftIntersection ||
+         LIMITS::kSoftIntersectionDistance.Allows(emitter.renderCommon.softIntersectionDistance));
     const bool validContactBias = IsFinite(emitter.renderCommon.depthBias) &&
                                   (emitter.renderCommon.depthMode != VfxParticleDepthMode::ContactSurface ||
-                                   (emitter.renderCommon.depthBias >= 0.0f && emitter.renderCommon.depthBias <= 0.02f));
+                                   LIMITS::kDepthBias.Allows(emitter.renderCommon.depthBias));
     if (!validDepthMode || !validSoftIntersection || !validContactBias) {
-        AddError(diagnostics, "Vfx.InvalidParticlePresentation", "particle depth parameters are invalid",
+        AddError(diagnostics, "Vfx.InvalidParticlePresentation",
+                 "particle depth parameters are invalid (modules.renderCommon depthMode, softIntersectionDistance "
+                 "0.001..10 with SoftIntersection, depthBias 0..0.02 with ContactSurface)",
                  emitter.renderCommon.id);
     }
     if (emitter.renderCommon.colorTextureAssetGuid.IsValid() &&
@@ -458,46 +461,47 @@ void ValidateParameterTracks(const VfxEmitterData& emitter, std::unordered_set<s
 void ValidateRenderShape(const VfxEmitterData& emitter, std::vector<VfxDiagnostic>& diagnostics) {
     const uint64_t flipbookCellCount = static_cast<uint64_t>(emitter.renderCommon.flipbookColumns) *
                                        static_cast<uint64_t>(emitter.renderCommon.flipbookRows);
-    if (emitter.renderCommon.flipbookColumns == 0u || emitter.renderCommon.flipbookColumns > 64u ||
-        emitter.renderCommon.flipbookRows == 0u || emitter.renderCommon.flipbookRows > 64u ||
-        emitter.renderCommon.flipbookFrameCount == 0u || emitter.renderCommon.flipbookFrameCount > flipbookCellCount ||
-        !IsFinite(emitter.renderCommon.flipbookFramesPerSecond) ||
-        emitter.renderCommon.flipbookFramesPerSecond < 0.0f || emitter.renderCommon.flipbookFramesPerSecond > 240.0f) {
-        AddError(diagnostics, "Vfx.InvalidFlipbook", "flipbook layout or playback rate is invalid",
+    if (!LIMITS::kFlipbookColumns.Allows(emitter.renderCommon.flipbookColumns) ||
+        !LIMITS::kFlipbookRows.Allows(emitter.renderCommon.flipbookRows) ||
+        !LIMITS::kFlipbookFrameCount.Allows(emitter.renderCommon.flipbookFrameCount) ||
+        emitter.renderCommon.flipbookFrameCount > flipbookCellCount ||
+        !LIMITS::kFlipbookFramesPerSecond.Allows(emitter.renderCommon.flipbookFramesPerSecond)) {
+        AddError(diagnostics, "Vfx.InvalidFlipbook",
+                 "flipbook layout or playback rate is invalid (modules.renderCommon flipbookColumns/Rows 1..64, "
+                 "flipbookFrameCount 1..columns*rows, flipbookFramesPerSecond 0..240)",
                  emitter.renderCommon.id);
     }
     if (!TEXT::IsNamedEnum(kVfxBillboardModeNames, emitter.renderShape.billboardMode)) {
         AddError(diagnostics, "Vfx.InvalidBillboardMode", "sprite orientation mode is invalid", emitter.renderShape.id);
     }
     if (!TEXT::IsNamedEnum(kVfxRenderShapeTypeNames, emitter.renderShape.type) ||
-        !IsFinite(emitter.renderShape.ribbonWidth) || emitter.renderShape.ribbonWidth < 0.0f ||
-        !IsFinite(emitter.renderShape.ringOuterRadius) || !IsFinite(emitter.renderShape.ringInnerRadius) ||
-        emitter.renderShape.ringInnerRadius < 0.0f ||
+        !LIMITS::kRibbonWidth.Allows(emitter.renderShape.ribbonWidth) ||
+        !IsFinite(emitter.renderShape.ringOuterRadius) ||
+        !LIMITS::kRingInnerRadius.Allows(emitter.renderShape.ringInnerRadius) ||
         emitter.renderShape.ringOuterRadius < emitter.renderShape.ringInnerRadius ||
         !IsFinite(emitter.renderShape.ringStartAngleDegrees) || !IsFinite(emitter.renderShape.ringEndAngleDegrees)) {
         AddError(
             diagnostics, "Vfx.InvalidRenderGeometry",
-            "Geometry requires a known shape, finite angles, non-negative width, and outer radius >= inner radius >= 0",
+            "Geometry requires a known shape, finite angles, non-negative width, and outer radius >= inner radius >= 0 "
+            "(modules.renderShape type, ribbonWidth, ringInnerRadius, ringOuterRadius, ringStart/EndAngleDegrees)",
             emitter.renderShape.id);
     }
-    if (emitter.renderShape.ribbonSegmentCount < 2u || emitter.renderShape.ribbonSegmentCount > 64u ||
-        emitter.renderShape.ringSegmentCount < 3u || emitter.renderShape.ringSegmentCount > 64u) {
+    if (!LIMITS::kRibbonSegments.Allows(emitter.renderShape.ribbonSegmentCount) ||
+        !LIMITS::kRingSegments.Allows(emitter.renderShape.ringSegmentCount)) {
         AddError(diagnostics, "Vfx.InvalidRenderShapeSegments",
                  "ribbon/ring segment count exceeds the mesh shader "
-                 "contract (ribbon 2..64, ring 3..64)",
+                 "contract (modules.renderShape ribbonSegmentCount 2..64, ringSegmentCount 3..64)",
                  emitter.renderShape.id);
     }
     if (!TEXT::IsNamedEnum(kVfxShapeUvModeNames, emitter.renderShape.uvMode) ||
-        !IsFinite(emitter.renderShape.uvTileLength) ||
         (emitter.renderShape.uvMode == VfxShapeUvMode::WorldLength && emitter.renderShape.uvTileLength <= 0.0f) ||
-        emitter.renderShape.uvTileLength < -64.0f || emitter.renderShape.uvTileLength > 64.0f ||
-        !IsFinite(emitter.renderShape.uvTilingU) || !IsFinite(emitter.renderShape.uvTilingV) ||
-        emitter.renderShape.uvTilingU <= 0.0f || emitter.renderShape.uvTilingV <= 0.0f ||
-        emitter.renderShape.uvTilingU > 64.0f || emitter.renderShape.uvTilingV > 64.0f ||
-        !IsFinite(emitter.renderShape.uvRotationDegrees)) {
+        !LIMITS::kUvTileLength.Allows(emitter.renderShape.uvTileLength) ||
+        !LIMITS::kUvTiling.Allows(emitter.renderShape.uvTilingU) ||
+        !LIMITS::kUvTiling.Allows(emitter.renderShape.uvTilingV) || !IsFinite(emitter.renderShape.uvRotationDegrees)) {
         AddError(diagnostics, "Vfx.InvalidShapeUvContract",
                  "UV contract requires a known mode, a positive V tile "
-                 "count, tile extent within 64, and finite rotation",
+                 "count, tile extent within 64, and finite rotation (modules.renderShape uvMode, uvTileLength -64..64 "
+                 "and >0 with WorldLength, uvTilingU/V 0..64 exclusive of 0, uvRotationDegrees)",
                  emitter.renderShape.id);
     }
     if (!IsFinite(emitter.anchor)) {
@@ -511,11 +515,13 @@ void ValidateConnectAndMeshOutput(const VfxAssetData& asset, const VfxEmitterDat
     const VfxConnectTargetData& connect = emitter.connectTarget;
     if (connect.mode != VfxConnectTargetMode::None) {
         if (!IsFinite(connect.localPosition.x) || !IsFinite(connect.localPosition.y) ||
-            !IsFinite(connect.localPosition.z) || !IsFinite(connect.pivot) || connect.pivot < 0.0f ||
-            connect.pivot > 1.0f || !IsFinite(connect.lengthScale) || connect.lengthScale < 0.0f ||
-            !IsFinite(connect.startOffset) || connect.startOffset < 0.0f || !IsFinite(connect.endOffset) ||
-            connect.endOffset < 0.0f) {
-            AddError(diagnostics, "Vfx.InvalidConnectTarget", "connect target values are invalid", emitter.id);
+            !IsFinite(connect.localPosition.z) || !LIMITS::kConnectPivot.Allows(connect.pivot) ||
+            !LIMITS::kConnectLengthScale.Allows(connect.lengthScale) ||
+            !LIMITS::kConnectOffset.Allows(connect.startOffset) || !LIMITS::kConnectOffset.Allows(connect.endOffset)) {
+            AddError(diagnostics, "Vfx.InvalidConnectTarget",
+                     "connect target values are invalid (connectTarget pivot 0..1, lengthScale >= 0, startOffset and "
+                     "endOffset >= 0)",
+                     emitter.id);
         }
         if (connect.mode == VfxConnectTargetMode::LayerOrigin) {
             const bool targetExists =
@@ -563,11 +569,13 @@ void ValidateParticleEvents(const VfxEmitterData& emitter,
     if (emitter.kind != VfxLayerKind::Particles || emitter.basic.localSimulation)
         AddError(diagnostics, "Vfx.InvalidEventLayer",
                  "a layer spawned from particle events must be world-space particles", emitter.id);
-    if (!TEXT::IsNamedEnum(kVfxParticleEventKindNames, spawn.eventKind) || spawn.particlesPerEvent == 0u ||
-        spawn.particlesPerEvent > kVfxParticlesPerEventMax || !std::isfinite(spawn.inheritVelocity) ||
-        spawn.inheritVelocity < 0.0f || spawn.inheritVelocity > 2.0f || !std::isfinite(spawn.minimumImpactSpeed) ||
-        spawn.minimumImpactSpeed < 0.0f || spawn.minimumImpactSpeed > 100.0f)
-        AddError(diagnostics, "Vfx.InvalidEventSpawn", "particle event spawn values are outside their ranges",
+    if (!TEXT::IsNamedEnum(kVfxParticleEventKindNames, spawn.eventKind) ||
+        !LIMITS::kParticlesPerEvent.Allows(spawn.particlesPerEvent) ||
+        !LIMITS::kInheritVelocity.Allows(spawn.inheritVelocity) ||
+        !LIMITS::kMinimumImpactSpeed.Allows(spawn.minimumImpactSpeed))
+        AddError(diagnostics, "Vfx.InvalidEventSpawn",
+                 "particle event spawn values are outside their ranges (modules.spawn particlesPerEvent 1..16, "
+                 "inheritVelocity 0..2, minimumImpactSpeed 0..100)",
                  emitter.id);
 }
 
@@ -867,6 +875,100 @@ bool HasVfxErrors(const std::vector<VfxDiagnostic>& diagnostics) noexcept {
     return std::any_of(diagnostics.begin(), diagnostics.end(), [](const VfxDiagnostic& diagnostic) {
         return diagnostic.severity == VfxDiagnosticSeverity::Error;
     });
+}
+
+namespace {
+// 曲線の鍵の ID を探す。
+std::string FindCurveKey(const VfxCurveData& curve, std::string_view id, const std::string& path) {
+    for (size_t index = 0; index < curve.keys.size(); ++index)
+        if (curve.keys[index].id == id)
+            return path + ".keys[" + std::to_string(index) + "]";
+    return {};
+}
+
+std::string FindAnimatedVec3Subject(const VfxAnimatedVec3Data& value, std::string_view id, const std::string& path) {
+    const std::pair<const VfxCurveData*, const char*> curves[]{
+        {&value.curve.x, ".curve.x"}, {&value.curve.y, ".curve.y"}, {&value.curve.z, ".curve.z"}};
+    for (const auto& [curve, suffix] : curves)
+        if (std::string found = FindCurveKey(*curve, id, path + suffix); !found.empty())
+            return found;
+    return {};
+}
+} // namespace
+
+std::string LocateVfxSubject(const VfxAssetData& asset, std::string_view subjectId) {
+    if (subjectId.empty())
+        return {};
+    for (size_t index = 0; index < asset.inputs.size(); ++index)
+        if (asset.inputs[index].id == subjectId)
+            return "inputs[" + std::to_string(index) + "]";
+    for (size_t index = 0; index < asset.emitters.size(); ++index) {
+        const VfxEmitterData& emitter = asset.emitters[index];
+        const std::string layer = "emitters[" + std::to_string(index) + "]";
+        if (emitter.id == subjectId)
+            return layer;
+        const std::pair<std::string_view, const char*> modules[]{{emitter.basic.id, "basic"},
+                                                                 {emitter.emitterTransform.id, "emitterTransform"},
+                                                                 {emitter.attachment.id, "attachment"},
+                                                                 {emitter.spawn.id, "spawn"},
+                                                                 {emitter.shape.id, "shape"},
+                                                                 {emitter.position.id, "position"},
+                                                                 {emitter.rotation.id, "rotation"},
+                                                                 {emitter.scale.id, "scale"},
+                                                                 {emitter.forces.id, "forces"},
+                                                                 {emitter.color.id, "color"},
+                                                                 {emitter.renderCommon.id, "renderCommon"},
+                                                                 {emitter.renderShape.id, "renderShape"},
+                                                                 {emitter.fluidDomain.id, "fluidDomain"},
+                                                                 {emitter.fluidSource.id, "fluidSource"}};
+        for (const auto& [id, name] : modules)
+            if (!id.empty() && id == subjectId)
+                return layer + ".modules." + name;
+        for (size_t burst = 0; burst < emitter.spawn.burstTimeline.size(); ++burst)
+            if (emitter.spawn.burstTimeline[burst].id == subjectId)
+                return layer + ".modules.spawn.burstTimeline[" + std::to_string(burst) + "]";
+        for (size_t stop = 0; stop < emitter.color.value.gradient.stops.size(); ++stop)
+            if (emitter.color.value.gradient.stops[stop].id == subjectId)
+                return layer + ".modules.color.value.gradient.stops[" + std::to_string(stop) + "]";
+        for (const auto& [value, name] : {std::pair{&emitter.position.value, "position.value"},
+                                          std::pair{&emitter.rotation.eulerDegrees, "rotation.eulerDegrees"},
+                                          std::pair{&emitter.scale.value, "scale.value"}})
+            if (std::string found = FindAnimatedVec3Subject(*value, subjectId, layer + ".modules." + name);
+                !found.empty())
+                return found;
+        const std::pair<const VfxCurveData*, const char*> colorCurves[]{{&emitter.color.value.curve.r, "r"},
+                                                                        {&emitter.color.value.curve.g, "g"},
+                                                                        {&emitter.color.value.curve.b, "b"},
+                                                                        {&emitter.color.value.curve.a, "a"}};
+        for (const auto& [curve, name] : colorCurves)
+            if (std::string found = FindCurveKey(*curve, subjectId, layer + ".modules.color.value.curve." + name);
+                !found.empty())
+                return found;
+        for (size_t effect = 0; effect < emitter.effects.size(); ++effect) {
+            const MaterialEffectStep& step = emitter.effects[effect];
+            const std::string where = layer + ".effects[" + std::to_string(effect) + "]";
+            if (step.id == subjectId)
+                return where;
+            for (size_t stop = 0; stop < step.colorStops.size(); ++stop)
+                if (step.colorStops[stop].id == subjectId)
+                    return where + ".colorStops[" + std::to_string(stop) + "]";
+        }
+        for (size_t output = 0; output < emitter.specialOutputs.size(); ++output)
+            if (emitter.specialOutputs[output].id == subjectId)
+                return layer + ".specialOutputs[" + std::to_string(output) + "]";
+        for (size_t link = 0; link < emitter.inputLinks.size(); ++link)
+            if (emitter.inputLinks[link].id == subjectId)
+                return layer + ".inputLinks[" + std::to_string(link) + "]";
+        for (size_t track = 0; track < emitter.parameterTracks.size(); ++track) {
+            const std::string where = layer + ".parameterTracks[" + std::to_string(track) + "]";
+            if (emitter.parameterTracks[track].id == subjectId)
+                return where;
+            if (std::string found = FindCurveKey(emitter.parameterTracks[track].curve, subjectId, where + ".curve");
+                !found.empty())
+                return found;
+        }
+    }
+    return {};
 }
 
 void AppendVfxTextureColorSpaceDiagnostics(

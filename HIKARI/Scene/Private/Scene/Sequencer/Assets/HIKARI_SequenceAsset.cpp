@@ -71,12 +71,23 @@ bool LoadSequenceAsset(const std::filesystem::path& path, const AssetGuid& autho
     return true;
 }
 
+std::vector<SequenceValidationIssue> ValidateSequenceTracks(const CinematicSequence& sequence) {
+    std::vector<SequenceValidationIssue> issues;
+    std::string error;
+    if (!SEQUENCER::ValidatePresentationCueTrack(sequence.presentationCueTrack, error))
+        issues.push_back({"presentationCueTrack", std::move(error)});
+    error.clear();
+    if (!SEQUENCER::ValidateSequenceEventTrack(sequence.eventTrack, error))
+        issues.push_back({"eventTrack", std::move(error)});
+    error.clear();
+    if (!SEQUENCER::ValidateSequenceTextTrack(sequence.textTrack, error))
+        issues.push_back({"textTrack", std::move(error)});
+    return issues;
+}
+
 bool SaveSequenceAsset(const std::filesystem::path& path, const SequenceAsset& asset, std::string* outError) {
-    std::string validationError;
-    if (!SEQUENCER::ValidatePresentationCueTrack(asset.sequence.presentationCueTrack, validationError) ||
-        !SEQUENCER::ValidateSequenceEventTrack(asset.sequence.eventTrack, validationError) ||
-        !SEQUENCER::ValidateSequenceTextTrack(asset.sequence.textTrack, validationError)) {
-        SetMessage(outError, validationError);
+    if (const auto issues = ValidateSequenceTracks(asset.sequence); !issues.empty()) {
+        SetMessage(outError, issues.front().message);
         return false;
     }
     CinematicSequence normalized = asset.sequence;

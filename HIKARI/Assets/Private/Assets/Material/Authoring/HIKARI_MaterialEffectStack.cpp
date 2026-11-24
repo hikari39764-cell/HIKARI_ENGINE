@@ -219,7 +219,7 @@ MaterialAssetData BuildMaterialEffectStack(const MaterialEffectTextureSet& textu
                 continue;
             const auto radius = g.Binary(Kind::Maximum, g.Parameter(step, "parameters.x", blurParameters.x), g.C(0));
             // アトラスではタップがセル外へ出ないようグリッドで正規化する。
-            const int taps = std::clamp(static_cast<int>(blurParameters.z + 0.5f), 1, 6);
+            const int taps = std::clamp(static_cast<int>(blurParameters.z + 0.5f), 1, kMaterialEffectBlurMaxTaps);
             const float angle = blurParameters.y * 0.01745329252f;
             const float tapU = std::cos(angle) / atlasU;
             const float tapV = std::sin(angle) / atlasV;
@@ -256,7 +256,7 @@ MaterialAssetData BuildMaterialEffectStack(const MaterialEffectTextureSet& textu
             const auto before = color;
             const auto& streak = step.parameters;
             const auto length = g.Binary(Kind::Maximum, g.Parameter(step, "parameters.x", streak.x), g.C(0));
-            const int taps = std::clamp(static_cast<int>(streak.z + 0.5f), 1, 8);
+            const int taps = std::clamp(static_cast<int>(streak.z + 0.5f), 1, kMaterialEffectStreakMaxTaps);
             const auto decay = g.Unary(Kind::Saturate, g.Parameter(step, "parameters.w", streak.w));
             const auto angle =
                 g.Binary(Kind::Multiply, g.Parameter(step, "parameters.y", streak.y), g.C(0.01745329252f));
@@ -286,7 +286,7 @@ MaterialAssetData BuildMaterialEffectStack(const MaterialEffectTextureSet& textu
             const auto before = color;
             const auto& p = step.parameters;
             const auto radius = g.Binary(Kind::Maximum, g.Parameter(step, "parameters.x", p.x), g.C(0));
-            const int taps = std::clamp(static_cast<int>(p.w + 0.5f), 1, 4);
+            const int taps = std::clamp(static_cast<int>(p.w + 0.5f), 1, kMaterialEffectRadialBlurMaxTaps);
             const auto sign =
                 g.Binary(Kind::Subtract,
                          g.Binary(Kind::Multiply,

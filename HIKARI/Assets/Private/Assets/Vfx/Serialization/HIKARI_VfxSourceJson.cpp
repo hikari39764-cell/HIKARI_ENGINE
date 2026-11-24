@@ -11,9 +11,8 @@
 namespace HIKARI::VFX::SERIALIZATION {
 namespace {
 using Json = nlohmann::json;
-}
 
-bool ParseVfxSourceJson(std::string_view jsonText, VfxAssetData& outAsset, std::string& outError) {
+bool ParseText(std::string_view jsonText, VfxAssetData& outAsset, std::string& outError, bool validate) {
     try {
         const Json root = Json::parse(jsonText.begin(), jsonText.end(), nullptr, false);
         if (root.is_discarded()) {
@@ -21,7 +20,7 @@ bool ParseVfxSourceJson(std::string_view jsonText, VfxAssetData& outAsset, std::
             return false;
         }
         VfxAssetData parsed{};
-        if (!INTERNAL::ReadVfxSourceDocument(root, parsed, outError)) {
+        if (!INTERNAL::ReadVfxSourceDocument(root, parsed, outError, validate)) {
             return false;
         }
         outAsset = std::move(parsed);
@@ -30,6 +29,33 @@ bool ParseVfxSourceJson(std::string_view jsonText, VfxAssetData& outAsset, std::
         outError = "failed to read VFX source JSON: " + std::string(exception.what());
         return false;
     }
+}
+
+bool LoadFile(const std::filesystem::path& path, VfxAssetData& outAsset, std::string& outError, bool validate) {
+    Json root{};
+    if (!::HIKARI::SERIALIZATION::JSON::ReadJsonFile(path, root, &outError)) {
+        return false;
+    }
+    try {
+        VfxAssetData parsed{};
+        if (!INTERNAL::ReadVfxSourceDocument(root, parsed, outError, validate)) {
+            return false;
+        }
+        outAsset = std::move(parsed);
+        return true;
+    } catch (const std::exception& exception) {
+        outError = "failed to read VFX source file: " + std::string(exception.what());
+        return false;
+    }
+}
+} // namespace
+
+bool ParseVfxSourceJson(std::string_view jsonText, VfxAssetData& outAsset, std::string& outError) {
+    return ParseText(jsonText, outAsset, outError, true);
+}
+
+bool ParseVfxSourceJsonUnvalidated(std::string_view jsonText, VfxAssetData& outAsset, std::string& outError) {
+    return ParseText(jsonText, outAsset, outError, false);
 }
 
 bool SerializeVfxSourceJson(const VfxAssetData& asset, std::string& outJsonText, std::string& outError) {
@@ -47,21 +73,11 @@ bool SerializeVfxSourceJson(const VfxAssetData& asset, std::string& outJsonText,
 }
 
 bool LoadVfxSourceJson(const std::filesystem::path& path, VfxAssetData& outAsset, std::string& outError) {
-    Json root{};
-    if (!::HIKARI::SERIALIZATION::JSON::ReadJsonFile(path, root, &outError)) {
-        return false;
-    }
-    try {
-        VfxAssetData parsed{};
-        if (!INTERNAL::ReadVfxSourceDocument(root, parsed, outError)) {
-            return false;
-        }
-        outAsset = std::move(parsed);
-        return true;
-    } catch (const std::exception& exception) {
-        outError = "failed to read VFX source file: " + std::string(exception.what());
-        return false;
-    }
+    return LoadFile(path, outAsset, outError, true);
+}
+
+bool LoadVfxSourceJsonUnvalidated(const std::filesystem::path& path, VfxAssetData& outAsset, std::string& outError) {
+    return LoadFile(path, outAsset, outError, false);
 }
 
 bool SaveVfxSourceJson(const std::filesystem::path& path, const VfxAssetData& asset, std::string& outError) {

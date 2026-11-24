@@ -255,14 +255,29 @@ bool ValidateVfxSourceAsset(const VfxAssetData& asset, std::string& outError) {
     return false;
 }
 
-bool ReadVfxSourceDocument(const Json& root, VfxAssetData& outAsset, std::string& outError) {
-    if (!root.is_object() || !root.contains("version") || !root["version"].is_number_unsigned() ||
-        !root.contains("name") || !root["name"].is_string() || !root.contains("durationSeconds") ||
-        !root["durationSeconds"].is_number() || !root.contains("loop") || !root["loop"].is_boolean() ||
-        !root.contains("inputs") || !root["inputs"].is_array() || !root.contains("emitters") ||
-        !root["emitters"].is_array()) {
-        outError = "invalid VFX source document";
+bool ReadVfxSourceDocument(const Json& root, VfxAssetData& outAsset, std::string& outError, bool validate) {
+    ResetReadFailure();
+    if (!root.is_object()) {
+        outError = "invalid VFX source document: the root must be an object";
         return false;
+    }
+    // 文書直下の必須欄。最初に欠けた・型違いの欄の名前を知らせる。
+    const struct {
+        const char* key;
+        bool (*is)(const Json&);
+    } rootFields[] = {
+        {"version", [](const Json& value) { return value.is_number_unsigned(); }},
+        {"name", [](const Json& value) { return value.is_string(); }},
+        {"durationSeconds", [](const Json& value) { return value.is_number(); }},
+        {"loop", [](const Json& value) { return value.is_boolean(); }},
+        {"inputs", [](const Json& value) { return value.is_array(); }},
+        {"emitters", [](const Json& value) { return value.is_array(); }},
+    };
+    for (const auto& field : rootFields) {
+        if (!root.contains(field.key) || !field.is(root[field.key])) {
+            outError = std::string("invalid VFX source document: ") + field.key + " is missing or has the wrong type";
+            return false;
+        }
     }
 
     if (root["version"].get<uint32_t>() != kVfxSourceVersion) {
@@ -275,32 +290,47 @@ bool ReadVfxSourceDocument(const Json& root, VfxAssetData& outAsset, std::string
     asset.name = root["name"].get<std::string>();
     asset.durationSeconds = root["durationSeconds"].get<float>();
     asset.loop = root["loop"].get<bool>();
+    size_t inputIndex = 0;
     for (const Json& item : root["inputs"]) {
+        const std::string where = "inputs[" + std::to_string(inputIndex++) + "]";
         if (!item.is_object() || !item.contains("id") || !item["id"].is_string() || !item.contains("name") ||
             !item["name"].is_string() || !item.contains("defaultValue")) {
-            outError = "invalid VFX exposed input";
+            outError = "invalid VFX exposed input: " + where + " needs string id and name and a defaultValue";
             return false;
         }
         VfxExposedInputData input{};
         input.id = item["id"].get<std::string>();
         input.name = item["name"].get<std::string>();
-        if (!TEXT::TryParseEnum(kVfxValueTypeNames, item.value("type", std::string{}), input.type) ||
-            !ReadValue(item["defaultValue"], input.type, input.defaultValue)) {
-            outError = "invalid VFX exposed input value";
+        if (!TEXT::TryParseEnum(kVfxValueTypeNames, item.value("type", std::string{}), input.type)) {
+            outError = "invalid VFX exposed input: " + where + ".type is not a value type name";
+            return false;
+        }
+        if (!ReadValue(item["defaultValue"], input.type, input.defaultValue)) {
+            outError = "invalid VFX exposed input: " + where + ".defaultValue does not match type " +
+                       std::string(ToString(input.type));
             return false;
         }
         asset.inputs.push_back(std::move(input));
     }
+    size_t emitterIndex = 0;
     for (const Json& item : root["emitters"]) {
         VfxEmitterData emitter{};
-        if (!ReadVfxSourceEmitter(item, emitter)) {
-            outError = "invalid VFX emitter document";
+        const std::string where = "emitters[" + std::to_string(emitterIndex++) + "]";
+        ResetReadFailure();
+        bool read = false;
+        {
+            ReadFailureScope scope{where};
+            read = ReadVfxSourceEmitter(item, emitter);
+        }
+        if (!read) {
+            const std::string failure = ReadFailureText();
+            outError = "invalid VFX emitter document: " + (failure.empty() ? where : failure);
             return false;
         }
         asset.emitters.push_back(std::move(emitter));
     }
 
-    if (!ValidateVfxSourceAsset(asset, outError)) {
+    if (validate && !ValidateVfxSourceAsset(asset, outError)) {
         return false;
     }
     outAsset = std::move(asset);
