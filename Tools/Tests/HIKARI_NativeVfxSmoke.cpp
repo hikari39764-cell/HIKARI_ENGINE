@@ -20,6 +20,8 @@
 
 #include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
 #include "Assets/Formats/HIKARI_HvfxcFormat.h"
+#include "Assets/Post/HIKARI_PostAsset.h"
+#include "Assets/Post/HIKARI_PostCapabilities.h"
 #include "Assets/Vfx/Compiler/HIKARI_VfxCompiler.h"
 #include "Assets/Vfx/HIKARI_VfxBuiltinTextureCatalog.h"
 #include "Assets/Vfx/HIKARI_VfxCapabilities.h"
@@ -39,8 +41,10 @@
 #include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Scene/Components/Rendering/Vfx/HIKARI_VfxPlayerComponent.h"
 #include "Scene/Components/Rendering/Vfx/HIKARI_VfxPlayerComponentAuthoring.h"
+#include "Scene/HIKARI_CinematicSequence.h"
 #include "Scene/HIKARI_SceneDocument.h"
 #include "Scene/HIKARI_WorldServiceRegistry.h"
+#include "Scene/Sequencer/Serialization/HIKARI_CinematicSequenceJson.h"
 #include "Scene/Vfx/HIKARI_VfxBindingResolver.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackService.h"
 #include "Internal/HIKARI_ContractAssert.h"
@@ -93,6 +97,26 @@ void VfxCapabilitiesContracts() {
         assert(!property["description"].get<std::string>().empty());
     assert(capabilities["bindableProperties"].size() == VFX::GetVfxPropertySchemas().size());
     assert(capabilities["builtinTextures"]["textures"].size() == VFX::GetVfxBuiltinTextureCatalog().size());
+    // 貼図の外観説明：清単（BuiltinAssets.json）が読めている時は、全ての貼図に一言ある（名前から見た目が分からないため）。
+    if (capabilities["builtinTextures"]["manifest"] == "Vfx/BuiltinAssets.json")
+        for (const auto& texture : capabilities["builtinTextures"]["textures"])
+            assert(texture.contains("appearance") && !texture["appearance"].get<std::string>().empty());
+    // 層の種類ごとの最小テンプレート：6 種類が揃い、単独で文書に入れて読み直しても検証にエラーが出ない。
+    const auto& layerTemplates = capabilities["format"]["layerTemplates"];
+    assert(layerTemplates["layers"].size() == 6u && layerTemplates.contains("documentSkeleton"));
+    const std::pair<const char*, VFX::VfxLayerKind> templateKinds[]{
+        {"Particles", VFX::VfxLayerKind::Particles}, {"Shape", VFX::VfxLayerKind::Shape},
+        {"Group", VFX::VfxLayerKind::Group},         {"Adjustment", VFX::VfxLayerKind::Adjustment},
+        {"Fluid", VFX::VfxLayerKind::Fluid},         {"FluidSource", VFX::VfxLayerKind::FluidSource}};
+    for (const auto& [kindName, kind] : templateKinds) {
+        assert(layerTemplates["layers"].contains(kindName) && layerTemplates["validatesAlone"][kindName] == true);
+        auto skeleton = layerTemplates["documentSkeleton"];
+        skeleton["emitters"] = nlohmann::json::array({layerTemplates["layers"][kindName]});
+        VFX::VfxAssetData parsedTemplate;
+        assert(VFX::SERIALIZATION::ParseVfxSourceJson(skeleton.dump(), parsedTemplate, error));
+        assert(parsedTemplate.emitters.size() == 1u && parsedTemplate.emitters[0].kind == kind);
+        assert(!VFX::HasVfxErrors(VFX::ValidateVfxAsset(parsedTemplate)));
+    }
     // 描画形状の約定が挙げる欄は、見本の modules.renderShape に実在する。
     const auto& fields = capabilities["format"]["fields"];
     for (const auto& shape : capabilities["renderShapes"]["shapes"])
@@ -105,6 +129,83 @@ void VfxCapabilitiesContracts() {
     assert(fields["emitters[].modules.spawn.ratePerSecond"]["maximum"] == VFX::LIMITS::kSpawnRate.maximum);
     assert(fields["emitters[].modules.renderShape.type"]["enum"] == "renderShapeType");
     assert(fields["emitters[].id"]["required"] == true);
+}
+
+// 智能体が命令行で読む書式の説明：演出（cinematics.schema と hikari describe-sequence）と後処理（describe-postprocess）。
+void AgentFormatContracts() {
+    using namespace HIKARI;
+    using Json = nlohmann::json;
+    const Json format = DescribeCinematicSequenceFormat();
+    assert(format["schema"] == "hikari.sequence.format" && format.contains("sequence"));
+    assert(format["timeUnit"] == "seconds" && format["rotationUnit"] == "degrees");
+    const Json& cue = format["presentationCue"];
+    // 見本は読み手を通り、説明表は書き手の欄と過不足なく対応する。
+    assert(cue["trackType"] == "presentationCue" && cue["exampleValid"] == true);
+    assert(cue["undocumentedFields"].empty() && cue["unusedFieldDocs"].empty());
+    assert(cue["kinds"].size() == 2u && cue["buses"].size() == 3u);
+    assert(cue["kinds"][0]["name"] == "audio" && cue["kinds"][1]["name"] == "vfx");
+    for (const auto& kind : cue["kinds"]) {
+        assert(!kind["description"].get<std::string>().empty() && kind.contains("example"));
+        for (const char* required : {"id", "kind", "startSeconds", "durationSeconds"})
+            assert(kind["fields"][required]["required"] == true);
+        for (const auto& field : kind["fields"].items())
+            assert(field.value().contains("type") && !field.value()["description"].get<std::string>().empty());
+    }
+    assert(cue["kinds"][0]["fields"]["soundPath"]["required"] == true);
+    assert(cue["kinds"][1]["fields"]["vfxAsset"]["required"] == true);
+    assert(cue["kinds"][1]["fields"]["targetBinding"]["default"] == 0);
+    assert(cue["kinds"][0]["fields"]["name"]["default"] == "Cue");
+    assert(cue["kinds"][0]["fields"]["kind"]["values"] == Json::array({"audio", "vfx"}));
+    // 見本の軌を公開の読み手に入れると、演出が読め、範囲の表の端が検証と一致する。
+    Json sequenceJson = format["sequence"];
+    sequenceJson["tracks"].push_back(cue["example"]);
+    CinematicSequence parsed;
+    DeserializeCinematicSequenceJson(sequenceJson, parsed);
+    assert(parsed.presentationCueTrack.clips.size() == 2u);
+    SEQUENCER::PresentationCueTrack track = parsed.presentationCueTrack;
+    std::string error;
+    assert(SEQUENCER::ValidatePresentationCueTrack(track, error));
+    const auto& audioFields = cue["kinds"][0]["fields"];
+    track.clips[0].pitch = audioFields["pitch"]["maximum"].get<float>();
+    assert(SEQUENCER::ValidatePresentationCueTrack(track, error));
+    track.clips[0].pitch = audioFields["pitch"]["maximum"].get<float>() * 1.01f;
+    assert(!SEQUENCER::ValidatePresentationCueTrack(track, error));
+    track.clips[0].pitch = 1.0f;
+    track.clips[0].audio.maximumInstances = audioFields["maximumInstances"]["maximum"].get<uint32_t>() + 1u;
+    assert(!SEQUENCER::ValidatePresentationCueTrack(track, error));
+    // 存在しない kind は読み手が拒む（取値の表に無い名前は通らない）。
+    Json unknownKind = sequenceJson;
+    unknownKind["tracks"].back()["clips"][0]["kind"] = "haptic";
+    CinematicSequence rejected;
+    bool threw = false;
+    try {
+        DeserializeCinematicSequenceJson(unknownKind, rejected);
+    } catch (const std::exception&) {
+        threw = true;
+    }
+    assert(threw);
+
+    // 後処理：パラメーターの一覧は効果の宣言（ParamDesc）から作る。能力一覧は内蔵の効果を全て挙げる
+    // （エンジン内容が開いていないこのテストでは、中身は読めず available が false になる）。
+    POST::PostEffectDefinition effect;
+    VFX::ParamDesc param;
+    param.key = "strength";
+    param.label = "Strength";
+    param.defaultValues[0] = 0.3f;
+    param.maxValues[0] = 1.0f;
+    effect.params.push_back(param);
+    const Json described = POST::DescribePostParameters(effect, nullptr);
+    assert(described.size() == 1u && described[0]["key"] == "strength" && described[0]["components"] == 1u);
+    assert(described[0]["default"][0].get<float>() == 0.3f && !described[0].contains("value"));
+    POST::PostProfileAsset profile;
+    POST::SetPostParameterValue(param, profile, {0.7f, 0.0f, 0.0f, 0.0f});
+    assert(POST::DescribePostParameters(effect, &profile)[0]["value"][0].get<float>() == 0.7f);
+    const Json postCapabilities = POST::DescribePostCapabilities();
+    assert(postCapabilities["schema"] == "hikari.post.capabilities");
+    assert(postCapabilities["effects"].size() == POST::GetBuiltinPostContent().size());
+    assert(!postCapabilities["profileFile"]["rules"].empty());
+    for (const auto& entry : postCapabilities["effects"])
+        assert(entry.contains("id") && entry.contains("profileId") && entry.contains("available"));
 }
 
 // vfx.apply の土台：源 JSON への merge-patch（emitters は id で当てる）と、読み手が捨てた欄の検出。
@@ -518,6 +619,7 @@ void AssertVfxComponentDecodeRejected(HIKARI::VfxPlayerComponent& component, con
 
 int main() {
     VfxCapabilitiesContracts();
+    AgentFormatContracts();
     VfxApplyContracts();
     PostProcessModeContracts();
     RingRuntimeBindings();

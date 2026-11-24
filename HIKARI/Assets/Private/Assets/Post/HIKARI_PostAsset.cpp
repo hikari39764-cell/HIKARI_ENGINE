@@ -1,4 +1,5 @@
 #include "Assets/Post/HIKARI_PostAsset.h"
+#include "Assets/Post/HIKARI_PostCapabilities.h"
 
 #include <algorithm>
 #include <utility>
@@ -6,6 +7,7 @@
 #include "Core/Content/HIKARI_EngineContentContext.h"
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Serialization/Json/HIKARI_JsonStrict.h"
+#include "Vfx/Parameters/HIKARI_VfxParameterValues.h"
 #include "Vfx/Serialization/HIKARI_VfxParameterJson.h"
 
 namespace HIKARI::POST {
@@ -225,6 +227,130 @@ std::filesystem::path ResolveBuiltinPostProfilePath(std::string_view profileId) 
         }
     }
     return {};
+}
+
+namespace {
+using Json = nlohmann::json;
+
+Json ParameterComponents(const float* values, size_t count) {
+    Json out = Json::array();
+    for (size_t index = 0; index < count; ++index) {
+        out.push_back(values[index]);
+    }
+    return out;
+}
+
+constexpr std::string_view kProfileRules[]{
+    "A .hpostprofile file is JSON: formatVersion (must equal profileFile.formatVersion), name, effect (an effect id from "
+    "effects[].id, or the GUID of a project .hposteffect) and values.",
+    "values maps parameter keys of that effect to arrays of one to four finite numbers; give as many numbers as the "
+    "parameter has components. A key that is not a parameter of the effect is rejected; omitted keys use the effect's "
+    "default.",
+    "post.profile.edit clamps values into the declared min and max; a hand-written file is used as written, so keep "
+    "its values inside min and max.",
+    "Engine profiles (engine.post.profile.*) are read-only. Make a project profile with post.profile.create (copies "
+    "an existing one) or save a .hpostprofile file in the project's Assets folder.",
+    "A scene applies profiles through its render style, which stacks post layers in order: select the style with "
+    "environment.edit {\"patch\":{\"renderStyle\":\"<id>\"}} and edit a project style's layers with renderstyle.edit. "
+    "post.query lists the profiles, effects and the scene's current layers.",
+};
+} // namespace
+
+Json DescribePostParameters(const PostEffectDefinition& effect, const PostProfileAsset* profile) {
+    Json parameters = Json::array();
+    for (const VFX::ParamDesc& param : effect.params) {
+        const size_t count = VFX::GetParameterComponentCount(param.type);
+        Json entry = Json::object();
+        entry["key"] = param.key;
+        entry["label"] = param.label;
+        entry["components"] = count;
+        entry["default"] = ParameterComponents(param.defaultValues, count);
+        entry["min"] = ParameterComponents(param.minValues, count);
+        entry["max"] = ParameterComponents(param.maxValues, count);
+        if (profile != nullptr) {
+            entry["value"] = ParameterComponents(GetPostParameterValue(param, profile).data(), count);
+        }
+        parameters.push_back(std::move(entry));
+    }
+    return parameters;
+}
+
+Json DescribePostCapabilities() {
+    Json capabilities = Json::object();
+    capabilities["schema"] = "hikari.post.capabilities";
+    capabilities["schemaVersion"] = 1;
+    capabilities["summary"] =
+        "The engine's built-in full-screen post effects and their parameters (key, components, default, range), the "
+        ".hpostprofile file format and how a scene applies a profile. Effects declare their parameters in "
+        ".hposteffect files; this list is read from them. Project-defined effects are not listed here: post.query "
+        "lists them in the editor.";
+    Json rules = Json::array();
+    for (const std::string_view rule : kProfileRules) {
+        rules.push_back(rule);
+    }
+
+    const bool contentOpen = CONTENT::GetEngineContentContext().IsOpen();
+    Json effects = Json::array();
+    PostProfileAsset example{};
+    example.name = "Example";
+    for (const BuiltinPostContent& content : kBuiltinPostContent) {
+        Json entry = Json::object();
+        entry["id"] = content.effectId;
+        entry["profileId"] = content.profileId;
+        entry["name"] = content.displayName;
+        PostEffectDefinition effect{};
+        std::string error = "engine content is not open";
+        const bool loaded =
+            contentOpen && LoadPostEffectDefinition(ResolveBuiltinPostEffectPath(content.effectId), effect, error);
+        entry["available"] = loaded;
+        if (!loaded) {
+            entry["error"] = error;
+        } else {
+            Json passes = Json::array();
+            for (const PostEffectPass& pass : effect.passes) {
+                passes.push_back(
+                    Json{{"name", pass.name}, {"phase", TEXT::EnumToName(kPostEffectPhaseNames, pass.phase)}});
+            }
+            entry["passes"] = std::move(passes);
+            Json inputs = Json::array();
+            if (effect.requiresSceneDepth) {
+                inputs.push_back(TEXT::EnumToName(kPostEffectInputNames, PostEffectInput::SceneDepth));
+            }
+            if (effect.requiresSurfaceFeatureMask) {
+                inputs.push_back(TEXT::EnumToName(kPostEffectInputNames, PostEffectInput::SurfaceFeatureMask));
+            }
+            entry["inputs"] = std::move(inputs);
+            if (effect.screenWarp) {
+                entry["screenWarp"] = Json{{"strength", effect.screenWarp->strengthParam},
+                                           {"curvature", effect.screenWarp->curvatureParam}};
+            }
+            entry["parameters"] = DescribePostParameters(effect, nullptr);
+            PostProfileAsset profile{};
+            std::string profileError{};
+            if (LoadPostProfileAsset(ResolveBuiltinPostProfilePath(content.profileId), profile, profileError)) {
+                entry["profile"] = WritePostProfileAsset(profile);
+            } else {
+                entry["profileError"] = profileError;
+            }
+            if (example.effectId.empty() && !effect.params.empty()) {
+                example.effectId = std::string(content.effectId);
+                SetPostParameterValue(effect.params.front(), example,
+                                      GetPostParameterValue(effect.params.front(), nullptr));
+            }
+        }
+        effects.push_back(std::move(entry));
+    }
+    capabilities["effects"] = std::move(effects);
+
+    Json profileFile = Json::object();
+    profileFile["extension"] = ".hpostprofile";
+    profileFile["formatVersion"] = kPostProfileFormatVersion;
+    profileFile["rules"] = std::move(rules);
+    if (!example.effectId.empty()) {
+        profileFile["example"] = WritePostProfileAsset(example);
+    }
+    capabilities["profileFile"] = std::move(profileFile);
+    return capabilities;
 }
 
 } // namespace HIKARI::POST

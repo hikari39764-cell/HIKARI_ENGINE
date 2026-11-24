@@ -289,6 +289,21 @@ EngineBatchOutcome RunVfxDescribe(const std::filesystem::path& outputFile) {
                           std::chrono::seconds(120));
 }
 
+EngineBatchOutcome RunSequenceDescribe(const std::filesystem::path& outputFile) {
+    return RunEngineBatch({L"--sequence-format", std::filesystem::absolute(outputFile).wstring()}, {},
+                          std::chrono::seconds(120));
+}
+
+EngineBatchOutcome RunPostDescribe(const std::filesystem::path& outputFile) {
+    return RunEngineBatch({L"--post-capabilities", std::filesystem::absolute(outputFile).wstring()}, {},
+                          std::chrono::seconds(120));
+}
+
+EngineBatchOutcome RunCreateProject(const std::filesystem::path& projectFolder) {
+    return RunEngineBatch({L"--create-project", std::filesystem::absolute(projectFolder).wstring()}, {},
+                          std::chrono::seconds(120));
+}
+
 nlohmann::json RunHeadless(const HeadlessRunOptions& options) {
     const std::filesystem::path engine = ExecutableDirectory() / "Runtime" / "HIKARI_Engine.exe";
     std::error_code error;

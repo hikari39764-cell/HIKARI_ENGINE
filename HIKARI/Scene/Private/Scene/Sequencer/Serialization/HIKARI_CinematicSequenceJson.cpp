@@ -245,4 +245,21 @@ void SerializeCinematicSequenceJson(const CinematicSequence& sequence, nlohmann:
     }
 }
 
+nlohmann::json DescribeCinematicSequenceFormat() {
+    // 既定の演出（镜头 1 つ）を書き出し器に通したものが、編集できる欄の見本。欄名と既定値は書き出し器が唯一の事実。
+    CinematicSequence sequence{};
+    sequence.cameraCutTrack.clips.emplace_back();
+    sequence.cameraCutTrack.clips.back().camera.useScenePose = false;
+    json written{};
+    SerializeCinematicSequenceJson(sequence, written);
+    json format = json::object();
+    format["schema"] = "hikari.sequence.format";
+    format["sequence"] = std::move(written);
+    format["curveKey"] = "[seconds,value,inSlope,outSlope,interpolation,optionalShape]";
+    format["timeUnit"] = "seconds";
+    format["rotationUnit"] = "degrees";
+    format["presentationCue"] = SEQUENCER::DescribePresentationCueFormat();
+    return format;
+}
+
 } // namespace HIKARI

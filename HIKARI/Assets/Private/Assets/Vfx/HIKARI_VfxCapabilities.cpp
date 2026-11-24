@@ -85,6 +85,8 @@ constexpr std::string_view kFormatRules[]{
     "The example is a field reference with every module filled in and all 37 material effects spread over its "
     "layers. It passes validation (hikari validate without --compile), but its effect stacks exceed the material "
     "instruction budget, so it would not compile on import: copy individual fields, not the whole file.",
+    "To start a new layer, copy format.layerTemplates.layers[<kind>] (the layer the editor creates for that kind) "
+    "into format.layerTemplates.documentSkeleton.emitters, give it unique ids, and change only the fields you need.",
     "hikari validate --compile also assembles the materials like the import does and reports Vfx.MaterialBudget "
     "when a layer's effect stack is too big (info and warning entries show the budget used); run it before "
     "importing a layer with many effects.",
@@ -351,6 +353,8 @@ Json BuildBuiltinTextures() {
             const Json& asset = found->second;
             const std::string colorSpace = asset.value("colorSpace", std::string{});
             entry["usage"] = asset.value("usage", std::string{});
+            // 貼図の見た目（主色・明るい側・条帯か環か・透明の底か）。宣言は BuiltinAssets.json だけ。
+            entry["appearance"] = asset.value("appearance", std::string{});
             entry["colorSpace"] = colorSpace;
             // Linear で取り込む貼図は値をデータとして読む口（mask / noise / detailNoise / flowMap）に向く。
             entry["usedAsData"] = colorSpace == "Linear";
@@ -704,6 +708,42 @@ private:
     std::vector<bool> matchedLimits_{};
 };
 
+VfxEmitterData NewLayer(const std::string& id, const std::string& name, VfxLayerKind kind, uint32_t order);
+
+// 層の種類ごとの最小のテンプレート：編集器の「層を足す」と同じ既定（既定の層に、種類の既定を当てたもの）を資産の書き出し器で
+// 書いた JSON。値はここで決めず、既定の構築と预设の関数が出したものをそのまま載せる。単独で文書に入れて検証を通るかも実際に確かめる。
+Json BuildLayerTemplates() {
+    VfxAssetData skeleton = MakeDefaultVfxAssetData();
+    skeleton.emitters.clear();
+    Json layers = Json::object();
+    Json validatesAlone = Json::object();
+    for (const auto& kind : kVfxLayerKindNames) {
+        std::string id = "layer.";
+        for (const char* letter = kind.name; *letter != '\0'; ++letter)
+            id += static_cast<char>(std::tolower(static_cast<unsigned char>(*letter)));
+        VfxAssetData asset = skeleton;
+        asset.emitters.push_back(NewLayer(id, kind.name, kind.value, 0u));
+        const Json document = INTERNAL::WriteVfxSourceDocument(asset);
+        layers[kind.name] = document["emitters"][0];
+        VfxAssetData parsed{};
+        std::string error{};
+        validatesAlone[kind.name] =
+            INTERNAL::ReadVfxSourceDocument(document, parsed, error, false) && !HasVfxErrors(ValidateVfxAsset(parsed));
+    }
+    Json templates = Json::object();
+    templates["note"] =
+        "Each entry in layers is the default layer the editor creates for that layer kind (the asset's default layer "
+        "with the kind's defaults applied), written by the asset writer with every field. Copy one into "
+        "documentSkeleton.emitters and change only the fields you need. Give a copied layer and every module id inside "
+        "it new unique ids (here the layer id plus a suffix, e.g. layer.particles.basic) and set order and "
+        "parentEmitterId. validatesAlone says that the template placed alone in documentSkeleton passes validation "
+        "without errors.";
+    templates["documentSkeleton"] = INTERNAL::WriteVfxSourceDocument(skeleton);
+    templates["layers"] = std::move(layers);
+    templates["validatesAlone"] = std::move(validatesAlone);
+    return templates;
+}
+
 Json BuildFormat() {
     Json format = Json::object();
     Json rules = Json::array();
@@ -724,6 +764,7 @@ Json BuildFormat() {
     FormatBuilder builder(example);
     format["fields"] = builder.Build();
     format["unmatchedLimits"] = builder.UnmatchedLimits();
+    format["layerTemplates"] = BuildLayerTemplates();
     format["example"] = example;
     return format;
 }

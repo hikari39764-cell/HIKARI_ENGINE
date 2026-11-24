@@ -10,6 +10,7 @@
 #include <Windows.h>
 
 #include "Assets/HIKARI_AssetDatabase.h"
+#include "Assets/Post/HIKARI_PostCapabilities.h"
 #include "Assets/Vfx/HIKARI_VfxCapabilities.h"
 #include "Core/Content/HIKARI_EngineContentContext.h"
 #include "Core/HIKARI_Logger.h"
@@ -30,6 +31,7 @@
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Runtime/Host/HIKARI_EngineHostRunner.h"
 #include "Runtime/Project/HIKARI_GameProjectModuleLibrary.h"
+#include "Scene/Sequencer/Serialization/HIKARI_CinematicSequenceJson.h"
 
 namespace {
 
@@ -160,10 +162,10 @@ std::optional<int> RunHeadlessAssetImportIfRequested() {
     return result.failed == 0 ? 0 : 5;
 }
 
-// --vfx-capabilities <出力.json>：特効の能力一覧（層・形状の約定・材質効果・内蔵貼図・上限・格式の見本）を書いて終わる。
-// 編集器・D3D・窓は使わない。成功は 0、書けなければ標準エラー出力に理由を出して 2。
-std::optional<int> RunVfxCapabilitiesIfRequested() {
-    const std::optional<std::filesystem::path> output = HIKARI::ReadRuntimeCommandLinePath(L"--vfx-capabilities");
+// --vfx-capabilities / --sequence-format / --post-capabilities <出力.json>：説明の JSON を書いて終わる（特効の能力一覧、
+// 演出の書式、後処理の能力一覧）。編集器・D3D・窓は使わない。成功は 0、書けなければ標準エラー出力に理由を出して 2。
+std::optional<int> WriteDescriptionIfRequested(const wchar_t* flag, const char* what, nlohmann::json (*describe)()) {
+    const std::optional<std::filesystem::path> output = HIKARI::ReadRuntimeCommandLinePath(flag);
     if (!output) {
         return std::nullopt;
     }
@@ -174,10 +176,9 @@ std::optional<int> RunVfxCapabilitiesIfRequested() {
     }
     std::string text{};
     try {
-        text =
-            HIKARI::VFX::DescribeVfxCapabilities().dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + '\n';
+        text = describe().dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + '\n';
     } catch (const std::exception& error) {
-        std::fputs((std::string("cannot build the capability list: ") + error.what() + "\n").c_str(), stderr);
+        std::fputs((std::string("cannot build the ") + what + ": " + error.what() + "\n").c_str(), stderr);
         return 2;
     }
     std::ofstream file(absolute, std::ios::binary | std::ios::trunc);
@@ -190,6 +191,22 @@ std::optional<int> RunVfxCapabilitiesIfRequested() {
         return 2;
     }
     return 0;
+}
+
+std::optional<int> RunVfxCapabilitiesIfRequested() {
+    return WriteDescriptionIfRequested(L"--vfx-capabilities", "capability list", &HIKARI::VFX::DescribeVfxCapabilities);
+}
+
+// --sequence-format：cinematics.schema と同じ内容（演出の編集できる欄の見本、演出提示の軌の書式）。
+std::optional<int> RunSequenceFormatIfRequested() {
+    return WriteDescriptionIfRequested(L"--sequence-format", "sequence format",
+                                       &HIKARI::DescribeCinematicSequenceFormat);
+}
+
+// --post-capabilities：後処理の効果ごとのパラメーター（キー・成分数・既定・範囲）と .hpostprofile の書式。
+std::optional<int> RunPostCapabilitiesIfRequested() {
+    return WriteDescriptionIfRequested(L"--post-capabilities", "post capability list",
+                                       &HIKARI::POST::DescribePostCapabilities);
 }
 
 // --validate-asset <ファイルまたはフォルダ> [--project <Project.hikari>] [--compile]：.hvfx と .hsequence を取り込みと同じ読み手・検証で
@@ -366,6 +383,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     }
     if (HIKARI::ReadRuntimeCommandLinePath(L"--import-assets") ||
         HIKARI::ReadRuntimeCommandLinePath(L"--vfx-capabilities") ||
+        HIKARI::ReadRuntimeCommandLinePath(L"--sequence-format") ||
+        HIKARI::ReadRuntimeCommandLinePath(L"--post-capabilities") ||
         HIKARI::ReadRuntimeCommandLinePath(L"--validate-asset") ||
         HIKARI::ReadRuntimeCommandLinePath(L"--package-game") ||
         HIKARI::ReadRuntimeCommandLinePath(L"--export-request") ||
@@ -378,6 +397,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
             return 3;
         }
         std::optional<int> exitCode = RunVfxCapabilitiesIfRequested();
+        if (!exitCode)
+            exitCode = RunSequenceFormatIfRequested();
+        if (!exitCode)
+            exitCode = RunPostCapabilitiesIfRequested();
         if (!exitCode)
             exitCode = RunHeadlessAssetValidationIfRequested();
         if (!exitCode)

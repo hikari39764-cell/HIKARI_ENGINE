@@ -52,6 +52,13 @@ EngineBatchOutcome RunVfxValidate(const std::filesystem::path& target, const std
                                   bool compile);
 // hikari describe-vfx：引擎の --vfx-capabilities で能力一覧を outputFile に書かせる（成功は 0）。
 EngineBatchOutcome RunVfxDescribe(const std::filesystem::path& outputFile);
+// hikari describe-sequence：引擎の --sequence-format で演出の書式（cinematics.schema と同じ内容）を outputFile に書かせる。
+EngineBatchOutcome RunSequenceDescribe(const std::filesystem::path& outputFile);
+// hikari describe-postprocess：引擎の --post-capabilities で後処理の能力一覧を outputFile に書かせる。
+EngineBatchOutcome RunPostDescribe(const std::filesystem::path& outputFile);
+// hikari create-project：引擎の --create-project で項目を作る（Launcher の「新建项目」と同じ手続き。フォルダ名が項目名）。
+// 成功は 0 で output に Project.hikari の場所、失敗は 2 で message に理由。
+EngineBatchOutcome RunCreateProject(const std::filesystem::path& projectFolder);
 
 // 無頭の会話を起こし、本地桥が応えるまで待つ（引擎の起動の猶予まで）。もう動いていれば二つ目は起こさず、起動中なら
 // その就绪を待つ（data.alreadyRunning。別の --idle・画質で呼ばれたら data.note で無視したと知らせる）。

@@ -119,22 +119,14 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
         HIKARI::EDITOR::EditorOperationKind::Query);
     EditorOperationDefinition schema{
         "cinematics.schema",
-        "Read default shot and sequence structures from the engine serializer. No engine source is required.",
+        "Read default shot and sequence structures from the engine serializer, and the presentationCue track format "
+        "(cue kinds, per-field required/default/range, example). No engine source is required; the same document is "
+        "available from the command line as 'hikari describe-sequence'.",
         "cinematics",
         {},
         [](const nlohmann::json&) {
-            CinematicSequence sequence;
-            sequence.cameraCutTrack.clips.emplace_back();
-            sequence.cameraCutTrack.clips.back().camera.useScenePose = false;
-            nlohmann::json data;
-            SerializeCinematicSequenceJson(sequence, data);
-            return EditorOperationResult{true,
-                                         "OK",
-                                         "Editable values; edit_shot merges only supplied fields.",
-                                         {{"sequence", std::move(data)},
-                                          {"curveKey", "[seconds,value,inSlope,outSlope,interpolation,optionalShape]"},
-                                          {"timeUnit", "seconds"},
-                                          {"rotationUnit", "degrees"}}};
+            return EditorOperationResult{true, "OK", "Editable values; edit_shot merges only supplied fields.",
+                                         DescribeCinematicSequenceFormat()};
         }};
     schema.requiresDocumentSession = false;
     schema.kind = EditorOperationKind::Query;
@@ -217,8 +209,15 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
                     return result;
                 }
                 std::string message;
-                return OperationResult(controller.SaveSequenceDocument(*scene, message), "SAVE_FAILED",
-                                       std::move(message));
+                const bool saved = controller.SaveSequenceDocument(*scene, message);
+                EditorOperationResult saveResult = OperationResult(saved, "SAVE_FAILED", std::move(message));
+                if (saved) {
+                    // 新しい資産は保存で GUID と置き場所が決まるので、保存の結果から取れるようにする。
+                    const SequenceEditorDocument& document = controller.GetSequenceDocument();
+                    saveResult.data["guid"] = document.GetAssetGuid().value;
+                    saveResult.data["path"] = document.GetSourcePath().generic_string();
+                }
+                return saveResult;
             },
         },
         HIKARI::EDITOR::EditorOperationKind::Mutation);
@@ -273,9 +272,13 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
             if (records.empty()) {
                 return OperationFailure("NO_SEQUENCE_ASSETS", "项目中还没有 Sequence 资产。");
             }
+            result.data["assets"] = nlohmann::json::array();
             for (const AssetRecord* record : records) {
                 result.details.push_back("sequence: " + GetAssetRecordDisplayName(*record) + " (guid " +
                                          record->guid.value + ", " + record->sourcePath.generic_string() + ")");
+                result.data["assets"].push_back({{"guid", record->guid.value},
+                                                 {"name", GetAssetRecordDisplayName(*record)},
+                                                 {"path", record->sourcePath.generic_string()}});
             }
             result.ok = true;
             result.code = "OK";

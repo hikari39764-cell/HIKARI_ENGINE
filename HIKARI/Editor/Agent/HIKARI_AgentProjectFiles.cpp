@@ -38,6 +38,47 @@ bool WriteIfChanged(const std::filesystem::path& path, const std::string& text,
     return true;
 }
 
+// 特效与演出的速查。文字里的 <hikari> 换成带引号的 hikari.exe 绝对路径。命令行的说明文字和这里要保持一致：
+// 能力清单（describe-vfx）、演出的格式（describe-sequence）是各自的唯一来源，这里只说怎么用。
+std::string MakeVfxGuide(const std::string& hikari) {
+    std::string text = R"GUIDE(- **特效（.hvfx）：文件就是接口。**
+  1. 先读能力清单：`<hikari> describe-vfx --out caps.json`（层、形状的 UV 与朝向、37 种材质效果的参数、内置贴图、上限、
+     全字段样例）。不要凭印象写朝向和单位。清单很大，用脚本按需取：`builtinTextures.textures[]` 每张有 `appearance`
+     （主色、亮部在 U/V 哪一侧、条带还是环形、是不是透明底）和 `sourceImageFile`（PNG，可以直接看图），不要只看名字选贴图；
+     `format.layerTemplates.layers.<种类>` 是编辑器新建这种层时的默认层，新增层从它复制、换上新的唯一 id、只改需要的字段。
+  2. 整份或补丁写：编辑器开着时用 `vfx.apply`（`document` 整份替换，或 `patch` 按层 `id` 合并；先 `"dryRun": true`，
+     看 `changes.layersChanged` 只有想改的层），人在编辑器里看得到、能 `vfx.undo` 撤回；没有编辑器时直接写
+     `Assets/Vfx/*.hvfx`。两条路是同一份读取和校验。大文档用标准输入：`<hikari> run vfx.apply - < 参数.json`。
+  3. 写完必校验：`<hikari> validate Assets/Vfx --compile`，`errors` 为 0，且没有 `Vfx.UnknownField`（拼错的字段会被静默忽略）。
+  4. 看画面：特效会话里 `authoring.preview` 带 `times` + `contactSheet`，`views` 给 2–3 个**显式机位**
+     （`{position, target, fovDegrees}`，对齐本作的游戏镜头），加 `analysis: true` 看 `coverage`、`peakLuminance`；只看一层用
+     `layers`。改版前后用同一组机位和时刻出图，`<hikari> compare 改前 改后` 确认只变了想变的地方。
+  5. 改**用户在编辑器里调过的特效**时，用 `patch` 只写要改的层，不要拿脚本输出整份覆盖——会冲掉用户调过的值。整份写入只用于
+     新特效或用户同意重写的特效；`vfx.new_asset` 只用于项目里还没有的特效。
+- **演出（.hsequence）**：先读格式：`<hikari> describe-sequence --out seq.json`（可编辑字段的样例；`presentationCue` 是在某一刻
+  放特效或音频的轨，列出 `kind` 的取值、每个字段的必填、默认和范围，以及可以直接复制的样例）。电影机会话
+  `authoring.session.open {"workspace":"cinematics"}` → `cinematics.list_assets`（`data.assets` 是 guid、name、path）→
+  `cinematics.edit`（`replace_sequence` 整份、`edit_shot` 改一个镜头）→ `cinematics.save`（返回 `guid` 和 `path`）→
+  `<hikari> validate Assets/Sequences`。在某一刻放特效：加一条 `presentationCue` 轨，片段 `kind: "vfx"`、`startSeconds`、
+  `durationSeconds`、`vfxAsset`（特效 GUID，`asset.query` 的 `type` 给 `VfxEffect` 查）、`targetBinding`（0 = 世界原点，或绑定
+  id 跟着物体）。镜头键的 `rotation` 是四元数，单位旋转时镜头看 +Z。后台预览（`authoring.preview` 带 `times`）只画镜头、物体轨
+  和屏幕效果，**不画特效提示**；要看特效在演出里的样子，用运行。
+- **在运行里看特效和演出**：`play.background`（编辑器开着）或 `<hikari> headless <ticks>`（没开）带 `actions`：
+  `[{"tick": 0, "operation": "sequence.play", "parameters": {"asset": "Assets/Sequences/X.hsequence"}},
+  {"tick": 10, "operation": "vfx.spawn", "parameters": {"asset": "Assets/Vfx/X.hvfx", "at": [0, 0, 0]}}]`，加
+  `captureEvery` + `contactSheet` 连拍成一张接触表；单看特效时给 `camera` 固定机位。效果最早出现在动作 tick 的下一张截图里。
+- **量特效的耗时**：`<hikari> headless <ticks> --perf 起-止`（或 `play.background` 的 `perf`），看结果
+  `perf.effects.assets[]` 里这个特效那一行（`gpuMs.total`、`gpuMs.perInstanceFrame`、`cpuMs.total`、存活粒子）。不要“关掉
+  再跑一次做差”。`perf` 区间里不能有指定机位的截图：借演出镜头，或不给 `camera`。
+)GUIDE";
+    const std::string command = "\"" + hikari + "\"";
+    constexpr std::string_view kPlaceholder = "<hikari>";
+    for (size_t at = text.find(kPlaceholder); at != std::string::npos;
+         at = text.find(kPlaceholder, at + command.size()))
+        text.replace(at, kPlaceholder.size(), command);
+    return text;
+}
+
 std::string MakeAgentsGuide(const AgentProjectFileInputs& inputs, const std::string& conventions) {
     const std::string hikari = inputs.hikariExecutable.empty() ? std::string("hikari.exe（未找到，请确认引擎安装完整）")
                                                                : GenericUtf8(inputs.hikariExecutable);
@@ -48,6 +89,7 @@ std::string MakeAgentsGuide(const AgentProjectFileInputs& inputs, const std::str
     text += R"(## 职责分工
 
 - **内容**（场景、资产、材质、VFX、镜头、UI）：只通过编辑器操作修改，不要直接编辑 `Assets/`、`ProjectSettings/` 里的文件。可以读这些文件来理解结构。
+  特效（`.hvfx`）和演出（`.hsequence`）例外：它们的文件格式有命令行可查的说明，没有编辑器时可以按下面“常用操作速查”里的方法直接写文件并校验。
 - **规则**（判定、伤害、流程、游戏状态）：写在 `Source/` 的 C++ 里，只使用已安装 SDK 的公开头文件和文档，不读、不改引擎源码。
 - **引擎目录只读**：任何模式下都不要写入引擎的安装目录（编辑器会直接拒绝），所有文件改动都留在本项目目录里。
   操作要输出文件时，用项目内的绝对路径，或者不给路径（默认存到 `Library`）；相对路径按编辑器的工作目录解析。
@@ -122,8 +164,11 @@ std::string MakeAgentsGuide(const AgentProjectFileInputs& inputs, const std::str
 - 移动、删除、复制：`scene.set_transform`、`scene.delete_object`、`scene.duplicate_object`（传 `objectId`，不会改用户的选中）。
   位置、旋转（度）、缩放和颜色在所有操作里都写成 `[x, y, z]`。
 - 游戏镜头区域：`camera_zone.edit`。
-- 特效与流体烟雾：改已有的特效一律 `vfx.open_asset` → `vfx.property.set` → `vfx.save`，在原资产上改。不要用脚本整份
-  重新生成或覆盖 `.hvfx` 文件，那样会冲掉用户在编辑器里调过的值；`vfx.new_asset` 只用于项目里还没有的特效。
+)";
+    text += MakeVfxGuide(hikari);
+    text +=
+        R"(- 流体烟雾：可以用操作逐步搭（`vfx.open_asset` → `vfx.property.set` → `vfx.save`，在原资产上改），也可以按上面的方法用
+  `vfx.apply` 一次写整份。
   加层：`vfx.emitter.add`（`kind` 为 `Particles`、`Fluid`（流体域）或 `FluidSource`（流体源：`parentEmitterId` 给流体域
   的 id 就注入那个域；不放在流体域下就是“流体注入”，跟着特效走，注入到形状碰到的场景流体域，如剑气尾迹、烟弹打进
   场地的烟雾域；它的力场、风和阻力只作用在形状附近））→ `vfx.query` 拿各层的模块 id → `vfx.property.set`（`targetId` 是模块 id，`property` 是模块里的字段路径，

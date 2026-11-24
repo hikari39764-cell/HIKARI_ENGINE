@@ -78,7 +78,16 @@ constexpr const char* kUsage =
     "                               --compile 对特效再做取入时的材质组装，材质指令/寄存器预算超了在这里报（较慢，并带使用量信息）\n"
     "                               退出码：0 无错误（只有警告也是 0），1 有错误，2 读不了，3 项目打不开\n"
     "  describe-vfx [--out 文件]    不开编辑器，输出特效能力清单 JSON：层、渲染形状的 UV 与朝向约定、37 种材质效果的参数与代价、\n"
-    "                               可绑定属性、内置贴图、预设、各种上限，以及全字段的 .hvfx 格式样例；写 .hvfx 之前先读它\n"
+    "                               可绑定属性、内置贴图（appearance 写明每张的样子）、预设、各种上限，以及全字段的 .hvfx 格式样例和\n"
+    "                               每种层的默认层模板（format.layerTemplates，复制后只改需要的字段）；写 .hvfx 之前先读它\n"
+    "  describe-sequence [--out 文件]  不开编辑器，输出演出（.hsequence）的格式说明 JSON，内容同编辑器操作 cinematics.schema：\n"
+    "                               可编辑字段的样例、曲线键与单位，以及演出提示（presentationCue）轨的 kind 取值、\n"
+    "                               每个字段的必填/默认/范围和可直接复制的样例\n"
+    "  describe-postprocess [--out 文件]  不开编辑器，输出后处理能力清单 JSON：内置效果的参数（键、分量数、默认值、范围）、\n"
+    "                               .hpostprofile 的格式与样例、场景如何套用配置\n"
+    "  create-project <目录> [--name 名字]  不开编辑器，新建项目（同启动器的“新建项目”：Project.hikari、Assets、Source、\n"
+    "                               AGENTS.md 等）：<目录> 就是项目文件夹，文件夹名即项目名；给 --name 时 <目录> 是上级目录，\n"
+    "                               项目建在 <目录>/<名字>；目标已存在会失败。成功输出 {ok, project, descriptor}\n"
     "\n"
     "选项：\n"
     "  --project <目录>   项目目录；默认从当前目录向上查找 Project.hikari\n"
@@ -90,10 +99,10 @@ constexpr const char* kUsage =
 
 // 値を取る選択肢と、値を取らない旗。
 const std::set<std::string> kValueOptions = {
-    "--project", "--timeout",    "--source",     "--out",       "--track",         "--capture",
-    "--since",   "--level",      "--contains",   "--limit",     "--track-objects", "--quality",
-    "--perf",    "--mask",       "--rect",       "--threshold", "--actions",       "--capture-every",
-    "--sheet",   "--sheet-crop", "--sheet-cell", "--camera",    "--session",       "--idle"};
+    "--project", "--timeout",   "--source",  "--out",           "--track",   "--capture",    "--since",
+    "--level",   "--contains",  "--limit",   "--track-objects", "--quality", "--perf",       "--mask",
+    "--rect",    "--threshold", "--actions", "--capture-every", "--sheet",   "--sheet-crop", "--sheet-cell",
+    "--camera",  "--session",   "--idle",    "--name"};
 const std::set<std::string> kFlags = {"--pretty", "--no-pause", "--allow-missing-module", "--no-sessions", "--compile"};
 
 std::string ToUtf8(const wchar_t* text) {
@@ -360,20 +369,24 @@ int RunValidateCommand(const CommandLine& line) {
     return outcome.exitCode;
 }
 
-// describe-vfx [--out 文件]：引擎把能力清单写到文件；没给 --out 就写临时文件、读出来原样转出再删掉。
-int RunDescribeVfxCommand(const CommandLine& line) {
+// describe-vfx / describe-sequence / describe-postprocess [--out 文件]：引擎把说明的 JSON 写到文件；没给 --out 就写临时文件、
+// 读出来原样转出再删掉。
+int RunDescribeCommand(const CommandLine& line, const char* name,
+                       EngineBatchOutcome (*run)(const std::filesystem::path&)) {
     if (line.positional.size() != 1u) {
-        PrintUtf8("describe-vfx 不需要参数，只有 --out 文件", stderr);
+        PrintUtf8(std::string(name) + " 不需要参数，只有 --out 文件", stderr);
         return kExitUsage;
     }
+    std::string stem = name;
+    std::replace(stem.begin(), stem.end(), '-', '_');
     const bool toFile = !line.Value("--out").empty();
     const std::filesystem::path output =
         toFile ? FromUtf8(line.Value("--out"))
                : std::filesystem::temp_directory_path() /
-                     ("hikari_vfx_capabilities_" + std::to_string(GetCurrentProcessId()) + ".json");
-    const EngineBatchOutcome outcome = RunVfxDescribe(output);
+                     ("hikari_" + stem + "_" + std::to_string(GetCurrentProcessId()) + ".json");
+    const EngineBatchOutcome outcome = run(output);
     if (outcome.exitCode != 0) {
-        PrintUtf8(outcome.message.empty() ? std::string("引擎没有写出能力清单") : outcome.message, stderr);
+        PrintUtf8(outcome.message.empty() ? std::string("引擎没有写出说明文件") : outcome.message, stderr);
         return kExitOperationFailed;
     }
     if (toFile) {
@@ -386,10 +399,41 @@ int RunDescribeVfxCommand(const CommandLine& line) {
     std::error_code ignored;
     std::filesystem::remove(output, ignored);
     if (text.empty()) {
-        PrintUtf8("引擎写出的能力清单是空的", stderr);
+        PrintUtf8("引擎写出的说明文件是空的", stderr);
         return kExitOperationFailed;
     }
     std::fwrite(text.data(), 1u, text.size(), stdout);
+    return kExitOk;
+}
+
+std::string TrimLineEnd(std::string text) {
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
+        text.pop_back();
+    return text;
+}
+
+// create-project <目录> [--name 名字]：引擎用和启动器「新建项目」同一份手续建项目。给 --name 时 <目录> 是上级目录。
+int RunCreateProjectCommand(const CommandLine& line) {
+    if (line.positional.size() != 2u) {
+        PrintUtf8("create-project 需要一个目录：create-project <目录> [--name 名字]", stderr);
+        return kExitUsage;
+    }
+    std::filesystem::path folder = FromUtf8(line.positional[1]).lexically_normal();
+    if (!folder.has_filename() && folder.has_parent_path())
+        folder = folder.parent_path();
+    if (!line.Value("--name").empty())
+        folder /= FromUtf8(line.Value("--name"));
+    const EngineBatchOutcome outcome = RunCreateProject(folder);
+    if (outcome.exitCode != 0) {
+        const std::string reason = TrimLineEnd(outcome.message);
+        PrintUtf8(reason.empty() ? std::string("引擎没有创建项目") : reason, stderr);
+        return kExitOperationFailed;
+    }
+    PrintUtf8(nlohmann::json{{"ok", true},
+                             {"project", AbsoluteUtf8(ToUtf8(folder.wstring().c_str()))},
+                             {"descriptor", TrimLineEnd(outcome.output)}}
+                  .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace),
+              stdout);
     return kExitOk;
 }
 
@@ -435,11 +479,17 @@ int wmain(int argc, wchar_t** argv) {
         return print(CompareImages(compare, heatmaps));
     }
 
-    // 这两个命令只起引擎做一次性检查，不连编辑器，也不要求在项目里运行。
+    // 这些命令只起引擎做一次性的事，不连编辑器，也不要求在项目里运行。
     if (line.positional[0] == "validate")
         return RunValidateCommand(line);
     if (line.positional[0] == "describe-vfx")
-        return RunDescribeVfxCommand(line);
+        return RunDescribeCommand(line, "describe-vfx", &RunVfxDescribe);
+    if (line.positional[0] == "describe-sequence")
+        return RunDescribeCommand(line, "describe-sequence", &RunSequenceDescribe);
+    if (line.positional[0] == "describe-postprocess")
+        return RunDescribeCommand(line, "describe-postprocess", &RunPostDescribe);
+    if (line.positional[0] == "create-project")
+        return RunCreateProjectCommand(line);
 
     std::filesystem::path project = FromUtf8(line.Value("--project"));
     if (project.empty()) {

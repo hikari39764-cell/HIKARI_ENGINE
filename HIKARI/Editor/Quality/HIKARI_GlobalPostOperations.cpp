@@ -9,6 +9,7 @@
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/HIKARI_AssetRecord.h"
 #include "Assets/Post/HIKARI_PostAssetStore.h"
+#include "Assets/Post/HIKARI_PostCapabilities.h"
 #include "Assets/RenderStyle/HIKARI_RenderStyleAssetStore.h"
 #include "Editor/Commands/HIKARI_EditorOperationContext.h"
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
@@ -39,14 +40,6 @@ bool ResolveContext(const SceneProvider& provider, PostContext& context, EditorO
 
 bool IsBuiltinProfile(std::string_view id) { return id.starts_with(POST::kBuiltinPostProfilePrefix); }
 
-nlohmann::json Components(const float* values, size_t count) {
-    nlohmann::json out = nlohmann::json::array();
-    for (size_t index = 0; index < count; ++index) {
-        out.push_back(values[index]);
-    }
-    return out;
-}
-
 // 開いている文書のプロファイルなら未保存の内容を、それ以外は資産の内容を使う。
 std::shared_ptr<const POST::PostProfileAsset> LoadProfile(GlobalPostEditor& editor, const POST::PostAssetStore& store,
                                                           const std::string& id, std::string& error) {
@@ -55,22 +48,6 @@ std::shared_ptr<const POST::PostProfileAsset> LoadProfile(GlobalPostEditor& edit
         return std::make_shared<const POST::PostProfileAsset>(document.Profile());
     }
     return store.LoadProfile(id, error);
-}
-
-nlohmann::json DescribeParameters(const POST::PostEffectDefinition& effect, const POST::PostProfileAsset& profile) {
-    nlohmann::json parameters = nlohmann::json::array();
-    for (const VFX::ParamDesc& param : effect.params) {
-        const size_t count = VFX::GetParameterComponentCount(param.type);
-        const POST::PostParameterValue value = POST::GetPostParameterValue(param, &profile);
-        parameters.push_back({{"key", param.key},
-                              {"label", param.label},
-                              {"components", count},
-                              {"default", Components(param.defaultValues, count)},
-                              {"min", Components(param.minValues, count)},
-                              {"max", Components(param.maxValues, count)},
-                              {"value", Components(value.data(), count)}});
-    }
-    return parameters;
 }
 
 // 数値 1 つか、成分数と同じ長さの配列を受け付け、宣言された範囲へ収める。
@@ -175,7 +152,7 @@ EditorOperationResult DescribeProfile(GlobalPostEditor& editor, const SceneProvi
                         {"effectName", effect->name},
                         {"editable", !IsBuiltinProfile(id)},
                         {"dirty", document.IsOpen() && document.Guid().value == id && document.IsDirty()},
-                        {"parameters", DescribeParameters(*effect, *profile)}});
+                        {"parameters", POST::DescribePostParameters(*effect, profile.get())}});
 }
 
 EditorOperationResult CreateProfile(GlobalPostEditor& editor, const SceneProvider& provider,
