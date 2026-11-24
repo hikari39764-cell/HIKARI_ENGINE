@@ -2,6 +2,7 @@
 #include "Core/Math/HIKARI_MathValidation.h"
 #include "Core/Numeric/HIKARI_NonZero.h"
 #include "Core/Numeric/HIKARI_NonZeroCounter.h"
+#include "Diagnostics/HIKARI_EffectProfile.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackService.h"
 #include "Render3D/Vfx/HIKARI_ParticleCpuSimulation.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackSchedule.h"
@@ -513,9 +514,21 @@ void VfxPlaybackService::Update(uint64_t frameIndex, float deltaSeconds) {
     // the remaining budget on preroll; one cue cannot starve the scene.
     size_t remainingEmitters = admissionStats_.activeEmitterInstances;
     seekBatchFrameIndex_ = frameIndex;
+    const bool profiling = EFFECT_PROFILE::IsEnabled();
     for (Instance& instance : instances_) {
         const size_t emitters = instance.program->emitters.size();
         remainingEmitters -= emitters;
+        // 特効ごとの耗時：実例を登録し、このフレームの Update（準備の seek を含む）の CPU 時間を実例へ足す。
+        uint32_t profileTag = EFFECT_PROFILE::kNoTag;
+        if (profiling) {
+            const auto fluidLayers = static_cast<uint32_t>(
+                std::count_if(instance.program->emitters.begin(), instance.program->emitters.end(),
+                              [](const VfxProgramEmitter& layer) { return layer.kind == VfxLayerKind::Fluid; }));
+            profileTag = EFFECT_PROFILE::RegisterInstance(
+                frameIndex, {playbackNamespace_, instance.handle.slot, instance.handle.generation},
+                instance.assetGuid.value, static_cast<uint32_t>(emitters), fluidLayers);
+        }
+        const EFFECT_PROFILE::ScopedCpuTime updateTime(frameIndex, profileTag, EFFECT_PROFILE::CpuKind::Update);
         if (instance.queuedSeek && emitters != 0u) {
             const size_t used = renderInput_.emitters.size() + remainingEmitters;
             const size_t free = kMaximumParticleEmitterSubmissionsPerFrame -

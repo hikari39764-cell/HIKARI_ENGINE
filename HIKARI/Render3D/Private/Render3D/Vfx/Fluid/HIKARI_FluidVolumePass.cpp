@@ -1032,6 +1032,25 @@ bool FluidVolumePass::PrepareFrame(const GFX::Context& context, const PARTICLES:
     double solvedUnits = 0.0;
     // 詰まったフレームは、見積もりより多くの子步を実際に解くので、換算の較正には使わない。
     bool unmodeled = planScale < 1.0;
+    // 特効ごとの耗時（性能捕獲の perEffect）：域ごとの様子と見積もりをこのフレームの行へ渡す。
+    const uint64_t profileFrame = TIME::GetFrameContext().frameIndex;
+    const auto noteDomain = [profileFrame](const DomainState& domain, uint32_t tag) {
+        if (tag == EFFECT_PROFILE::kNoTag)
+            return;
+        EFFECT_PROFILE::FluidDomainSample sample{};
+        std::copy(std::begin(domain.stats.cells), std::end(domain.stats.cells), sample.cells);
+        sample.levels = domain.stats.levels;
+        sample.bytes = domain.stats.bytes;
+        sample.activeBricks = domain.stats.activeBricks;
+        sample.totalBricks = domain.stats.totalBricks;
+        sample.stepsThisFrame = domain.stats.stepsThisFrame;
+        sample.lod = domain.stats.lod;
+        sample.budgetLevel = domain.stats.budgetLevel;
+        sample.frozen = domain.stats.frozen;
+        sample.asleep = domain.stats.asleep;
+        sample.estimatedSolveMs = domain.stats.estimatedSolveMs;
+        EFFECT_PROFILE::SetFluidDomain(profileFrame, tag, sample);
+    };
     for (size_t index = 0u; index < impl.planned.size(); ++index) {
         DomainState* domain = impl.planned[index].first;
         const FluidDomainSubmission& submission = input->fluids[impl.planned[index].second];
@@ -1044,13 +1063,33 @@ bool FluidVolumePass::PrepareFrame(const GFX::Context& context, const PARTICLES:
         domain->lod = (std::min)(domain->lod + domain->budgetLevel, 2u);
         domain->stats.budgetLevel = domain->budgetLevel;
         domain->stats.frozen = domain->frozen;
+        domain->stats.estimatedSolveMs = 0.0f;
+        // 特効ごとの耗時：域ごとに解算の GPU 区間を測る（止めた域は解かないので区間なし）。
+        const uint32_t profileTag =
+            EFFECT_PROFILE::IsEnabled()
+                ? EFFECT_PROFILE::BeginFluidDomain(profileFrame,
+                                                   {submission.key.playbackNamespace, submission.key.playbackSlot,
+                                                    submission.key.playbackGeneration},
+                                                   submission.key.emitterIndex)
+                : EFFECT_PROFILE::kNoTag;
         if (domain->frozen) {
             ++impl.stats.frozenDomains;
+            noteDomain(*domain, profileTag);
         } else {
             const bool advance = domain->lastSimulatedFrame != input->frameIndex;
             domain->lastSimulatedFrame = input->frameIndex;
             unmodeled = unmodeled || domain->prewarmSteps > 0u;
-            impl.Solve(*domain, submission, input->fluidSources, policy, settings, advance);
+            {
+                const GFX::GPU_PROFILE::ScopedTaggedSpan solveSpan(
+                    context.cmdList, EFFECT_PROFILE::GpuKind::FluidSimulation, profileTag);
+                impl.Solve(*domain, submission, input->fluidSources, policy, settings, advance);
+            }
+            if (advance && !domain->asleep) {
+                const INTERNAL::FluidBudgetEntry& entry = impl.budget[index];
+                domain->stats.estimatedSolveMs =
+                    static_cast<float>(impl.calibration.UnitsToMs(entry.cost[entry.level]));
+            }
+            noteDomain(*domain, profileTag);
             if (domain->asleep) {
                 // 眠った域は描かない。光っていた域の光源は消す（一度だけ 0 を送る）。
                 if (submission.reportGlow && domain->glowLit)
@@ -1066,6 +1105,15 @@ bool FluidVolumePass::PrepareFrame(const GFX::Context& context, const PARTICLES:
         if (domain->prewarmSteps > 0u || impl.renderList.size() >= INTERNAL::kMaximumRenderedFluidDomains)
             continue;
         domain->unfinishedRestarts = 0u;
+        // 描画の合計を域へ分ける重み：格の数 × 烟のある砖块の割合（多少でも描くので下限を置く）。
+        EFFECT_PROFILE::MarkFluidDomainRendered(
+            profileFrame, profileTag,
+            static_cast<double>(domain->resources.layout.cells[0]) * domain->resources.layout.cells[1] *
+                domain->resources.layout.cells[2] *
+                (std::max)(domain->stats.totalBricks > 0u ? static_cast<double>(domain->stats.activeBricks) /
+                                                                static_cast<double>(domain->stats.totalBricks)
+                                                          : 1.0,
+                           0.05));
         INTERNAL::FluidRenderDomain& render = impl.renderList.emplace_back();
         render.density = &domain->resources.density[domain->densityIndex];
         render.velocity = &domain->resources.velocity[domain->velocityIndex];

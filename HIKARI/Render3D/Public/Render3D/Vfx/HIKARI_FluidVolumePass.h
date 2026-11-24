@@ -132,6 +132,8 @@ struct FluidDomainStats {
     uint32_t lod = 0u;
     float substepSeconds = 0.0f;
     uint32_t budgetLevel = 0u;
+    // このフレームの解算の見積もり [ms]（FluidBudget の見積もり × 換算の較正。眠った・止めた・解かなかった域は 0）。実測ではない。
+    float estimatedSolveMs = 0.0f;
     bool frozen = false;
     // 眠っている：烟も烟を入れるものも無いので、このフレームは解かず描いていない（烟を入れるものが現れると起きる）。
     bool asleep = false;

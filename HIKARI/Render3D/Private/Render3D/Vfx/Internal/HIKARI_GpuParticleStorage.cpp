@@ -40,6 +40,7 @@ bool GpuParticleStorage::Initialize(const GFX::Context& context, uint32_t partic
         return false;
     }
     emitterPageCapacity_ = emitterPageCapacity;
+    drawCapacity_ = drawCapacity;
     const auto defaultHeap = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
     const auto particleDescription = CD3DX12_RESOURCE_DESC::Buffer(
         static_cast<UINT64>(particleCapacity) * sizeof(GpuParticle), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
@@ -254,6 +255,8 @@ void GpuParticleStorage::Shutdown(const GFX::Context& context) noexcept {
     drawCounters_.Reset();
     drawArguments_.Reset();
     events_.Reset();
+    aliveReadback_.Reset();
+    drawCapacity_ = 0u;
     emitterPageCapacity_ = 0u;
     particleState_ = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     drawArgumentState_ = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -364,6 +367,64 @@ GpuParticleStorage::GetDrawCounterGpuAddress() const noexcept {
 
 D3D12_GPU_VIRTUAL_ADDRESS GpuParticleStorage::GetEventGpuAddress() const noexcept {
     return events_ != nullptr ? events_->GetGPUVirtualAddress() : 0u;
+}
+
+bool GpuParticleStorage::EnsureAliveReadback(ID3D12Device* device) {
+    if (aliveReadback_ != nullptr)
+        return true;
+    if (device == nullptr || drawCapacity_ == 0u)
+        return false;
+    const auto readbackHeap = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_READBACK);
+    const auto description = CD3DX12_RESOURCE_DESC::Buffer(static_cast<UINT64>(GFX::kFrameResourceCount) *
+                                                           kAliveSnapshots * drawCapacity_ * sizeof(uint32_t));
+    if (!HIKARI_DX_CHECK(GFX::VIDEO_MEMORY::CreateCommittedResource(device, &readbackHeap, D3D12_HEAP_FLAG_NONE,
+                                                                    &description, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                                    nullptr, GFX::VIDEO_MEMORY::Owner::Diagnostics,
+                                                                    IID_PPV_ARGS(aliveReadback_.GetAddressOf())),
+                         "ParticleGpuDrivenPass::CreateAliveReadback")) {
+        aliveReadback_.Reset();
+        return false;
+    }
+    GFX::SetD3D12Name(aliveReadback_.Get(), L"HIKARI Particle Alive Readback");
+    return true;
+}
+
+bool GpuParticleStorage::CopyDrawCountersToReadback(const GFX::Context& context, uint32_t frameSlot, uint32_t snapshot,
+                                                    uint32_t count) {
+    if (context.cmdList == nullptr || drawCounters_ == nullptr || aliveReadback_ == nullptr ||
+        frameSlot >= GFX::kFrameResourceCount || snapshot >= kAliveSnapshots || count == 0u || count > drawCapacity_) {
+        return false;
+    }
+    const UINT64 offset =
+        (static_cast<UINT64>(frameSlot) * kAliveSnapshots + snapshot) * drawCapacity_ * sizeof(uint32_t);
+    // 状態の記録（drawCounterState_ と追跡表）は、写す間だけ COPY_SOURCE へ動かして元の状態へ戻す。
+    const D3D12_RESOURCE_STATES previous = drawCounterState_;
+    TransitionBuffer(context, drawCounters_.Get(), drawCounterState_, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    context.cmdList->CopyBufferRegion(aliveReadback_.Get(), offset, drawCounters_.Get(), 0u,
+                                      static_cast<UINT64>(count) * sizeof(uint32_t));
+    TransitionBuffer(context, drawCounters_.Get(), drawCounterState_, previous);
+    return true;
+}
+
+const uint32_t* GpuParticleStorage::MapAliveReadback(uint32_t frameSlot, uint32_t snapshot, uint32_t count) const {
+    if (aliveReadback_ == nullptr || frameSlot >= GFX::kFrameResourceCount || snapshot >= kAliveSnapshots ||
+        count == 0u || count > drawCapacity_) {
+        return nullptr;
+    }
+    const UINT64 offset =
+        (static_cast<UINT64>(frameSlot) * kAliveSnapshots + snapshot) * drawCapacity_ * sizeof(uint32_t);
+    const D3D12_RANGE range{static_cast<SIZE_T>(offset), static_cast<SIZE_T>(offset + count * sizeof(uint32_t))};
+    void* mapped = nullptr;
+    if (FAILED(aliveReadback_->Map(0u, &range, &mapped)) || mapped == nullptr)
+        return nullptr;
+    return reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(mapped) + offset);
+}
+
+void GpuParticleStorage::UnmapAliveReadback() const {
+    if (aliveReadback_ == nullptr)
+        return;
+    const D3D12_RANGE none{0u, 0u};
+    aliveReadback_->Unmap(0u, &none);
 }
 
 D3D12_GPU_VIRTUAL_ADDRESS

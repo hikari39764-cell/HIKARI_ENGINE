@@ -475,6 +475,8 @@ void StartRunPerf(EDITOR::AGENT::AgentPlayRun& run) {
     RUNTIME::PERFORMANCE_CAPTURE::Request request;
     request.warmupFrames = 0u;
     request.sampleFrames = run.perfTo - run.perfFrom;
+    // 特効ごとの耗時（資産・流体域ごとの表）も採る。
+    request.perEffect = true;
     // 捕獲は Play や場面控制器より長く続きうるので、受け取り先は共有で持たせる。
     request.onFinished = [report = run.perfReport](const nlohmann::json& captured, const std::string& message) {
         *report = captured;
@@ -501,6 +503,7 @@ nlohmann::json DescribeRunPerf(const EDITOR::AGENT::AgentPlayRun& run) {
                                        "gpuPasses",
                                        "cpuPasses",
                                        "modules",
+                                       "effects",
                                        "memory",
                                        "gpuUnavailableReasonAtFinish",
                                        "timingSemantics",

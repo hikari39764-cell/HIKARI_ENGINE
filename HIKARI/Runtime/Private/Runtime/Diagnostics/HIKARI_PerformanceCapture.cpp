@@ -12,6 +12,8 @@
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Diagnostics/HIKARI_BenchmarkRun.h"
+#include "Diagnostics/HIKARI_EffectProfile.h"
+#include "Diagnostics/HIKARI_EffectProfileReport.h"
 #include "Diagnostics/HIKARI_MetricRegistry.h"
 #include "Diagnostics/HIKARI_TraceRecorder.h"
 #include "Gfx/HIKARI_GfxContext.h"
@@ -23,6 +25,8 @@
 #include "Render3D/Settings/HIKARI_RenderQualitySettingsJson.h"
 #include "Render3D/Pipeline/HIKARI_RenderFramePipeline.h"
 #include "Render3D/RayTracing/HIKARI_RuntimeRayTracingScene.h"
+#include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
+#include "RenderContracts/Asset/HIKARI_AssetTypes.h"
 #include "Render3D/Temporal/HIKARI_TemporalFrameState.h"
 #include "Render3D/Upscaling/HIKARI_StreamlineFrameGeneration.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
@@ -117,6 +121,8 @@ struct Session {
     Json startup = Json::object();
     Json report = Json::object();
     std::string message;
+    // 摘要を作る間だけ有効な、特効の資産の名前を引く先（捕獲が終わるフレームの場面。打ち切りの時は無い）。
+    const DocumentSceneBase* finishDocument = nullptr;
 
     void SampleMemory(const std::vector<METRIC::MetricReading>& metrics) {
         PROCESS_MEMORY_COUNTERS_EX memory{};
@@ -260,6 +266,8 @@ struct Session {
         lastFrameId = frameId;
         const std::vector<METRIC::MetricReading> metrics = METRIC::Snapshot(frameId);
         if (run.RecordFrame(frameId, intervalMs, metrics)) {
+            if (request.perEffect)
+                EFFECT_PROFILE::MarkSampledFrame(frameId);
             if (renderRejected)
                 ++rejectedRenderSamples;
             CaptureContext(scene);
@@ -282,8 +290,11 @@ struct Session {
         run.RecordGpu(metrics);
         StartTraceWhenSampling();
         // GPU の末尾回読は追加フレームで回収し、計測用の同期待機は行わない。
-        if (run.CaptureComplete() && (run.GpuCoverageComplete() || ++drainFrames >= 8))
+        if (run.CaptureComplete() && (run.GpuCoverageComplete() || ++drainFrames >= 8)) {
+            finishDocument = dynamic_cast<const DocumentSceneBase*>(scene);
             Finish();
+            finishDocument = nullptr;
+        }
     }
 
     // 所有者別の upload 量。場面の内容を標本の半分以上のフレームで書いた所有者は steadySceneUploads に挙げて警告する
@@ -388,6 +399,22 @@ struct Session {
                                                  {"requested", fg.requested},
                                                  {"actuallyPresentedFrames", fg.presentedFrames}};
             report["trace"] = traceStarted ? WriteTrace() : Json(nullptr);
+            if (request.perEffect) {
+                // 資産の名前は場面の登録表から引く（無ければ空。GUID は常に書く）。
+                const DocumentSceneBase* document = finishDocument;
+                report["effects"] = EFFECT_PROFILE::BuildReport([document](std::string_view guid) -> std::string {
+                    if (document == nullptr)
+                        return {};
+                    // 資産データベースの元ファイルのパス（Assets/Vfx/X.hvfx）。無ければ登録表の記述子のパス。
+                    const AssetGuid assetGuid{std::string(guid)};
+                    if (const AssetRecord* record = document->GetAssetDatabase().FindByGuid(assetGuid);
+                        record != nullptr && !record->sourcePath.empty()) {
+                        return TEXT::PathToUtf8(record->sourcePath);
+                    }
+                    const AssetDescriptor* descriptor = document->GetAssetRegistry().FindDescriptor(guid);
+                    return descriptor != nullptr ? descriptor->sourcePath : std::string();
+                });
+            }
             if (request.onFinished) {
                 writeSucceeded = true;
             } else {
@@ -409,6 +436,9 @@ struct Session {
         }
         if (traceStarted)
             TRACING::Clear();
+        // 特効の内訳の計測は、摘要を作ったらすぐ止める（GPU のタグ付きの区間も以後は打たない）。
+        if (request.perEffect)
+            EFFECT_PROFILE::Stop();
     }
 };
 
@@ -477,6 +507,9 @@ bool Start(Request request, std::string& error) {
     if (!request.onFinished)
         gLast = {};
     gSession = std::make_unique<Session>(std::move(request));
+    // 特効ごとの耗時は、捕獲の間だけ計る（Finish か Cancel で止める）。
+    if (gSession->request.perEffect)
+        EFFECT_PROFILE::Start();
     return true;
 }
 

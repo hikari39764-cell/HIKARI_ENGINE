@@ -18,6 +18,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Diagnostics/Private/Diagnostics/HIKARI_PerformanceBreakdownAnalysis.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Diagnostics/Private/Diagnostics/HIKARI_TraceRecorder.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Diagnostics/Private/Diagnostics/HIKARI_BenchmarkRun.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Diagnostics/Private/Diagnostics/HIKARI_EffectProfile.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Gfx/Private/Gfx/D3D12/HIKARI_DxgiFormatName.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Gfx/Private/Gfx/D3D12/HIKARI_D3D12BufferFactory.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Gfx/Private/Gfx/D3D12/HIKARI_D3D12RootSignature.cpp"

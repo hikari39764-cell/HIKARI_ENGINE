@@ -66,6 +66,59 @@ struct ParticleEmitterInstanceKeyHasher {
     }
 };
 
+// 特効ごとの耗時（EFFECT_PROFILE）用。実例の鍵は層の番号を除いたもの。
+EFFECT_PROFILE::InstanceKey ProfileKey(const ParticleEmitterInstanceKey& key) noexcept {
+    return {key.playbackNamespace, key.playbackSlot, key.playbackGeneration};
+}
+
+bool SameInstance(const ParticleEmitterInstanceKey& left, const ParticleEmitterInstanceKey& right) noexcept {
+    return left.playbackNamespace == right.playbackNamespace && left.playbackSlot == right.playbackSlot &&
+           left.playbackGeneration == right.playbackGeneration;
+}
+
+// 模擬の GPU 区間：同じ実例の層は連続した 1 区間にし、実例が変わるたびに切り替える（有効でなければ何もしない）。
+class SimulationSpanSwitcher final {
+public:
+    explicit SimulationSpanSwitcher(ID3D12GraphicsCommandList* cmd) noexcept : cmd_(cmd) {}
+    ~SimulationSpanSwitcher() { Close(); }
+    SimulationSpanSwitcher(const SimulationSpanSwitcher&) = delete;
+    SimulationSpanSwitcher& operator=(const SimulationSpanSwitcher&) = delete;
+
+    void Switch(uint32_t tag) {
+        if (tag == tag_)
+            return;
+        Close();
+        tag_ = tag;
+        active_ = GFX::GPU_PROFILE::BeginTaggedSpan(cmd_, EFFECT_PROFILE::GpuKind::Simulation, tag);
+    }
+    void Close() {
+        if (active_)
+            GFX::GPU_PROFILE::EndTaggedSpan(cmd_);
+        active_ = false;
+        tag_ = EFFECT_PROFILE::kNoTag;
+    }
+
+private:
+    ID3D12GraphicsCommandList* cmd_ = nullptr;
+    uint32_t tag_ = EFFECT_PROFILE::kNoTag;
+    bool active_ = false;
+};
+
+// 描画 1 つぶんの GPU 区間（隣り合う描画は GPU 上で重なるので近似）と、コマンドを記録する CPU の時間。合成は合成ごとに
+// 1 つ作り、その中の層の描画には作らない（二重に数えない）。
+class DrawProfileScope final {
+public:
+    DrawProfileScope(ID3D12GraphicsCommandList* cmd, uint64_t frame, const ParticleEmitterInstanceKey& key)
+        : tag_(EFFECT_PROFILE::IsEnabled() ? EFFECT_PROFILE::FindOrAddInstance(frame, ProfileKey(key))
+                                           : EFFECT_PROFILE::kNoTag),
+          span_(cmd, EFFECT_PROFILE::GpuKind::Draw, tag_), record_(frame, tag_, EFFECT_PROFILE::CpuKind::Record) {}
+
+private:
+    uint32_t tag_;
+    GFX::GPU_PROFILE::ScopedTaggedSpan span_;
+    EFFECT_PROFILE::ScopedCpuTime record_;
+};
+
 struct FreeRange {
     uint32_t offset = 0u;
     uint32_t count = 0u;
@@ -168,8 +221,21 @@ struct ParticleGpuDrivenPass::Impl {
         GpuParticleSimulationConstants constants{};
         uint32_t threads = 0u;
         D3D12_GPU_VIRTUAL_ADDRESS emitterAddress = 0u;
+        // 特効ごとの耗時の実例の行（有効でなければ kNoTag）。
+        uint32_t profileTag = EFFECT_PROFILE::kNoTag;
     };
     std::vector<EventSpawn> eventSpawns{};
+    // 特効ごとの耗時：存活粒子数の回読の待ち（フレーム槽ごと）。圧縮した draw counter を写したフレームと、そのフレームの
+    // GPU の fence、写しの数と、写しごとの draw index → 実例の行（tag）の表。同じ槽を使い直す時に読む。
+    struct AliveSlot {
+        uint64_t frame = (std::numeric_limits<uint64_t>::max)();
+        uint64_t fence = 0u;
+        uint32_t snapshots = 0u;
+        std::array<std::vector<uint32_t>, INTERNAL::GpuParticleStorage::kAliveSnapshots> tags{};
+    };
+    std::array<AliveSlot, GFX::kFrameResourceCount> aliveSlots{};
+    std::vector<uint32_t> aliveScratch{};
+    std::vector<uint32_t> aliveBest{};
     // 碰撞の視図の定数を書いたフレーム。同じフレームの二つ目の視図は書かない（常駐の定数は GPU が最後の値を読むので、
     // 先の視図が撮った後に書くと先の視図の模拟まで「碰撞しない」になる）。
     uint64_t collisionViewFrame = (std::numeric_limits<uint64_t>::max)();
@@ -644,9 +710,81 @@ struct ParticleGpuDrivenPass::Impl {
         return allResolved;
     }
 
+    // 特効ごとの耗時：圧縮の区間は 1 フレームに 1 つで、実例の容量の比で分けて数える（その重みをここで渡す）。
+    void NoteCompactionWeights(uint64_t frameSerial) const {
+        for (const DrawItem& item : drawItems) {
+            EFFECT_PROFILE::AddCompactWeight(frameSerial,
+                                             EFFECT_PROFILE::FindOrAddInstance(frameSerial, ProfileKey(item.key)),
+                                             item.particleCapacity);
+        }
+    }
+
+    // 同じ槽を前に使ったフレームの存活数を読み、特効ごとの耗時へ渡す。同じ実例の層は合計し、視図ごとの写しは最大を取る。
+    void ConsumeAliveReadback(uint32_t frameSlot, uint64_t frameSerial) {
+        AliveSlot& slot = aliveSlots[frameSlot];
+        if (slot.snapshots == 0u || slot.frame == frameSerial)
+            return;
+        const uint32_t snapshots = slot.snapshots;
+        slot.snapshots = 0u;
+        // GPU が写しを終えていなければ読まない（待たない）。
+        if (!EFFECT_PROFILE::IsEnabled() || context.frameFence == nullptr ||
+            context.frameFence->GetCompletedValue() < slot.fence)
+            return;
+        aliveBest.clear();
+        for (uint32_t snapshot = 0u; snapshot < snapshots; ++snapshot) {
+            const std::vector<uint32_t>& tags = slot.tags[snapshot];
+            const uint32_t* counters =
+                storage.MapAliveReadback(frameSlot, snapshot, static_cast<uint32_t>(tags.size()));
+            if (counters == nullptr)
+                continue;
+            aliveScratch.clear();
+            for (size_t index = 0u; index < tags.size(); ++index) {
+                if (tags[index] == EFFECT_PROFILE::kNoTag)
+                    continue;
+                if (aliveScratch.size() <= tags[index])
+                    aliveScratch.resize(size_t{tags[index]} + 1u, 0u);
+                aliveScratch[tags[index]] += counters[index];
+            }
+            storage.UnmapAliveReadback();
+            if (aliveBest.size() < aliveScratch.size())
+                aliveBest.resize(aliveScratch.size(), 0u);
+            for (size_t tag = 0u; tag < aliveScratch.size(); ++tag)
+                aliveBest[tag] = (std::max)(aliveBest[tag], aliveScratch[tag]);
+        }
+        for (size_t tag = 0u; tag < aliveBest.size(); ++tag)
+            EFFECT_PROFILE::SubmitAlive(slot.frame, static_cast<uint32_t>(tag), aliveBest[tag]);
+    }
+
+    // 特効ごとの耗時：圧縮した draw counter（層ごとの存活数）をこのフレーム槽の読み戻しへ写す。視図ごとに 1 枚。
+    void RecordAliveSnapshot(uint32_t frameSlot, uint64_t frameSerial) {
+        AliveSlot& slot = aliveSlots[frameSlot];
+        if (slot.frame != frameSerial) {
+            slot.frame = frameSerial;
+            slot.fence = context.currentFrameRetireFenceValue;
+            slot.snapshots = 0u;
+        }
+        const uint32_t count = static_cast<uint32_t>(drawItems.size());
+        if (slot.snapshots >= INTERNAL::GpuParticleStorage::kAliveSnapshots || count == 0u ||
+            !storage.EnsureAliveReadback(context.device) ||
+            !storage.CopyDrawCountersToReadback(context, frameSlot, slot.snapshots, count)) {
+            return;
+        }
+        std::vector<uint32_t>& tags = slot.tags[slot.snapshots];
+        tags.assign(count, EFFECT_PROFILE::kNoTag);
+        for (const DrawItem& item : drawItems) {
+            if (item.drawIndex < count)
+                tags[item.drawIndex] = EFFECT_PROFILE::FindOrAddInstance(frameSerial, ProfileKey(item.key));
+        }
+        ++slot.snapshots;
+    }
+
     void CompactDrawItems() {
         if (context.cmdList == nullptr || drawItems.empty())
             return;
+        const uint64_t profileFrame = TIME::GetFrameContext().frameIndex;
+        if (EFFECT_PROFILE::IsEnabled())
+            NoteCompactionWeights(profileFrame);
+        GFX::GPU_PROFILE::ScopedTaggedSpan compactSpan(context.cmdList, EFFECT_PROFILE::GpuKind::Compact, 0u);
         storage.Transition(context, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         storage.TransitionAliveIndices(context, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         storage.TransitionDrawCounters(context, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -733,6 +871,10 @@ struct ParticleGpuDrivenPass::Impl {
         ID3D12DescriptorHeap* heaps[] = {context.srvHeap};
         context.cmdList->SetDescriptorHeaps(1u, heaps);
         const uint32_t frameResourceIndex = context.frameIndex % GFX::kFrameResourceCount;
+        // 特効ごとの耗時：模擬は実例ごとの GPU 区間に分け、CPU の準備時間は層ごとに実例の行へ足す。前に使った槽の存活数も読む。
+        const bool profiling = EFFECT_PROFILE::IsEnabled();
+        ConsumeAliveReadback(frameResourceIndex, frameSerial);
+        SimulationSpanSwitcher simulationSpans(context.cmdList);
         if (!input.emitters.empty() && collisionViewFrame != frameSerial) {
             collisionViewFrame = frameSerial;
             // 撮ったのが前のフレームでなければ（主視图が描かれていない間、相機は動いているかもしれない）碰撞しない。
@@ -760,7 +902,16 @@ struct ParticleGpuDrivenPass::Impl {
         bool simulatedAny = false;
         bool inputAccepted = true;
         bool simulationAccepted = true;
+        ParticleEmitterInstanceKey profileKey{};
+        uint32_t profileTag = EFFECT_PROFILE::kNoTag;
         for (const ParticleEmitterSubmission& submission : input.emitters) {
+            // 同じ実例の層は連続して並ぶので、実例が変わった時だけ行を引く。
+            if (profiling && (profileTag == EFFECT_PROFILE::kNoTag || !SameInstance(profileKey, submission.key))) {
+                profileKey = submission.key;
+                profileTag = EFFECT_PROFILE::FindOrAddInstance(frameSerial, ProfileKey(submission.key));
+            }
+            const EFFECT_PROFILE::ScopedCpuTime prepareTime(
+                frameSerial, profiling ? profileTag : EFFECT_PROFILE::kNoTag, EFFECT_PROFILE::CpuKind::Prepare);
             bool reset = false;
             EmitterAllocation* allocation = AcquireAllocation(submission.key, submission.simulation.capacity, reset);
             if (allocation == nullptr) {
@@ -786,6 +937,7 @@ struct ParticleGpuDrivenPass::Impl {
                     simulationAccepted = false;
                     continue;
                 }
+                simulationSpans.Switch(profiling ? profileTag : EFFECT_PROFILE::kNoTag);
                 const uint32_t emitterUploadIndex = emitterUploadCursor++;
                 storage.Transition(context, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                 const INTERNAL::GpuParticleEmitterUploadAddress address =
@@ -825,6 +977,7 @@ struct ParticleGpuDrivenPass::Impl {
                     spawn.threads = INTERNAL::HIKARI_PARTICLE_EVENTS_PER_REGION *
                                     (std::max)(submission.simulation.particlesPerEvent, 1u);
                     spawn.emitterAddress = storage.GetEmitterUploadGpuAddress(frameResourceIndex, address.pageIndex);
+                    spawn.profileTag = profiling ? profileTag : EFFECT_PROFILE::kNoTag;
                     eventSpawns.push_back(spawn);
                 }
                 simulatedAny = true;
@@ -851,11 +1004,15 @@ struct ParticleGpuDrivenPass::Impl {
                 drawItems[existing->second] = std::move(item);
             }
         }
+        simulationSpans.Close();
         if (!eventSpawns.empty()) {
             InsertGlobalUavBarrier();
-            for (const EventSpawn& spawn : eventSpawns)
+            for (const EventSpawn& spawn : eventSpawns) {
+                simulationSpans.Switch(spawn.profileTag);
                 DispatchSimulation(INTERNAL::kParticleEventSpawnPipeline, spawn.constants, spawn.threads,
                                    spawn.emitterAddress);
+            }
+            simulationSpans.Close();
             InsertGlobalUavBarrier();
         }
         stats.simulationAccepted = simulationAccepted;
@@ -939,6 +1096,8 @@ struct ParticleGpuDrivenPass::Impl {
                                         uint64_t{shapeCount} * sizeof(GpuParticleShapeState));
             shapeUploadCursor += shapeCount;
         }
+        if (profiling && drawBuffersValid && !drawItems.empty())
+            RecordAliveSnapshot(frameResourceIndex, frameSerial);
         RefreshAllocationStats();
         stats.inputAccepted = inputAccepted;
         return inputAccepted;
@@ -1169,11 +1328,14 @@ struct ParticleGpuDrivenPass::Impl {
                 itemIndices.try_emplace(drawItems[i].key, i);
             }
         }
+        // 特効ごとの耗時：非合成の層と合成の実例ごとに GPU 区間と CPU の記録時間を測る（合成の中の層では測らない）。
+        const uint64_t profileFrame = TIME::GetFrameContext().frameIndex;
         for (const auto& order : drawOrder) {
             const auto found = bindings.distortionMask
                                    ? compositionIndices.end()
                                    : compositionIndices.find(instanceKey(drawItems[order.itemIndex].key));
             if (found == compositionIndices.end()) {
+                const DrawProfileScope profileScope(context.cmdList, profileFrame, drawItems[order.itemIndex].key);
                 if (!drawItem(order.itemIndex))
                     return false;
                 continue;
@@ -1183,6 +1345,7 @@ struct ParticleGpuDrivenPass::Impl {
                 continue;
             renderedCompositions[compositionIndex] = true;
             const auto& composition = compositions[compositionIndex];
+            const DrawProfileScope profileScope(context.cmdList, profileFrame, composition.instance);
             if (!compositionRenderer.Render(context, bindings, composition, [&](uint32_t layer) {
                     auto key = composition.instance;
                     key.emitterIndex = layer;

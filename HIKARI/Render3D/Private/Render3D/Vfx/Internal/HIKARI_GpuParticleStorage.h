@@ -64,6 +64,16 @@ public:
     // 粒子の事件の緩衝（u2、HIKARI_ParticleEmitterLayout.hlsli の EVENT_* の並び）。
     D3D12_GPU_VIRTUAL_ADDRESS GetEventGpuAddress() const noexcept;
 
+    // 存活粒子数の回読（特効ごとの耗時表用で、有効な間だけ使う）：圧縮した draw counter（層ごとの存活数）をフレーム槽の
+    // 読み戻しバッファへ写し、同じ槽を使い直す時に読む。1 つの槽に視図ごとの写しを kAliveSnapshots 枚まで持つ。
+    static constexpr uint32_t kAliveSnapshots = 4u;
+    bool EnsureAliveReadback(ID3D12Device* device);
+    // count 個（draw index 0..count-1）の counter を写す。counter の状態は元に戻す（状態の記録はこの class のまま）。
+    bool CopyDrawCountersToReadback(const GFX::Context& context, uint32_t frameSlot, uint32_t snapshot, uint32_t count);
+    // 写しの読み取り。Map した先頭は snapshot の 0 番の counter。読み終えたら UnmapAliveReadback を呼ぶ。
+    const uint32_t* MapAliveReadback(uint32_t frameSlot, uint32_t snapshot, uint32_t count) const;
+    void UnmapAliveReadback() const;
+
 private:
     bool EnsureEmitterUploadPage(ID3D12Device* device, uint32_t frameSlot, uint32_t pageIndex);
 
@@ -72,6 +82,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D12Resource> drawCounters_{};
     Microsoft::WRL::ComPtr<ID3D12Resource> drawArguments_{};
     Microsoft::WRL::ComPtr<ID3D12Resource> events_{};
+    Microsoft::WRL::ComPtr<ID3D12Resource> aliveReadback_{};
+    uint32_t drawCapacity_ = 0u;
     std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, GFX::kFrameResourceCount> shapeStates_{};
     std::array<GpuParticleShapeState*, GFX::kFrameResourceCount> mappedShapeStates_{};
     RenderResourceView particleSrv_{};

@@ -5,6 +5,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <d3dx12.h>
 #include <wrl.h>
@@ -25,6 +26,7 @@ constexpr uint32_t kPassCount = static_cast<uint32_t>(Pass::Count);
 constexpr uint32_t kQueriesPerExecution = 2u;
 constexpr uint32_t kQueryCount = kMaxExecutionsPerFrame * kQueriesPerExecution;
 constexpr uint32_t kNoExecution = UINT32_MAX;
+constexpr uint32_t kTaggedQueryCount = kMaxTaggedSpansPerFrame * kQueriesPerExecution;
 constexpr const char* kMetricOwner = "Gfx.GpuFrameProfiler";
 
 struct Execution {
@@ -32,9 +34,22 @@ struct Execution {
     Pass parent = Pass::Count;
 };
 
+// 特効ごとの耗時のためのタグ付きの区間 1 つ。i 番目の区間は tagged query の 2i（開始）と 2i + 1（終了）を使う。
+struct TaggedSpan {
+    EFFECT_PROFILE::GpuKind kind = EFFECT_PROFILE::GpuKind::Simulation;
+    uint32_t tag = EFFECT_PROFILE::kNoTag;
+};
+
 struct FrameSlot {
     ComPtr<ID3D12QueryHeap> queryHeap{};
     ComPtr<ID3D12Resource> readbackBuffer{};
+    // タグ付きの区間の query heap と読み戻し。特効の内訳を採る間に初めて必要になった時に作る（普段は作らない）。
+    ComPtr<ID3D12QueryHeap> taggedHeap{};
+    ComPtr<ID3D12Resource> taggedReadback{};
+    std::array<TaggedSpan, kMaxTaggedSpansPerFrame> taggedSpans{};
+    uint32_t taggedCount = 0;
+    uint32_t taggedOpen = kNoExecution;
+    uint32_t taggedOverflow = 0;
     // 実行順。i 番目の実行は query の 2i（開始）と 2i + 1（終了）を使う。
     std::array<Execution, kMaxExecutionsPerFrame> executions{};
     uint32_t executionCount = 0;
@@ -57,7 +72,12 @@ struct ProfilerState {
     uint64_t statisticsEpoch = 1u;
     bool initialized = false;
     bool enabled = true;
+    // 特効の内訳の結果を EFFECT_PROFILE へ渡す時の作業用（有効な間だけ使う）。
+    std::vector<EFFECT_PROFILE::GpuSpanResult> taggedResults{};
     bool executionOverflowReported = false;
+    bool taggedOverflowReported = false;
+    // タグ付きの区間の資源が作れなかった（作り直しを毎フレーム試さない）。
+    bool taggedUnavailable = false;
     const char* unavailableReason = "";
     std::array<PassReading, kPassCount> lastReadings{};
 };
@@ -183,6 +203,42 @@ bool EnsureInitialized(ID3D12Device* device, ID3D12CommandQueue* queue) {
     return true;
 }
 
+// タグ付きの区間の資源を slot に作る（特効の内訳を採る間に、初めて必要になった時だけ）。作れなければ以後は試さない。
+bool EnsureTaggedResources(ID3D12Device* device, FrameSlot& slot) {
+    if (slot.taggedHeap != nullptr && slot.taggedReadback != nullptr) {
+        return true;
+    }
+    if (gState.taggedUnavailable || device == nullptr) {
+        return false;
+    }
+    D3D12_QUERY_HEAP_DESC heapDesc{};
+    heapDesc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+    heapDesc.Count = kTaggedQueryCount;
+    const auto heapProps = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_READBACK);
+    const auto bufferDesc = CD3DX12_RESOURCE_DESC::Buffer(sizeof(uint64_t) * kTaggedQueryCount);
+    const bool created =
+        HIKARI_DX_CHECK(device->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(slot.taggedHeap.ReleaseAndGetAddressOf())),
+                        "GpuFrameProfiler::CreateTaggedQueryHeap") &&
+        HIKARI_DX_CHECK(GFX::VIDEO_MEMORY::CreateCommittedResource(
+                            device, &heapProps, D3D12_HEAP_FLAG_NONE, &bufferDesc, D3D12_RESOURCE_STATE_COPY_DEST,
+                            nullptr, GFX::VIDEO_MEMORY::Owner::Diagnostics,
+                            IID_PPV_ARGS(slot.taggedReadback.ReleaseAndGetAddressOf())),
+                        "GpuFrameProfiler::CreateTaggedReadbackBuffer");
+    if (!created) {
+        slot.taggedHeap.Reset();
+        slot.taggedReadback.Reset();
+        gState.taggedUnavailable = true;
+        HIKARI_LOG_WARN("[GpuFrameProfiler] tagged span query resources could not be created; effect timing is off.");
+        return false;
+    }
+    slot.taggedReadback->SetName(L"HIKARI.GpuFrameProfiler.TaggedReadback");
+    EFFECT_PROFILE::NoteTaggedHeapCreated();
+    HIKARI_LOG_INFO("[GpuFrameProfiler] tagged span query heap created (" +
+                    std::to_string(EFFECT_PROFILE::TaggedHeapCount()) + " of " + std::to_string(kBufferedFrameCount) +
+                    ") for per-effect timing.");
+    return true;
+}
+
 void CollectResolvedSlot(FrameSlot& slot) {
     if (!slot.resolved || slot.readbackBuffer == nullptr || gState.timestampFrequency == 0) {
         return;
@@ -233,6 +289,33 @@ void CollectResolvedSlot(FrameSlot& slot) {
     slot.readbackBuffer->Unmap(0, &writeRange);
     slot.resolved = false;
 
+    // 特効ごとの耗時：タグ付きの区間の結果と、特効に関わる通道の合計を、同じフレームの番号で渡す（有効な間だけ）。
+    if (EFFECT_PROFILE::IsEnabled()) {
+        auto& results = gState.taggedResults;
+        results.clear();
+        if (slot.taggedCount > 0u && slot.taggedReadback != nullptr) {
+            const D3D12_RANGE taggedRange{0, sizeof(uint64_t) * slot.taggedCount * kQueriesPerExecution};
+            void* taggedMapped = nullptr;
+            if (SUCCEEDED(slot.taggedReadback->Map(0, &taggedRange, &taggedMapped)) && taggedMapped != nullptr) {
+                const uint64_t* taggedData = static_cast<const uint64_t*>(taggedMapped);
+                for (uint32_t span = 0; span < slot.taggedCount; ++span) {
+                    const uint64_t start = taggedData[QueryIndex(span, 0u)];
+                    const uint64_t end = taggedData[QueryIndex(span, 1u)];
+                    if (end < start)
+                        continue;
+                    results.push_back(
+                        {slot.taggedSpans[span].kind, slot.taggedSpans[span].tag,
+                         static_cast<double>(end - start) * 1000.0 / static_cast<double>(gState.timestampFrequency)});
+                }
+                slot.taggedReadback->Unmap(0, &writeRange);
+            }
+        }
+        const double passTotals[4] = {
+            totals[PassIndex(Pass::ParticleSimulation)].ms, totals[PassIndex(Pass::ParticleDraw)].ms,
+            totals[PassIndex(Pass::FluidSimulation)].ms, totals[PassIndex(Pass::FluidRender)].ms};
+        EFFECT_PROFILE::SubmitGpuFrame(slot.frameIndex, results, passTotals, slot.taggedOverflow);
+    }
+
     // 登録表の標本窓へ入れる標本は、フレームごとの合計。
     for (uint32_t i = 0; i < kPassCount; ++i) {
         const PassTotal& total = totals[i];
@@ -256,6 +339,9 @@ void ResetSlot(FrameSlot& slot, uint64_t frameIndex) {
     slot.executionCount = 0;
     slot.activeExecution.fill(kNoExecution);
     slot.activeDepth = 0;
+    slot.taggedCount = 0;
+    slot.taggedOpen = kNoExecution;
+    slot.taggedOverflow = 0;
     slot.frameIndex = frameIndex;
     slot.resolved = false;
     slot.statisticsEpoch = gState.statisticsEpoch;
@@ -413,6 +499,9 @@ void BeginFrame(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12GraphicsC
     // 前回この slot に解決した timestamp を読み、今フレーム用に再利用する。
     CollectResolvedSlot(slot);
     ResetSlot(slot, frameIndex);
+    if (EFFECT_PROFILE::IsEnabled()) {
+        (void)EnsureTaggedResources(device, slot);
+    }
     slot.retireFence = retireFence;
     gState.currentSlot = &slot;
     ++gState.writeSlotIndex;
@@ -438,6 +527,15 @@ void EndFrame(ID3D12GraphicsCommandList* cmd) {
         cmd->ResolveQueryData(slot->queryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0u,
                               slot->executionCount * kQueriesPerExecution, slot->readbackBuffer.Get(), 0u);
     }
+    // 閉じられなかったタグ付きの区間もフレームの終わりで閉じ、全区間を同じフレームの読み戻しへ解決する。
+    if (slot->taggedOpen != kNoExecution && slot->taggedHeap != nullptr) {
+        cmd->EndQuery(slot->taggedHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, QueryIndex(slot->taggedOpen, 1u));
+        slot->taggedOpen = kNoExecution;
+    }
+    if (slot->taggedCount > 0 && slot->taggedHeap != nullptr && slot->taggedReadback != nullptr) {
+        cmd->ResolveQueryData(slot->taggedHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0u,
+                              slot->taggedCount * kQueriesPerExecution, slot->taggedReadback.Get(), 0u);
+    }
 
     slot->resolved = true;
     gState.currentSlot = nullptr;
@@ -447,6 +545,8 @@ void Shutdown() {
     for (FrameSlot& slot : gState.slots) {
         slot.queryHeap.Reset();
         slot.readbackBuffer.Reset();
+        slot.taggedHeap.Reset();
+        slot.taggedReadback.Reset();
         slot.resolved = false;
     }
     gState = {};
@@ -504,6 +604,43 @@ void EndPass(ID3D12GraphicsCommandList* cmd, Pass pass) {
         --slot->activeDepth;
         break;
     }
+}
+
+bool BeginTaggedSpanImpl(ID3D12GraphicsCommandList* cmd, EFFECT_PROFILE::GpuKind kind, uint32_t tag) {
+    // pass と同じく、ScopedGpuTimerGroup の中（場面キャプチャ）は計らない。通道の合計と実例の合計を揃えるため。
+    if (gState.groupDepth > 0)
+        return false;
+    FrameSlot* slot = gState.currentSlot;
+    if (!gState.enabled || !gState.initialized || slot == nullptr || cmd == nullptr || slot->taggedHeap == nullptr ||
+        kind >= EFFECT_PROFILE::GpuKind::Count) {
+        return false;
+    }
+    // 区間の入れ子は計らない。開いている区間があれば、新しい区間は始めない。
+    if (slot->taggedOpen != kNoExecution)
+        return false;
+    if (slot->taggedCount == kMaxTaggedSpansPerFrame) {
+        ++slot->taggedOverflow;
+        if (!gState.taggedOverflowReported) {
+            gState.taggedOverflowReported = true;
+            HIKARI_LOG_WARN("[GpuFrameProfiler] more than " + std::to_string(kMaxTaggedSpansPerFrame) +
+                            " tagged spans in one frame; the rest are not timed.");
+        }
+        return false;
+    }
+
+    const uint32_t span = slot->taggedCount++;
+    cmd->EndQuery(slot->taggedHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, QueryIndex(span, 0u));
+    slot->taggedSpans[span] = {kind, tag};
+    slot->taggedOpen = span;
+    return true;
+}
+
+void EndTaggedSpan(ID3D12GraphicsCommandList* cmd) {
+    FrameSlot* slot = gState.currentSlot;
+    if (slot == nullptr || cmd == nullptr || slot->taggedHeap == nullptr || slot->taggedOpen == kNoExecution)
+        return;
+    cmd->EndQuery(slot->taggedHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, QueryIndex(slot->taggedOpen, 1u));
+    slot->taggedOpen = kNoExecution;
 }
 
 ScopedGpuTimer::ScopedGpuTimer(ID3D12GraphicsCommandList* cmd, Pass pass) : cmd_(cmd), pass_(pass) {

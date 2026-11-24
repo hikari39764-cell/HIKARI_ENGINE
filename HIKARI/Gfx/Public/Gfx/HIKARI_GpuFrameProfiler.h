@@ -4,6 +4,8 @@
 
 #include <d3d12.h>
 
+#include "Diagnostics/HIKARI_EffectProfile.h"
+
 namespace HIKARI::GFX::GPU_PROFILE {
 
 // GPU の計時は登録表（Diagnostics/HIKARI_MetricRegistry.h）へ出す。
@@ -11,6 +13,9 @@ namespace HIKARI::GFX::GPU_PROFILE {
 
 // 1 フレームで計れる実行回数の上限。同じ pass も実行のたびに 1 組ずつ使う。固定長なのでフレームごとの確保はない。
 inline constexpr uint32_t kMaxExecutionsPerFrame = 512u;
+// 特効ごとの耗時（EFFECT_PROFILE）のための、タグ付きの区間の 1 フレームの上限。pass の計時とは別の query heap で、
+// 性能捕獲が特効の内訳を採る間だけ（初めて有効になった時に）作る。
+inline constexpr uint32_t kMaxTaggedSpansPerFrame = 1024u;
 
 enum class Pass : uint32_t {
     ShadowMap = 0,
@@ -101,6 +106,32 @@ void ResetStatistics();
 
 bool BeginPass(ID3D12GraphicsCommandList* cmd, Pass pass);
 void EndPass(ID3D12GraphicsCommandList* cmd, Pass pass);
+
+// タグ付きの区間：EFFECT_PROFILE が有効な間だけ時間印を打ち、結果は pass の計時と同じ読み戻しの輪で EFFECT_PROFILE へ渡す。
+// tag は kind が表す行の番号（EFFECT_PROFILE の FindOrAddInstance / BeginFluidDomain の戻り値）。区間の中で別の区間は
+// 開けない（開こうとすると偽を返す）。ScopedGpuTimerGroup の中では、pass と同じく計らない。無効な間は読み 1 回で抜ける。
+bool BeginTaggedSpanImpl(ID3D12GraphicsCommandList* cmd, EFFECT_PROFILE::GpuKind kind, uint32_t tag);
+void EndTaggedSpan(ID3D12GraphicsCommandList* cmd);
+inline bool BeginTaggedSpan(ID3D12GraphicsCommandList* cmd, EFFECT_PROFILE::GpuKind kind, uint32_t tag) {
+    return EFFECT_PROFILE::IsEnabled() && tag != EFFECT_PROFILE::kNoTag && BeginTaggedSpanImpl(cmd, kind, tag);
+}
+
+class ScopedTaggedSpan {
+public:
+    ScopedTaggedSpan(ID3D12GraphicsCommandList* cmd, EFFECT_PROFILE::GpuKind kind, uint32_t tag) : cmd_(cmd) {
+        active_ = BeginTaggedSpan(cmd, kind, tag);
+    }
+    ~ScopedTaggedSpan() {
+        if (active_)
+            EndTaggedSpan(cmd_);
+    }
+    ScopedTaggedSpan(const ScopedTaggedSpan&) = delete;
+    ScopedTaggedSpan& operator=(const ScopedTaggedSpan&) = delete;
+
+private:
+    ID3D12GraphicsCommandList* cmd_ = nullptr;
+    bool active_ = false;
+};
 
 // pass を計測した最後の読み戻し済みフレームの番号（BeginFrame の frameIndex。まだ無ければ 0）と、そのフレームの合計 [ms]。
 // 見積もりを実測で合わせる側（流体の解算の予算）が、同じフレームの見積もりと組にして読む。

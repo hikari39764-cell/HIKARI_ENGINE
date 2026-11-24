@@ -191,6 +191,8 @@ public:
     void Record(uint64_t frameIndex, double units, bool unmodeled) noexcept;
     void Update();
     double BudgetUnits(double budgetMs) const noexcept { return budgetMs / msPerUnit_; }
+    // 見積もりの単位から GPU の時間 [ms] への換算（較正済みの値）。特効ごとの耗時の「見積もり」欄が使う。
+    double UnitsToMs(double units) const noexcept { return units * msPerUnit_; }
 
 private:
     struct Frame {

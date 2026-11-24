@@ -26,6 +26,9 @@ struct Request {
     std::function<void(const nlohmann::json& report, const std::string& message)> onFinished;
     // 空でなければ、採取区間の CPU と GPU の時間線（chrome://tracing 形式）もここへ書く。
     std::filesystem::path tracePath;
+    // 真なら、特効の資産ごと・流体域ごとの耗時（摘要の effects）も採る。捕獲の開始から終わりまで、特効の内訳の計測
+    // （EFFECT_PROFILE と GPU のタグ付きの区間）を有効にする。偽なら計測の仕組みは作らず、摘要のキーも変わらない。
+    bool perEffect = false;
     // 枚数の既定値は、コマンドラインもエディタの操作もここを使う。
     uint32_t warmupFrames = 180;
     uint32_t sampleFrames = 600;
