@@ -10,6 +10,10 @@
 #include "Assets/Vfx/HIKARI_VfxAssetData.h"
 #include "RenderContracts/Texture/HIKARI_TextureTypes.h"
 
+namespace HIKARI {
+class AssetDatabase;
+}
+
 namespace HIKARI::VFX {
 
 enum class VfxDiagnosticSeverity : uint8_t {
@@ -38,5 +42,9 @@ void AppendVfxTextureColorSpaceDiagnostics(
     const VfxAssetData& asset,
     const std::function<std::optional<TextureAssetColorSpace>(const AssetGuid&)>& colorSpaceOf,
     std::vector<VfxDiagnostic>& diagnostics);
+// 貼図の色空間を資産データベースから引く版（取り込み・ファイル検査・vfx.apply が同じ引き方をする）。内蔵の貼図は
+// データベースに無いので対象外（色空間は内蔵目録で正してある）。
+void AppendVfxTextureColorSpaceDiagnostics(const VfxAssetData& asset, const AssetDatabase& database,
+                                           std::vector<VfxDiagnostic>& diagnostics);
 
 } // namespace HIKARI::VFX

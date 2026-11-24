@@ -675,6 +675,7 @@ void RegisterVfxOperations(EditorOperationRegistry& registry, VfxWorkspaceContro
     RegisterBurstOperations(registry, controller, databaseProvider);
     RegisterSpecialOutputOperations(registry, controller, databaseProvider);
     RegisterEmitterOperations(registry, controller, databaseProvider);
+    RegisterVfxApplyOperation(registry, controller, databaseProvider);
     RegisterVfxBindingOperations(registry, controller);
     RegisterVfxCurveOperations(registry, controller);
     RegisterVfxPreviewOperations(registry, controller);

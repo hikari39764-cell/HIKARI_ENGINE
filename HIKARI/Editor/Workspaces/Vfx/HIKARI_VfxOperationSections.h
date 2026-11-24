@@ -9,6 +9,9 @@ namespace HIKARI::EDITOR {
 class EditorOperationRegistry;
 class VfxWorkspaceController;
 
+void RegisterVfxApplyOperation(EditorOperationRegistry& registry, VfxWorkspaceController& controller,
+                               std::function<AssetDatabase*()> databaseProvider);
+
 void RegisterVfxBindingOperations(EditorOperationRegistry& registry, VfxWorkspaceController& controller);
 
 void RegisterVfxCurveOperations(EditorOperationRegistry& registry, VfxWorkspaceController& controller);

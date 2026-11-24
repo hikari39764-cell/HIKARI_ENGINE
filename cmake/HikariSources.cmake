@@ -1035,6 +1035,7 @@ set(HIKARI_EDITOR_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Workspaces/RuntimeBinding/HIKARI_RuntimeBindingWorkspaceController.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Workspaces/RuntimeBinding/HIKARI_RuntimeBindingWorkspacePreview.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Workspaces/RuntimeBinding/HIKARI_RuntimeBindingWorkspaceWindows.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Workspaces/Vfx/HIKARI_VfxApplyOperation.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Workspaces/Vfx/HIKARI_VfxBindingInspector.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Workspaces/Vfx/HIKARI_VfxBindingOperations.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Workspaces/Vfx/HIKARI_VfxCurveAuthoring.cpp"

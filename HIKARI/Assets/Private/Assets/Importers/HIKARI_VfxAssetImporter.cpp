@@ -4,7 +4,6 @@
 
 #include "Assets/Formats/HIKARI_HvfxcFormat.h"
 #include "Assets/HIKARI_AssetDatabase.h"
-#include "Assets/Importers/Policy/HIKARI_TextureImportPolicy.h"
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
 #include "Assets/Vfx/HIKARI_VfxValidation.h"
 #include "Assets/Vfx/Compiler/HIKARI_VfxCompiler.h"
@@ -48,20 +47,8 @@ AssetImportResult VfxAssetImporter::Import(const AssetRecord& record, const Asse
 
     const VFX::VfxCompileResult compileResult = VFX::CompileVfxAsset(source);
     std::vector<VFX::VfxDiagnostic> compileDiagnostics = compileResult.diagnostics;
-    if (context.assetDatabase != nullptr) {
-        // 内蔵の貼図はプロジェクトの資産データベースに無いので nullopt（色空間は内蔵目録で正してある）。
-        VFX::AppendVfxTextureColorSpaceDiagnostics(
-            source,
-            [&context](const AssetGuid& guid) -> std::optional<TextureAssetColorSpace> {
-                const AssetRecord* texture = context.assetDatabase->FindByGuid(guid);
-                if (texture == nullptr || texture->type != AssetType::Texture)
-                    return std::nullopt;
-                return ASSETS::IMPORT_POLICY::ResolveTextureImportSettings(texture->sourcePath,
-                                                                           texture->meta.importSettingsJson)
-                    .colorSpace;
-            },
-            compileDiagnostics);
-    }
+    if (context.assetDatabase != nullptr)
+        VFX::AppendVfxTextureColorSpaceDiagnostics(source, *context.assetDatabase, compileDiagnostics);
     nlohmann::json diagnostics = nlohmann::json::array();
     for (const VFX::VfxDiagnostic& diagnostic : compileDiagnostics) {
         diagnostics.push_back({

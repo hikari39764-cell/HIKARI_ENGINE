@@ -8,10 +8,10 @@
 #include <vector>
 
 #include "Assets/HIKARI_AssetDatabase.h"
-#include "Assets/Importers/Policy/HIKARI_TextureImportPolicy.h"
 #include "Assets/Vfx/Compiler/HIKARI_VfxCompiler.h"
 #include "Assets/Vfx/HIKARI_VfxValidation.h"
 #include "Assets/Vfx/Serialization/HIKARI_VfxSourceJson.h"
+#include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Scene/Sequencer/Assets/HIKARI_SequenceAsset.h"
 
@@ -52,61 +52,21 @@ std::string_view SeverityName(VFX::VfxDiagnosticSeverity severity) {
     return "error";
 }
 
-// 読み手の失敗文（"invalid VFX emitter document: emitters[1].modules.x.y has ..."）から欄のパスを取り出す。
-std::string ExtractFieldPath(const std::string& message) {
-    const size_t colon = message.find(": ");
-    if (colon == std::string::npos)
-        return {};
-    const size_t start = colon + 2;
-    const size_t end = message.find(' ', start);
-    const std::string candidate = message.substr(start, end == std::string::npos ? end : end - start);
-    static constexpr std::string_view kRootFields[]{"version", "name", "durationSeconds", "loop", "inputs", "emitters"};
-    const bool pathLike = candidate.find_first_of(".[") != std::string::npos ||
-                          std::find(std::begin(kRootFields), std::end(kRootFields), candidate) != std::end(kRootFields);
-    return pathLike ? candidate : std::string{};
-}
-
 struct FileReport {
     std::string kind{};
     Json diagnostics = Json::array();
     bool unreadable = false;
 };
 
-void AddVfxDiagnostics(FileReport& report, const VFX::VfxAssetData& asset,
-                       const std::vector<VFX::VfxDiagnostic>& diagnostics) {
-    for (const VFX::VfxDiagnostic& diagnostic : diagnostics)
-        report.diagnostics.push_back(MakeDiagnostic(SeverityName(diagnostic.severity), diagnostic.code,
-                                                    diagnostic.message, diagnostic.subjectId,
-                                                    VFX::LocateVfxSubject(asset, diagnostic.subjectId)));
-}
-
 FileReport ValidateVfxFile(const std::filesystem::path& file, const AssetDatabase* database, bool compile) {
     FileReport report{"vfx"};
-    VFX::VfxAssetData asset{};
+    Json source{};
     std::string error{};
-    if (!VFX::SERIALIZATION::LoadVfxSourceJsonUnvalidated(file, asset, error)) {
-        report.diagnostics.push_back(
-            MakeDiagnostic("error", "Vfx.InvalidDocument", error, {}, ExtractFieldPath(error)));
+    if (!::HIKARI::SERIALIZATION::JSON::ReadJsonFile(file, source, &error)) {
+        report.diagnostics.push_back(MakeDiagnostic("error", "Vfx.InvalidDocument", error));
         return report;
     }
-    // 既定は取り込みの最初の段（ValidateVfxAsset、全部の診断）。compile は続けて取り込みと同じ材質の組み立てまで行い、
-    // 材質の命令・レジスタの予算超過（Vfx.MaterialBudget、使用量の情報も出る）をここで知らせる。
-    std::vector<VFX::VfxDiagnostic> diagnostics =
-        compile ? VFX::CompileVfxAsset(asset).diagnostics : VFX::ValidateVfxAsset(asset);
-    if (database != nullptr) {
-        VFX::AppendVfxTextureColorSpaceDiagnostics(
-            asset,
-            [database](const AssetGuid& guid) -> std::optional<TextureAssetColorSpace> {
-                const AssetRecord* texture = database->FindByGuid(guid);
-                if (texture == nullptr || texture->type != AssetType::Texture)
-                    return std::nullopt;
-                return ASSETS::IMPORT_POLICY::ResolveTextureImportSettings(texture->sourcePath,
-                                                                           texture->meta.importSettingsJson)
-                    .colorSpace;
-            },
-            diagnostics);
-    }
-    AddVfxDiagnostics(report, asset, diagnostics);
+    report.diagnostics = CheckVfxSource(source, database, compile).diagnostics;
     return report;
 }
 
@@ -167,6 +127,39 @@ std::vector<std::filesystem::path> CollectAssets(const std::filesystem::path& di
 }
 
 } // namespace
+
+VfxSourceCheck CheckVfxSource(const nlohmann::json& source, const AssetDatabase* database, bool compile) {
+    VfxSourceCheck check{};
+    std::string error{};
+    if (!VFX::SERIALIZATION::ParseVfxSourceJsonUnvalidated(source, check.asset, error)) {
+        check.diagnostics.push_back(MakeDiagnostic("error", "Vfx.InvalidDocument", error, {},
+                                                   VFX::SERIALIZATION::ExtractVfxSourceFieldPath(error)));
+        check.errors = 1;
+        return check;
+    }
+    check.parsed = true;
+    // 既定は取り込みの最初の段（ValidateVfxAsset、全部の診断）。compile は続けて取り込みと同じ材質の組み立てまで行い、
+    // 材質の命令・レジスタの予算超過（Vfx.MaterialBudget、使用量の情報も出る）をここで知らせる。
+    std::vector<VFX::VfxDiagnostic> diagnostics =
+        compile ? VFX::CompileVfxAsset(check.asset).diagnostics : VFX::ValidateVfxAsset(check.asset);
+    if (database != nullptr)
+        VFX::AppendVfxTextureColorSpaceDiagnostics(check.asset, *database, diagnostics);
+    for (const VFX::VfxDiagnostic& diagnostic : diagnostics) {
+        check.errors += diagnostic.severity == VFX::VfxDiagnosticSeverity::Error ? 1u : 0u;
+        check.warnings += diagnostic.severity == VFX::VfxDiagnosticSeverity::Warning ? 1u : 0u;
+        check.diagnostics.push_back(MakeDiagnostic(SeverityName(diagnostic.severity), diagnostic.code,
+                                                   diagnostic.message, diagnostic.subjectId,
+                                                   VFX::LocateVfxSubject(check.asset, diagnostic.subjectId)));
+    }
+    // 読み手が黙って捨てた欄（綴り違いなど）は、値は正しくても効かないので警告で知らせる。
+    for (const VFX::SERIALIZATION::VfxUnknownSourceField& field :
+         VFX::SERIALIZATION::FindUnknownVfxSourceFields(source, check.asset)) {
+        ++check.warnings;
+        check.diagnostics.push_back(
+            MakeDiagnostic("warning", "Vfx.UnknownField", field.message, field.subjectId, field.path));
+    }
+    return check;
+}
 
 AssetFileValidation ValidateAuthoredAssets(const std::filesystem::path& path, const AssetDatabase* database,
                                            bool compile) {

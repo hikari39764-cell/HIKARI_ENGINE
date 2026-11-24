@@ -199,6 +199,10 @@ public:
     bool SetProperty(std::string_view targetId, std::string_view propertyId, const nlohmann::json& value,
                      std::string& outMessage, uint64_t mergeGroup = 0u, AssetDatabase* assetDatabase = nullptr);
     void SealPropertyEdit() noexcept { document_.SealMerge(); }
+    // 文書の中身を丸ごと差し替える一つの撤销ステップ（検証に通らなければ文書は変わらない）。検査器・時間軸・プレビューの
+    // 更新は他の編集と同じ経路（vfx.apply が使う）。
+    bool ApplyAsset(VFX::VfxAssetData asset, std::string& outMessage, uint64_t mergeGroup = 0u,
+                    VfxDocumentImpact impact = VfxDocumentImpact::Runtime);
 
     bool ReparentEmitter(std::string_view emitterId, std::string_view newParentEmitterId, std::string& outMessage);
     bool ReorderEmitter(std::string_view emitterId, int direction, std::string& outMessage);
@@ -258,8 +262,6 @@ private:
     bool MoveTimelineSelection(float seconds, bool fromBaseline = false);
     bool DeleteTimelineSelection();
     void ClearPendingAssetOpen() noexcept;
-    bool ApplyAsset(VFX::VfxAssetData asset, std::string& outMessage, uint64_t mergeGroup = 0u,
-                    VfxDocumentImpact impact = VfxDocumentImpact::Runtime);
     void ResetAssetRefreshStatus() noexcept;
     void OnDocumentChanged();
     void NormalizeSelection();

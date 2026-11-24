@@ -1,3 +1,4 @@
+#include "Editor/Assets/HIKARI_AssetFileValidation.h"
 #include "Editor/Documents/HIKARI_VfxEditorDocument.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxPreviewSession.h"
 #include <algorithm>
@@ -102,6 +103,84 @@ void VfxCapabilitiesContracts() {
     assert(fields["emitters[].modules.spawn.ratePerSecond"]["maximum"] == VFX::LIMITS::kSpawnRate.maximum);
     assert(fields["emitters[].modules.renderShape.type"]["enum"] == "renderShapeType");
     assert(fields["emitters[].id"]["required"] == true);
+}
+
+// vfx.apply の土台：源 JSON への merge-patch（emitters は id で当てる）と、読み手が捨てた欄の検出。
+void VfxApplyContracts() {
+    using namespace HIKARI;
+    using Json = nlohmann::json;
+    namespace SER = VFX::SERIALIZATION;
+    const VFX::VfxAssetData example = VFX::MakeVfxFormatExampleAsset();
+    const Json exampleJson = SER::MakeVfxSourceJson(example);
+    const auto layerIndex = [](const Json& document, std::string_view id) {
+        for (size_t index = 0; index < document["emitters"].size(); ++index)
+            if (document["emitters"][index]["id"].get<std::string>() == id)
+                return index;
+        return static_cast<size_t>(-1);
+    };
+    const size_t fluidIndex = layerIndex(exampleJson, "layer.fluid");
+    assert(fluidIndex != static_cast<size_t>(-1));
+
+    // 書き直した JSON と同じ入力に未知の欄は無い。層を逆順に並べても（id で対応づけるので）同じ。
+    VFX::VfxAssetData parsed{};
+    std::string error{};
+    assert(SER::ParseVfxSourceJsonUnvalidated(exampleJson, parsed, error));
+    assert(SER::FindUnknownVfxSourceFields(exampleJson, parsed).empty());
+    Json reversed = exampleJson;
+    std::reverse(reversed["emitters"].begin(), reversed["emitters"].end());
+    assert(SER::FindUnknownVfxSourceFields(reversed, parsed).empty());
+    // 拼写違いの欄（流体域の localSpace、層の spwn）は、値が正しくても読み手が黙って捨てる。それを欄のパスと ID 付きで返す。
+    Json typo = exampleJson;
+    typo["emitters"][fluidIndex]["modules"]["fluidDomain"]["localSpace"] = true;
+    typo["emitters"][0]["spwn"] = 1;
+    assert(SER::ParseVfxSourceJsonUnvalidated(typo, parsed, error));
+    const auto unknown = SER::FindUnknownVfxSourceFields(typo, parsed);
+    assert(unknown.size() == 2u);
+    assert(unknown[0].path == "emitters[0].spwn" && unknown[0].subjectId == "layer.group");
+    assert(unknown[1].path == "emitters[" + std::to_string(fluidIndex) + "].modules.fluidDomain.localSpace");
+    assert(unknown[1].subjectId ==
+           exampleJson["emitters"][fluidIndex]["modules"]["fluidDomain"]["id"].get<std::string>());
+
+    // merge-patch：層は id で当て、emitters 以外は RFC 7386 のとおり（null は削除、配列は丸ごと置き換え）。
+    Json document = exampleJson;
+    const size_t layerCount = document["emitters"].size();
+    assert(SER::ApplyVfxSourcePatch(
+        document, {{"name", "Patched"}, {"emitters", {{{"id", "layer.slash"}, {"name", "Cut"}}}}}, error));
+    assert(document["name"] == "Patched" && document["emitters"].size() == layerCount);
+    assert(document["emitters"][layerIndex(document, "layer.slash")]["name"] == "Cut");
+    assert(document["emitters"][layerIndex(document, "layer.sparks")] ==
+           exampleJson["emitters"][layerIndex(exampleJson, "layer.sparks")]);
+    assert(SER::ApplyVfxSourcePatch(document, {{"emitters", {{{"id", "layer.debris"}, {"__remove", true}}}}}, error));
+    assert(document["emitters"].size() == layerCount - 1u &&
+           layerIndex(document, "layer.debris") == static_cast<size_t>(-1));
+    assert(SER::ApplyVfxSourcePatch(
+        document, {{"emitters", {{{"id", "layer.extra"}, {"name", "Extra"}, {"kind", nullptr}}}}}, error));
+    assert(document["emitters"].back()["id"] == "layer.extra" && !document["emitters"].back().contains("kind"));
+    assert(SER::ApplyVfxSourcePatch(document, {{"inputs", Json::array()}}, error) && document["inputs"].empty());
+    // 失敗した時は文書を変えない：存在しない層の削除、id の無い層、配列でない emitters。
+    const Json untouched = document;
+    assert(!SER::ApplyVfxSourcePatch(
+        document, {{"name", "X"}, {"emitters", {{{"id", "layer.none"}, {"__remove", true}}}}}, error));
+    assert(error.find("layer.none") != std::string::npos && document == untouched);
+    assert(!SER::ApplyVfxSourcePatch(document, {{"emitters", {{{"name", "No id"}}}}}, error) && document == untouched);
+    assert(!SER::ApplyVfxSourcePatch(document, {{"emitters", {{"id", "layer.slash"}}}}, error) &&
+           document == untouched);
+
+    // vfx.apply とファイル検査が共有する CheckVfxSource：読めない欄はエラー、範囲外はエラー、未知の欄は警告。
+    const EDITOR::VfxSourceCheck valid = EDITOR::CheckVfxSource(exampleJson, nullptr);
+    assert(valid.parsed && valid.errors == 0u && valid.warnings == 0u);
+    const EDITOR::VfxSourceCheck withTypo = EDITOR::CheckVfxSource(typo, nullptr);
+    assert(withTypo.parsed && withTypo.errors == 0u && withTypo.warnings == 2u);
+    assert(withTypo.diagnostics.back()["code"] == "Vfx.UnknownField" && withTypo.diagnostics.back().contains("path"));
+    Json foo = exampleJson;
+    foo["emitters"][1]["modules"]["renderCommon"]["blendMode"] = "Foo";
+    const EDITOR::VfxSourceCheck unreadable = EDITOR::CheckVfxSource(foo, nullptr);
+    assert(!unreadable.parsed && unreadable.errors == 1u);
+    assert(unreadable.diagnostics[0]["path"] == "emitters[1].modules.renderCommon.blendMode");
+    Json outOfRange = exampleJson;
+    outOfRange["emitters"][1]["modules"]["spawn"]["ratePerSecond"] = 1.0e12;
+    const EDITOR::VfxSourceCheck tooFast = EDITOR::CheckVfxSource(outOfRange, nullptr);
+    assert(tooFast.parsed && tooFast.errors >= 1u && tooFast.diagnostics[0]["severity"] == "error");
 }
 
 void PostProcessModeContracts() {
@@ -304,6 +383,7 @@ void AssertVfxComponentDecodeRejected(HIKARI::VfxPlayerComponent& component, con
 
 int main() {
     VfxCapabilitiesContracts();
+    VfxApplyContracts();
     PostProcessModeContracts();
     RingRuntimeBindings();
     PreviewOwnership();

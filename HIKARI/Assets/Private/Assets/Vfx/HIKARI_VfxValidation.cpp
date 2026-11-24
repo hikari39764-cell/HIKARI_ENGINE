@@ -1,3 +1,5 @@
+#include "Assets/HIKARI_AssetDatabase.h"
+#include "Assets/Importers/Policy/HIKARI_TextureImportPolicy.h"
 #include "Assets/Vfx/HIKARI_VfxBudgets.h"
 #include "Core/Math/HIKARI_MathValidation.h"
 #include "Assets/Vfx/HIKARI_VfxLayerAnimation.h"
@@ -993,6 +995,21 @@ void AppendVfxTextureColorSpaceDiagnostics(
                                    emitter.id});
         }
     }
+}
+
+void AppendVfxTextureColorSpaceDiagnostics(const VfxAssetData& asset, const AssetDatabase& database,
+                                           std::vector<VfxDiagnostic>& diagnostics) {
+    AppendVfxTextureColorSpaceDiagnostics(
+        asset,
+        [&database](const AssetGuid& guid) -> std::optional<TextureAssetColorSpace> {
+            const AssetRecord* texture = database.FindByGuid(guid);
+            if (texture == nullptr || texture->type != AssetType::Texture)
+                return std::nullopt;
+            return ASSETS::IMPORT_POLICY::ResolveTextureImportSettings(texture->sourcePath,
+                                                                       texture->meta.importSettingsJson)
+                .colorSpace;
+        },
+        diagnostics);
 }
 
 } // namespace HIKARI::VFX
