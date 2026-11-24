@@ -869,4 +869,28 @@ bool HasVfxErrors(const std::vector<VfxDiagnostic>& diagnostics) noexcept {
     });
 }
 
+void AppendVfxTextureColorSpaceDiagnostics(
+    const VfxAssetData& asset,
+    const std::function<std::optional<TextureAssetColorSpace>(const AssetGuid&)>& colorSpaceOf,
+    std::vector<VfxDiagnostic>& diagnostics) {
+    for (const VfxEmitterData& emitter : asset.emitters) {
+        const VfxRenderCommonModuleData& render = emitter.renderCommon;
+        const std::pair<const AssetGuid*, std::string_view> slots[]{
+            {&render.maskTextureAssetGuid, "mask"},
+            {&render.noiseTextureAssetGuid, "noise"},
+            {&render.detailNoiseTextureAssetGuid, "detailNoise"},
+            {&render.flowMapTextureAssetGuid, "flowMap"},
+        };
+        for (const auto& [guid, slot] : slots) {
+            if (!guid->IsValid() || colorSpaceOf(*guid) != TextureAssetColorSpace::Srgb)
+                continue;
+            diagnostics.push_back({VfxDiagnosticSeverity::Warning, "Vfx.TextureColorSpace",
+                                   "layer '" + emitter.name + "' " + std::string(slot) + " texture " + guid->value +
+                                       " is imported as sRGB, but this slot reads data; set the texture's colorSpace "
+                                       "to Linear (usage Mask) so thresholds and directions are not gamma-skewed",
+                                   emitter.id});
+        }
+    }
+}
+
 } // namespace HIKARI::VFX

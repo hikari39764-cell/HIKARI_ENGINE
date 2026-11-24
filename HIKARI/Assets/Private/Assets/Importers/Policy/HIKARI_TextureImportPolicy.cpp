@@ -1,6 +1,7 @@
 #include "Assets/Importers/Policy/HIKARI_TextureImportPolicy.h"
 #include "Core/Text/HIKARI_EnumNames.h"
 
+#include <cctype>
 #include <json.hpp>
 
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
@@ -12,6 +13,26 @@ namespace {
 
 bool EndsWith(std::string_view text, std::string_view suffix) noexcept {
     return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
+}
+
+// 名前を英数字以外で区切った語に、エフェクト用のデータ貼図を表す語があるか。部分一致にしないのは
+// flower や sdfgh のような無関係な名前を線形にしないため。
+bool HasDataTextureWord(std::string_view key) noexcept {
+    constexpr std::string_view kWords[]{"noise", "flow", "flowmap", "sdf", "distort", "distortion", "erosion"};
+    size_t begin = 0u;
+    while (begin < key.size()) {
+        while (begin < key.size() && !std::isalnum(static_cast<unsigned char>(key[begin])))
+            ++begin;
+        size_t end = begin;
+        while (end < key.size() && std::isalnum(static_cast<unsigned char>(key[end])))
+            ++end;
+        const std::string_view word = key.substr(begin, end - begin);
+        for (const std::string_view candidate : kWords)
+            if (word == candidate)
+                return true;
+        begin = end;
+    }
+    return false;
 }
 
 TextureImportSettings GuessTextureImportSettings(const std::filesystem::path& sourcePath) {
@@ -49,7 +70,7 @@ TextureImportSettings GuessTextureImportSettings(const std::filesystem::path& so
         settings.colorSpace = TextureAssetColorSpace::Srgb;
         settings.compression = TextureCompression::BC7;
         settings.mipPolicy = TextureMipPolicy::Generate;
-    } else if (key.find("mask") != std::string::npos) {
+    } else if (key.find("mask") != std::string::npos || HasDataTextureWord(key)) {
         settings.usage = TextureUsage::Mask;
         settings.colorSpace = TextureAssetColorSpace::Linear;
         settings.compression = TextureCompression::BC7;
