@@ -180,7 +180,6 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxCompositionProjection.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxLightOutput.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxFluidShapeCache.cpp"
-    "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxMeshOutput.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxPlayerSystem.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_CombatPresentationService.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_CombatAfterimageService.cpp"

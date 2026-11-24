@@ -155,7 +155,7 @@ constexpr ParticleRenderShape kRenderShapes[] = {
     ParticleRenderShape::Sprite,    ParticleRenderShape::Ribbon,         ParticleRenderShape::Ring,
     ParticleRenderShape::MeshBox,   ParticleRenderShape::MeshSphere,     ParticleRenderShape::MeshCylinder,
     ParticleRenderShape::MeshCone,  ParticleRenderShape::MeshHemisphere, ParticleRenderShape::CrossPlane,
-    ParticleRenderShape::MeshTorus, ParticleRenderShape::MeshCapsule,
+    ParticleRenderShape::MeshTorus, ParticleRenderShape::MeshCapsule,    ParticleRenderShape::Model,
 };
 constexpr ParticleBillboardMode kBillboardModes[] = {
     ParticleBillboardMode::RotatedBillboard,     ParticleBillboardMode::FixedYAxis,
@@ -378,6 +378,8 @@ bool IsValidEmitterIdentity(const VfxProgram& program, uint32_t index, const Vfx
     return emitter.emitterIndex == index && IsValidVfxHistory(emitter.history) &&
            (emitter.history.mode == VfxHistoryMode::None ||
             (emitter.kind == VfxLayerKind::Shape && emitter.simulation.capacity == emitter.history.samples)) &&
+           // 帯の拖尾は履歴が帯を作るので、模型の形とは組めない。
+           (emitter.history.mode != VfxHistoryMode::Trail || emitter.render.shape != ParticleRenderShape::Model) &&
            static_cast<uint8_t>(emitter.kind) <= static_cast<uint8_t>(VfxLayerKind::FluidSource) &&
            IsValidFluidLayer(program, emitter) && IsValidProgramString(emitter.sourceEmitterId) &&
            (emitter.parentEmitterIndex == kInvalidVfxProgramIndex ||
@@ -451,10 +453,12 @@ bool IsValidEmitterRender(const ParticleEmitterRenderParameters& render) {
     const uint64_t flipbookCells =
         static_cast<uint64_t>(render.flipbookColumns) * static_cast<uint64_t>(render.flipbookRows);
     return TEXT::IsNamedEnum(kVfxPostProcessModeNames, render.postProcessMode) &&
-           (render.meshAssetGuid.empty() || render.postProcessMode == VfxPostProcessMode::Scene) &&
-           IsOneOf(render.materialMode, kMaterialModes) && IsOneOf(render.blendMode, kBlendModes) &&
-           IsOneOf(render.shape, kRenderShapes) && IsOneOf(render.billboardMode, kBillboardModes) &&
-           IsOneOf(render.depthMode, kDepthModes) && IsFinite(render.softIntersectionDistance) &&
+           // 網格出力：Model 形状と模型の GUID は必ず一緒に出る。
+           (render.shape == ParticleRenderShape::Model) == !render.meshAssetGuid.empty() &&
+           IsValidOptionalAssetReference(render.meshAssetGuid, false) && IsOneOf(render.materialMode, kMaterialModes) &&
+           IsOneOf(render.blendMode, kBlendModes) && IsOneOf(render.shape, kRenderShapes) &&
+           IsOneOf(render.billboardMode, kBillboardModes) && IsOneOf(render.depthMode, kDepthModes) &&
+           IsFinite(render.softIntersectionDistance) &&
            (render.depthMode != ParticleDepthMode::SoftIntersection ||
             (render.softIntersectionDistance >= 0.001f && render.softIntersectionDistance <= 10.0f)) &&
            IsFinite(render.depthBias) &&
@@ -621,9 +625,6 @@ bool ValidateHierarchy(const VfxProgram& program, std::string& outError) {
     std::unordered_set<uint32_t> visited{};
     for (uint32_t emitterIndex = 0u; emitterIndex < program.emitters.size(); ++emitterIndex) {
         visited.clear();
-        if (hasComposition && !program.emitters[emitterIndex].render.meshAssetGuid.empty()) {
-            return Fail(outError, "VFX composition does not support model output");
-        }
         uint32_t current = emitterIndex;
         while (current != kInvalidVfxProgramIndex) {
             if (current >= program.emitters.size() || !visited.emplace(current).second) {

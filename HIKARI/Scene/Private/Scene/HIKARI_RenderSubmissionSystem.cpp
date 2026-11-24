@@ -16,6 +16,7 @@
 #include "Render3D/Debug/HIKARI_MeshWireDebugRenderer.h"
 #include "Render3D/Debug/HIKARI_Renderer3D_Debug.h"
 #include "Assets/Geometry/HIKARI_ProceduralModelFactory.h"
+#include "Render3D/Resources/HIKARI_ClusterGeometryResourceSystem.h"
 #include "Render3D/Render/HIKARI_ModelRenderer.h"
 #include "Assets/Models/HIKARI_ModelManager.h"
 #include "Render3D/Shadow/HIKARI_ShadowMapRenderer.h"
@@ -32,7 +33,6 @@
 #include "Scene/HIKARI_SceneRuntimeBuilder.h"
 #include "Scene/Vfx/HIKARI_ActionPostReactionService.h"
 #include "Scene/Vfx/HIKARI_CombatAfterimageService.h"
-#include "Scene/Vfx/HIKARI_VfxMeshOutput.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackService.h"
 #include "Scene/Vfx/HIKARI_VfxPlaybackService.h"
 #include "Vfx/Common/HIKARI_FxTypes.h"
@@ -54,7 +54,6 @@ const AssetRegistry* RenderSubmissionSystem::sAssetRegistry_ = nullptr;
 ModelManager* RenderSubmissionSystem::sModelManager_ = nullptr;
 std::filesystem::path RenderSubmissionSystem::sProjectRoot_{};
 RENDER3D::RUNTIME::SceneRenderCache RenderSubmissionSystem::sSceneRenderCache_{};
-VFX::VfxMeshInstancePublisher RenderSubmissionSystem::sVfxMeshPublisher_{};
 VFX::VfxFluidShapeCache RenderSubmissionSystem::sVfxFluidShapes_{};
 RENDER3D::GPUDRIVEN::GpuSceneRegistry RenderSubmissionSystem::sGpuSceneRegistry_{};
 RENDER3D::GPUDRIVEN::MassGpuSceneRegistry RenderSubmissionSystem::sMassGpuSceneRegistry_{};
@@ -451,11 +450,7 @@ bool ResolveMassRenderModel(const GameProjectWorldMassRenderProxyDesc& proxy, co
         outResolved = {};
         return false;
     }
-    std::filesystem::path clusterPath = descriptor->clusteredGeometryPath;
-    if (!clusterPath.is_absolute() && !projectRoot.empty()) {
-        clusterPath = projectRoot / clusterPath;
-    }
-    outResolved.clusteredGeometryPath = clusterPath.lexically_normal().generic_string();
+    outResolved.clusteredGeometryPath = RENDER3D::ResolveModelClusteredGeometryPath(*descriptor, projectRoot);
     return !outResolved.clusteredGeometryPath.empty();
 }
 
@@ -620,7 +615,6 @@ void RenderSubmissionSystem::InvalidateSubmissionRouting() {
     MESHRENDERER::SetGpuDrivenSceneSource(nullptr);
     SHADOW::SetGpuDrivenSceneSource(nullptr);
     sSceneRenderCache_.Clear();
-    sVfxMeshPublisher_.Reset();
     sVfxFluidShapes_.Clear();
     sSceneRenderCacheSync_.Clear();
     sGpuSceneRegistry_.Clear();
@@ -718,23 +712,11 @@ void RenderSubmissionSystem::PreRender(World& world, const FrameContext& frame) 
     }
 
     {
-        static const auto timer = CPU_PROFILE::RegisterDynamicPass("Vfx.MeshOutput");
+        static const auto timer = CPU_PROFILE::RegisterDynamicPass("Vfx.FluidShapes");
         const CPU_PROFILE::ScopedDynamicCpuTimer scope(timer);
         // 流体源の模型の形：模型から焼いた距離の体積の出どころを再生へ渡す（次の再生の更新から使われる）。
         if (auto* playback = world.Services().Find<VFX::VfxPlaybackService>())
             BindFluidShapes(*playback);
-        // VFX の Mesh 出力は world 由来の同期が終わった直後に差し込み、
-        // 同じフレームの GPU scene へ載せる。world 側の所有物は触らない。
-        if (const auto* vfxPlayback = world.Services().Find<VFX::VfxPlaybackService>()) {
-            if (sAssetRegistry_ != nullptr && sModelManager_ != nullptr) {
-                sVfxMeshPublisher_.Publish(*vfxPlayback, sSceneRenderCache_, MODELRENDERER::GetRenderModelCache(),
-                                           *sAssetRegistry_, *sModelManager_, sProjectRoot_);
-            } else {
-                sVfxMeshPublisher_.ClearPublished(sSceneRenderCache_);
-            }
-        } else {
-            sVfxMeshPublisher_.ClearPublished(sSceneRenderCache_);
-        }
     }
 
     if (auto* afterimages = world.Services().Find<VFX::CombatAfterimageService>()) {

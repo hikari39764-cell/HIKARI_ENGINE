@@ -690,7 +690,6 @@ void WriteProgram(BinaryWriter& writer, const VfxProgram& program) {
         writer.Write(emitter.render.connectEndOffset);
         writer.Write(emitter.render.connectFlags);
         writer.WriteString(emitter.render.meshAssetGuid);
-        writer.Write(emitter.render.meshOutputFlags);
         // 形状パラメータは資産JSON・本フォーマット・GPU定数の
         // 3箇所すべてへ通す必要がある。欠けると既定値のままになる。
         writer.Write(emitter.render.taperStart);
@@ -862,10 +861,9 @@ bool ReadProgram(BinaryReader& reader, VfxProgram& program) {
             !reader.Read(emitter.render.connectLocalPosition.z) || !reader.Read(emitter.render.connectPivot) ||
             !reader.Read(emitter.render.connectLengthScale) || !reader.Read(emitter.render.connectStartOffset) ||
             !reader.Read(emitter.render.connectEndOffset) || !reader.Read(emitter.render.connectFlags) ||
-            !reader.ReadString(emitter.render.meshAssetGuid) || !reader.Read(emitter.render.meshOutputFlags) ||
-            !reader.Read(emitter.render.taperStart) || !reader.Read(emitter.render.taperEnd) ||
-            !reader.Read(emitter.render.cylinderTopRadius) || !reader.Read(emitter.render.cylinderBottomRadius) ||
-            !reader.Read(emitter.render.coneBaseRadius)) {
+            !reader.ReadString(emitter.render.meshAssetGuid) || !reader.Read(emitter.render.taperStart) ||
+            !reader.Read(emitter.render.taperEnd) || !reader.Read(emitter.render.cylinderTopRadius) ||
+            !reader.Read(emitter.render.cylinderBottomRadius) || !reader.Read(emitter.render.coneBaseRadius)) {
             return false;
         }
         if (!reader.Read(emitter.render.bendAmount) || !reader.Read(emitter.render.twistRadians)) {

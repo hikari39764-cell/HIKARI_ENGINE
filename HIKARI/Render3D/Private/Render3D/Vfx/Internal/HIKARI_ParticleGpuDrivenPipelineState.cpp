@@ -388,12 +388,20 @@ bool ParticleGpuDrivenPipelineState::CreateDrawPipelines(ID3D12Device* device) {
         outShader = std::move(resolved.lease);
         return true;
     };
-    std::array<ASSETS::SHADER::ShaderAssetEntryLease, 2u> meshShaders{};
-    ASSETS::SHADER::ShaderAssetEntryLease pixelShader{}, amplificationShader{};
+    std::array<ASSETS::SHADER::ShaderAssetEntryLease, kParticleDrawShapeCount> meshShaders{};
+    // 増幅着色器は四角形と手続き形状が ParticleAS、模型が ParticleModelAS。
+    std::array<ASSETS::SHADER::ShaderAssetEntryLease, 2u> amplificationShaders{};
+    ASSETS::SHADER::ShaderAssetEntryLease pixelShader{};
     if (!resolveShader("ParticlePS", ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6", pixelShader) ||
-        !resolveShader("ParticleSpriteMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", meshShaders[0]) ||
-        !resolveShader("ParticleShapeMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6", meshShaders[1]) ||
-        !resolveShader("ParticleAS", ASSETS::SHADER::ShaderStage::Amplification, "as_6_6", amplificationShader))
+        !resolveShader("ParticleSpriteMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6",
+                       meshShaders[kParticleDrawSpriteShape]) ||
+        !resolveShader("ParticleShapeMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6",
+                       meshShaders[kParticleDrawProceduralShape]) ||
+        !resolveShader("ParticleModelMS", ASSETS::SHADER::ShaderStage::Mesh, "ms_6_6",
+                       meshShaders[kParticleDrawModelShape]) ||
+        !resolveShader("ParticleAS", ASSETS::SHADER::ShaderStage::Amplification, "as_6_6", amplificationShaders[0]) ||
+        !resolveShader("ParticleModelAS", ASSETS::SHADER::ShaderStage::Amplification, "as_6_6",
+                       amplificationShaders[1]))
         return false;
 
     ComPtr<ID3D12Device2> device2{};
@@ -401,7 +409,7 @@ bool ParticleGpuDrivenPipelineState::CreateDrawPipelines(ID3D12Device* device) {
                          "ParticleGpuDrivenPass::QueryDevice2")) {
         return false;
     }
-    for (uint32_t shapeIndex = 0u; shapeIndex < 2u; ++shapeIndex) {
+    for (uint32_t shapeIndex = 0u; shapeIndex < kParticleDrawShapeCount; ++shapeIndex) {
         for (uint32_t blendIndex = 0u; blendIndex < 3u; ++blendIndex) {
             for (uint32_t depthIndex = 0u; depthIndex < 2u; ++depthIndex) {
                 // 0 = 透明合成、1 = 加算、2 = 歪み（ずれ・覆い・ぼかしをすべて加算で積む。遮罩は同じ RGBA16F）
@@ -427,7 +435,8 @@ bool ParticleGpuDrivenPipelineState::CreateDrawPipelines(ID3D12Device* device) {
 
                 ParticlePipelineStateStream stream{};
                 stream.rootSignature = drawRootSignature_.Get();
-                const auto amplification = amplificationShader.GetDxil();
+                const auto amplification =
+                    amplificationShaders[shapeIndex == kParticleDrawModelShape ? 1u : 0u].GetDxil();
                 stream.amplificationShader = CD3DX12_SHADER_BYTECODE(amplification.data(), amplification.size());
                 const std::span<const uint8_t> meshShader = meshShaders[shapeIndex].GetDxil();
                 const std::span<const uint8_t> pixelShaderBytecode = pixelShader.GetDxil();

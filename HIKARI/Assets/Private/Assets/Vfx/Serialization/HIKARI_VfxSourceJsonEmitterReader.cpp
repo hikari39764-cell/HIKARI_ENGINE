@@ -279,9 +279,7 @@ bool ReadConnectTarget(const Json& node, VfxConnectTargetData& target) {
 bool ReadMeshOutput(const Json& node, VfxMeshOutputData& mesh) {
     ReadFailureScope scope{"meshOutput"};
     return node.is_object() && OptionalBool(node, "enabled", mesh.enabled) &&
-           OptionalGuid(node, "meshAssetGuid", mesh.meshAssetGuid) &&
-           OptionalBool(node, "castShadows", mesh.castShadows) &&
-           OptionalBool(node, "receiveShadow", mesh.receiveShadow);
+           OptionalGuid(node, "meshAssetGuid", mesh.meshAssetGuid);
 }
 
 bool ReadMatte(const Json& node, VfxTrackMatteData& matte) {

@@ -169,7 +169,8 @@ static_assert(std::size(kVfxSpecialOutputTypeDescriptions) == std::size(kVfxSpec
 inline constexpr std::string_view kVfxHistoryModeDescriptions[]{
     "No history.",
     "Re-draws the layer shape at its recent poses as fading copies (Shape layers only).",
-    "Draws a ribbon along the recent path of the layer (a weapon or projectile trail; Shape layers only).",
+    "Draws a ribbon along the recent path of the layer (a weapon or projectile trail; Shape layers only; not with "
+    "mesh output).",
 };
 static_assert(std::size(kVfxHistoryModeDescriptions) == std::size(kVfxHistoryModeNames));
 
@@ -183,8 +184,8 @@ static_assert(std::size(kVfxConnectTargetModeDescriptions) == std::size(kVfxConn
 inline constexpr std::string_view kVfxPostProcessModeDescriptions[]{
     "Composites into the scene-linear HDR scene colour like any other layer; exposure and tone mapping stay with the "
     "final output (the default).",
-    "A separate composite route intended to preserve the authored colour; it cannot be used with mesh output "
-    "(Vfx.PreserveColorMeshOutput), and track-matte or LayerUv compositions need every content layer on the same mode.",
+    "A separate composite route intended to preserve the authored colour; track-matte or LayerUv compositions need "
+    "every content layer on the same mode.",
 };
 static_assert(std::size(kVfxPostProcessModeDescriptions) == std::size(kVfxPostProcessModeNames));
 

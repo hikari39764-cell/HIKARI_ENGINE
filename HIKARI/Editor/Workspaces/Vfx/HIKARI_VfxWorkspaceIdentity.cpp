@@ -4,6 +4,10 @@
 #include <array>
 
 #include "Core/HIKARI_AssetGuid.h"
+#include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
+#include "RenderContracts/Asset/HIKARI_AssetTypes.h"
+#include "RenderContracts/Geometry/HIKARI_HcmeshFormat.h"
+#include "Render3D/Resources/HIKARI_ClusterGeometryResourceSystem.h"
 #include "Editor/Workspaces/Vfx/HIKARI_VfxWorkspaceDomain.h"
 
 namespace HIKARI::EDITOR {
@@ -206,8 +210,39 @@ bool VfxWorkspaceController::ApplyAsset(VFX::VfxAssetData asset, std::string& ou
 }
 
 void VfxWorkspaceController::OnDocumentChanged() {
+    preview_.SetModelBoundsLookup([this](std::string_view guid, MATH::Vec3& minimum, MATH::Vec3& maximum) {
+        return FindModelPreviewBounds(guid, minimum, maximum);
+    });
     preview_.BindSource(document_.Asset(), document_.GetAssetGuid(),
                         document_.GetLastImpact() != VfxDocumentImpact::Metadata);
+}
+
+bool VfxWorkspaceController::FindModelPreviewBounds(std::string_view modelGuid, MATH::Vec3& outMinimum,
+                                                    MATH::Vec3& outMaximum) {
+    const auto* descriptor = frameAssetRegistry_ != nullptr
+                                 ? frameAssetRegistry_->FindAs<ModelAssetDescriptor>(AssetGuid{std::string(modelGuid)})
+                                 : nullptr;
+    // 粒子 pass と同じ関数でパスを組む（相対パスは作業ディレクトリ＝プロジェクトの根から）。
+    const std::string path =
+        descriptor != nullptr ? RENDER3D::ResolveModelClusteredGeometryPath(*descriptor, {}) : std::string{};
+    if (path.empty())
+        return false;
+    auto found = modelPreviewBounds_.find(path);
+    if (found == modelPreviewBounds_.end()) {
+        ASSETS::GEOMETRY::HcmeshFileInfo info{};
+        std::string message{};
+        if (!ASSETS::GEOMETRY::InspectHcmeshFile(path, info, message))
+            return false;
+        found = modelPreviewBounds_
+                    .emplace(path,
+                             std::array<MATH::Vec3, 2>{
+                                 MATH::Vec3{info.localBoundsMin.x, info.localBoundsMin.y, info.localBoundsMin.z},
+                                 MATH::Vec3{info.localBoundsMax.x, info.localBoundsMax.y, info.localBoundsMax.z}})
+                    .first;
+    }
+    outMinimum = found->second[0];
+    outMaximum = found->second[1];
+    return true;
 }
 
 void VfxWorkspaceController::NormalizeSelection() {

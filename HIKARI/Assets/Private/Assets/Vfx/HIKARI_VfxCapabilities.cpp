@@ -443,6 +443,15 @@ Json BuildRenderShapes() {
         list.push_back(std::move(entry));
     }
     result["shapes"] = std::move(list);
+    // 網格出力：renderShape.type ではなく meshOutput で選ぶ模型の形。
+    Json model = Json::object();
+    model["type"] = "Model";
+    model["fields"] = SplitCommas(kVfxModelOutputContract.fields);
+    model["size"] = kVfxModelOutputContract.size;
+    model["uv"] = kVfxModelOutputContract.uv;
+    model["orientation"] = kVfxModelOutputContract.orientation;
+    model["notes"] = kVfxModelOutputContract.notes;
+    result["modelOutput"] = std::move(model);
     return result;
 }
 
@@ -464,6 +473,7 @@ Json BuildLimits() {
     limits["gradientColorStops"] = P::kMaxParticleColorStops;
     limits["particlesPerEvent"] = kVfxParticlesPerEventMax;
     limits["particlePoolCapacity"] = P::kGpuParticlePoolCapacity;
+    limits["modelClustersPerLayer"] = P::kMaximumParticleModelClusters;
     Json history = Json::object();
     history["minimumSamples"] = 2;
     history["maximumSamplesTrail"] = kMaxVfxHistorySamples;
@@ -1084,7 +1094,7 @@ VfxAssetData MakeVfxFormatExampleAsset() {
     slash.history = {VfxHistoryMode::Trail, 0.3f, 24u, 2.5f, 1.0f, 1.5f, {1.0f, 0.8f, 0.5f, 0.8f}, 2.0f, 6.0f};
     slash.connectTarget = {
         VfxConnectTargetMode::LocalPosition, {}, {0.0f, 1.0f, 2.0f}, 0.5f, 1.0f, 0.1f, 0.1f, true, true};
-    slash.meshOutput = {false, {}, false, false};
+    slash.meshOutput = {false, {}};
     slash.animationTiming = {1.0f, 0.1f, 1.2f};
     VfxSpecialOutputData afterimage{};
     afterimage.id = "layer.slash.out.afterimage";

@@ -13,6 +13,12 @@ namespace HIKARI::RENDER3D::PARTICLES::INTERNAL {
 inline constexpr uint32_t kParticleCollisionDepthPipeline = 3u;
 inline constexpr uint32_t kParticleEventClearPipeline = 4u;
 inline constexpr uint32_t kParticleEventSpawnPipeline = 5u;
+// 描画の形状の次元：0 = 四角形（ParticleAS + ParticleSpriteMS）、1 = 手続き形状（ParticleAS + ParticleShapeMS）、
+// 2 = 模型の簇（ParticleModelAS + ParticleModelMS）。
+inline constexpr uint32_t kParticleDrawSpriteShape = 0u;
+inline constexpr uint32_t kParticleDrawProceduralShape = 1u;
+inline constexpr uint32_t kParticleDrawModelShape = 2u;
+inline constexpr uint32_t kParticleDrawShapeCount = 3u;
 
 class ParticleGpuDrivenPipelineState final {
 public:
@@ -37,8 +43,9 @@ private:
     Microsoft::WRL::ComPtr<ID3D12RootSignature> compactionRootSignature_{};
     std::array<Microsoft::WRL::ComPtr<ID3D12PipelineState>, 3u> compactionPipelines_{};
     Microsoft::WRL::ComPtr<ID3D12RootSignature> drawRootSignature_{};
-    // [形状][混合 0 透明・1 加算・2 歪み][深度]
-    std::array<std::array<std::array<Microsoft::WRL::ComPtr<ID3D12PipelineState>, 2u>, 3u>, 2u> drawPipelines_{};
+    // [形状（kParticleDraw*Shape）][混合 0 透明・1 加算・2 歪み][深度]
+    std::array<std::array<std::array<Microsoft::WRL::ComPtr<ID3D12PipelineState>, 2u>, 3u>, kParticleDrawShapeCount>
+        drawPipelines_{};
     Microsoft::WRL::ComPtr<ID3D12CommandSignature> drawCommandSignature_{};
 };
 

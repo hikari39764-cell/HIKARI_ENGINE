@@ -610,34 +610,6 @@ void VfxPlaybackService::ApplyConnectTarget(Instance& instance, uint32_t emitter
         render.connectEndOffset, (render.connectFlags & 1u) != 0u, (render.connectFlags & 2u) != 0u);
 }
 
-size_t VfxPlaybackService::CollectMeshLayers(std::vector<VfxLayerMeshSample>& outSamples) const {
-    outSamples.clear();
-    for (const Instance& instance : instances_) {
-        if (!instance.program)
-            continue;
-        const auto& emitters = instance.program->emitters;
-        const size_t emitterCount = (std::min)(emitters.size(), instance.emitterTransforms.size());
-        for (size_t emitterIndex = 0u; emitterIndex < emitterCount; ++emitterIndex) {
-            const auto& render = emitters[emitterIndex].render;
-            if (render.meshAssetGuid.empty())
-                continue;
-            if (emitterIndex >= instance.layerVisible.size() || instance.layerVisible[emitterIndex] == 0u) {
-                continue;
-            }
-            VfxLayerMeshSample sample{};
-            sample.playbackNamespace = playbackNamespace_;
-            sample.handle = instance.handle;
-            sample.emitterIndex = static_cast<uint32_t>(emitterIndex);
-            sample.meshAssetGuid = render.meshAssetGuid;
-            sample.materialAssetGuid = render.materialAssetGuid;
-            sample.worldTransform = instance.emitterTransforms[emitterIndex];
-            sample.flags = render.meshOutputFlags;
-            outSamples.push_back(std::move(sample));
-        }
-    }
-    return outSamples.size();
-}
-
 size_t VfxPlaybackService::CollectLightOutputs(std::vector<VfxLayerLightSample>& outSamples) const {
     outSamples.clear();
     for (const Instance& instance : instances_) {
@@ -1001,11 +973,6 @@ size_t VfxPlaybackService::AppendInstanceStep(Instance& instance, float deltaSec
             AppendFluidDomain(instance, emitterIndex, deltaSeconds, spawnDelta, drawAfterSimulation, wrapLoop);
             continue;
         }
-        // Mesh 出力レイヤーはモデル描画側が担当する。粒子 pass へは
-        // 一切渡さない（形状は手続きプリミティブではないため）。
-        if (!emitter.render.meshAssetGuid.empty())
-            continue;
-
         EmitterState& state = instance.emitterStates[emitterIndex];
         ParticleEmitterRuntimeOverrides overrides = instance.layerOverrides[emitterIndex];
         overrides.enabled = instance.layerVisible[emitterIndex];

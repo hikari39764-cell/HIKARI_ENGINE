@@ -4357,6 +4357,18 @@
           "profile": "as_6_6"
         },
         {
+          "id": "ParticleModelAS",
+          "stage": "Amplification",
+          "entry": "ParticleModelAS",
+          "profile": "as_6_6"
+        },
+        {
+          "id": "ParticleModelMS",
+          "stage": "Mesh",
+          "entry": "ParticleModelMS",
+          "profile": "ms_6_6"
+        },
+        {
           "id": "ParticlePS",
           "stage": "Pixel",
           "entry": "ParticlePS",

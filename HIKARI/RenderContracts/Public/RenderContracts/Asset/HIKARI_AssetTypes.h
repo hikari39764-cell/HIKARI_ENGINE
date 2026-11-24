@@ -122,6 +122,8 @@ struct VfxPrewarmMaterial {
     std::string materialAssetGuid{};
     std::shared_ptr<const MaterialAssetDescriptor> effectMaterial{};
     std::string effectMaterialKey{};
+    // 網格出力の模型（Model 形状の層だけ）。描画側が簇の幾何を先に読み込む。
+    std::string modelAssetGuid{};
 };
 
 struct VfxAssetDescriptor final : AssetDescriptor {

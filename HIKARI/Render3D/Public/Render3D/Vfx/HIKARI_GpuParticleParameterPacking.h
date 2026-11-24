@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 #include "Render3D/Vfx/HIKARI_ParticleRenderInput.h"
@@ -64,6 +65,15 @@ struct alignas(16) GpuParticleShapeState {
     uint32_t spatialCount = 0;
     uint32_t spatialReserved = 0;
     std::array<GpuParticleSpatialEffect, kMaximumParticleSpatialEffects> spatialEffects{};
+    // 網格出力（Model 形状）の模型の簇（HLSL の GpuParticleShapeState の末尾と同じ並び）。記述子は堆の絶対番号
+    // （無ければ UINT32_MAX）、簇は最も細かい LOD の区間：i 番目は modelSpanFirst[i] から、通し番号で modelSpanEnd[i]
+    // まで。半径は模型原点からの包囲半径（模型の単位）。
+    uint32_t modelDescriptorIndex = UINT32_MAX;
+    uint32_t modelClusterCount = 0u;
+    uint32_t modelSpanCount = 0u;
+    float modelRadius = 0.0f;
+    std::array<uint32_t, kMaximumParticleModelClusterSpans> modelSpanFirst{};
+    std::array<uint32_t, kMaximumParticleModelClusterSpans> modelSpanEnd{};
 };
 
 struct alignas(16) GpuParticleEmitterParameters {
@@ -79,7 +89,9 @@ void SetGpuParticleEventRegions(GpuParticleEmitterParameters& parameters, uint32
                                 uint32_t consumerRegion, uint32_t cursor) noexcept;
 
 static_assert(sizeof(GpuParticleSpatialEffect) == 112u);
-static_assert(sizeof(GpuParticleShapeState) == 96u + 112u * kMaximumParticleSpatialEffects);
+static_assert(sizeof(GpuParticleShapeState) == 96u + 112u * kMaximumParticleSpatialEffects + 48u);
+static_assert(offsetof(GpuParticleShapeState, modelDescriptorIndex) == 96u + 112u * kMaximumParticleSpatialEffects);
+static_assert(kMaximumParticleModelClusterSpans == 4u); // HLSL 側は uint4
 static_assert(sizeof(GpuParticleFloat4) == 16u);
 static_assert(sizeof(GpuParticleEmitterParameters) == kGpuParticleEmitterValueCount * sizeof(GpuParticleFloat4));
 

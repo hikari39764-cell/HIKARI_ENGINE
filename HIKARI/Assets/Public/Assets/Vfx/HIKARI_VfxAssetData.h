@@ -659,13 +659,11 @@ struct VfxConnectTargetData {
     bool stretch = true;
 };
 
-// Mesh 出力: 手続き形状ではなく ModelAsset をレイヤーの幾何として使う
-// 逃げ道。有効なレイヤーは粒子 pass ではなくモデル描画へ回す。
+// Mesh 出力: 手続き形状の代わりに ModelAsset の簇を層の幾何にする。粒子 pass の中で網格着色器が模型の簇を描き、
+// 層の色・不透明度の曲線、効果スタック、混合、深度、合成は手続き形状と同じ経路を通る（renderShape の形状欄は使わない）。
 struct VfxMeshOutputData {
     bool enabled = false;
     AssetGuid meshAssetGuid{};
-    bool castShadows = false;
-    bool receiveShadow = false;
 };
 
 struct VfxHistoryData {

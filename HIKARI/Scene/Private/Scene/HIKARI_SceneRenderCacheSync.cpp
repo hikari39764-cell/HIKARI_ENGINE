@@ -21,6 +21,7 @@
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
 #include "Render3D/Core/HIKARI_Material.h"
 #include "Assets/Geometry/HIKARI_ProceduralModelFactory.h"
+#include "Render3D/Resources/HIKARI_ClusterGeometryResourceSystem.h"
 #include "Render3D/Runtime/HIKARI_RenderModelCache.h"
 #include "Render3D/Runtime/HIKARI_SceneRenderCache.h"
 #include "Render3D/Runtime/HIKARI_SceneSurfaceFloatPool.h"
@@ -109,15 +110,8 @@ std::string ResolveClusteredGeometryPath(const GameObject& object, const ModelCo
     }
 
     const auto* descriptor = assetRegistry->FindAs<ModelAssetDescriptor>(AssetGuid{model.GetAssetId()});
-    if (descriptor == nullptr || descriptor->clusteredGeometryPath.empty()) {
-        return {};
-    }
-
-    std::filesystem::path path = descriptor->clusteredGeometryPath;
-    if (!path.is_absolute() && !projectRoot.empty()) {
-        path = projectRoot / path;
-    }
-    return path.lexically_normal().generic_string();
+    return descriptor != nullptr ? RENDER3D::ResolveModelClusteredGeometryPath(*descriptor, projectRoot)
+                                 : std::string{};
 }
 
 // 校验模式（環境変数 HIKARI_VALIDATE_RENDER_SYNC=1）：dirty でない物体の描画記述を作り直してキャッシュと比べ、

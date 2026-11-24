@@ -89,6 +89,14 @@ struct GpuParticleShapeState
     uint spatialCount;
     uint spatialReserved;
     GpuParticleSpatialEffect spatialEffects[8];
+    // 網格出力（Model 形状）の模型の簇。C++ の GpuParticleShapeState と同じ並び。記述子は堆の絶対番号、簇は
+    // 最も細かい LOD の区間（i 番目は modelSpanFirst[i] から、通し番号で modelSpanEnd[i] まで）。
+    uint modelDescriptorIndex;
+    uint modelClusterCount;
+    uint modelSpanCount;
+    float modelRadius;
+    uint4 modelSpanFirst;
+    uint4 modelSpanEnd;
 };
 StructuredBuffer<GpuParticleShapeState> gShapeStates : register(t5);
 // static: シェーダ内で書き換え可能なスレッドローカルな作業変数。
@@ -283,6 +291,10 @@ void ResolveBillboardBasis(
 
 #include "Include/Vfx/HIKARI_ParticleSpatialDeformation.hlsli"
 #include "Include/Vfx/HIKARI_ParticleGeometry.hlsli"
+// 網格出力の入口は記述子の堆を直接読む（SM 6.6）。本体の関数だけを古い対象で取り込む検査では外す。
+#if __SHADER_TARGET_MAJOR > 6 || __SHADER_TARGET_MINOR >= 6
+#include "Include/Vfx/HIKARI_ParticleModelGeometry.hlsli"
+#endif
 
 float HikariResolveParticleDepthFade(ParticleVertex input)
 {

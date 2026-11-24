@@ -314,9 +314,37 @@ void Expand(VectorInterval& destination, const VectorInterval& source, bool& ini
 }
 
 VectorInterval RenderInterval(const VFX::VfxEmitterData& emitter, const ResolvedEmitterTransform& transform,
-                              float lifetime) noexcept {
+                              float lifetime, const VectorInterval* modelBox) noexcept {
     MATH::Vec3 extent{0.5f, 0.5f, 0.5f};
     const auto& shape = emitter.renderShape;
+    // 網格出力：模型の箱（原点からずれていてもよい）からアンカーを引き、層の倍率を掛ける。向きは層の回転に従う。
+    if (modelBox != nullptr) {
+        VectorInterval local{};
+        for (size_t component = 0; component < 3; ++component) {
+            const auto scale = AnimatedComponentInterval(emitter.scale.value, component, lifetime);
+            const auto interval =
+                Multiply({Component(modelBox->minimum, component) - Component(emitter.anchor, component),
+                          Component(modelBox->maximum, component) - Component(emitter.anchor, component)},
+                         scale);
+            SetComponent(local.minimum, component, interval.minimum);
+            SetComponent(local.maximum, component, interval.maximum);
+        }
+        const auto& rotation = emitter.rotation.eulerDegrees;
+        if (rotation.mode == VFX::VfxAnimatedValueMode::Fixed &&
+            rotation.fixed.mode == VFX::VfxDistributionMode::Constant) {
+            const auto euler = rotation.fixed.minimum * kDegreesToRadians;
+            const auto localRotation = MATH::Mat4::Rotate(MATH::Quat::FromEulerXYZ(euler.x, euler.y, euler.z));
+            return TransformInterval(transform.matrix * localRotation, local, true);
+        }
+        MATH::Vec3 maximum{};
+        for (size_t i = 0; i < 3; ++i)
+            SetComponent(maximum, i,
+                         (std::max)(std::abs(Component(local.minimum, i)), std::abs(Component(local.maximum, i))));
+        const float radius =
+            MATH::Length(maximum) *
+            (std::max)({std::abs(transform.scale.x), std::abs(transform.scale.y), std::abs(transform.scale.z)});
+        return {{-radius, -radius, -radius}, {radius, radius, radius}};
+    }
     switch (emitter.renderShape.type) {
     case VFX::VfxRenderShapeType::MeshCylinder:
         extent.x = extent.z = (std::max)(shape.cylinderBottomRadius, shape.cylinderTopRadius);
@@ -456,7 +484,8 @@ VectorInterval MovementInterval(const VFX::VfxEmitterData& emitter, const Resolv
 } // namespace
 
 VfxPreviewBounds EstimateVfxPreviewBounds(const VFX::VfxAssetData& asset, std::string_view emitterId,
-                                          VfxPreviewBoundsPurpose purpose) {
+                                          VfxPreviewBoundsPurpose purpose,
+                                          const VfxPreviewModelBoundsLookup* modelBounds) {
     VfxPreviewBounds output{};
     if (asset.emitters.empty())
         return output;
@@ -548,7 +577,11 @@ VfxPreviewBounds EstimateVfxPreviewBounds(const VFX::VfxAssetData& asset, std::s
         bounds.minimum = bounds.minimum + animatedPosition.minimum;
         bounds.maximum = bounds.maximum + animatedPosition.maximum;
 
-        const auto renderBounds = RenderInterval(emitter, transform, lifetime);
+        VectorInterval modelBox{};
+        const bool hasModelBox =
+            emitter.meshOutput.enabled && modelBounds != nullptr && *modelBounds &&
+            (*modelBounds)(emitter.meshOutput.meshAssetGuid.value, modelBox.minimum, modelBox.maximum);
+        const auto renderBounds = RenderInterval(emitter, transform, lifetime, hasModelBox ? &modelBox : nullptr);
         bounds.minimum = bounds.minimum + renderBounds.minimum;
         bounds.maximum = bounds.maximum + renderBounds.maximum;
         const auto expandSpatial = [&](const VFX::VfxEmitterData& owner) {

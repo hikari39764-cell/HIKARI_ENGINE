@@ -336,8 +336,6 @@ Json WriteEmitter(const VfxEmitterData& emitter) {
          {
              {"enabled", emitter.meshOutput.enabled},
              {"meshAssetGuid", emitter.meshOutput.meshAssetGuid.value},
-             {"castShadows", emitter.meshOutput.castShadows},
-             {"receiveShadow", emitter.meshOutput.receiveShadow},
          }},
         {"kind", ToString(emitter.kind)},
         {"activeDuration", emitter.activeDuration},

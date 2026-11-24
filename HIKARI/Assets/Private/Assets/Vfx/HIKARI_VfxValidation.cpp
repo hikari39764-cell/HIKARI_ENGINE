@@ -402,9 +402,6 @@ void ValidateMotionModules(const VfxEmitterData& emitter, std::unordered_set<std
 void ValidateRenderMaterial(const VfxEmitterData& emitter, std::vector<VfxDiagnostic>& diagnostics) {
     if (!TEXT::IsNamedEnum(kVfxPostProcessModeNames, emitter.renderCommon.postProcessMode))
         AddError(diagnostics, "Vfx.InvalidPostProcessMode", "Unknown post-process mode", emitter.renderCommon.id);
-    if (emitter.meshOutput.enabled && emitter.renderCommon.postProcessMode != VfxPostProcessMode::Scene)
-        AddError(diagnostics, "Vfx.PreserveColorMeshOutput",
-                 "PreserveColor requires procedural shape or particle output", emitter.renderCommon.id);
     if (!TEXT::IsNamedEnum(kVfxMaterialModeNames, emitter.renderCommon.materialMode)) {
         AddError(diagnostics, "Vfx.InvalidMaterialMode", "render material mode is invalid", emitter.renderCommon.id);
     }
@@ -542,17 +539,26 @@ void ValidateConnectAndMeshOutput(const VfxAssetData& asset, const VfxEmitterDat
         AddError(diagnostics, "Vfx.MissingMeshAsset", "mesh output requires a model asset", emitter.id);
     }
     if (emitter.meshOutput.enabled) {
-        if (emitter.kind != VfxLayerKind::Shape || !emitter.effects.empty() ||
-            emitter.history.mode != VfxHistoryMode::None) {
-            AddError(
-                diagnostics, "Vfx.UnsupportedMeshLayer",
-                "Model output requires a shape layer and uses model/custom materials; particle effect stacks and history are not supported",
-                emitter.id);
+        // 模型を描くのは粒子層と形状層だけ。組・調整・流体の層で開いても何も描かれないので誤りにする。
+        if (emitter.kind != VfxLayerKind::Particles && emitter.kind != VfxLayerKind::Shape) {
+            AddError(diagnostics, "Vfx.MeshOutputLayerKind",
+                     "Model output draws only on Particles and Shape layers; turn it off on this layer", emitter.id);
         }
-        diagnostics.push_back(
-            {VfxDiagnosticSeverity::Warning, "Vfx.MeshMaterialOwnership",
-             "Model output supports layer transforms and model/custom materials. Layer tint, opacity and particle material curves are not applied to model surfaces.",
-             emitter.id});
+        // 帯の拖尾は履歴が帯を作るので、模型の形と両立しない（残像は模型を姿勢ごとに描く）。
+        if (emitter.history.mode == VfxHistoryMode::Trail) {
+            AddError(diagnostics, "Vfx.MeshOutputTrail",
+                     "Model output cannot use the Trail history (the trail draws its own ribbon); use Afterimage or "
+                     "None",
+                     emitter.id);
+        }
+        // 模型が形状の代わりになる。形状を選んでいる時だけ、その欄が効かないことを知らせる。
+        if (emitter.renderShape.type != VfxRenderShapeType::Sprite) {
+            diagnostics.push_back(
+                {VfxDiagnosticSeverity::Info, "Vfx.MeshOutputReplacesShape",
+                 "Model output replaces the render shape; renderShape type and shape fields are ignored (the UV "
+                 "fields still apply to the model's first UV set)",
+                 emitter.renderShape.id});
+        }
     }
 }
 
@@ -700,9 +706,6 @@ void ValidateComposition(const VfxAssetData& asset,
         if (emitter.kind == VfxLayerKind::Adjustment && emitter.matte.sourceOnly)
             AddError(diagnostics, "Vfx.InvalidMatteSource", "Adjustment layers cannot be matte-only sources",
                      emitter.id);
-        if (hasComposition && emitter.meshOutput.enabled)
-            AddError(diagnostics, "Vfx.CompositionMeshOutput",
-                     "Adjustment compositions currently require procedural shape or particle layers", emitter.id);
         if (hasComposition) {
             const VfxEmitterData* parent = &emitter;
             size_t depth = 0;

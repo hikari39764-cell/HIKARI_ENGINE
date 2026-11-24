@@ -214,6 +214,8 @@ void FillInfoFromHeader(const HcmeshHeader& header, HcmeshFileInfo& info) {
     info.maxVerticesPerCluster = header.maxVerticesPerCluster;
     info.geometryByteSize = header.geometryByteSize;
     info.metadataByteSize = header.metadataByteSize;
+    info.localBoundsMin = header.localBoundsMin;
+    info.localBoundsMax = header.localBoundsMax;
 }
 
 bool DecodePackedLayout(const std::vector<uint8_t>& geometryBytes, const std::vector<uint8_t>& metadataBytes,
