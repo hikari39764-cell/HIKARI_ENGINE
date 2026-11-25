@@ -139,6 +139,25 @@ void SceneInspectorPanel::DrawContents(DocumentSceneBase& scene, EditorContext& 
         ImGui::TextDisabled("%s", TEXT::Localize("ui.inspector.unlockHint").c_str());
         ImGui::BeginDisabled();
     }
+    {
+        // タグ（カンマ区切り）。Enter で文書へ反映し、履歴に残す。
+        std::string joined{};
+        for (const std::string& tag : target->tags) {
+            joined += (joined.empty() ? "" : ", ") + tag;
+        }
+        char tagBuffer[256]{};
+        std::snprintf(tagBuffer, sizeof(tagBuffer), "%s", joined.c_str());
+        ImGui::SetNextItemWidth(-1.0f);
+        const bool submitted =
+            ImGui::InputTextWithHint("##ObjectTags", TEXT::Localize("ui.inspector.tagsHint").c_str(), tagBuffer,
+                                     sizeof(tagBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", TEXT::Localize("ui.inspector.tagsTooltip").c_str());
+        }
+        if (submitted) {
+            commands.Execute(SceneObjectCommandId::SetTags, scene, context, selectionSync, tagBuffer);
+        }
+    }
     DrawTransform(scene, context, *target);
 
     ImGui::Spacing();

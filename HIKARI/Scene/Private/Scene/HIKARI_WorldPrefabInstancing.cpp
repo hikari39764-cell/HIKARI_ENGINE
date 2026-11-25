@@ -270,7 +270,7 @@ GameProjectPrefabSubmission World::RequestPrefabInstantiate(
             }
             instanceObjects.push_back(WorldPrefabSpawnObjectPayload{
                 source.id.value, runtimeSceneIds.at(source.id.value), reservedHandles[index], parent,
-                ToWorldTransform(transform), std::move(name)});
+                ToWorldTransform(transform), std::move(name), source.tags});
             spawnRequests[index] = WorldSpawnRequest{instanceObjects.back().name, ToWorldTransform(transform), parent,
                                                      componentRequests[index]};
         }
@@ -456,6 +456,9 @@ WorldMutationResult World::ApplyQueuedPrefabInstantiate(const PendingWorldComman
             failure = ApplyQueuedSpawn(spawn, object.name);
             if (failure != WorldMutationResult::Success) {
                 break;
+            }
+            if (!object.tags.empty()) {
+                (void)SetObjectTags(object.object, object.tags);
             }
             ++createdCount;
         }

@@ -22,6 +22,7 @@
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Physics/Components/HIKARI_ColliderComponent.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
+#include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 #include "Scene/Navigation/HIKARI_NavigationWorldService.h"
@@ -762,9 +763,21 @@ void DocumentSceneEditorController::RegisterPlayOperations() {
                      entry["worldBounds"] = {{"min", JsonMath::ToJsonArray(bounds.min)},
                                              {"max", JsonMath::ToJsonArray(bounds.max)}};
                  nlohmann::json components = nlohmann::json::array();
-                 for (const auto& component : object->GetComponents())
+                 nlohmann::json projectFields = nlohmann::json::object();
+                 for (const auto& component : object->GetComponents()) {
                      components.push_back(std::string(component->GetTypeName()));
+                     // ゲームの部品は今の値（Play 中の世界の FIELD）も返す。
+                     const ComponentTypeInfo* info =
+                         aiOperationScene_->GetComponentRegistry().Find(component->GetTypeName());
+                     if (info != nullptr && info->registrationSource == ComponentRegistrationSource::GameProject) {
+                         nlohmann::json fields = nlohmann::json::object();
+                         component->Serialize(fields);
+                         projectFields[std::string(component->GetTypeName())] = std::move(fields);
+                     }
+                 }
                  entry["components"] = std::move(components);
+                 if (!projectFields.empty())
+                     entry["fields"] = std::move(projectFields);
                  if (const auto* collider = object->GetComponent<ColliderComponent>()) {
                      nlohmann::json shapes = nlohmann::json::array();
                      for (const ResolvedColliderShape& shape : collider->ResolveShapes())

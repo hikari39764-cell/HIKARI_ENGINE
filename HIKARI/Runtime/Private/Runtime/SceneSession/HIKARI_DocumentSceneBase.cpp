@@ -18,6 +18,7 @@
 #include "Render3D/Shadow/HIKARI_ShadowMapRenderer.h"
 #include "Runtime/Presentation/HIKARI_FramePresentationService.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
+#include "Runtime/Game/HIKARI_GameLayer.h"
 #include "Runtime/Project/HIKARI_GameProjectSessionRuntimeExtension.h"
 #include "Scene/Binding/HIKARI_RuntimeBindingCatalogJson.h"
 #include "Scene/Binding/Adapters/HIKARI_RuntimeMaterialProjection.h"
@@ -280,6 +281,7 @@ void DocumentSceneBase::OnExit() {
     // Components detach while World services (including RuntimeBinding)
     // are still available, so SDK contexts can release owned writers.
     state_->runtime.world.Clear();
+    GAME::ResetGame(*state_->runtime.gameHost);
     state_->runtime.worldBuilt = false;
     if (sessionOwner != nullptr) {
         sessionOwner->StopGameSession();
@@ -342,6 +344,11 @@ void DocumentSceneBase::Update(float dt) {
                                           CameraControlInputContext::EditorViewport);
     }
     state_->runtime.systemScheduler.PreUpdate(state_->runtime.world, frame);
+    // ゲーム層（HIKARI/Game.h の部品・システム）の段：開始待ちの OnStart → System::PreUpdate。旧い IGameComponent の部品は
+    // これまで通り world.Update の中で動く。
+    GAME::GameHost& game = *state_->runtime.gameHost;
+    GAME::BeginGameFrame(game, frame, state_->runtime.playActive);
+    GAME::PreUpdateGame(game, frame);
     state_->runtime.world.Update(dt);
 
     const FixedStepFramePlan fixedPlan = state_->runtime.fixedStepClock.Advance(frame.gameDt);
@@ -365,12 +372,22 @@ void DocumentSceneBase::Update(float dt) {
         fixedFrame.isFixedStep = true;
         state_->runtime.world.BeginFixedStep(fixedFrame.fixedTickIndex);
         state_->runtime.systemScheduler.PreFixedUpdate(state_->runtime.world, fixedFrame);
+        // Component / System の FixedUpdate は物理を進める直前（ここで出した Physics::Move がこの歩で効く）。
+        GAME::FixedUpdateGame(game, fixedFrame);
         state_->runtime.systemScheduler.FixedUpdate(state_->runtime.world, fixedFrame);
         state_->runtime.systemScheduler.PostFixedUpdate(state_->runtime.world, fixedFrame);
+        // 物理を進めた後、この歩の触発体の出入りを OnTrigger へ。
+        GAME::DispatchGameTriggers(game, fixedFrame);
     }
 
+    // 部品の Update と時間の予約 → イベントをまとめて届ける → System::PostUpdate（引擎のシステムの前）。
+    GAME::UpdateGame(game, frame);
+    GAME::DeliverGameEvents(game);
+    GAME::PostUpdateGame(game, frame);
     state_->runtime.systemScheduler.Update(state_->runtime.world, frame);
     state_->runtime.systemScheduler.LateUpdate(state_->runtime.world, frame);
+    // フレーム末：消去 → 湧きの反映 → 新しい部品の OnStart。
+    GAME::EndGameFrame(game);
     // Play 中の環境はゲーム時間で進む（一時停止とスローに従う）。編集中も天気の遷移・風・雲は実時間で進め、
     // 時刻だけは環境パネルの試し再生の速さで流す。環境パネルを開いているかどうかで空が止まらない。
     if (state_->runtime.playActive) {

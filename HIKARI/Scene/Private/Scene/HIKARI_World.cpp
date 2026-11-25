@@ -153,6 +153,7 @@ WorldMutationResult World::DestroyObject(GameObject* object) {
     }
     (void)object->SetParentInternal(nullptr);
     (void)OnDocumentIdChanged(object, object->GetDocumentId(), SceneObjectId{});
+    RemoveObjectTags(handle);
     object->destroying_ = true;
     object->DetachComponents();
     // The destroying flag rejects owner mutation from OnDetach while
@@ -354,6 +355,8 @@ void World::Clear() {
         massStore_.Clear();
         objects_.clear();
         objectsByDocumentId_.clear();
+        objectTags_.clear();
+        objectsByTag_.clear();
         reservedDynamicSceneObjectIds_.clear();
         prefabRequests_.clear();
         prefabInstances_.clear();
@@ -609,6 +612,62 @@ void World::ReleaseDynamicSceneObjectId(uint64_t id, RuntimeObjectHandle object)
     if (found != reservedDynamicSceneObjectIds_.end() && found->second == object) {
         reservedDynamicSceneObjectIds_.erase(found);
     }
+}
+
+bool World::SetObjectTags(RuntimeObjectHandle object, std::span<const std::string> tags) {
+    if (!IsOwnerThread() || FindObject(object) == nullptr) {
+        return false;
+    }
+    RemoveObjectTags(object);
+    std::vector<std::string> unique{};
+    unique.reserve(tags.size());
+    for (const std::string& tag : tags) {
+        if (!tag.empty() && std::find(unique.begin(), unique.end(), tag) == unique.end()) {
+            unique.push_back(tag);
+        }
+    }
+    if (unique.empty()) {
+        return true;
+    }
+    for (const std::string& tag : unique) {
+        objectsByTag_[tag].push_back(object);
+    }
+    objectTags_[object.ToValue()] = std::move(unique);
+    return true;
+}
+
+std::span<const std::string> World::GetObjectTags(RuntimeObjectHandle object) const noexcept {
+    const auto found = objectTags_.find(object.ToValue());
+    return found != objectTags_.end() ? std::span<const std::string>(found->second) : std::span<const std::string>{};
+}
+
+bool World::ObjectHasTag(RuntimeObjectHandle object, std::string_view tag) const noexcept {
+    const std::span<const std::string> tags = GetObjectTags(object);
+    return std::find(tags.begin(), tags.end(), tag) != tags.end();
+}
+
+std::span<const RuntimeObjectHandle> World::FindObjectsByTag(std::string_view tag) const {
+    const auto found = objectsByTag_.find(std::string(tag));
+    return found != objectsByTag_.end() ? std::span<const RuntimeObjectHandle>(found->second)
+                                        : std::span<const RuntimeObjectHandle>{};
+}
+
+void World::RemoveObjectTags(RuntimeObjectHandle object) noexcept {
+    const auto found = objectTags_.find(object.ToValue());
+    if (found == objectTags_.end()) {
+        return;
+    }
+    for (const std::string& tag : found->second) {
+        const auto bucket = objectsByTag_.find(tag);
+        if (bucket == objectsByTag_.end()) {
+            continue;
+        }
+        std::erase(bucket->second, object);
+        if (bucket->second.empty()) {
+            objectsByTag_.erase(bucket);
+        }
+    }
+    objectTags_.erase(found);
 }
 
 bool World::OnDocumentIdChanged(GameObject* object, SceneObjectId previousId, SceneObjectId nextId) {

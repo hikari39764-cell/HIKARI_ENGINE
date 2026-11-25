@@ -10,6 +10,7 @@
 
 #include "HIKARI/Project/GameComponent.h"
 #include "HIKARI/Project/GameSystem.h"
+#include "HIKARI/Project/PrefabTypes.h"
 #include "HIKARI/Project/RuntimeRegistration.h"
 #include "Scene/Components/HIKARI_IComponent.h"
 #include "Scene/HIKARI_ISystem.h"
@@ -51,8 +52,14 @@ struct GameProjectSdkAccess {
     using MassObjectVisitorFn = bool (*)(void* context, WorldMassMutableRow& row) noexcept;
 
     static PropertyFields MakePropertyFields(PropertyFieldsMode mode, const nlohmann::json* loadArchive,
-                                             nlohmann::json* saveArchive, IInspectorBuilder* inspector) noexcept;
+                                             nlohmann::json* saveArchive, IInspectorBuilder* inspector,
+                                             bool watch = false) noexcept;
     static ObjectView MakeObjectView(GameObject& object) noexcept;
+    // ゲーム層の Scene::Spawn：予制体の要求を出し、根の予約した手綱をすぐ返す。
+    static RuntimeObjectHandle RequestPrefabSpawnRoot(World& world, std::string_view prefabAssetGuid,
+                                                      const GameProjectPrefabInstantiateOptions& options,
+                                                      uint64_t& outRequest) noexcept;
+    static bool ReleaseFinishedPrefabRequest(World& world, uint64_t request) noexcept;
     static WorldView MakeWorldView(World& world) noexcept;
     static InputView MakeInputView(World& world) noexcept;
     static AudioView MakeAudioView(World& world) noexcept;

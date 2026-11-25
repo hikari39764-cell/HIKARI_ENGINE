@@ -1,5 +1,6 @@
 #include "Scene/Serialization/Objects/HIKARI_SceneObjectJson.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -93,6 +94,9 @@ void SerializeSceneObjectJson(const SceneObjectData& object, nlohmann::json& out
     out["sourcePrefabId"] = object.sourcePrefabId;
     out["enabled"] = object.enabled;
     out["editorVisible"] = object.editorVisible;
+    if (!object.tags.empty()) {
+        out["tags"] = object.tags;
+    }
 
     if (scope == SceneObjectJsonScope::SceneDocument) {
         out["editorLocked"] = object.editorLocked;
@@ -121,6 +125,15 @@ bool DeserializeSceneObjectJson(const nlohmann::json& node, SceneObjectData& out
     outObject.sourcePrefabId = node.value("sourcePrefabId", std::string{});
     outObject.enabled = node.value("enabled", true);
     outObject.editorVisible = node.value("editorVisible", true);
+    if (const auto tags = node.find("tags"); tags != node.end() && tags->is_array()) {
+        for (const nlohmann::json& tag : *tags) {
+            if (tag.is_string() && !tag.get_ref<const std::string&>().empty() &&
+                std::find(outObject.tags.begin(), outObject.tags.end(), tag.get_ref<const std::string&>()) ==
+                    outObject.tags.end()) {
+                outObject.tags.push_back(tag.get<std::string>());
+            }
+        }
+    }
 
     if (scope == SceneObjectJsonScope::SceneDocument) {
         outObject.editorLocked = node.value("editorLocked", false);

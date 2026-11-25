@@ -662,6 +662,11 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectMassBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectQueryBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectRegistration.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameEntityBridge.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameEventBus.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameHost.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameModuleEntry.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameServicesBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectSpawnBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectTransformBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectWorldBridge.cpp"
@@ -842,8 +847,9 @@ endif()
 set(HIKARI_GAME_PROJECT_SDK_EXPORT_SOURCES ${HIKARI_RUNTIME_SOURCES})
 # Runtime Bridge translation units own the public SDK entry points. Classify
 # by that responsibility instead of maintaining another list of individual APIs.
+# The game layer (include/HIKARI/Game.h) is implemented under Runtime/Game and exports its entry points too.
 set(HIKARI_GAME_PROJECT_SDK_EXPORT_PATTERN
-    "(HIKARI_GameProject[^/]*Bridge|HIKARI_GameProjectRegistration)\\.cpp$")
+    "(HIKARI_GameProject[^/]*Bridge|HIKARI_GameProjectRegistration|Runtime/Game/HIKARI_Game[^/]*)\\.cpp$")
 list(
     FILTER
     HIKARI_GAME_PROJECT_SDK_EXPORT_SOURCES

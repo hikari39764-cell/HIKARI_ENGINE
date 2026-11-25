@@ -12,6 +12,7 @@
 #include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_SceneDocumentQueries.h"
+#include "Scene/HIKARI_World.h"
 #include "Scene/Prefab/HIKARI_PrefabDocument.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
@@ -28,7 +29,31 @@ constexpr SceneObjectCommandPresentation kPresentations[] = {
     {"editor.ui.save.as.prefab.5cb805", ""},
     {"editor.scene.instantiatePrefab", ""},
     {"editor.ui.add.component.08ba89", ""},
+    {"ui.inspector.tags", ""},
 };
+
+// "Player, Enemy" → {"Player", "Enemy"}。空・重複は除く。
+std::vector<std::string> ParseTagList(std::string_view text) {
+    std::vector<std::string> tags{};
+    while (!text.empty()) {
+        const size_t comma = text.find(',');
+        std::string_view item = text.substr(0, comma);
+        while (!item.empty() && (item.front() == ' ' || item.front() == '\t')) {
+            item.remove_prefix(1);
+        }
+        while (!item.empty() && (item.back() == ' ' || item.back() == '\t')) {
+            item.remove_suffix(1);
+        }
+        if (!item.empty() && std::find(tags.begin(), tags.end(), item) == tags.end()) {
+            tags.emplace_back(item);
+        }
+        if (comma == std::string_view::npos) {
+            break;
+        }
+        text.remove_prefix(comma + 1u);
+    }
+    return tags;
+}
 
 SceneObjectData* FindSelectedDocumentObject(DocumentSceneBase& scene, const EditorContext& context,
                                             const SelectionSyncService& selectionSync) {
@@ -80,6 +105,7 @@ bool SceneObjectCommandService::CanExecute(SceneObjectCommandId command, const D
     case SceneObjectCommandId::Rename:
     case SceneObjectCommandId::SaveAsPrefab:
     case SceneObjectCommandId::AddComponent:
+    case SceneObjectCommandId::SetTags:
         return context.selection.selectedObject != nullptr &&
                !IsObjectEditorLocked(scene.GetSceneDocument(), context.selection.GetActiveObjectId()) &&
                (command != SceneObjectCommandId::AddComponent || !argument.empty());
@@ -295,6 +321,20 @@ bool SceneObjectCommandService::Execute(SceneObjectCommandId command, DocumentSc
         historyRequest_ =
             MakeHistory("Add " + (typeInfo != nullptr ? typeInfo->presentation.displayName : std::string(argument)),
                         std::move(beforeObjects), beforeCamera, dirtyBefore, scene);
+        return true;
+    }
+    case SceneObjectCommandId::SetTags: {
+        std::vector<std::string> tags = ParseTagList(argument);
+        if (tags == target->tags) {
+            return false;
+        }
+        target->tags = std::move(tags);
+        if (World* world = context.selection.selectedObject->GetWorld()) {
+            (void)world->SetObjectTags(context.selection.selectedObject->GetRuntimeHandle(), target->tags);
+        }
+        context.sceneDirty = true;
+        historyRequest_ = MakeHistory("Set Tags", std::move(beforeObjects), beforeCamera, dirtyBefore, scene);
+        SetStatus("Tags updated.", false);
         return true;
     }
     }

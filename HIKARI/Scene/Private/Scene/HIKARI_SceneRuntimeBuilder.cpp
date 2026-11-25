@@ -857,6 +857,9 @@ bool SceneRuntimeBuilder::AddObjectsFromDocument(std::span<const SceneObjectData
                 return fail();
             }
             (void)object->SetLocalTransform(ToLocalTransform(objectData->transform));
+            if (!objectData->tags.empty()) {
+                (void)world.SetObjectTags(object->GetRuntimeHandle(), objectData->tags);
+            }
         }
 
         for (size_t index = 0u; index < objects.size(); ++index) {

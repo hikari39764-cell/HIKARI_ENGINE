@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
+#include "Runtime/Game/HIKARI_GameLayer.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Scene/Binding/HIKARI_RuntimeBindingCatalogJson.h"
 #include "Core/HIKARI_Logger.h"
@@ -82,6 +83,8 @@ void DetachAndStopGameProjectSession(DocumentSceneRuntimeState& runtime) {
     runtime.systemScheduler.DetachWorld(world);
     runtime.systemScheduler.Clear();
     world.Clear();
+    // ゲーム層の購読・時間の予約・届く前のイベント・イベントの型は DLL の関数を持つ。世界と一緒に空にする。
+    GAME::ResetGame(*runtime.gameHost);
     runtime.worldBuilt = false;
     if (RUNTIME::GameProjectSessionRuntimeExtension* sessionOwner =
             world.Services().Find<RUNTIME::GameProjectSessionRuntimeExtension>()) {
@@ -521,6 +524,8 @@ bool DocumentSceneBase::ConfigureRuntimeWorldServices() {
     success = services.Register(state_->camera.sequencePlayback) && success;
     success = services.Register(state_->runtime.sceneCaptureService) && success;
     success = services.Register(state_->runtime.playStateService) && success;
+    // ゲーム層の部品・システムは世界に付く時にここから GameHost を引く。
+    success = GAME::RegisterGameHostService(*state_->runtime.gameHost, state_->runtime.world, services) && success;
     success = services.Register(state_->runtime.gameplayCameraService) && success;
     success = services.Register(state_->runtime.runtimeAssetContextService) && success;
     success = services.Register(state_->camera.director) && success;
@@ -750,6 +755,7 @@ bool DocumentSceneBase::RebuildRuntimeWorld(bool reconfigureWorldServices, bool 
     // Service-owned snapshots are cleared only after every old object
     // has released its borrowed service references.
     state_->runtime.world.Clear();
+    GAME::ResetGame(*state_->runtime.gameHost);
     state_->runtime.world.BindInstanceStore(&state_->identity.instances);
     state_->runtime.worldBuilt = false;
     if (state_->runtime.stopGameProjectSessionAfterWorldDetach) {

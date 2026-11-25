@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <limits>
@@ -16,6 +17,7 @@
 #include "Authoring/HIKARI_IInspectorBuilder.h"
 #include "Input/Runtime/HIKARI_InputTypes.h"
 #include "Runtime/Project/HIKARI_GameProjectAuthoringHost.h"
+#include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectBindingConversion.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectFixedText.h"
@@ -127,8 +129,9 @@ const std::string* StoredText(const nlohmann::json* value, GameProjectTextFieldK
     return value->is_string() ? &value->get_ref<const std::string&>() : nullptr;
 }
 
-bool InspectText(IInspectorBuilder& builder, const GameProjectTextFieldDesc& desc, std::string& editable) {
-    const AuthoringFieldDescriptor field = MakeField(desc.id, desc.label);
+bool InspectText(IInspectorBuilder& builder, const GameProjectTextFieldDesc& desc, std::string& editable,
+                 std::string_view tip) {
+    const AuthoringFieldDescriptor field = MakeField(desc.id, desc.label, tip);
     switch (desc.kind) {
     case GameProjectTextFieldKind::Plain: return builder.String(field, editable);
     case GameProjectTextFieldKind::Asset:
@@ -238,11 +241,20 @@ bool IsValidChoiceTable(std::span<const std::string_view> names) noexcept {
 } // namespace
 
 PropertyFields GameProjectSdkAccess::MakePropertyFields(PropertyFieldsMode mode, const nlohmann::json* loadArchive,
-                                                        nlohmann::json* saveArchive,
-                                                        IInspectorBuilder* inspector) noexcept {
+                                                        nlohmann::json* saveArchive, IInspectorBuilder* inspector,
+                                                        bool watch) noexcept {
     void* archive = mode == PropertyFieldsMode::Load ? const_cast<nlohmann::json*>(loadArchive) : saveArchive;
-    return PropertyFields(mode, archive, inspector);
+    return PropertyFields(mode, archive, inspector, watch);
 }
+
+namespace PROJECT {
+
+PropertyFields MakeGamePropertyFields(PropertyFieldsMode mode, const nlohmann::json* loadArchive,
+                                      nlohmann::json* saveArchive, IInspectorBuilder* inspector, bool watch) noexcept {
+    return GameProjectSdkAccess::MakePropertyFields(mode, loadArchive, saveArchive, inspector, watch);
+}
+
+} // namespace PROJECT
 
 void InspectPropertyFields(IPropertyFieldDeclaration& declaration, IInspectorBuilder& builder) {
     PropertyFields fields =
@@ -279,16 +291,18 @@ bool SavePropertyFields(IPropertyFieldDeclaration& declaration, IPropertyFieldsT
 }
 
 bool PropertyFields::Bool(std::string_view id, std::string_view label, bool& value) {
+    const std::string_view tip = TakeTip();
     return Visit(
         mode_, id, archive_, inspector_,
         [&](const nlohmann::json* stored) {
             return stored != nullptr && stored->is_boolean() && Assign(value, stored->get<bool>());
         },
         [&](nlohmann::json& slot) { slot = value; },
-        [&](IInspectorBuilder& builder) { return builder.Bool(MakeField(id, label), value); });
+        [&](IInspectorBuilder& builder) { return builder.Bool(MakeField(id, label, tip), value); });
 }
 
 bool PropertyFields::Int(std::string_view id, std::string_view label, int& value, int minimum, int maximum) {
+    const std::string_view tip = TakeTip();
     if (minimum > maximum) {
         return false;
     }
@@ -304,13 +318,14 @@ bool PropertyFields::Int(std::string_view id, std::string_view label, int& value
         [&](nlohmann::json& slot) { slot = value; },
         [&](IInspectorBuilder& builder) {
             const int previous = value;
-            builder.Int(MakeField(id, label), value);
+            builder.Int(MakeField(id, label, tip), value);
             value = std::clamp(value, minimum, maximum);
             return value != previous;
         });
 }
 
 bool PropertyFields::Float(std::string_view id, std::string_view label, float& value) {
+    const std::string_view tip = TakeTip();
     return Visit(
         mode_, id, archive_, inspector_,
         [&](const nlohmann::json* stored) {
@@ -318,11 +333,12 @@ bool PropertyFields::Float(std::string_view id, std::string_view label, float& v
             return ReadFiniteFloat(stored, next) && Assign(value, next);
         },
         [&](nlohmann::json& slot) { slot = value; },
-        [&](IInspectorBuilder& builder) { return builder.Float(MakeField(id, label), value); });
+        [&](IInspectorBuilder& builder) { return builder.Float(MakeField(id, label, tip), value); });
 }
 
 bool PropertyFields::Float(std::string_view id, std::string_view label, float& value, float minimum, float maximum,
                            float speed) {
+    const std::string_view tip = TakeTip();
     if (!(minimum <= maximum)) {
         return false;
     }
@@ -334,32 +350,66 @@ bool PropertyFields::Float(std::string_view id, std::string_view label, float& v
         },
         [&](nlohmann::json& slot) { slot = value; },
         [&](IInspectorBuilder& builder) {
-            return builder.FloatRange(MakeField(id, label), value, minimum, maximum, speed);
+            return builder.FloatRange(MakeField(id, label, tip), value, minimum, maximum, speed);
         });
 }
 
 bool PropertyFields::Float3(std::string_view id, std::string_view label, GameProjectFloat3& value) {
+    const std::string_view tip = TakeTip();
     return Visit(
         mode_, id, archive_, inspector_, [&](const nlohmann::json* stored) { return LoadFloat3(stored, value); },
         [&](nlohmann::json& slot) { slot = {value.x, value.y, value.z}; },
         [&](IInspectorBuilder& builder) {
             const std::string base(id);
             const std::string name(label.empty() ? id : label);
-            bool changed = builder.Float(MakeField(base + ".x", name + " X"), value.x);
-            changed = builder.Float(MakeField(base + ".y", name + " Y"), value.y) || changed;
-            changed = builder.Float(MakeField(base + ".z", name + " Z"), value.z) || changed;
+            bool changed = builder.Float(MakeField(base + ".x", name + " X", tip), value.x);
+            changed = builder.Float(MakeField(base + ".y", name + " Y", tip), value.y) || changed;
+            changed = builder.Float(MakeField(base + ".z", name + " Z", tip), value.z) || changed;
             return changed;
         });
 }
 
 bool PropertyFields::Color3(std::string_view id, std::string_view label, GameProjectFloat3& value) {
+    const std::string_view tip = TakeTip();
     return Visit(
         mode_, id, archive_, inspector_, [&](const nlohmann::json* stored) { return LoadFloat3(stored, value); },
         [&](nlohmann::json& slot) { slot = {value.x, value.y, value.z}; },
-        [&](IInspectorBuilder& builder) { return builder.Color3(MakeField(id, label), value.x, value.y, value.z); });
+        [&](IInspectorBuilder& builder) {
+            return builder.Color3(MakeField(id, label, tip), value.x, value.y, value.z);
+        });
+}
+
+bool PropertyFields::Color4(std::string_view id, std::string_view label, GameProjectFloat4& value) {
+    const std::string_view tip = TakeTip();
+    return Visit(
+        mode_, id, archive_, inspector_,
+        [&](const nlohmann::json* stored) {
+            if (stored == nullptr || !stored->is_array() || stored->size() != 4u) {
+                return false;
+            }
+            GameProjectFloat4 next{};
+            if (!ReadFiniteFloat(&(*stored)[0], next.x) || !ReadFiniteFloat(&(*stored)[1], next.y) ||
+                !ReadFiniteFloat(&(*stored)[2], next.z) || !ReadFiniteFloat(&(*stored)[3], next.w)) {
+                return false;
+            }
+            const bool changed = next.x != value.x || next.y != value.y || next.z != value.z || next.w != value.w;
+            value = next;
+            return changed;
+        },
+        [&](nlohmann::json& slot) { slot = {value.x, value.y, value.z, value.w}; },
+        [&](IInspectorBuilder& builder) {
+            bool changed = builder.Color3(MakeField(id, label, tip), value.x, value.y, value.z);
+            const std::string alphaId = std::string(id) + ".a";
+            const std::string alphaLabel = std::string(label.empty() ? id : label) + " A";
+            const float previousAlpha = value.w;
+            builder.FloatRange(MakeField(alphaId, alphaLabel, tip), value.w, 0.0f, 1.0f, 0.01f);
+            value.w = std::clamp(value.w, 0.0f, 1.0f);
+            return changed || value.w != previousAlpha;
+        });
 }
 
 bool PropertyFields::SceneObject(std::string_view id, std::string_view label, uint64_t& sceneObjectId) {
+    const std::string_view tip = TakeTip();
     return Visit(
         mode_, id, archive_, inspector_,
         [&](const nlohmann::json* stored) {
@@ -370,12 +420,13 @@ bool PropertyFields::SceneObject(std::string_view id, std::string_view label, ui
         [&](nlohmann::json& slot) { slot = SCENE::SERIALIZATION::WriteSceneObjectReference(sceneObjectId); },
         [&](IInspectorBuilder& builder) {
             HIKARI::SceneObjectId editable{sceneObjectId};
-            const bool changed = builder.SceneObjectIdPicker(MakeField(id, label), editable);
+            const bool changed = builder.SceneObjectIdPicker(MakeField(id, label, tip), editable);
             return Assign(sceneObjectId, editable.value) || changed;
         });
 }
 
 bool PropertyFields::Vfx(std::string_view id, std::string_view label, GameProjectVfxAssetReference& reference) {
+    (void)TakeTip();
     return Visit(
         mode_, id, archive_, inspector_,
         [&](const nlohmann::json* stored) { return LoadAssetReference(stored, reference); },
@@ -387,6 +438,7 @@ bool PropertyFields::Vfx(std::string_view id, std::string_view label, GameProjec
 }
 
 bool PropertyFields::Texture(std::string_view id, std::string_view label, GameProjectUiTextureReference& reference) {
+    (void)TakeTip();
     return Visit(
         mode_, id, archive_, inspector_,
         [&](const nlohmann::json* stored) { return LoadAssetReference(stored, reference); },
@@ -399,6 +451,7 @@ bool PropertyFields::Texture(std::string_view id, std::string_view label, GamePr
 
 bool PropertyFields::Choice(std::string_view id, std::string_view label, int& index,
                             std::span<const std::string_view> names) {
+    const std::string_view tip = TakeTip();
     if (!IsValidChoiceTable(names) ||
         (mode_ == PropertyFieldsMode::Save && (index < 0 || static_cast<size_t>(index) >= names.size()))) {
         return false;
@@ -420,11 +473,12 @@ bool PropertyFields::Choice(std::string_view id, std::string_view label, int& in
                 choices.push_back({name, name});
             }
             int selected = index;
-            return builder.Choice(MakeField(id, label), selected, choices) && Assign(index, selected);
+            return builder.Choice(MakeField(id, label, tip), selected, choices) && Assign(index, selected);
         });
 }
 
 bool PropertyFields::TextField(const GameProjectTextFieldDesc& field, char* value, size_t capacity) {
+    const std::string_view tip = TakeTip();
     if (value == nullptr || capacity == 0u) {
         return false;
     }
@@ -455,7 +509,7 @@ bool PropertyFields::TextField(const GameProjectTextFieldDesc& field, char* valu
         },
         [&](IInspectorBuilder& builder) {
             std::string editable = current;
-            const bool edited = InspectText(builder, field, editable);
+            const bool edited = InspectText(builder, field, editable, tip);
             return edited && editable != current && CopyStringToReference(editable, value, capacity);
         });
 }
@@ -492,6 +546,62 @@ void PropertyFields::Note(std::string_view text) {
 bool PropertyFields::Button(std::string_view label) {
     return mode_ == PropertyFieldsMode::Inspect && inspector_ != nullptr &&
            static_cast<IInspectorBuilder*>(inspector_)->Button(label);
+}
+
+bool PropertyFields::HasStoredValue(std::string_view id) const noexcept {
+    return mode_ == PropertyFieldsMode::Load && FindProperty(archive_, id) != nullptr;
+}
+
+void PropertyFields::NextTip(std::string_view text) noexcept { nextTip_ = text; }
+
+namespace {
+
+// 読むだけの表示（ゲーム層の STATE）。Inspector の文字の行として「名前: 値」を出す。
+void WatchLine(PropertyFieldsMode mode, bool watch, void* inspector, std::string_view label, std::string_view text) {
+    if (mode != PropertyFieldsMode::Inspect || !watch || inspector == nullptr) {
+        return;
+    }
+    try {
+        std::string line(label);
+        line += ": ";
+        line += text;
+        static_cast<IInspectorBuilder*>(inspector)->Text(line);
+    } catch (...) {
+    }
+}
+
+std::string FormatFloat(float value) {
+    char buffer[32]{};
+    std::snprintf(buffer, sizeof(buffer), "%.3f", static_cast<double>(value));
+    return buffer;
+}
+
+} // namespace
+
+void PropertyFields::WatchBool(std::string_view label, bool value) {
+    (void)TakeTip();
+    WatchLine(mode_, watch_, inspector_, label, value ? "true" : "false");
+}
+
+void PropertyFields::WatchInt(std::string_view label, int value) {
+    (void)TakeTip();
+    WatchLine(mode_, watch_, inspector_, label, std::to_string(value));
+}
+
+void PropertyFields::WatchFloat(std::string_view label, float value) {
+    (void)TakeTip();
+    WatchLine(mode_, watch_, inspector_, label, FormatFloat(value));
+}
+
+void PropertyFields::WatchFloat3(std::string_view label, const GameProjectFloat3& value) {
+    (void)TakeTip();
+    WatchLine(mode_, watch_, inspector_, label,
+              FormatFloat(value.x) + ", " + FormatFloat(value.y) + ", " + FormatFloat(value.z));
+}
+
+void PropertyFields::WatchText(std::string_view label, std::string_view text) {
+    (void)TakeTip();
+    WatchLine(mode_, watch_, inspector_, label, text);
 }
 
 } // namespace HIKARI

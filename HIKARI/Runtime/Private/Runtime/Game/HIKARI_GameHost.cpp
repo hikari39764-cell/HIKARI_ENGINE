@@ -1,0 +1,790 @@
+#include "Runtime/Game/HIKARI_GameHost.h"
+#include "Runtime/Game/HIKARI_GameLayer.h"
+
+#include <algorithm>
+#include <atomic>
+#include <exception>
+#include <string>
+#include <utility>
+
+#include "Core/HIKARI_Logger.h"
+#include "Physics/HIKARI_PhysicsTypes.h"
+#include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
+#include "Scene/HIKARI_GameObject.h"
+#include "Scene/HIKARI_World.h"
+#include "Scene/HIKARI_WorldCommands.h"
+#include "Scene/HIKARI_WorldServiceRegistry.h"
+
+namespace HIKARI::GAME {
+namespace {
+
+thread_local const GameCallScope* tCurrentScope = nullptr;
+std::string DescribeOwner(const GameComponentAdapter& adapter) {
+    const GameObject* owner = adapter.GetOwner();
+    return (owner != nullptr ? owner->GetName() : std::string("(no object)")) + "/" + adapter.GetType().typeName;
+}
+
+std::string DescribeCheck(const detail::CheckFailure& failure) {
+    std::string text = "CHECK(" + std::string(failure.expression != nullptr ? failure.expression : "") +
+                       ") failed at " + std::string(failure.file != nullptr ? failure.file : "?") + ":" +
+                       std::to_string(failure.line);
+    if (failure.message != nullptr && failure.message[0] != '\0') {
+        text += ": ";
+        text += failure.message;
+    }
+    return text;
+}
+
+template <class Stop, class F>
+bool GuardedCall(Stop&& stop, F&& function) {
+    try {
+        function();
+        return true;
+    } catch (const detail::CheckFailure& failure) {
+        stop(DescribeCheck(failure));
+    } catch (const std::exception& exception) {
+        stop(std::string("exception: ") + exception.what());
+    } catch (...) {
+        stop("unknown exception");
+    }
+    return false;
+}
+
+} // namespace
+
+// ------------------------------------------------------------------------------------------------
+// 呼び出しの場
+// ------------------------------------------------------------------------------------------------
+GameCallScopeGuard::GameCallScopeGuard(const GameCallScope& scope) noexcept : scope_(scope), previous_(tCurrentScope) {
+    tCurrentScope = &scope_;
+}
+
+GameCallScopeGuard::~GameCallScopeGuard() { tCurrentScope = previous_; }
+
+const GameCallScope* CurrentCallScope() noexcept { return tCurrentScope; }
+
+GameHost* CurrentHost(const char* service) noexcept {
+    if (tCurrentScope != nullptr && tCurrentScope->host != nullptr) {
+        return tCurrentScope->host;
+    }
+    static std::atomic_bool reported{false};
+    if (!reported.exchange(true)) {
+        HIKARI_LOG_WARN(std::string("[Game] ") + (service != nullptr ? service : "a game service") +
+                        " was called outside a game callback and returned a default value "
+                        "(this warning is shown once)");
+    }
+    return nullptr;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 器
+// ------------------------------------------------------------------------------------------------
+GameComponentAdapter::GameComponentAdapter(std::shared_ptr<const GameComponentType> type, Component* component) noexcept
+    : type_(std::move(type)), component_(component) {}
+
+GameComponentAdapter::~GameComponentAdapter() {
+    if (host != nullptr) {
+        host->DetachComponent(*this);
+    }
+    if (component_ != nullptr && type_ != nullptr && type_->destroy != nullptr) {
+        type_->destroy(component_);
+    }
+    component_ = nullptr;
+}
+
+std::string_view GameComponentAdapter::GetTypeName() const { return type_->typeName; }
+
+void GameComponentAdapter::OnAttach() {
+    GameObject* owner = GetOwner();
+    World* world = owner != nullptr ? owner->GetWorld() : nullptr;
+    GameHost* gameHost = world != nullptr ? world->Services().Find<GameHost>() : nullptr;
+    if (gameHost != nullptr && component_ != nullptr) {
+        gameHost->AttachComponent(*this);
+    }
+}
+
+void GameComponentAdapter::OnDetach() {
+    if (host != nullptr) {
+        host->DetachComponent(*this);
+    }
+}
+
+bool GameComponentAdapter::Describe(PropertyFieldsMode mode, const nlohmann::json* load, nlohmann::json* save,
+                                    IInspectorBuilder* inspector, bool watch) const {
+    if (component_ == nullptr || type_->describe == nullptr) {
+        return false;
+    }
+    PropertyFields fields = PROJECT::MakeGamePropertyFields(mode, load, save, inspector, watch);
+    // 世界に付いている間は場を設定する（Entity の項目が物体 ID へ戻せる、STATE の表示が名前を引ける）。
+    const GameCallScope scope{host, const_cast<GameComponentAdapter*>(this), nullptr, "Fields"};
+    const GameCallScope* outer = host != nullptr ? &scope : CurrentCallScope();
+    GameCallScopeGuard guard(outer != nullptr ? *outer : GameCallScope{});
+    return GuardedCall(
+        [this](const std::string& reason) {
+            HIKARI_LOG_ERROR("[Game] " + type_->typeName + " fields failed: " + reason);
+        },
+        [&]() { type_->describe(fields, component_); });
+}
+
+void GameComponentAdapter::Serialize(nlohmann::json& out) const {
+    out = nlohmann::json::object();
+    (void)Describe(PropertyFieldsMode::Save, nullptr, &out, nullptr, false);
+}
+
+void GameComponentAdapter::Deserialize(const nlohmann::json& in) {
+    std::string diagnostic{};
+    (void)TryDeserialize(in, diagnostic);
+}
+
+bool GameComponentAdapter::TryDeserialize(const nlohmann::json& in, std::string& outDiagnostic) {
+    const bool loaded = Describe(PropertyFieldsMode::Load, &in, nullptr, nullptr, false);
+    outDiagnostic = loaded ? std::string{} : "game component fields could not be read; see the engine log";
+    return loaded;
+}
+
+void GameComponentAdapter::BuildInspector(IInspectorBuilder& builder) {
+    (void)Describe(PropertyFieldsMode::Inspect, nullptr, nullptr, &builder, host != nullptr && host->IsPlayActive());
+}
+
+GameSystemAdapter::GameSystemAdapter(std::shared_ptr<const GameSystemType> type, System* system) noexcept
+    : type_(std::move(type)), system_(system) {}
+
+GameSystemAdapter::~GameSystemAdapter() {
+    if (host != nullptr) {
+        host->DetachSystem(*this);
+    }
+    if (system_ != nullptr && type_ != nullptr && type_->destroy != nullptr) {
+        type_->destroy(system_);
+    }
+    system_ = nullptr;
+}
+
+std::string_view GameSystemAdapter::GetName() const { return type_->systemId; }
+
+void GameSystemAdapter::OnWorldAttached(World& world) {
+    if (GameHost* gameHost = world.Services().Find<GameHost>(); gameHost != nullptr && system_ != nullptr) {
+        gameHost->AttachSystem(*this);
+    }
+}
+
+void GameSystemAdapter::OnWorldDetached(World&) {
+    if (host != nullptr) {
+        host->DetachSystem(*this);
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// GameHost
+// ------------------------------------------------------------------------------------------------
+GameHost::GameHost() = default;
+
+GameHost::~GameHost() { Reset(); }
+
+template <class F>
+bool GameHost::InvokeComponent(GameComponentAdapter& adapter, const char* callback, F&& function) {
+    Component* component = adapter.GetComponent();
+    if (component == nullptr || SdkAccess::StoppedOf(*component)) {
+        return false;
+    }
+    GameCallScopeGuard scope(GameCallScope{this, &adapter, nullptr, callback});
+    ++stats_.componentCallbacks;
+    return GuardedCall([&](const std::string& reason) { StopComponent(adapter, callback, reason); },
+                       std::forward<F>(function));
+}
+
+template <class F>
+bool GameHost::InvokeSystem(GameSystemAdapter& adapter, const char* callback, F&& function) {
+    System* system = adapter.GetSystem();
+    if (system == nullptr || SdkAccess::StoppedOf(*system)) {
+        return false;
+    }
+    GameCallScopeGuard scope(GameCallScope{this, nullptr, &adapter, callback});
+    return GuardedCall([&](const std::string& reason) { StopSystem(adapter, callback, reason); },
+                       std::forward<F>(function));
+}
+
+void GameHost::ReportFailure(std::string_view owner, std::string_view callback, std::string_view reason) noexcept {
+    try {
+        HIKARI_LOG_ERROR("[Game] " + std::string(owner) + " stopped in " + std::string(callback) + " (frame " +
+                         std::to_string(frame_.frameIndex) + "): " + std::string(reason) +
+                         ". Other components keep running; restart Play to run it again.");
+    } catch (...) {
+    }
+}
+
+void GameHost::StopComponent(GameComponentAdapter& adapter, std::string_view callback,
+                             std::string_view reason) noexcept {
+    Component* component = adapter.GetComponent();
+    if (component == nullptr || SdkAccess::StoppedOf(*component)) {
+        return;
+    }
+    SdkAccess::StoppedOf(*component) = true;
+    ++stats_.stoppedComponents;
+    ReleaseOwner(&adapter);
+    try {
+        ReportFailure(DescribeOwner(adapter), callback, reason);
+    } catch (...) {
+    }
+}
+
+void GameHost::StopSystem(GameSystemAdapter& adapter, std::string_view callback, std::string_view reason) noexcept {
+    System* system = adapter.GetSystem();
+    if (system == nullptr || SdkAccess::StoppedOf(*system)) {
+        return;
+    }
+    SdkAccess::StoppedOf(*system) = true;
+    ++stats_.stoppedSystems;
+    ReleaseOwner(&adapter);
+    ReportFailure(adapter.GetType().systemId, callback, reason);
+}
+
+void GameHost::ReleaseOwner(void* owner) noexcept {
+    events_.CancelOwner(owner);
+    for (TimerRecord& timer : timers_) {
+        if (timer.owner == owner) {
+            timer.active = false;
+        }
+    }
+    CollectTimers();
+}
+
+bool GameHost::IsComponentRunnable(const GameComponentAdapter& adapter) const noexcept {
+    const Component* component = adapter.GetComponent();
+    return adapter.host == this && adapter.started && component != nullptr && !component->IsStopped() &&
+           (playActive_ || adapter.GetType().runIn == RunIn::PlayAndEditor) &&
+           !destroyRequested_.contains(adapter.entity);
+}
+
+bool GameHost::IsSystemRunnable(const GameSystemAdapter& adapter) const noexcept {
+    const System* system = adapter.GetSystem();
+    return adapter.host == this && adapter.started && system != nullptr && !system->IsStopped() &&
+           (playActive_ || adapter.GetType().runIn == RunIn::PlayAndEditor);
+}
+
+GameHost::Bucket* GameHost::FindBucket(const void* token) const noexcept {
+    const auto found = bucketByToken_.find(token);
+    return found != bucketByToken_.end() ? found->second : nullptr;
+}
+
+void GameHost::AttachComponent(GameComponentAdapter& adapter) {
+    if (adapter.host == this) {
+        return;
+    }
+    Component* component = adapter.GetComponent();
+    GameObject* owner = adapter.GetOwner();
+    adapter.host = this;
+    adapter.started = false;
+    adapter.entity = owner != nullptr ? owner->GetRuntimeHandle().ToValue() : 0u;
+    SdkAccess::SelfOf(*component) = SdkAccess::MakeEntity(adapter.entity);
+    SdkAccess::HostOf(*component) = &adapter;
+    SdkAccess::StoppedOf(*component) = false;
+
+    const GameComponentType& type = adapter.GetType();
+    Bucket* bucket = FindBucket(type.token);
+    if (bucket == nullptr) {
+        auto created = std::make_unique<Bucket>();
+        created->token = type.token;
+        created->typeName = type.typeName;
+        created->callbacks = type.callbacks;
+        created->runIn = type.runIn;
+        bucket = created.get();
+        buckets_.push_back(std::move(created));
+        bucketByToken_.emplace(type.token, bucket);
+    }
+    bucket->members.push_back(&adapter);
+    pendingStarts_.push_back(&adapter);
+}
+
+void GameHost::DetachComponent(GameComponentAdapter& adapter) noexcept {
+    if (adapter.host != this) {
+        return;
+    }
+    Component* component = adapter.GetComponent();
+    if (adapter.started && component != nullptr && !SdkAccess::StoppedOf(*component) &&
+        (adapter.GetType().callbacks & detail::kComponentOnDestroy) != 0u) {
+        try {
+            (void)InvokeComponent(adapter, "OnDestroy", [component]() { component->OnDestroy(); });
+        } catch (...) {
+        }
+    }
+    ReleaseOwner(&adapter);
+    std::replace(pendingStarts_.begin(), pendingStarts_.end(), &adapter, static_cast<GameComponentAdapter*>(nullptr));
+    if (Bucket* bucket = FindBucket(adapter.GetType().token)) {
+        const auto found = std::find(bucket->members.begin(), bucket->members.end(), &adapter);
+        if (found != bucket->members.end()) {
+            if (iterating_ != 0u) {
+                *found = nullptr;
+                bucket->hasHoles = true;
+            } else {
+                bucket->members.erase(found);
+            }
+        }
+    }
+    if (component != nullptr) {
+        SdkAccess::HostOf(*component) = nullptr;
+    }
+    adapter.host = nullptr;
+    adapter.started = false;
+}
+
+void GameHost::AttachSystem(GameSystemAdapter& adapter) {
+    if (adapter.host == this) {
+        return;
+    }
+    adapter.host = this;
+    adapter.started = false;
+    SdkAccess::HostOf(*adapter.GetSystem()) = &adapter;
+    SdkAccess::StoppedOf(*adapter.GetSystem()) = false;
+    const auto position = std::upper_bound(systems_.begin(), systems_.end(), adapter.GetType().order,
+                                           [](int order, const GameSystemAdapter* system) {
+                                               return system != nullptr && order < system->GetType().order;
+                                           });
+    systems_.insert(position, &adapter);
+    pendingSystemStarts_.push_back(&adapter);
+}
+
+void GameHost::DetachSystem(GameSystemAdapter& adapter) noexcept {
+    if (adapter.host != this) {
+        return;
+    }
+    System* system = adapter.GetSystem();
+    if (adapter.started && system != nullptr && !SdkAccess::StoppedOf(*system) &&
+        (adapter.GetType().callbacks & detail::kSystemOnDestroy) != 0u) {
+        try {
+            (void)InvokeSystem(adapter, "OnDestroy", [system]() { system->OnDestroy(); });
+        } catch (...) {
+        }
+    }
+    ReleaseOwner(&adapter);
+    std::replace(pendingSystemStarts_.begin(), pendingSystemStarts_.end(), &adapter,
+                 static_cast<GameSystemAdapter*>(nullptr));
+    const auto found = std::find(systems_.begin(), systems_.end(), &adapter);
+    if (found != systems_.end()) {
+        if (iterating_ != 0u) {
+            *found = nullptr;
+        } else {
+            systems_.erase(found);
+        }
+    }
+    if (system != nullptr) {
+        SdkAccess::HostOf(*system) = nullptr;
+    }
+    adapter.host = nullptr;
+    adapter.started = false;
+}
+
+void GameHost::CompactBuckets() noexcept {
+    if (iterating_ != 0u) {
+        return;
+    }
+    for (const std::unique_ptr<Bucket>& bucket : buckets_) {
+        if (bucket->hasHoles) {
+            std::erase(bucket->members, static_cast<GameComponentAdapter*>(nullptr));
+            bucket->hasHoles = false;
+        }
+    }
+    std::erase(systems_, static_cast<GameSystemAdapter*>(nullptr));
+}
+
+void GameHost::ProcessStarts() {
+    ++iterating_;
+    // システムを先に（場面の部品の OnStart が出したイベントをシステムが受けられる）。OnStart の中で増えた分は次の回。
+    const size_t systemCount = pendingSystemStarts_.size();
+    for (size_t index = 0u; index < systemCount; ++index) {
+        GameSystemAdapter* adapter = pendingSystemStarts_[index];
+        if (adapter == nullptr || adapter->host != this ||
+            (!playActive_ && adapter->GetType().runIn != RunIn::PlayAndEditor)) {
+            continue;
+        }
+        pendingSystemStarts_[index] = nullptr;
+        adapter->started = true;
+        if ((adapter->GetType().callbacks & detail::kSystemOnStart) != 0u) {
+            System* system = adapter->GetSystem();
+            (void)InvokeSystem(*adapter, "OnStart", [system]() { system->OnStart(); });
+        }
+    }
+    const size_t componentCount = pendingStarts_.size();
+    for (size_t index = 0u; index < componentCount; ++index) {
+        GameComponentAdapter* adapter = pendingStarts_[index];
+        if (adapter == nullptr || adapter->host != this ||
+            (!playActive_ && adapter->GetType().runIn != RunIn::PlayAndEditor)) {
+            continue;
+        }
+        pendingStarts_[index] = nullptr;
+        adapter->started = true;
+        if ((adapter->GetType().callbacks & detail::kComponentOnStart) != 0u) {
+            Component* component = adapter->GetComponent();
+            (void)InvokeComponent(*adapter, "OnStart", [component]() { component->OnStart(); });
+        }
+    }
+    --iterating_;
+    std::erase(pendingSystemStarts_, static_cast<GameSystemAdapter*>(nullptr));
+    std::erase(pendingStarts_, static_cast<GameComponentAdapter*>(nullptr));
+    CompactBuckets();
+}
+
+template <class Callback>
+void GameHost::ForEachRunnable(uint32_t callbackBit, Callback&& callback) {
+    ++iterating_;
+    const size_t bucketCount = buckets_.size();
+    for (size_t bucketIndex = 0u; bucketIndex < bucketCount; ++bucketIndex) {
+        Bucket& bucket = *buckets_[bucketIndex];
+        if ((bucket.callbacks & callbackBit) == 0u) {
+            continue;
+        }
+        const size_t memberCount = bucket.members.size();
+        for (size_t index = 0u; index < memberCount; ++index) {
+            GameComponentAdapter* adapter = buckets_[bucketIndex]->members[index];
+            if (adapter != nullptr && IsComponentRunnable(*adapter)) {
+                callback(*adapter);
+            }
+        }
+    }
+    --iterating_;
+    CompactBuckets();
+}
+
+void GameHost::BeginFrame(const FrameContext& frame, bool playActive) {
+    if (playActive && !playActive_) {
+        playSeconds_ = 0.0;
+        random_ = Random{};
+    }
+    playActive_ = playActive;
+    frame_ = frame;
+    ProcessStarts();
+}
+
+void GameHost::PreUpdate(const FrameContext& frame) {
+    frame_ = frame;
+    ++iterating_;
+    const size_t count = systems_.size();
+    for (size_t index = 0u; index < count; ++index) {
+        GameSystemAdapter* adapter = systems_[index];
+        if (adapter != nullptr && IsSystemRunnable(*adapter) &&
+            (adapter->GetType().callbacks & detail::kSystemPreUpdate) != 0u) {
+            System* system = adapter->GetSystem();
+            (void)InvokeSystem(*adapter, "PreUpdate", [system, &frame]() { system->PreUpdate(frame.gameDt); });
+        }
+    }
+    --iterating_;
+    CompactBuckets();
+}
+
+void GameHost::FixedUpdate(const FrameContext& fixedFrame) {
+    if (!playActive_) {
+        return;
+    }
+    inFixedStep_ = true;
+    lastFixedTick_ = fixedFrame.fixedTickIndex;
+    fixedDt_ = fixedFrame.fixedDt;
+    const float dt = fixedFrame.fixedDt;
+    ForEachRunnable(detail::kComponentFixedUpdate, [this, dt](GameComponentAdapter& adapter) {
+        Component* component = adapter.GetComponent();
+        (void)InvokeComponent(adapter, "FixedUpdate", [component, dt]() { component->FixedUpdate(dt); });
+    });
+    ++iterating_;
+    const size_t count = systems_.size();
+    for (size_t index = 0u; index < count; ++index) {
+        GameSystemAdapter* adapter = systems_[index];
+        if (adapter != nullptr && IsSystemRunnable(*adapter) &&
+            (adapter->GetType().callbacks & detail::kSystemFixedUpdate) != 0u) {
+            System* system = adapter->GetSystem();
+            (void)InvokeSystem(*adapter, "FixedUpdate", [system, dt]() { system->FixedUpdate(dt); });
+        }
+    }
+    --iterating_;
+    CompactBuckets();
+}
+
+void GameHost::DispatchTriggers(const FrameContext&) {
+    if (!playActive_ || world_ == nullptr) {
+        inFixedStep_ = false;
+        return;
+    }
+    const auto contacts = world_->FixedEvents().Read<PHYSICS::PhysicsContactEvent>();
+    const std::vector<PHYSICS::PhysicsContactEvent> events(contacts.begin(), contacts.end());
+    const auto dispatch = [this](RuntimeObjectHandle self, RuntimeObjectHandle other, TriggerPhase phase,
+                                 const MATH::Vec3& point, const MATH::Vec3& normal) {
+        GameObject* object = world_ != nullptr ? world_->FindObject(self) : nullptr;
+        if (object == nullptr) {
+            return;
+        }
+        std::vector<GameComponentAdapter*> targets{};
+        for (const auto& component : object->GetComponents()) {
+            auto* adapter = dynamic_cast<GameComponentAdapter*>(component.get());
+            if (adapter != nullptr && (adapter->GetType().callbacks & detail::kComponentOnTrigger) != 0u) {
+                targets.push_back(adapter);
+            }
+        }
+        const Trigger trigger{SdkAccess::MakeEntity(other.ToValue()), phase, Vec3{point.x, point.y, point.z},
+                              Vec3{normal.x, normal.y, normal.z}};
+        for (GameComponentAdapter* adapter : targets) {
+            if (adapter->host == this && IsComponentRunnable(*adapter)) {
+                Component* component = adapter->GetComponent();
+                (void)InvokeComponent(*adapter, "OnTrigger",
+                                      [component, &trigger]() { component->OnTrigger(trigger); });
+            }
+        }
+    };
+    ++iterating_;
+    for (const PHYSICS::PhysicsContactEvent& event : events) {
+        if (!event.isTrigger) {
+            continue;
+        }
+        const TriggerPhase phase = event.phase == PHYSICS::PhysicsContactPhase::Begin     ? TriggerPhase::Enter
+                                   : event.phase == PHYSICS::PhysicsContactPhase::Persist ? TriggerPhase::Stay
+                                                                                          : TriggerPhase::Exit;
+        dispatch(event.objectA, event.objectB, phase, event.position, event.normal);
+        dispatch(event.objectB, event.objectA, phase, event.position,
+                 MATH::Vec3{-event.normal.x, -event.normal.y, -event.normal.z});
+    }
+    --iterating_;
+    CompactBuckets();
+    inFixedStep_ = false;
+}
+
+void GameHost::Update(const FrameContext& frame) {
+    frame_ = frame;
+    if (playActive_ && !frame.paused) {
+        playSeconds_ += static_cast<double>(frame.gameDt);
+    }
+    const float dt = frame.gameDt;
+    ForEachRunnable(detail::kComponentUpdate, [this, dt](GameComponentAdapter& adapter) {
+        Component* component = adapter.GetComponent();
+        (void)InvokeComponent(adapter, "Update", [component, dt]() { component->Update(dt); });
+    });
+    TickTimers(dt);
+    if (!delayedDestroys_.empty()) {
+        for (DelayedDestroy& delayed : delayedDestroys_) {
+            delayed.remaining -= dt;
+            if (delayed.remaining <= 0.0f) {
+                RequestDestroy(delayed.entity);
+            }
+        }
+        std::erase_if(delayedDestroys_, [](const DelayedDestroy& delayed) { return delayed.remaining <= 0.0f; });
+    }
+}
+
+void GameHost::DeliverEvents() { events_.Deliver(*this); }
+
+void GameHost::PostUpdate(const FrameContext& frame) {
+    ++iterating_;
+    const size_t count = systems_.size();
+    for (size_t index = 0u; index < count; ++index) {
+        GameSystemAdapter* adapter = systems_[index];
+        if (adapter != nullptr && IsSystemRunnable(*adapter) &&
+            (adapter->GetType().callbacks & detail::kSystemPostUpdate) != 0u) {
+            System* system = adapter->GetSystem();
+            (void)InvokeSystem(*adapter, "PostUpdate", [system, &frame]() { system->PostUpdate(frame.gameDt); });
+        }
+    }
+    --iterating_;
+    CompactBuckets();
+}
+
+void GameHost::EndFrame() {
+    if (world_ == nullptr) {
+        return;
+    }
+    // 消去 → 世界の命令を流す（湧きの反映、部品の付け外し。消える物体の OnDestroy は外れる時に呼ばれる）→ OnStart。
+    for (const uint64_t entity : destroyRequests_) {
+        const RuntimeObjectHandle handle = RuntimeObjectHandle::FromValue(entity);
+        if (world_->FindObject(handle) != nullptr) {
+            (void)world_->SubmitDestroy(handle);
+        }
+    }
+    destroyRequests_.clear();
+    (void)world_->FlushQueuedCommands(WorldCommandPhase::FrameEnd);
+    std::erase_if(destroyRequested_, [this](uint64_t entity) {
+        return world_->FindObject(RuntimeObjectHandle::FromValue(entity)) == nullptr;
+    });
+    std::erase_if(prefabRequests_,
+                  [this](uint64_t request) { return PROJECT::ReleaseFinishedGamePrefabRequest(*world_, request); });
+    ProcessStarts();
+    CollectTimers();
+}
+
+void GameHost::Reset() noexcept {
+    events_.Clear();
+    for (TimerRecord& timer : timers_) {
+        if (timer.callback.destroy != nullptr) {
+            timer.callback.destroy(timer.callback.context);
+        }
+    }
+    timers_.clear();
+    for (const std::unique_ptr<Bucket>& bucket : buckets_) {
+        for (GameComponentAdapter* adapter : bucket->members) {
+            if (adapter != nullptr && adapter->host == this) {
+                if (Component* component = adapter->GetComponent()) {
+                    SdkAccess::HostOf(*component) = nullptr;
+                }
+                adapter->host = nullptr;
+                adapter->started = false;
+            }
+        }
+    }
+    for (GameSystemAdapter* adapter : systems_) {
+        if (adapter != nullptr && adapter->host == this) {
+            if (System* system = adapter->GetSystem()) {
+                SdkAccess::HostOf(*system) = nullptr;
+            }
+            adapter->host = nullptr;
+            adapter->started = false;
+        }
+    }
+    buckets_.clear();
+    bucketByToken_.clear();
+    pendingStarts_.clear();
+    systems_.clear();
+    pendingSystemStarts_.clear();
+    delayedDestroys_.clear();
+    destroyRequests_.clear();
+    destroyRequested_.clear();
+    prefabRequests_.clear();
+    vfxHandles_.clear();
+    iterating_ = 0u;
+    inFixedStep_ = false;
+    playSeconds_ = 0.0;
+    random_ = Random{};
+    stats_ = {};
+}
+
+void GameHost::InvokeSubscriber(const GameEventBus::Subscriber& subscriber, const void* payload,
+                                const EventInfo& info) {
+    if (subscriber.callback.invoke == nullptr) {
+        return;
+    }
+    if (subscriber.kind == detail::OwnerKind::Component) {
+        auto* adapter = static_cast<GameComponentAdapter*>(subscriber.owner);
+        if (adapter != nullptr && IsComponentRunnable(*adapter)) {
+            (void)InvokeComponent(*adapter, "On<Event>", [&subscriber, payload, &info]() {
+                subscriber.callback.invoke(subscriber.callback.context, payload, &info);
+            });
+        }
+    } else if (subscriber.kind == detail::OwnerKind::System) {
+        auto* adapter = static_cast<GameSystemAdapter*>(subscriber.owner);
+        if (adapter != nullptr && IsSystemRunnable(*adapter)) {
+            (void)InvokeSystem(*adapter, "On<Event>", [&subscriber, payload, &info]() {
+                subscriber.callback.invoke(subscriber.callback.context, payload, &info);
+            });
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// 時間の予約
+// ------------------------------------------------------------------------------------------------
+uint64_t GameHost::StartTimer(detail::OwnerKind kind, void* owner, float seconds, bool repeat,
+                              const detail::GameCallback& callback) {
+    if (owner == nullptr || callback.invoke == nullptr) {
+        if (callback.destroy != nullptr) {
+            callback.destroy(callback.context);
+        }
+        return 0u;
+    }
+    TimerRecord timer{};
+    timer.id = nextTimerId_++;
+    timer.kind = kind;
+    timer.owner = owner;
+    timer.interval = (std::max)(seconds, 0.0f);
+    timer.remaining = timer.interval;
+    timer.repeat = repeat;
+    timer.callback = callback;
+    try {
+        timers_.push_back(timer);
+    } catch (...) {
+        if (callback.destroy != nullptr) {
+            callback.destroy(callback.context);
+        }
+        throw;
+    }
+    return timer.id;
+}
+
+void GameHost::CancelTimer(uint64_t timer) noexcept {
+    for (TimerRecord& record : timers_) {
+        if (record.id == timer) {
+            record.active = false;
+        }
+    }
+    CollectTimers();
+}
+
+bool GameHost::IsTimerActive(uint64_t timer) const noexcept {
+    return std::any_of(timers_.begin(), timers_.end(),
+                       [timer](const TimerRecord& record) { return record.id == timer && record.active; });
+}
+
+void GameHost::CollectTimers() noexcept {
+    if (iterating_ != 0u) {
+        return;
+    }
+    for (TimerRecord& timer : timers_) {
+        if (!timer.active && timer.callback.destroy != nullptr) {
+            timer.callback.destroy(timer.callback.context);
+            timer.callback = {};
+        }
+    }
+    std::erase_if(timers_, [](const TimerRecord& timer) { return !timer.active; });
+}
+
+void GameHost::TickTimers(float dt) {
+    ++iterating_;
+    const size_t count = timers_.size();
+    for (size_t index = 0u; index < count; ++index) {
+        if (!timers_[index].active) {
+            continue;
+        }
+        const detail::OwnerKind kind = timers_[index].kind;
+        void* owner = timers_[index].owner;
+        auto* component = kind == detail::OwnerKind::Component ? static_cast<GameComponentAdapter*>(owner) : nullptr;
+        auto* system = kind == detail::OwnerKind::System ? static_cast<GameSystemAdapter*>(owner) : nullptr;
+        if ((component != nullptr && !IsComponentRunnable(*component)) ||
+            (system != nullptr && !IsSystemRunnable(*system))) {
+            continue;
+        }
+        timers_[index].remaining -= dt;
+        for (uint32_t fired = 0u; fired < 8u && timers_[index].active && timers_[index].remaining <= 0.0f; ++fired) {
+            const bool repeat = timers_[index].repeat;
+            if (repeat) {
+                timers_[index].remaining += (std::max)(timers_[index].interval, 1.0e-3f);
+            }
+            const detail::GameCallback callback = timers_[index].callback;
+            const auto invoke = [callback]() { callback.invoke(callback.context, nullptr, nullptr); };
+            if (component != nullptr) {
+                (void)InvokeComponent(*component, repeat ? "Every" : "After", invoke);
+            } else if (system != nullptr) {
+                (void)InvokeSystem(*system, repeat ? "Every" : "After", invoke);
+            }
+            if (!repeat) {
+                timers_[index].active = false;
+            }
+        }
+    }
+    --iterating_;
+    CollectTimers();
+}
+
+// ------------------------------------------------------------------------------------------------
+// 場面からの入口（HIKARI_GameLayer.h）
+// ------------------------------------------------------------------------------------------------
+void GameHostDeleter::operator()(GameHost* host) const noexcept { delete host; }
+
+GameHostPtr CreateGameHost() { return GameHostPtr(new GameHost()); }
+
+bool RegisterGameHostService(GameHost& host, World& world, WorldServiceRegistry& services) {
+    host.BindWorld(&world);
+    return services.Register(host);
+}
+
+void BeginGameFrame(GameHost& host, const FrameContext& frame, bool playActive) { host.BeginFrame(frame, playActive); }
+void PreUpdateGame(GameHost& host, const FrameContext& frame) { host.PreUpdate(frame); }
+void FixedUpdateGame(GameHost& host, const FrameContext& fixedFrame) { host.FixedUpdate(fixedFrame); }
+void DispatchGameTriggers(GameHost& host, const FrameContext& fixedFrame) { host.DispatchTriggers(fixedFrame); }
+void UpdateGame(GameHost& host, const FrameContext& frame) { host.Update(frame); }
+void DeliverGameEvents(GameHost& host) { host.DeliverEvents(); }
+void PostUpdateGame(GameHost& host, const FrameContext& frame) { host.PostUpdate(frame); }
+void EndGameFrame(GameHost& host) { host.EndFrame(); }
+void ResetGame(GameHost& host) noexcept { host.Reset(); }
+
+} // namespace HIKARI::GAME

@@ -9,6 +9,11 @@
 
 #include "HIKARI/Project/GameComponent.h"
 #include "HIKARI/Project/NavigationSource.h"
+#include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
+#include "Scene/HIKARI_ComponentRegistry.h"
+#include "Scene/HIKARI_ComponentSystemPolicy.h"
+#include "Scene/HIKARI_SystemTypeRegistry.h"
+#include "Scene/HIKARI_WorldMassStore.h"
 #include "HIKARI/Project/WorldQuery.h"
 #include "HIKARI/Project/WorldView.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
@@ -19,6 +24,8 @@
 #include "Scene/HIKARI_World.h"
 #include "Scene/Navigation/HIKARI_NavigationWorldService.h"
 #include "Tools/Tests/Internal/HIKARI_ContractAssert.h"
+// HIKARI/Game.h の Range・Group・Color は引擎の項目表（JSONFIELDS）の名前とぶつかるので、引擎のヘッダーの後に読む。
+#include "Runtime/Game/HIKARI_GameHost.h"
 
 namespace {
 
@@ -339,10 +346,246 @@ void VerifyNavigationSourcePublication() {
 
 } // namespace
 
+// ------------------------------------------------------------------------------------------------
+// ゲーム層（HIKARI/Game.h）：イベントの送達規則と巡の上限、型 ID、FIELD の往復と旧 ID、Get<T>、フレーム末の生成・消去。
+// ------------------------------------------------------------------------------------------------
+namespace GameLayerTest {
+
+struct Damage {
+    float amount = 0.0f;
+};
+struct Ping {
+    int hops = 0;
+};
+
+int gDestroyed = 0;
+
+struct Probe : HIKARI::Component {
+    HIKARI_COMPONENT(Probe)
+    HIKARI_FIELD(float, hp, 30.0f, "体力", HIKARI::Range(0, 100))
+    HIKARI_FIELD(int, count, 3)
+    HIKARI_FIELD_AS("oldSpeed", float, speed, 2.0f, "速さ", HIKARI::Tip("一秒の距離"))
+    HIKARI_FIELD(HIKARI::Vec3, offset, (HIKARI::Vec3{1.0f, 2.0f, 3.0f}), "ずれ", HIKARI::Group("配置"))
+    HIKARI_FIELD(std::string, label, std::string("probe"), "名前")
+    HIKARI_STATE(float, timer, 0.0f)
+
+    void OnStart() override {
+        ++started;
+        On<Damage>([this](const Damage& damage, const HIKARI::EventInfo& info) {
+            received += damage.amount;
+            lastFrom = info.from;
+        });
+        On<Ping>([this](const Ping& ping) {
+            ++pings;
+            if (loop) {
+                Emit(Ping{ping.hops + 1});
+            }
+        });
+    }
+    void Update(float dt) override { timer += dt; }
+    void OnDestroy() override { ++gDestroyed; }
+
+    int started = 0;
+    int pings = 0;
+    float received = 0.0f;
+    bool loop = false;
+    HIKARI::Entity lastFrom{};
+};
+
+struct Other : HIKARI::Component {
+    HIKARI_COMPONENT(Other)
+    void Update(float) override { HIKARI_CHECK(!fail, "失敗の確かめ"); }
+    bool fail = false;
+};
+
+struct Watcher : HIKARI::System {
+    HIKARI_SYSTEM(Watcher)
+    HIKARI_USES(Probe)
+    void OnStart() override {
+        On<Damage>([this](const Damage&) { ++seen; });
+    }
+    int seen = 0;
+};
+
+static_assert(HIKARI::EventName<Damage>() == "GameLayerTest::Damage");
+// 型 ID は名前の FNV-1a 64：コンパイルし直しても、熱い再読込の後も同じ値（この数字を変えてはいけない）。
+static_assert(HIKARI::EventType<Damage>() == 0xc373cdb72d128de9ull);
+static_assert(HIKARI::EventType<Damage>() != HIKARI::EventType<Ping>());
+
+template <class T>
+T* ComponentOf(HIKARI::GameObject& object, HIKARI::GAME::GameComponentAdapter** outAdapter = nullptr) {
+    for (const auto& component : object.GetComponents()) {
+        auto* adapter = dynamic_cast<HIKARI::GAME::GameComponentAdapter*>(component.get());
+        if (adapter != nullptr && adapter->GetType().token == HIKARI::detail::TokenOf<T>()) {
+            if (outAdapter != nullptr) {
+                *outAdapter = adapter;
+            }
+            return static_cast<T*>(adapter->GetComponent());
+        }
+    }
+    return nullptr;
+}
+
+void AddGameComponent(HIKARI::GameObject& object, const HIKARI::ComponentRegistry& registry, std::string_view type) {
+    const HIKARI::ComponentTypeInfo* info = registry.Find(type);
+    assert(info != nullptr && info->factory);
+    assert(object.AddComponentInstance(info->factory(), info->typeId) != nullptr);
+}
+
+void VerifyGameLayer() {
+    using namespace HIKARI;
+    ComponentRegistry components{};
+    WorldMassSchemaRegistry massSchemas{};
+    SystemTypeRegistry systems{};
+    ComponentSystemPolicy policy{};
+    RuntimeFeatureContext context = RuntimeFeatureContextAccess::Create(components, massSchemas, systems, policy);
+    const detail::ModuleTypes& types = detail::Types();
+    assert(detail::RegisterGameModuleRaw(context, detail::GameModuleDesc{"Test", types.components, types.systems}));
+    assert(components.Find("Test.Probe") != nullptr && components.Find("Test.Other") != nullptr);
+    assert(systems.Find("Test.Watcher") != nullptr);
+    assert(policy.GetRules().size() == 1u && policy.GetRules()[0].componentType == "Test.Probe" &&
+           policy.GetRules()[0].systemId == "Test.Watcher");
+
+    // 項目の表は宣言の順（静的初期化の順に頼る作りを、ここで固定する）。
+    std::vector<std::string_view> fieldIds{};
+    for (const detail::FieldInfo* field = Probe::HikariFieldList().head; field != nullptr; field = field->next) {
+        fieldIds.push_back(field->id);
+    }
+    assert((fieldIds == std::vector<std::string_view>{"hp", "count", "speed", "offset", "label", "timer"}));
+
+    // FIELD：保存 → 読込 → 保存が同じ。STATE は保存しない。範囲は読む時に収める。旧 ID から読める。
+    {
+        std::unique_ptr<IComponent> first = components.Find("Test.Probe")->factory();
+        nlohmann::json saved{};
+        first->Serialize(saved);
+        assert(saved.at("hp") == 30.0f && saved.at("count") == 3 && saved.at("speed") == 2.0f &&
+               saved.at("label") == "probe" && saved.at("offset") == nlohmann::json::array({1.0f, 2.0f, 3.0f}));
+        assert(!saved.contains("timer"));
+        std::unique_ptr<IComponent> second = components.Find("Test.Probe")->factory();
+        std::string diagnostic{};
+        assert(second->TryDeserialize(saved, diagnostic));
+        nlohmann::json resaved{};
+        second->Serialize(resaved);
+        assert(resaved == saved);
+        nlohmann::json renamed = {{"hp", 500.0f}, {"oldSpeed", 7.5f}};
+        assert(second->TryDeserialize(renamed, diagnostic));
+        second->Serialize(resaved);
+        assert(resaved.at("hp") == 100.0f && resaved.at("speed") == 7.5f && !resaved.contains("oldSpeed"));
+        nlohmann::json both = {{"speed", 4.0f}, {"oldSpeed", 9.0f}};
+        assert(second->TryDeserialize(both, diagnostic));
+        second->Serialize(resaved);
+        assert(resaved.at("speed") == 4.0f);
+    }
+
+    GAME::GameHost host{};
+    World world{};
+    assert(world.BindComponentRegistry(&components));
+    host.BindWorld(&world);
+    assert(world.Services().Register(host));
+    GameObject* a = world.CreateObject("A");
+    GameObject* b = world.CreateObject("B");
+    assert(a != nullptr && b != nullptr);
+    AddGameComponent(*a, components, "Test.Probe");
+    AddGameComponent(*b, components, "Test.Probe");
+    AddGameComponent(*b, components, "Test.Other");
+    const std::array<std::string, 1> playerTag{"Player"};
+    assert(world.SetObjectTags(a->GetRuntimeHandle(), playerTag));
+    std::unique_ptr<ISystem> watcherSystem = systems.Create("Test.Watcher", nlohmann::json::object());
+    assert(watcherSystem != nullptr);
+    watcherSystem->OnWorldAttached(world);
+    auto* watcher = static_cast<Watcher*>(static_cast<GAME::GameSystemAdapter*>(watcherSystem.get())->GetSystem());
+
+    GAME::GameComponentAdapter* adapterA = nullptr;
+    Probe* probeA = ComponentOf<Probe>(*a, &adapterA);
+    Probe* probeB = ComponentOf<Probe>(*b);
+    Other* otherB = ComponentOf<Other>(*b);
+    assert(probeA != nullptr && probeB != nullptr && otherB != nullptr && adapterA != nullptr);
+
+    FrameContext frame{};
+    frame.gameDt = 0.02f;
+    frame.unscaledDt = 0.02f;
+    frame.frameIndex = 1u;
+    // 編集中（Play でない）は OnStart しない。Play の最初のフレームで、システム → 部品の順に OnStart。
+    host.BeginFrame(frame, false);
+    assert(probeA->started == 0);
+    host.BeginFrame(frame, true);
+    assert(probeA->started == 1 && probeB->started == 1);
+
+    const Entity entityA = probeA->Self();
+    const Entity entityB = probeB->Self();
+    {
+        GAME::GameCallScopeGuard scope(GAME::GameCallScope{&host, adapterA, nullptr, "test"});
+        // 探す・Get<T>。
+        assert(FindByTag("Player") == entityA && Find("B") == entityB);
+        assert(entityA.Get<Probe>() == probeA && entityA.Get<Other>() == nullptr && entityB.Has<Other>());
+        // 定向（B だけ）と全体（全部の部品）。システムはどちらも受ける。
+        probeA->Send(entityB, Damage{5.0f});
+        probeA->Emit(Damage{1.0f});
+        host.DeliverEvents();
+        assert(probeB->received == 6.0f && probeA->received == 1.0f && watcher->seen == 2);
+        assert(probeB->lastFrom == entityA);
+
+        // 消すと IsAlive はすぐ false。物体はフレーム末まで残り、その間の定向イベントは捨てる。
+        probeA->Send(entityB, Damage{100.0f});
+        entityB.Destroy();
+        assert(!entityB.IsAlive() && world.FindObject(b->GetRuntimeHandle()) != nullptr);
+        assert(entityB.Get<Probe>() == nullptr && entityB.Name() == "B");
+        host.DeliverEvents();
+        assert(probeB->received == 6.0f && host.Events().GetStats().droppedDeadTarget == 1u);
+        assert(watcher->seen == 2);
+
+        // 巡の上限：届くたびに出し直すと 8 巡で打ち切り、型の鎖を記録する。
+        probeA->loop = true;
+        probeA->Emit(Ping{0});
+        host.DeliverEvents();
+        assert(probeA->pings == 8 && host.Events().GetStats().droppedDepth == 1u);
+        const std::string& error = host.Events().GetStats().lastError;
+        assert(error.find("8 delivery rounds") != std::string::npos);
+        assert(error.find("GameLayerTest::Ping") != std::string::npos && error.find("round 7") != std::string::npos);
+        probeA->loop = false;
+    }
+
+    // フレーム末：消去（OnDestroy）→ 新しい部品の OnStart。
+    const RuntimeObjectHandle handleB = b->GetRuntimeHandle();
+    GameObject* c = world.CreateObject("C");
+    AddGameComponent(*c, components, "Test.Probe");
+    Probe* probeC = ComponentOf<Probe>(*c);
+    host.Update(frame);
+    assert(probeC->started == 0 && probeC->timer == 0.0f && probeA->timer > 0.0f);
+    host.EndFrame();
+    assert(world.FindObject(handleB) == nullptr && gDestroyed == 1);
+    assert(probeC->started == 1);
+
+    // 時間の予約と CHECK：止まった部品だけが止まる。
+    int ticks = 0;
+    {
+        GAME::GameCallScopeGuard scope(GAME::GameCallScope{&host, adapterA, nullptr, "test"});
+        (void)probeA->Every(0.05f, [&ticks]() { ++ticks; });
+    }
+    AddGameComponent(*c, components, "Test.Other");
+    host.EndFrame();
+    Other* otherC = ComponentOf<Other>(*c);
+    otherC->fail = true;
+    for (int index = 0; index < 6; ++index) {
+        host.Update(frame);
+    }
+    assert(ticks == 2);
+    assert(otherC->IsStopped() && host.GetStats().stoppedComponents == 1u && !probeC->IsStopped());
+
+    watcherSystem->OnWorldDetached(world);
+    watcherSystem.reset();
+    world.Clear();
+    host.Reset();
+    assert(gDestroyed == 3);
+}
+
+} // namespace GameLayerTest
+
 int main() {
     TestPublicWorldQueries();
     TestExpiredWorldQuery();
     VerifyHeightFieldHoles();
     VerifyNavigationSourcePublication();
+    GameLayerTest::VerifyGameLayer();
     return 0;
 }
