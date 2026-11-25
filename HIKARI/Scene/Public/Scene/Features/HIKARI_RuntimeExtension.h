@@ -21,6 +21,8 @@ public:
     virtual bool RegisterRuntimeFeatures(RuntimeFeatureCatalog&) = 0;
     // 項目に入れたモジュールは、入れたこと自体が有効化。項目設定の一覧に書かなくても登録した Feature を有効にする。
     virtual bool EnablesRegisteredFeatures() const noexcept { return false; }
+    // 登録した Feature のうち、項目設定に書かなくても有効にする物（ゲーム層の "<モジュール>.Game" など）。
+    virtual bool EnablesFeature(std::string_view) const noexcept { return false; }
 };
 
 class RuntimeExtensionHost {

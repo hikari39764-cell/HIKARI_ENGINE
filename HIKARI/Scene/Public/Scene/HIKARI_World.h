@@ -124,6 +124,9 @@ public:
     WorldCommandSubmission SubmitSetParent(RuntimeObjectHandle object, RuntimeObjectHandle parent,
                                            WorldParentMode mode);
     uint32_t FlushQueuedCommands(WorldCommandPhase phase);
+    // 予制体の生成の要求を、命令の列で待たせずに今ここで世界へ入れる（ゲーム層の Scene::Spawn。部品をすぐ読めるように）。
+    // 列にその要求しか無く、世界の構造を今変えられる時だけ。入れたら true（入れられなければ列に残り、次に流れる時に入る）。
+    bool ApplyQueuedPrefabRequestNow(uint64_t requestId) noexcept;
     uint32_t GetCommandFailureCount() const noexcept;
     bool ReadCommandFailure(uint32_t index, WorldCommandFailure& outFailure) const noexcept;
     uint32_t GetCommandFailureOverflowCount() const noexcept;

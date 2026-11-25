@@ -57,6 +57,12 @@ bool RuntimeExtensionHost::RegisterRuntimeFeatures(RuntimeFeatureCatalog& catalo
         if (entry.extension->EnablesRegisteredFeatures()) {
             enabledByExtensions_.insert(enabledByExtensions_.end(), entry.registeredFeatures.begin(),
                                         entry.registeredFeatures.end());
+        } else {
+            for (const std::string& featureId : entry.registeredFeatures) {
+                if (entry.extension->EnablesFeature(featureId)) {
+                    enabledByExtensions_.push_back(featureId);
+                }
+            }
         }
     }
     return success;

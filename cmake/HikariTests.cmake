@@ -91,6 +91,9 @@ foreach(name IN ITEMS WorldSdkSmoke WorldQuerySdkSmoke ActionRuntimeContracts
         RuntimeFeatureTransactionSmoke InputDeviceArbitrationContracts EnvironmentContracts)
     hikari_add_contract(${name} runtime Runtime)
 endforeach()
+# ゲーム層の試験を足した後、このテストだけ全体最適化のリンクで DirectXTex（bc6hbc7.cpp）のコード生成が
+# 内部エラー（C1001 / LNK1000）になる（引擎本体は同じ库で通る）。このテストの翻訳単位を /GL から外して避ける。
+set_target_properties(HIKARI_WorldQuerySdkSmoke PROPERTIES HIKARI_WHOLE_PROGRAM_OPTIMIZATION OFF)
 target_sources(HIKARI_ActionRuntimeContracts PRIVATE
     "${HIKARI_SOURCE_ROOT}/Tools/Tests/HIKARI_AudioPlaybackContracts.cpp"
     "${HIKARI_SOURCE_ROOT}/Tools/Tests/HIKARI_AfterimageContracts.cpp")

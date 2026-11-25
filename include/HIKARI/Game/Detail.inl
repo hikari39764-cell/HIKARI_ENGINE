@@ -3,9 +3,12 @@
 #pragma once
 
 #include <array>
+#include <concepts>
+#include <exception>
 #include <memory>
 #include <new>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "HIKARI/Project/GameProjectModule.h"
@@ -35,6 +38,14 @@ struct SdkAccess {
     static uint64_t IdOf(const Timer& timer) noexcept { return timer.id_; }
     static uint64_t& IdOf(Vfx::Handle& handle) noexcept { return handle.id_; }
     static uint64_t IdOf(const Vfx::Handle& handle) noexcept { return handle.id_; }
+    static uint64_t& IdOf(Audio::Handle& handle) noexcept { return handle.id_; }
+    static uint64_t IdOf(const Audio::Handle& handle) noexcept { return handle.id_; }
+    static uint64_t IdOf(const Task& task) noexcept { return task.id_; }
+    static Task MakeTask(uint64_t id) noexcept {
+        Task task{};
+        task.id_ = id;
+        return task;
+    }
 };
 
 namespace detail {
@@ -51,7 +62,8 @@ constexpr const void* TokenOf() noexcept {
     return &TypeToken<T>::value;
 }
 
-enum class OwnerKind : uint32_t { None = 0u, Component = 1u, System = 2u };
+// Task はイベントの購読だけで使う（WaitEvent の一回きりの購読。持ち主の部品・システムとは別に外す）。
+enum class OwnerKind : uint32_t { None = 0u, Component = 1u, System = 2u, Task = 3u };
 
 // DLL が確保した呼び返し。引擎は invoke で呼び、要らなくなったら destroy で DLL に返す（CRT をまたいで解放しない）。
 struct GameCallback {
@@ -254,6 +266,153 @@ inline const char* CheckMessage(const char* message) noexcept { return message !
 [[noreturn]] inline void CheckFailed(const char* file, uint32_t line, const char* expression, const char* message) {
     throw CheckFailure{file, line, expression, message};
 }
+
+// --------------------------------------------------------------------------------------------
+// 協程（Task）。協程の枠は DLL の記憶にあり、引擎は番地だけを持って決まった所で resume / destroy する。
+// --------------------------------------------------------------------------------------------
+enum class WaitKind : uint32_t {
+    None = 0u,
+    Seconds,     // ゲーム時間
+    RealSeconds, // 実時間
+    Frames,
+    Fixed,
+    Until,
+    Event,
+    AnimEvent,
+    AnimDone,
+    Task, // 子の Task が終わるまで
+};
+
+struct WaitDesc {
+    WaitKind kind = WaitKind::None;
+    double seconds = 0.0;                       // Seconds / RealSeconds の長さ、Until の時間切れ（負なら無し）
+    uint64_t count = 0u;                        // Frames / Fixed の数
+    uint64_t entity = 0u;                       // AnimEvent / AnimDone の物体、Event の about
+    uint64_t task = 0u;                         // Task：子の番号
+    std::string_view name{};                    // AnimEvent の印の名前（引擎が写す）
+    void* context = nullptr;                    // 待つ物（協程の枠の中）
+    bool (*predicate)(void* context) = nullptr; // Until
+    bool* result = nullptr;                     // Until：満ちたら true、時間切れなら false
+    const EventTypeDesc* eventType = nullptr;   // Event
+    void (*receive)(void* context, const void* payload, const EventInfo* info) = nullptr; // Event：枠へ写す
+};
+
+HIKARI_GAME_API uint64_t StartTaskRaw(void* frame, OwnerKind ownerKind, void* owner);
+HIKARI_GAME_API void SuspendTaskRaw(uint64_t task, void* frame, const WaitDesc& wait);
+// 終わった（final_suspend）。待っていた親がいればその枠の番地を返す（そのまま続ける）。
+HIKARI_GAME_API void* FinishTaskRaw(uint64_t task) noexcept;
+// 協程の中の例外：持ち主を止める（協程は final_suspend へ進み、引擎が片付ける）。
+HIKARI_GAME_API void FailTaskRaw(uint64_t task, const char* file, uint32_t line, const char* expression,
+                                 const char* message) noexcept;
+HIKARI_GAME_API bool IsTaskRunningRaw(uint64_t task);
+HIKARI_GAME_API void CancelTaskRaw(uint64_t task);
+
+struct TaskPromise {
+    uint64_t id = 0u;
+    OwnerKind ownerKind = OwnerKind::None;
+    void* owner = nullptr;
+
+    TaskPromise() noexcept = default;
+    // C++20 は協程の引数（メンバー関数なら先頭に *this）を promise の構築へ渡す。最初の部品・システムを持ち主にする。
+    template <class First, class... Rest>
+    explicit TaskPromise(First& first, Rest&... rest) noexcept {
+        Consider(first);
+        (Consider(rest), ...);
+    }
+
+    template <class T>
+    void Consider(T& argument) noexcept {
+        if (ownerKind != OwnerKind::None) {
+            return;
+        }
+        using U = std::remove_cv_t<T>;
+        if constexpr (std::is_pointer_v<U>) {
+            using P = std::remove_cv_t<std::remove_pointer_t<U>>;
+            if constexpr (std::is_class_v<P> && std::is_base_of_v<Component, P>) {
+                if (argument != nullptr) {
+                    ownerKind = OwnerKind::Component;
+                    owner = SdkAccess::HostOf(static_cast<const Component&>(*argument));
+                }
+            } else if constexpr (std::is_class_v<P> && std::is_base_of_v<System, P>) {
+                if (argument != nullptr) {
+                    ownerKind = OwnerKind::System;
+                    owner = SdkAccess::HostOf(static_cast<const System&>(*argument));
+                }
+            }
+        } else if constexpr (std::is_class_v<U> && std::is_base_of_v<Component, U>) {
+            ownerKind = OwnerKind::Component;
+            owner = SdkAccess::HostOf(static_cast<const Component&>(argument));
+        } else if constexpr (std::is_class_v<U> && std::is_base_of_v<System, U>) {
+            ownerKind = OwnerKind::System;
+            owner = SdkAccess::HostOf(static_cast<const System&>(argument));
+        }
+    }
+
+    Task get_return_object() noexcept {
+        id = StartTaskRaw(std::coroutine_handle<TaskPromise>::from_promise(*this).address(), ownerKind, owner);
+        return SdkAccess::MakeTask(id);
+    }
+    std::suspend_never initial_suspend() const noexcept { return {}; }
+
+    struct FinalAwaiter {
+        // 持ち主の居ない協程（回呼の外で作った物）は止まらずに終わり、枠はその場で消える。
+        bool await_ready() const noexcept { return id == 0u; }
+        std::coroutine_handle<> await_suspend(std::coroutine_handle<TaskPromise>) const noexcept {
+            void* next = FinishTaskRaw(id);
+            return next != nullptr ? std::coroutine_handle<>::from_address(next)
+                                   : static_cast<std::coroutine_handle<>>(std::noop_coroutine());
+        }
+        void await_resume() const noexcept {}
+        uint64_t id = 0u;
+    };
+    FinalAwaiter final_suspend() const noexcept { return FinalAwaiter{id}; }
+    void return_void() const noexcept {}
+    void unhandled_exception() const noexcept {
+        try {
+            throw;
+        } catch (const CheckFailure& failure) {
+            FailTaskRaw(id, failure.file, failure.line, failure.expression, failure.message);
+        } catch (const std::exception& exception) {
+            FailTaskRaw(id, nullptr, 0u, nullptr, exception.what());
+        } catch (...) {
+            FailTaskRaw(id, nullptr, 0u, nullptr, "unknown exception");
+        }
+    }
+};
+
+inline void Suspend(std::coroutine_handle<TaskPromise> handle, const WaitDesc& wait) {
+    SuspendTaskRaw(handle.promise().id, handle.address(), wait);
+}
+
+// --------------------------------------------------------------------------------------------
+// 動画の印、データ資産、保存
+// --------------------------------------------------------------------------------------------
+HIKARI_GAME_API uint64_t SubscribeAnimEventRaw(uint64_t entity, std::string_view name, GameCallback callback);
+using DescribeDataFn = void (*)(PropertyFields& fields, void* object);
+template <class T>
+void DescribeData(PropertyFields& fields, void* object) {
+    static_cast<T*>(object)->HikariDescribe(fields);
+}
+// 資産が読めない・種類が違う → 0。中身が変わるたびに変わる。
+HIKARI_GAME_API uint64_t DataAssetRevisionRaw(std::string_view guid, std::string_view typeName);
+HIKARI_GAME_API bool LoadDataAssetRaw(std::string_view guid, std::string_view typeName, void* object,
+                                      DescribeDataFn describe);
+HIKARI_GAME_API bool SaveWriteRaw(std::string_view slot, void* object, DescribeDataFn describe);
+HIKARI_GAME_API bool SaveReadRaw(std::string_view slot, void* object, DescribeDataFn describe);
+
+inline std::string_view GuidOf(const char (&guid)[40]) noexcept {
+    size_t length = 0u;
+    while (length < sizeof(guid) && guid[length] != '\0') {
+        ++length;
+    }
+    return std::string_view(guid, length);
+}
+
+template <class T>
+concept DataType = requires(T& value, PropertyFields& fields) {
+    { T::kHikariTypeName } -> std::convertible_to<std::string_view>;
+    value.HikariDescribe(fields);
+};
 
 // --------------------------------------------------------------------------------------------
 // 項目（FIELD / STATE）
@@ -808,6 +967,120 @@ void ForEach(Fn&& fn) {
     detail::VisitComponents<T>(fn);
 }
 
+// 協程の待つ物
+inline void Task::await_suspend(std::coroutine_handle<detail::TaskPromise> awaiting) const {
+    detail::WaitDesc wait{};
+    wait.kind = detail::WaitKind::Task;
+    wait.task = id_;
+    detail::Suspend(awaiting, wait);
+}
+inline void Wait::await_suspend(std::coroutine_handle<detail::TaskPromise> handle) const {
+    detail::WaitDesc wait{};
+    wait.kind = realtime ? detail::WaitKind::RealSeconds : detail::WaitKind::Seconds;
+    wait.seconds = static_cast<double>(seconds);
+    detail::Suspend(handle, wait);
+}
+inline void WaitFrames::await_suspend(std::coroutine_handle<detail::TaskPromise> handle) const {
+    detail::WaitDesc wait{};
+    wait.kind = detail::WaitKind::Frames;
+    wait.count = frames;
+    detail::Suspend(handle, wait);
+}
+inline void WaitFixed::await_suspend(std::coroutine_handle<detail::TaskPromise> handle) const {
+    detail::WaitDesc wait{};
+    wait.kind = detail::WaitKind::Fixed;
+    wait.count = ticks;
+    detail::Suspend(handle, wait);
+}
+template <class Pred>
+void WaitUntil<Pred>::await_suspend(std::coroutine_handle<detail::TaskPromise> handle) {
+    detail::WaitDesc wait{};
+    wait.kind = detail::WaitKind::Until;
+    wait.seconds = static_cast<double>(timeout);
+    wait.context = this;
+    wait.predicate = [](void* context) -> bool { return static_cast<bool>(static_cast<WaitUntil*>(context)->pred()); };
+    wait.result = &satisfied;
+    detail::Suspend(handle, wait);
+}
+template <class E>
+void WaitEvent<E>::await_suspend(std::coroutine_handle<detail::TaskPromise> handle) {
+    detail::CheckEventType<E>();
+    detail::WaitDesc wait{};
+    wait.kind = detail::WaitKind::Event;
+    wait.entity = SdkAccess::Handle(about);
+    wait.context = this;
+    wait.eventType = &detail::kEventTypeDesc<E>;
+    wait.receive = [](void* context, const void* payload, const EventInfo*) {
+        static_cast<WaitEvent*>(context)->received.emplace(*static_cast<const E*>(payload));
+    };
+    detail::Suspend(handle, wait);
+}
+inline void AnimEvent::await_suspend(std::coroutine_handle<detail::TaskPromise> handle) const {
+    detail::WaitDesc wait{};
+    wait.kind = detail::WaitKind::AnimEvent;
+    wait.entity = SdkAccess::Handle(target);
+    wait.name = name;
+    detail::Suspend(handle, wait);
+}
+inline void AnimDone::await_suspend(std::coroutine_handle<detail::TaskPromise> handle) const {
+    detail::WaitDesc wait{};
+    wait.kind = detail::WaitKind::AnimDone;
+    wait.entity = SdkAccess::Handle(target);
+    detail::Suspend(handle, wait);
+}
+
+namespace Anim {
+template <class Handler>
+Subscription OnEvent(Entity entity, std::string_view name, Handler&& handler) {
+    Subscription subscription{};
+    SdkAccess::IdOf(subscription) = detail::SubscribeAnimEventRaw(
+        SdkAccess::Handle(entity), name, detail::MakeTimerCallback(std::forward<Handler>(handler)));
+    return subscription;
+}
+} // namespace Anim
+
+namespace Params {
+template <class T>
+const T& Load(const DataAsset& asset) {
+    static_assert(detail::DataType<T>, "Params::Load<T> の T は HIKARI_DATA を書いた構造体");
+    struct Entry {
+        T value{};
+        uint64_t revision = 0u;
+    };
+    static std::unordered_map<std::string, Entry> cache{};
+    const std::string_view guid = detail::GuidOf(asset.guid);
+    Entry& entry = cache[std::string(guid)];
+    const uint64_t revision = guid.empty() ? 0u : detail::DataAssetRevisionRaw(guid, T::kHikariTypeName);
+    if (revision != entry.revision) {
+        T fresh{};
+        if (revision == 0u || detail::LoadDataAssetRaw(guid, T::kHikariTypeName, &fresh, &detail::DescribeData<T>)) {
+            entry.value = std::move(fresh);
+        }
+        entry.revision = revision;
+    }
+    return entry.value;
+}
+} // namespace Params
+
+namespace Save {
+template <class T>
+bool Write(std::string_view slot, const T& data) {
+    static_assert(detail::DataType<T>, "Save::Write<T> の T は HIKARI_DATA を書いた構造体");
+    T copy = data;
+    return detail::SaveWriteRaw(slot, &copy, &detail::DescribeData<T>);
+}
+template <class T>
+bool Read(std::string_view slot, T& out) {
+    static_assert(detail::DataType<T>, "Save::Read<T> の T は HIKARI_DATA を書いた構造体");
+    T loaded{};
+    if (!detail::SaveReadRaw(slot, &loaded, &detail::DescribeData<T>)) {
+        return false;
+    }
+    out = std::move(loaded);
+    return true;
+}
+} // namespace Save
+
 } // namespace HIKARI
 
 // --------------------------------------------------------------------------------------------
@@ -836,6 +1109,7 @@ public:                                                                         
 #define HIKARI_DETAIL_DATA(Name)                                                                                       \
 public:                                                                                                                \
     using HikariSelf = Name;                                                                                           \
+    static constexpr ::std::string_view kHikariTypeName = #Name;                                                       \
     HIKARI_DETAIL_FIELD_LIST                                                                                           \
     void HikariDescribe(::HIKARI::PropertyFields& fields) {                                                            \
         ::HIKARI::detail::DescribeFields(fields, HikariFieldList(), this);                                             \

@@ -526,6 +526,7 @@ bool DocumentSceneBase::ConfigureRuntimeWorldServices() {
     success = services.Register(state_->runtime.playStateService) && success;
     // ゲーム層の部品・システムは世界に付く時にここから GameHost を引く。
     success = GAME::RegisterGameHostService(*state_->runtime.gameHost, state_->runtime.world, services) && success;
+    GAME::BindGameAssetDatabase(*state_->runtime.gameHost, &state_->assets.Database());
     success = services.Register(state_->runtime.gameplayCameraService) && success;
     success = services.Register(state_->runtime.runtimeAssetContextService) && success;
     success = services.Register(state_->camera.director) && success;

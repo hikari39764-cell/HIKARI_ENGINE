@@ -202,6 +202,13 @@ void GameEventBus::DeliverOne(GameHost& host, const QueuedEvent& event) {
         host.InvokeSubscriber(subscriber, event.data, info);
         ++stats_.delivered;
     }
+    // 3. 協程の WaitEvent（一回きり）。中身を枠へ写すだけで、続けるのは次の決まった所（送達の途中では続けない）。
+    for (size_t index = 0u; index < count; ++index) {
+        const Subscriber subscriber = subscribers_[index];
+        if (subscriber.active && subscriber.typeId == typeId && subscriber.kind == detail::OwnerKind::Task) {
+            host.InvokeSubscriber(subscriber, event.data, info);
+        }
+    }
 }
 
 void GameEventBus::Deliver(GameHost& host) {

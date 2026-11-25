@@ -203,6 +203,21 @@ bool GameHost::InvokeSystem(GameSystemAdapter& adapter, const char* callback, F&
                        std::forward<F>(function));
 }
 
+bool GameHost::InvokeOwnerRaw(detail::OwnerKind kind, void* owner, const char* callback, void (*thunk)(void* context),
+                              void* context) {
+    if (owner == nullptr || thunk == nullptr) {
+        return false;
+    }
+    if (kind == detail::OwnerKind::Component) {
+        return InvokeComponent(*static_cast<GameComponentAdapter*>(owner), callback,
+                               [thunk, context]() { thunk(context); });
+    }
+    if (kind == detail::OwnerKind::System) {
+        return InvokeSystem(*static_cast<GameSystemAdapter*>(owner), callback, [thunk, context]() { thunk(context); });
+    }
+    return false;
+}
+
 void GameHost::ReportFailure(std::string_view owner, std::string_view callback, std::string_view reason) noexcept {
     try {
         HIKARI_LOG_ERROR("[Game] " + std::string(owner) + " stopped in " + std::string(callback) + " (frame " +
@@ -246,6 +261,13 @@ void GameHost::ReleaseOwner(void* owner) noexcept {
         }
     }
     CollectTimers();
+    // 持ち主の協程は待っている所で壊す（走っている物は止まった所で壊す）。動画の印の購読も外す。
+    CancelTasksOf(owner);
+    for (const std::unique_ptr<AnimListener>& listener : animListeners_) {
+        if (listener->owner == owner) {
+            listener->active = false;
+        }
+    }
 }
 
 bool GameHost::IsComponentRunnable(const GameComponentAdapter& adapter) const noexcept {
@@ -449,8 +471,19 @@ void GameHost::BeginFrame(const FrameContext& frame, bool playActive) {
         playSeconds_ = 0.0;
         random_ = Random{};
     }
+    if (!playActive && playActive_) {
+        // Play が終わった：Params は消え、顿帧・カメラの一跳ね・光りは戻す。
+        ClearGameParams(world_);
+        ResetFeedback();
+    }
     playActive_ = playActive;
     frame_ = frame;
+    realSeconds_ += static_cast<double>(frame.unscaledDt);
+    uiOrder_ = 0u;
+    if (playActive_) {
+        SampleGameInputLatches(*this);
+        SyncParams();
+    }
     ProcessStarts();
 }
 
@@ -541,6 +574,12 @@ void GameHost::DispatchTriggers(const FrameContext&) {
     --iterating_;
     CompactBuckets();
     inFixedStep_ = false;
+    // WaitFixed の協程（物理を進めた後。ここで出した Physics::Move は次の固定ステップで効く）。
+    ResumeTasks(true);
+    // 固定ステップが Pressed / Released を読み終えた：溜めを空にする。
+    for (auto& [action, latch] : inputLatches_) {
+        latch = {};
+    }
 }
 
 void GameHost::Update(const FrameContext& frame) {
@@ -554,6 +593,10 @@ void GameHost::Update(const FrameContext& frame) {
         (void)InvokeComponent(adapter, "Update", [component, dt]() { component->Update(dt); });
     });
     TickTimers(dt);
+    // 動画の印の購読 → 協程を続ける（Update の後の決まった所）→ 手応えの一跳ねを出す。
+    UpdateAnimListeners();
+    ResumeTasks(false);
+    UpdateFeedback(frame);
     if (!delayedDestroys_.empty()) {
         for (DelayedDestroy& delayed : delayedDestroys_) {
             delayed.remaining -= dt;
@@ -602,9 +645,14 @@ void GameHost::EndFrame() {
                   [this](uint64_t request) { return PROJECT::ReleaseFinishedGamePrefabRequest(*world_, request); });
     ProcessStarts();
     CollectTimers();
+    CollectTasks();
 }
 
 void GameHost::Reset() noexcept {
+    // 協程の枠・動画の印の購読は DLL の物：イベントの購読より先に片付ける（WaitEvent の購読は協程が持つ）。
+    ResetTasks();
+    ResetFeedback();
+    inputLatches_.clear();
     events_.Clear();
     for (TimerRecord& timer : timers_) {
         if (timer.callback.destroy != nullptr) {
@@ -668,6 +716,8 @@ void GameHost::InvokeSubscriber(const GameEventBus::Subscriber& subscriber, cons
                 subscriber.callback.invoke(subscriber.callback.context, payload, &info);
             });
         }
+    } else if (subscriber.kind == detail::OwnerKind::Task) {
+        DeliverToTask(subscriber, payload, info);
     }
 }
 
@@ -777,6 +827,7 @@ bool RegisterGameHostService(GameHost& host, World& world, WorldServiceRegistry&
     return services.Register(host);
 }
 
+void BindGameAssetDatabase(GameHost& host, const AssetDatabase* database) noexcept { host.BindAssetDatabase(database); }
 void BeginGameFrame(GameHost& host, const FrameContext& frame, bool playActive) { host.BeginFrame(frame, playActive); }
 void PreUpdateGame(GameHost& host, const FrameContext& frame) { host.PreUpdate(frame); }
 void FixedUpdateGame(GameHost& host, const FrameContext& fixedFrame) { host.FixedUpdate(fixedFrame); }

@@ -1,5 +1,6 @@
 #include "Assets/HIKARI_AssetRegistryBuilder.h"
 
+#include <cmath>
 #include <filesystem>
 #include <future>
 #include <thread>
@@ -520,6 +521,31 @@ bool AssetRegistryBuilder::RebuildRegistry(const AssetDatabase& assetDatabase, A
             const ASSETS::IMPORT_POLICY::ModelImportPolicy policy =
                 ASSETS::IMPORT_POLICY::ResolveModelImportPolicy(record->sourcePath, record->meta.importSettingsJson);
             descriptor->importer = policy.importer;
+            // 任意：動画の片の印 "animationMarkers": {"片の名前": [{"name": "Impact", "time": 0.42}, ...]}。
+            const nlohmann::json settings = nlohmann::json::parse(record->meta.importSettingsJson, nullptr, false);
+            if (settings.is_object()) {
+                const auto markers = settings.find("animationMarkers");
+                if (markers != settings.end() && markers->is_object()) {
+                    for (auto clip = markers->begin(); clip != markers->end(); ++clip) {
+                        const std::string& clipName = clip.key();
+                        if (!clip.value().is_array()) {
+                            continue;
+                        }
+                        for (const nlohmann::json& marker : clip.value()) {
+                            if (!marker.is_object() || !marker.contains("name") || !marker["name"].is_string() ||
+                                !marker.contains("time") || !marker["time"].is_number()) {
+                                continue;
+                            }
+                            const float time = marker["time"].get<float>();
+                            if (!std::isfinite(time) || time < 0.0f) {
+                                continue;
+                            }
+                            descriptor->animation.markers.push_back(
+                                AnimationMarkerDesc{clipName, marker["name"].get<std::string>(), time});
+                        }
+                    }
+                }
+            }
             ok = registry.RegisterDescriptor(std::move(descriptor)) && ok;
         } else if (record->type == AssetType::Sky) {
             auto descriptor = std::make_unique<SkyAssetDescriptor>();

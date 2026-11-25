@@ -24,8 +24,10 @@
 #include "Scene/HIKARI_World.h"
 #include "Scene/Navigation/HIKARI_NavigationWorldService.h"
 #include "Tools/Tests/Internal/HIKARI_ContractAssert.h"
+#include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 // HIKARI/Game.h の Range・Group・Color は引擎の項目表（JSONFIELDS）の名前とぶつかるので、引擎のヘッダーの後に読む。
 #include "Runtime/Game/HIKARI_GameHost.h"
+#include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
 
 namespace {
 
@@ -579,6 +581,416 @@ void VerifyGameLayer() {
     assert(gDestroyed == 3);
 }
 
+// ------------------------------------------------------------------------------------------------
+// 卡 3+4：協程（持ち主が消える・世界を空にする・ResetGame で待っている所から壊れ、局所変数が片付く）、WaitUntil の
+// 時間切れ、WaitEvent が送達の途中で続かない、AnimEvent が 60/30/144 fps で一度だけ、顿帧の重なり、
+// Params が結び付けの値（UI の型紙が読む）に出る、固定ステップの入力の溜め、States。
+// ------------------------------------------------------------------------------------------------
+int gTrackedAlive = 0;
+struct Tracked {
+    Tracked() { ++gTrackedAlive; }
+    Tracked(const Tracked&) { ++gTrackedAlive; }
+    Tracked& operator=(const Tracked&) = default;
+    ~Tracked() { --gTrackedAlive; }
+};
+
+struct Hit {
+    int amount = 0;
+};
+
+struct Runner : HIKARI::Component {
+    HIKARI_COMPONENT(Runner)
+
+    HIKARI::Task Steps() {
+        Tracked local{};
+        ++steps;
+        co_await HIKARI::Wait{0.05f};
+        ++steps;
+        co_await HIKARI::WaitFrames{2};
+        ++steps;
+    }
+    HIKARI::Task Forever() {
+        Tracked local{};
+        for (;;) {
+            co_await HIKARI::WaitFrames{1};
+            ++ticks;
+        }
+    }
+    HIKARI::Task Until(float timeout) {
+        Tracked local{};
+        untilResult = co_await HIKARI::WaitUntil{[this] { return flag; }, timeout} ? 1 : 0;
+    }
+    HIKARI::Task WaitForHit() {
+        Tracked local{};
+        const Hit hit = co_await HIKARI::WaitEvent<Hit>{};
+        received = hit.amount;
+        receivedFrame = HIKARI::Time::Frame();
+    }
+    HIKARI::Task Fixed() {
+        co_await HIKARI::WaitFixed{2};
+        ++fixedDone;
+    }
+    HIKARI::Task Marker() {
+        co_await HIKARI::AnimEvent{"Impact"};
+        ++markerTasks;
+    }
+    HIKARI::Task Child() {
+        Tracked local{};
+        co_await HIKARI::WaitFrames{1};
+        ++childDone;
+    }
+    HIKARI::Task Parent() {
+        co_await Child();
+        ++parentDone;
+    }
+    HIKARI::Task Throws() {
+        Tracked local{};
+        co_await HIKARI::WaitFrames{1};
+        HIKARI_CHECK(!fail, "協程の確かめ");
+        ++steps;
+    }
+
+    int steps = 0;
+    int ticks = 0;
+    int untilResult = -1;
+    bool flag = false;
+    int received = 0;
+    uint64_t receivedFrame = 0u;
+    int fixedDone = 0;
+    int markerTasks = 0;
+    int childDone = 0;
+    int parentDone = 0;
+    bool fail = true;
+};
+
+struct Ticker : HIKARI::System {
+    HIKARI_SYSTEM(Ticker)
+    HIKARI::Task Loop() {
+        Tracked local{};
+        for (;;) {
+            co_await HIKARI::Wait{0.01f};
+        }
+    }
+};
+
+struct GameFixture {
+    HIKARI::ComponentRegistry components{};
+    HIKARI::WorldMassSchemaRegistry massSchemas{};
+    HIKARI::SystemTypeRegistry systems{};
+    HIKARI::ComponentSystemPolicy policy{};
+    HIKARI::GAME::GameHost host{};
+    HIKARI::World world{};
+    HIKARI::BINDING::RuntimeBindingStore bindings{};
+    HIKARI::FrameContext frame{};
+
+    GameFixture() {
+        using namespace HIKARI;
+        RuntimeFeatureContext context = RuntimeFeatureContextAccess::Create(components, massSchemas, systems, policy);
+        const detail::ModuleTypes& types = detail::Types();
+        assert(detail::RegisterGameModuleRaw(context, detail::GameModuleDesc{"Test", types.components, types.systems}));
+        assert(world.BindComponentRegistry(&components));
+        host.BindWorld(&world);
+        assert(world.Services().Register(host));
+        assert(world.Services().Register(bindings));
+        frame.gameDt = 0.02f;
+        frame.unscaledDt = 0.02f;
+        frame.fixedDt = 1.0f / 60.0f;
+        frame.frameIndex = 1u;
+    }
+    ~GameFixture() {
+        world.Clear();
+        host.Reset();
+    }
+    GameFixture(const GameFixture&) = delete;
+    GameFixture& operator=(const GameFixture&) = delete;
+
+    Runner* AddRunner(std::string_view name, HIKARI::GAME::GameComponentAdapter*& adapter) {
+        HIKARI::GameObject* object = world.CreateObject(std::string(name));
+        assert(object != nullptr);
+        AddGameComponent(*object, components, "Test.Runner");
+        Runner* runner = ComponentOf<Runner>(*object, &adapter);
+        assert(runner != nullptr && adapter != nullptr);
+        return runner;
+    }
+    // 一フレーム：OnStart → Update（協程を続ける）→ 送達 → PostUpdate → フレーム末。
+    void Step(bool play = true) {
+        ++frame.frameIndex;
+        host.BeginFrame(frame, play);
+        host.Update(frame);
+        host.DeliverEvents();
+        host.PostUpdate(frame);
+        host.EndFrame();
+    }
+    void FixedStep(uint64_t tick) {
+        HIKARI::FrameContext fixedFrame = frame;
+        fixedFrame.isFixedStep = true;
+        fixedFrame.fixedTickIndex = tick;
+        host.FixedUpdate(fixedFrame);
+        host.DispatchTriggers(fixedFrame);
+    }
+};
+
+template <class F>
+void InScope(HIKARI::GAME::GameHost& host, HIKARI::GAME::GameComponentAdapter* adapter, F&& body) {
+    HIKARI::GAME::GameCallScopeGuard scope(HIKARI::GAME::GameCallScope{&host, adapter, nullptr, "test"});
+    body();
+}
+
+void VerifyGameTasks() {
+    using namespace HIKARI;
+    // 動画の印：前回 → 今回の間（(前回, 今回]）を一度だけ。輪の片の折り返し、片が替わった時。
+    {
+        const GAME::AnimCursor start{true, 7u, 0.40f, 1.0f, false};
+        const GAME::AnimCursor next{true, 7u, 0.45f, 1.0f, false};
+        assert(GAME::CrossedAnimMarker(start, next, 0.42f) && !GAME::CrossedAnimMarker(next, next, 0.42f));
+        assert(!GAME::CrossedAnimMarker(next, GAME::AnimCursor{true, 7u, 0.50f, 1.0f, false}, 0.42f));
+        const GAME::AnimCursor late{true, 7u, 0.95f, 1.0f, true};
+        assert(GAME::CrossedAnimMarker(late, GAME::AnimCursor{true, 7u, 0.05f, 1.0f, true}, 0.02f));
+        assert(GAME::CrossedAnimMarker(late, GAME::AnimCursor{true, 9u, 0.50f, 1.0f, false}, 0.42f));
+        assert(!GAME::CrossedAnimMarker(GAME::AnimCursor{}, GAME::AnimCursor{}, 0.0f));
+    }
+    // 顿帧：重なると一番遅い物、切れると次に遅い物、全部切れると無し。
+    {
+        GAME::HitStopStack stack{};
+        stack.Add(0.10f, 0.2f);
+        stack.Add(0.30f, 0.5f);
+        stack.Add(0.05f, 0.0f);
+        float scale = 1.0f;
+        float remaining = 0.0f;
+        assert(stack.Current(scale, remaining) && scale == 0.0f);
+        stack.Advance(0.06f);
+        assert(stack.Current(scale, remaining) && scale == 0.2f && std::abs(remaining - 0.04f) < 1.0e-4f);
+        stack.Advance(0.05f);
+        assert(stack.Current(scale, remaining) && scale == 0.5f);
+        stack.Advance(0.25f);
+        assert(!stack.Current(scale, remaining) && stack.Empty());
+    }
+    // States：Go は次の Tick で入る。入った・出た瞬間とその状態の時間。
+    {
+        enum class Phase { Idle, Attack };
+        States<Phase> phase{Phase::Idle};
+        phase.Tick(0.1f);
+        assert(phase.Is(Phase::Idle) && !phase.Entered(Phase::Idle) && std::abs(phase.Time() - 0.1f) < 1.0e-6f);
+        phase.Go(Phase::Attack);
+        assert(phase.Is(Phase::Idle));
+        phase.Tick(0.1f);
+        assert(phase.Entered(Phase::Attack) && phase.Left(Phase::Idle) && phase.Time() == 0.0f);
+        phase.Tick(0.1f);
+        assert(!phase.Entered(Phase::Attack) && std::abs(phase.Time() - 0.1f) < 1.0e-6f);
+    }
+
+    GameFixture fixture{};
+    GAME::GameComponentAdapter* adapterA = nullptr;
+    GAME::GameComponentAdapter* adapterB = nullptr;
+    Runner* runnerA = fixture.AddRunner("A", adapterA);
+    Runner* runnerB = fixture.AddRunner("B", adapterB);
+    fixture.host.BeginFrame(fixture.frame, true);
+
+    // Wait（ゲーム時間）→ WaitFrames。局所変数は終わりで片付く。
+    InScope(fixture.host, adapterA, [&] { (void)runnerA->Steps(); });
+    assert(runnerA->steps == 1 && gTrackedAlive == 1 && fixture.host.GetLiveTaskCount() == 1u);
+    fixture.Step();
+    fixture.Step();
+    assert(runnerA->steps == 1);
+    fixture.Step();
+    assert(runnerA->steps == 2);
+    fixture.Step();
+    assert(runnerA->steps == 2);
+    fixture.Step();
+    assert(runnerA->steps == 3 && gTrackedAlive == 0 && fixture.host.GetLiveTaskCount() == 0u);
+
+    // 子の Task を co_await：子が終わると親がそのまま続く。
+    InScope(fixture.host, adapterA, [&] { (void)runnerA->Parent(); });
+    assert(runnerA->childDone == 0 && runnerA->parentDone == 0 && gTrackedAlive == 1);
+    fixture.Step();
+    assert(runnerA->childDone == 1 && runnerA->parentDone == 1 && gTrackedAlive == 0);
+
+    // WaitUntil：時間切れは false、満ちれば true。
+    InScope(fixture.host, adapterA, [&] { (void)runnerA->Until(0.05f); });
+    fixture.Step();
+    fixture.Step();
+    assert(runnerA->untilResult == -1);
+    fixture.Step();
+    assert(runnerA->untilResult == 0 && gTrackedAlive == 0);
+    runnerA->untilResult = -1;
+    InScope(fixture.host, adapterA, [&] { (void)runnerA->Until(-1.0f); });
+    fixture.Step();
+    assert(runnerA->untilResult == -1);
+    runnerA->flag = true;
+    fixture.Step();
+    assert(runnerA->untilResult == 1 && gTrackedAlive == 0);
+
+    // WaitEvent：送達では中身を写すだけ。続くのは次のフレームの Update の後。
+    InScope(fixture.host, adapterA, [&] { (void)runnerA->WaitForHit(); });
+    InScope(fixture.host, adapterB, [&] { runnerB->Emit(Hit{7}); });
+    fixture.host.DeliverEvents();
+    assert(runnerA->received == 0 && gTrackedAlive == 1);
+    const uint64_t deliveredFrame = fixture.frame.frameIndex;
+    fixture.Step();
+    assert(runnerA->received == 7 && runnerA->receivedFrame == deliveredFrame + 1u && gTrackedAlive == 0);
+
+    // WaitFixed：固定ステップで物理を進めた後に数える。
+    InScope(fixture.host, adapterA, [&] { (void)runnerA->Fixed(); });
+    fixture.FixedStep(100u);
+    assert(runnerA->fixedDone == 0);
+    fixture.FixedStep(101u);
+    assert(runnerA->fixedDone == 1);
+
+    // 固定ステップの入力の溜め：初めて聞かれた時は今の状態、固定ステップの終わりで空、間のフレームの押しは溜まる。
+    assert(fixture.host.ReadInputLatch("Attack", false, true));
+    fixture.FixedStep(102u);
+    assert(!fixture.host.ReadInputLatch("Attack", false, true));
+    fixture.host.InputLatches().at("Attack").pressed = true;
+    assert(fixture.host.ReadInputLatch("Attack", false, false));
+    fixture.FixedStep(103u);
+
+    // AnimEvent / Anim::OnEvent：60・30・144 fps のどれでも、一回きりの片は一度、輪の片（2.5 秒）は三度。
+    float animTime = 0.0f;
+    bool animLoop = false;
+    fixture.host.SetAnimationSamplerForTest([&animTime, &animLoop](uint64_t, PROJECT::GameAnimationSample& out) {
+        out.clipId = 7u;
+        out.clipName = "Slam";
+        out.timeSeconds = animTime;
+        out.durationSeconds = 1.0f;
+        out.loop = animLoop;
+        out.playing = true;
+        out.markers = {{"Impact", 0.42f}};
+        return true;
+    });
+    for (const int fps : {60, 30, 144}) {
+        for (const bool loop : {false, true}) {
+            animLoop = loop;
+            animTime = 0.0f;
+            runnerA->markerTasks = 0;
+            int heard = 0;
+            Subscription listener{};
+            InScope(fixture.host, adapterA, [&] {
+                listener = Anim::OnEvent(runnerA->Self(), "Impact", [&heard] { ++heard; });
+                (void)runnerA->Marker();
+            });
+            const float dt = 1.0f / static_cast<float>(fps);
+            fixture.frame.gameDt = dt;
+            fixture.frame.unscaledDt = dt;
+            const int frames = static_cast<int>(std::ceil((loop ? 2.5f : 1.2f) * static_cast<float>(fps)));
+            for (int index = 0; index < frames; ++index) {
+                animTime = loop ? std::fmod(animTime + dt, 1.0f) : (std::min)(animTime + dt, 1.0f);
+                fixture.Step();
+            }
+            assert(runnerA->markerTasks == 1);
+            assert(heard == (loop ? 3 : 1));
+            InScope(fixture.host, adapterA, [&] { listener.Cancel(); });
+        }
+    }
+    fixture.frame.gameDt = 0.02f;
+    fixture.frame.unscaledDt = 0.02f;
+    fixture.host.SetAnimationSamplerForTest({});
+
+    // 顿帧（サービスから）：効いている間は遅く、切れると戻る。
+    InScope(fixture.host, adapterA, [&] {
+        Time::HitStop(0.05f, 0.3f);
+        Time::HitStop(0.03f, 0.1f);
+    });
+    fixture.Step(); // 足した（0.05 s / 0.3、0.03 s / 0.1）：一番遅い 0.1
+    assert(std::abs(fixture.host.CurrentHitStopScale() - 0.1f) < 1.0e-6f);
+    fixture.Step(); // 残り 0.03 / 0.01
+    assert(std::abs(fixture.host.CurrentHitStopScale() - 0.1f) < 1.0e-6f);
+    fixture.Step(); // 0.1 が切れた：次の 0.3
+    assert(std::abs(fixture.host.CurrentHitStopScale() - 0.3f) < 1.0e-6f);
+    fixture.Step(); // 全部切れた：戻る
+    assert(fixture.host.CurrentHitStopScale() == 1.0f && !fixture.host.HasActiveFeedback());
+
+    // 持ち主が消える（フレーム末の OnDestroy の後）：その持ち主の協程だけが待っている所で壊れる。
+    InScope(fixture.host, adapterA, [&] { (void)runnerA->Forever(); });
+    InScope(fixture.host, adapterB, [&] { (void)runnerB->Forever(); });
+    assert(gTrackedAlive == 2);
+    fixture.Step();
+    assert(runnerA->ticks == 1 && runnerB->ticks == 1);
+    InScope(fixture.host, adapterB, [&] { runnerB->Self().Destroy(); });
+    fixture.Step();
+    assert(gTrackedAlive == 1 && fixture.host.GetLiveTaskCount() == 1u && runnerA->ticks == 2);
+
+    // 協程の中の CHECK 失敗：持ち主が止まり、持ち主の他の協程も片付く。
+    InScope(fixture.host, adapterA, [&] { (void)runnerA->Throws(); });
+    assert(gTrackedAlive == 2);
+    fixture.Step();
+    assert(runnerA->IsStopped() && gTrackedAlive == 0 && fixture.host.GetLiveTaskCount() == 0u);
+
+    // 停 Play・場面を変える・DLL の差し替えは、どれも世界を空にして（部品・システムが外れる）から ResetGame する。
+    {
+        GameFixture second{};
+        GAME::GameComponentAdapter* adapterC = nullptr;
+        Runner* runnerC = second.AddRunner("C", adapterC);
+        std::unique_ptr<ISystem> tickerSystem = second.systems.Create("Test.Ticker", nlohmann::json::object());
+        assert(tickerSystem != nullptr);
+        tickerSystem->OnWorldAttached(second.world);
+        auto* tickerAdapter = static_cast<GAME::GameSystemAdapter*>(tickerSystem.get());
+        second.host.BeginFrame(second.frame, true);
+        InScope(second.host, adapterC, [&] {
+            (void)runnerC->Forever();
+            (void)runnerC->Until(-1.0f);
+        });
+        {
+            GAME::GameCallScopeGuard scope(GAME::GameCallScope{&second.host, nullptr, tickerAdapter, "test"});
+            (void)static_cast<Ticker*>(tickerAdapter->GetSystem())->Loop();
+        }
+        assert(gTrackedAlive == 3);
+        second.Step();
+        tickerSystem->OnWorldDetached(second.world);
+        assert(gTrackedAlive == 2);
+        second.world.Clear();
+        assert(gTrackedAlive == 0);
+        second.host.Reset();
+        assert(second.host.GetLiveTaskCount() == 0u);
+        tickerSystem.reset();
+    }
+    // ResetGame だけでも（外れ損ねた持ち主の物も）全部壊す。
+    {
+        GameFixture third{};
+        GAME::GameComponentAdapter* adapterD = nullptr;
+        Runner* runnerD = third.AddRunner("D", adapterD);
+        third.host.BeginFrame(third.frame, true);
+        InScope(third.host, adapterD, [&] { (void)runnerD->Forever(); });
+        assert(gTrackedAlive == 1);
+        third.host.Reset();
+        assert(gTrackedAlive == 0 && third.host.GetLiveTaskCount() == 0u);
+    }
+
+    // Params：前もって宣言しなくても結び付けの値に出る（UI の型紙が読む）。目録と型が違えば Params の型。
+    {
+        GameFixture params{};
+        BINDING::Catalog catalog{};
+        BINDING::VariableDefinition state{};
+        state.id = "Player.State";
+        state.name = "State";
+        state.defaultValue.type = BINDING::ValueType::Float;
+        catalog.variables.push_back(state);
+        assert(params.bindings.Initialize(catalog));
+        GAME::GameComponentAdapter* adapterE = nullptr;
+        (void)params.AddRunner("E", adapterE);
+        params.host.BeginFrame(params.frame, true);
+        InScope(params.host, adapterE, [&] {
+            Params::Set("Player.Health", 42.5f);
+            Params::Set("Player.State", 3);
+            Params::Set("Player.Name", "Hikari");
+            assert(Params::GetFloat("Player.Health") == 42.5f && Params::GetInt("Player.State") == 3);
+            assert(Params::GetText("Player.Name") == "Hikari" && Params::GetFloat("Missing", -1.0f) == -1.0f);
+        });
+        const std::shared_ptr<const BINDING::Snapshot> snapshot = params.bindings.PublishSnapshot();
+        const BINDING::Value* health = snapshot->Find("Player.Health");
+        const BINDING::Value* stateValue = snapshot->Find("Player.State");
+        assert(health != nullptr && health->type == BINDING::ValueType::Float && health->numeric.x == 42.5f);
+        assert(stateValue != nullptr && stateValue->type == BINDING::ValueType::Int && stateValue->integer == 3);
+        assert(snapshot->Find("Player.Name") == nullptr);
+        // Play が終わる：Params は消え、目録にある名前は既定値へ戻る。
+        params.host.BeginFrame(params.frame, false);
+        const std::shared_ptr<const BINDING::Snapshot> cleared = params.bindings.PublishSnapshot();
+        assert(cleared->Find("Player.Health") == nullptr);
+        assert(cleared->Find("Player.State") != nullptr &&
+               cleared->Find("Player.State")->type == BINDING::ValueType::Float);
+        InScope(params.host, adapterE, [&] { assert(Params::GetFloat("Player.Health", -1.0f) == -1.0f); });
+    }
+}
+
 } // namespace GameLayerTest
 
 int main() {
@@ -587,5 +999,6 @@ int main() {
     VerifyHeightFieldHoles();
     VerifyNavigationSourcePublication();
     GameLayerTest::VerifyGameLayer();
+    GameLayerTest::VerifyGameTasks();
     return 0;
 }

@@ -4,21 +4,27 @@
 //   部品 Component —— 物体に付き、自分のデータと振る舞いを持つ（FIELD を一度書けば検査器と保存の両方に出る）。
 //   システム System —— 多くの物体にまたがる規則（湧き、得点、範囲攻撃……）。
 //   イベント Event  —— 普通の構造体。Emit/Send で出し、On<T> で受ける。フレーム内の決まった位置でまとめて届く。
-// これに、どこからでも呼べるサービス（Input / Physics / Vfx / Scene / Time / Debug）が付く。
+// これに、どこからでも呼べるサービス（Input / Physics / Anim / Vfx / Audio / Params / Ui / Save / Scene / Time /
+// Camera / Debug）と、時間を待つ協程（Task + co_await Wait{...}）が付く。
 //
 // 決まり：
 //   * 名前空間は HIKARI。マクロは HIKARI_ 前置き。短い名前は FIELD と STATE の二つだけ（HIKARI_NO_SHORT_MACROS で消せる）。
 //   * 回呼は既定で Play 中だけ走る（編集中も Update させたい部品は HIKARI_COMPONENT_EDITOR）。
 //   * サービスは引擎があなたの回呼を呼んでいる間だけ有効（引擎が入口で「今の世界」を設定する）。回呼の外で呼ぶと既定値を返す。
 //   * HIKARI_CHECK が失敗した部品・システム、例外を投げた部品・システムは止まり、他は動き続ける。
+//   * 協程は持ち主（部品かシステム）に属し、持ち主が消える・止まる、Play を止める、場面を変える、DLL を差し替える時に
+//     待っている所で壊される（局所変数は普通に片付き、続きは走らない）。co_await をまたいで部品のポインタを持たない
+//     （Entity か Ref<T> を持つ）。
 //
-// この版（卡 2）で使えるサービスは最小限：Input / Physics::Move・Teleport・OverlapCircleByTag / Vfx::Play /
-// Scene::Spawn・Restart・IsPlaying・Quit / Time / Debug::Log。協程（Task）、Anim、Audio、Params、Ui、Save、Camera は次の卡。
+// まだ無いもの：Debug の線・球・文字の描画と「動いている値」の面板（卡 5）、HIKARI_PERSIST（場面をまたぐシステム）、
+// 予制体の実例の使い回し、データ資産の編集器の表（今は資産の JSON を直接書く）。
 #pragma once
 
 #include <cmath>
+#include <coroutine>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -36,6 +42,10 @@ class Component;
 class System;
 class Entity;
 struct SdkAccess;
+struct Color;
+namespace detail {
+struct TaskPromise;
+} // namespace detail
 
 // ============================================================================================
 // 1. 数学（値の型。全部 inline。引擎内部の HIKARI::MATH とは別で、橋で変換する）
@@ -267,6 +277,11 @@ public:
     HIKARI_GAME_API void Destroy() const;
     HIKARI_GAME_API void DestroyAfter(float seconds) const;
 
+    // 内蔵の部品への近道。表示の切り替え（模型の描画だけ。当たり・動きは変えない）と、受けた時の光り
+    // （材質に色を足し、seconds で消える。続けて呼ぶと強い方が残る）。
+    HIKARI_GAME_API void SetVisible(bool visible) const;
+    HIKARI_GAME_API void Flash(const Color& color, float strength, float seconds) const;
+
     uint64_t Raw() const { return handle_; } // 調べ物・保存用。自分で組み立てない
 
 private:
@@ -369,6 +384,99 @@ public:
 private:
     friend struct SdkAccess;
     uint64_t id_ = 0u;
+};
+
+// 協程。Task を返す関数の中で co_await Wait{...} 等を書くと、そこで止まって後のフレームで続く。
+//   持ち主の決まり方（作った時に決まり、変わらない）：
+//     ① 部品・システムのメンバー関数 → その this
+//     ② 引数に部品・システム（ポインタか参照）がある関数・ラムダ → 最初のそれ
+//     ③ それ以外 → 呼んだ回呼の持ち主
+//   最初の co_await までは呼んだ場でそのまま走る。続きは決まった所で走る：Wait / WaitFrames / WaitUntil / WaitEvent /
+//   AnimEvent / AnimDone は部品の Update の後、WaitFixed は固定ステップで物理を進めた後。
+//   協程の中の例外・CHECK 失敗は持ち主を止める（他の回呼と同じ）。
+class Task {
+public:
+    using promise_type = detail::TaskPromise;
+
+    Task() = default;
+    HIKARI_GAME_API bool IsRunning() const; // 終わった・取り消された → false
+    HIKARI_GAME_API void Cancel() const;    // 待っている所ですぐ壊す（局所変数は片付く）
+    // 別の Task を co_await すると、それが終わる（取り消しも含む）まで待つ。
+    bool await_ready() const { return !IsRunning(); }
+    void await_suspend(std::coroutine_handle<detail::TaskPromise> awaiting) const;
+    void await_resume() const noexcept {}
+
+private:
+    friend struct SdkAccess;
+    uint64_t id_ = 0u;
+};
+
+// 待つ物（Task の中で co_await する）。
+struct Wait { // co_await Wait{0.5f};  realtime = true でスロー・一時停止に関係なく実時間で数える
+    float seconds = 0.0f;
+    bool realtime = false;
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<detail::TaskPromise> handle) const;
+    void await_resume() const noexcept {}
+};
+struct WaitFrames { // co_await WaitFrames{1};  次のフレームの Update の後
+    uint32_t frames = 1u;
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<detail::TaskPromise> handle) const;
+    void await_resume() const noexcept {}
+};
+struct WaitFixed { // co_await WaitFixed{};  ticks 回の固定ステップ（物理を進めた後）まで
+    uint32_t ticks = 1u;
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<detail::TaskPromise> handle) const;
+    void await_resume() const noexcept {}
+};
+// 条件が真になるまで（毎フレーム Update の後に確かめる）。timeout 秒（ゲーム時間、負なら無し）で諦める。
+// 結果は bool：条件が満ちた → true、時間切れ → false。  if (!co_await WaitUntil{[&] { return ready; }, 3.0f}) ...
+template <class Pred>
+struct WaitUntil {
+    Pred pred;
+    float timeout = -1.0f;
+    bool satisfied = false; // 引擎が書く（自分で設定しない）
+
+    bool await_ready() {
+        satisfied = static_cast<bool>(pred());
+        return satisfied;
+    }
+    void await_suspend(std::coroutine_handle<detail::TaskPromise> handle);
+    bool await_resume() const noexcept { return satisfied; }
+};
+template <class Pred>
+WaitUntil(Pred) -> WaitUntil<Pred>;
+template <class Pred>
+WaitUntil(Pred, float) -> WaitUntil<Pred>;
+// その型のイベントが届くまで。about を入れると、その物体が出した（from）かその物体宛て（to）のものだけ。結果はイベント。
+//   const Died died = co_await WaitEvent<Died>{boss};
+// 届いたフレームの送達の途中では続かず、次のフレームの Update の後で続く。
+template <class E>
+struct WaitEvent {
+    Entity about{};
+    std::optional<E> received{}; // 引擎が書く
+
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<detail::TaskPromise> handle);
+    E await_resume() { return std::move(*received); }
+};
+// 動画の片に付けた印（模型の資産の animationMarkers）を、再生がまたぐまで。target が空なら持ち主の物体。
+//   Anim::Play(Self(), "Slam"); co_await AnimEvent{"Impact"};
+struct AnimEvent {
+    std::string_view name{};
+    Entity target{};
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<detail::TaskPromise> handle) const;
+    void await_resume() const noexcept {}
+};
+// 今の一回きりの再生（Anim::PlayOnce）が終わるまで。target が空なら持ち主の物体。
+struct AnimDone {
+    Entity target{};
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<detail::TaskPromise> handle) const;
+    void await_resume() const noexcept {}
 };
 
 // 列挙の状態機械の小道具：今の状態・その状態に居る時間・入った/出た瞬間。
@@ -514,47 +622,151 @@ template <class T, class Fn>
 void ForEach(Fn&& fn); // System::Each と同じ。部品から使う
 
 // ============================================================================================
-// 9. サービス（名前空間 = サービス名。自由関数。回呼の中で）—— この版は最小限
+// 9. サービス（名前空間 = サービス名。自由関数。回呼の中で）
 // ============================================================================================
 namespace Input {
 // 動作の名前は ProjectSettings/Input（編集器で設定）。"Gameplay." を省いて "Move" と書いてもよい。
-HIKARI_GAME_API bool Down(std::string_view action);       // 押している
-HIKARI_GAME_API bool Pressed(std::string_view action);    // このフレームで押した
-HIKARI_GAME_API bool Released(std::string_view action);   // このフレームで離した
+HIKARI_GAME_API bool Down(std::string_view action); // 押している
+// このフレームで押した。FixedUpdate の中では「前の固定ステップから今までに押した」（固定ステップの無いフレームの
+// 押しを落とさない。同じフレームに固定ステップが二つあっても一度だけ）。
+HIKARI_GAME_API bool Pressed(std::string_view action);
+HIKARI_GAME_API bool Released(std::string_view action);   // 離した（FixedUpdate の中では Pressed と同じく溜める）
 HIKARI_GAME_API float Value(std::string_view action);     // 1D 軸
 HIKARI_GAME_API Vec3 Move(std::string_view action);       // 2D 軸を XZ へ（x→X、y→Z）、長さ ≤ 1
 HIKARI_GAME_API Vec3 MoveCamera(std::string_view action); // 同じだが今のカメラの水平の向きで回す（「前」= 画面の奥）
 HIKARI_GAME_API float HeldSeconds(std::string_view action);
+HIKARI_GAME_API void Rumble(float low, float high, float seconds);      // ゲームパッドの振動
+HIKARI_GAME_API void SetContext(std::string_view context, bool active); // 入力の文脈（"Gameplay"、"Menu" など）の入切
 } // namespace Input
 
 namespace Physics {
+struct Hit {
+    Entity entity;
+    Vec3 point{};
+    Vec3 normal{};
+    float distance = 0.0f;
+};
+// 当たり形への問い合わせ（触発体も当たる）。layerMask は物理の層の印。
+HIKARI_GAME_API bool Raycast(Vec3 from, Vec3 direction, float maxDistance, Hit& out, uint32_t layerMask = ~0u);
+HIKARI_GAME_API bool SphereCast(Vec3 from, float radius, Vec3 direction, float maxDistance, Hit& out,
+                                uint32_t layerMask = ~0u);
+HIKARI_GAME_API uint32_t OverlapSphere(Vec3 center, float radius, std::span<Entity> out, uint32_t layerMask = ~0u);
 // 体の移動（運動学の体と当たり形があれば壁で滑り、地面に乗る。無ければ位置をそのまま動かす）。
 // FixedUpdate で毎歩一回呼ぶ。Update で呼ぶと次の固定ステップで効く。
 HIKARI_GAME_API void Move(Entity entity, Vec3 velocity);
 HIKARI_GAME_API void Teleport(Entity entity, Vec3 position);
+HIKARI_GAME_API bool IsGrounded(Entity entity); // 運動学の体が地面に乗っている（体が無ければ false）
 // 物理の体が無くても使える簡単な判定（見下ろしのゲーム向け：円と点、XZ）。札で半径の中の物体を探す。
 HIKARI_GAME_API uint32_t OverlapCircleByTag(Vec3 center, float radius, std::string_view tag, std::span<Entity> out);
 } // namespace Physics
+
+namespace Anim {
+// 動画の片の名前は模型の資産のまま。blendSeconds で今の片から混ぜて移る。
+HIKARI_GAME_API bool Play(Entity entity, std::string_view clip, float blendSeconds = 0.15f, bool loop = true);
+HIKARI_GAME_API bool PlayOnce(Entity entity, std::string_view clip); // 一回だけ。終わりは AnimDone で待てる
+HIKARI_GAME_API void SetSpeed(Entity entity, float speed);
+HIKARI_GAME_API bool IsPlaying(Entity entity, std::string_view clip);     // その片を再生している
+HIKARI_GAME_API float Progress(Entity entity);                            // 今の片の 0..1
+HIKARI_GAME_API Transform Socket(Entity entity, std::string_view socket); // 差し込み口（骨）の世界の変換
+// 片の印（模型の資産の animationMarkers）を再生がまたいだ時。handler は引数なし。持ち主が消えると外れる。
+template <class Handler>
+Subscription OnEvent(Entity entity, std::string_view name, Handler&& handler);
+} // namespace Anim
 
 namespace Vfx {
 class Handle {
 public:
     HIKARI_GAME_API void Stop() const;
     HIKARI_GAME_API bool IsActive() const;
+    HIKARI_GAME_API void Move(Vec3 position, Quat rotation = {}) const;
+    HIKARI_GAME_API void SetVelocity(Vec3 velocity) const;                   // 弾のように流す（0 で止まる）
+    HIKARI_GAME_API void SetParam(std::string_view name, float value) const; // 特效の入力（資産の inputs の ID）
 
 private:
     friend struct ::HIKARI::SdkAccess;
     uint64_t id_ = 0u;
 };
 HIKARI_GAME_API Handle Play(const VfxAsset& asset, Vec3 position, Quat rotation = {});
+// 物体に付けて出す（物体と一緒に動く層は物体に付いて行く）。socket を入れるとその差し込み口の所から。
+HIKARI_GAME_API Handle PlayOn(const VfxAsset& asset, Entity attachTo, std::string_view socket = {});
 } // namespace Vfx
 
+namespace Audio {
+class Handle {
+public:
+    HIKARI_GAME_API void Stop() const;
+    HIKARI_GAME_API void SetVolume(float volume) const;
+    HIKARI_GAME_API bool IsPlaying() const;
+
+private:
+    friend struct ::HIKARI::SdkAccess;
+    uint64_t id_ = 0u;
+};
+HIKARI_GAME_API Handle Play(const Sound& sound, float volume = 1.0f);                  // 2D
+HIKARI_GAME_API Handle PlayAt(const Sound& sound, Vec3 position, float volume = 1.0f); // 3D（点の音源）
+// 音楽は同時に一つ。前の曲は fadeSeconds で消え、新しい曲は同じ時間で上がる。
+HIKARI_GAME_API Handle PlayMusic(const Sound& sound, float fadeSeconds = 1.0f);
+HIKARI_GAME_API void StopMusic(float fadeSeconds = 1.0f);
+HIKARI_GAME_API void SetBusVolume(std::string_view bus, float volume); // "Master" "Music" "Sfx" "Voice"
+} // namespace Audio
+
+// ゲーム全体の値（UI の型紙・演出・材質の結び付けが読む）と、データ資産。
+namespace Params {
+// 前もって宣言しなくてよい（最初に書いた型で決まる）。Play が終わると消える。保存したい物は Save で。
+// 名前は UI の型紙の変数名と同じ（"Player.Health" など）。ProjectSettings/runtime_bindings.json に同じ名前で別の型の
+// 宣言があれば、Params の型を使い、宣言は使わない（一度だけ報告する）。
+HIKARI_GAME_API void Set(std::string_view key, float value);
+HIKARI_GAME_API void Set(std::string_view key, int value);
+HIKARI_GAME_API void Set(std::string_view key,
+                         std::string_view text); // 文字は UI の型紙からは読めない（ゲームの中だけ）
+inline void Set(std::string_view key, double value) { Set(key, static_cast<float>(value)); }
+inline void Set(std::string_view key, const char* text) { Set(key, std::string_view(text != nullptr ? text : "")); }
+HIKARI_GAME_API float GetFloat(std::string_view key, float fallback = 0.0f);
+HIKARI_GAME_API int GetInt(std::string_view key, int fallback = 0);
+HIKARI_GAME_API std::string GetText(std::string_view key);
+// データ資産：HIKARI_DATA(T) の構造体を、その型の資産（モジュール資産、種類 ID は "モジュール名.T"）から読む。
+// 読めなければ既定値。Play 中に資産を保存し直すと次の呼び出しで読み直す。返す参照は次の呼び出しまで有効。
+template <class T>
+const T& Load(const DataAsset& asset);
+} // namespace Params
+
+namespace Ui {
+enum class Align : uint8_t { TopLeft, Top, TopRight, Left, Center, Right, BottomLeft, Bottom, BottomRight };
+// 立即式：毎フレーム呼ぶと出て、呼ばなければ消える。座標は 1920x1080 の論理ピクセル（画面に合わせて拡縮）。
+// 字体は SetFont の物、無ければ項目の最初の字体資産。
+HIKARI_GAME_API bool Text(std::string_view text, float x, float y, float size = 32.0f, Color color = {},
+                          Align align = Align::TopLeft);
+HIKARI_GAME_API bool Image(const Texture& texture, float x, float y, float w, float h, Color tint = {});
+// 横の量の帯（体力など）。image の絵を fill01 の所まで fill の色で、残りを back の色で描く。
+HIKARI_GAME_API bool Bar(const Texture& image, float x, float y, float w, float h, float fill01, Color fill,
+                         Color back = {0.0f, 0.0f, 0.0f, 0.5f});
+HIKARI_GAME_API bool TextAt(Entity entity, Vec3 offset, std::string_view text, float size = 24.0f, Color color = {});
+HIKARI_GAME_API bool WorldToScreen(Vec3 world, float& x, float& y); // 1920x1080 の論理ピクセル。カメラの後ろなら false
+HIKARI_GAME_API bool Button(std::string_view text, float x, float y, float w, float h); // このフレームで押された
+HIKARI_GAME_API void SetFont(std::string_view fontPathBelowAssets);                     // 例 "Fonts/Main.ttf"
+} // namespace Ui
+
+namespace Save {
+// 枠（slot）に HIKARI_DATA の構造体を一つ保存する（FIELD が JSON になる。読む時に無い項目は既定値のまま）。
+template <class T>
+bool Write(std::string_view slot, const T& data);
+template <class T>
+bool Read(std::string_view slot, T& out);
+HIKARI_GAME_API bool Exists(std::string_view slot);
+HIKARI_GAME_API bool Delete(std::string_view slot);
+} // namespace Save
+
 namespace Scene {
-// 湧かす：手綱をすぐ返し、フレーム末に場面へ入って OnStart が呼ばれる（この版では入るまで Get<T>() は nullptr）。
+// 湧かす：手綱をすぐ返し、その場で部品を作るので Get<T>() で値を変えられる。OnStart はフレーム末。
+// 予制体が読めていない・場面がその時動かせない時は、フレーム末に入る（それまで Get<T>() は nullptr）。
 HIKARI_GAME_API Entity Spawn(const Prefab& prefab, Vec3 position, Quat rotation = {});
-HIKARI_GAME_API void Restart();   // 今の場面を始め直す
-HIKARI_GAME_API bool IsPlaying(); // Play 中か（編集中も動く部品が区別に使う）
-HIKARI_GAME_API void Quit();      // ゲームを終える（編集器では Play を止める）
+HIKARI_GAME_API Entity SpawnEmpty(std::string_view name, Vec3 position); // 空の物体（Add<T>() で部品を付ける）
+// 場面を変える（名前か GUID）。フレーム末から切り替わり、今の場面の部品は OnDestroy、協程は取り消し。
+HIKARI_GAME_API void Load(std::string_view sceneNameOrGuid, std::string_view spawnPoint = {});
+HIKARI_GAME_API void Restart();        // 今の場面を始め直す
+HIKARI_GAME_API std::string Current(); // 今の場面の GUID
+HIKARI_GAME_API bool IsPlaying();      // Play 中か（編集中も動く部品が区別に使う）
+HIKARI_GAME_API void Quit();           // ゲームを終える（編集器では Play を止める）
 } // namespace Scene
 
 namespace Time {
@@ -563,8 +775,24 @@ HIKARI_GAME_API float FixedDelta();
 HIKARI_GAME_API float Unscaled(); // このフレームの実時間
 HIKARI_GAME_API double Now();     // Play 開始からのゲーム時間
 HIKARI_GAME_API uint64_t Frame();
+HIKARI_GAME_API void SetScale(float scale); // 全体のスロー 0..1（1 で戻す）。HitStop・Pause の方が強い
+// 顿帧：seconds（実時間）の間ゲーム時間を scale にする。重なると一番強い（遅い）物が効き、切れると自動で戻る。
+HIKARI_GAME_API void HitStop(float seconds, float scale = 0.0f);
+HIKARI_GAME_API void Pause(bool paused);
 HIKARI_GAME_API Random& Rand(); // 世界の決まった乱数（Play を始めるたび同じ種）
 } // namespace Time
+
+namespace Camera {
+// 一跳ねして戻る揺れ・押し・画角（毎フレーム出し直さなくてよい。重なると足し合う）。
+HIKARI_GAME_API void Shake(float amplitude, float seconds, float frequency = 24.0f);
+HIKARI_GAME_API void Kick(Vec3 worldDirection, float distance, float seconds);
+HIKARI_GAME_API void Fov(float degreesOffset, float seconds);
+// 後処理の引数の一跳ね。postParam は "効果ID#引数の番号"（例 "engine.post.effect.chromatic#0"）。
+HIKARI_GAME_API void PostPulse(std::string_view postParam, float value, float seconds);
+// 簡単な追いかけカメラ（毎フレーム呼ぶ。target の位置 + offset から target を見る）。凝ったカメラは部品を書く。
+HIKARI_GAME_API void Follow(Entity target, Vec3 offset, float smoothSeconds = 0.1f);
+HIKARI_GAME_API Vec3 Forward(); // 今描いているカメラの向き
+} // namespace Camera
 
 namespace Debug {
 HIKARI_GAME_API void Log(std::string_view text);

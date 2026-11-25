@@ -249,7 +249,11 @@ uint64_t SubscribeRaw(const EventTypeDesc& type, OwnerKind ownerKind, void* owne
 
 void CancelSubscriptionRaw(uint64_t subscription) {
     if (GameHost* host = CurrentHost("Subscription::Cancel")) {
-        host->Events().Cancel(subscription);
+        if ((subscription & GameHost::kAnimSubscriptionTag) != 0u) {
+            host->CancelAnimEvent(subscription); // Anim::OnEvent の購読
+        } else {
+            host->Events().Cancel(subscription);
+        }
     }
 }
 

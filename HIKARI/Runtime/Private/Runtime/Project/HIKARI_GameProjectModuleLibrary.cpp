@@ -45,6 +45,13 @@ public:
         return library_.RegisterModuleRuntimeFeatures(catalog);
     }
     bool EnablesRegisteredFeatures() const noexcept override { return enablesFeatures_; }
+    // HIKARI_GAME のモジュールの "<モジュール名>.Game" は、項目設定に書かなくても有効（書いてあっても同じ）。
+    bool EnablesFeature(std::string_view featureId) const noexcept override {
+        constexpr std::string_view suffix = ".Game";
+        const std::string_view moduleId = library_.GetModuleId();
+        return !moduleId.empty() && featureId.size() == moduleId.size() + suffix.size() &&
+               featureId.starts_with(moduleId) && featureId.ends_with(suffix);
+    }
 
 private:
     GameProjectModuleLibrary& library_;

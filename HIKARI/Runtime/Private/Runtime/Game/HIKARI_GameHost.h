@@ -6,6 +6,7 @@
 #endif
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -32,11 +33,16 @@
 
 namespace HIKARI {
 
+class AssetDatabase;
 class GameObject;
 class IInspectorBuilder;
 class World;
 
 } // namespace HIKARI
+
+namespace HIKARI::PROJECT {
+struct GameAnimationSample;
+} // namespace HIKARI::PROJECT
 
 namespace HIKARI::GAME {
 
@@ -140,6 +146,49 @@ const GameCallScope* CurrentCallScope() noexcept;
 // 回呼の中なら今の世界の GameHost。外なら nullptr（「回呼の外で呼んだ」を一度だけ記録する）。
 GameHost* CurrentHost(const char* service) noexcept;
 
+// HIKARI_GameServicesBridge.cpp：固定ステップの入力の溜めへ、このフレームの押し・離しを足す（Play 中、BeginFrame）。
+void SampleGameInputLatches(GameHost& host);
+// HIKARI_GameServicesData.cpp：Params を全部消す（Play の終わり）。world があればその結び付けの値からも外す。
+void ClearGameParams(World* world) noexcept;
+
+// 動画の再生位置の控え。印（marker）をまたいだかを前回と今回の位置で決める（フレームの速さに依らず一度だけ）。
+struct AnimCursor {
+    bool valid = false;
+    uint64_t clipId = 0u;
+    float time = 0.0f;
+    float duration = 0.0f;
+    bool loop = false;
+};
+// 前回 → 今回の間に markerTime を通ったか（(前回, 今回] に入る。輪の片は折り返しを含む。片が替わったら [0, 今回]）。
+bool CrossedAnimMarker(const AnimCursor& previous, const AnimCursor& current, float markerTime) noexcept;
+
+// 顿帧の重なり：同時に効いている物の中で一番遅い（scale の小さい）物が効き、時間（実時間）が切れたら外れる。
+class HitStopStack {
+public:
+    void Add(float seconds, float scale);
+    void Advance(float unscaledDt) noexcept;
+    // 今効く強さと残り時間。何も無ければ false。
+    bool Current(float& outScale, float& outRemaining) const noexcept;
+    bool Empty() const noexcept { return entries_.empty(); }
+    void Clear() noexcept { entries_.clear(); }
+
+private:
+    struct Entry {
+        float scale = 0.0f;
+        float remaining = 0.0f;
+    };
+    std::vector<Entry> entries_{};
+};
+
+// ゲーム全体の値（Params）。場面をまたいで残り、Play が終わると消える（引擎の中で一つ）。
+struct GameParamValue {
+    enum class Kind : uint8_t { Float, Int, Text };
+    Kind kind = Kind::Float;
+    float number = 0.0f;
+    int integer = 0;
+    std::string text{};
+};
+
 // 世界ごとのゲーム層：新しい部品・システムの登録表、段の呼び出し、イベント、時間の予約、フレーム末の消去と生成。
 // 世界のサービスとして登録され、所有者は DocumentSceneRuntimeState。
 class GameHost {
@@ -206,6 +255,59 @@ public:
     uint64_t MotionTickIndex() const noexcept;
     uint64_t EntityOf(detail::OwnerKind kind, void* owner) const noexcept;
     const Stats& GetStats() const noexcept { return stats_; }
+    double RealSeconds() const noexcept { return realSeconds_; }
+
+    // --- 協程（HIKARI_GameTaskScheduler.cpp）---
+    uint64_t StartTask(void* frame, detail::OwnerKind kind, void* owner);
+    void SuspendTask(uint64_t task, void* frame, const detail::WaitDesc& wait);
+    void* FinishTask(uint64_t task) noexcept;
+    void FailTask(uint64_t task, std::string_view reason) noexcept;
+    bool IsTaskRunning(uint64_t task) const noexcept;
+    void CancelTask(uint64_t task) noexcept;
+    size_t GetLiveTaskCount() const noexcept;
+    uint64_t SubscribeAnimEvent(uint64_t entity, std::string_view name, const detail::GameCallback& callback);
+    void CancelAnimEvent(uint64_t subscription) noexcept;
+    void DeliverToTask(const GameEventBus::Subscriber& subscriber, const void* payload, const EventInfo& info);
+    // 試験用：動画の再生位置を引擎の動画の代わりに返す関数（空に戻すと引擎の動画を読む）。
+    using AnimationSampler = std::function<bool(uint64_t entity, PROJECT::GameAnimationSample& out)>;
+    void SetAnimationSamplerForTest(AnimationSampler sampler) { animationSampler_ = std::move(sampler); }
+    static constexpr uint64_t kAnimSubscriptionTag = 1ull << 62u;
+
+    // --- 入力の固定ステップの溜め（HIKARI_GameServicesBridge.cpp）---
+    struct InputLatch {
+        bool pressed = false;
+        bool released = false;
+    };
+    // FixedUpdate の中の Pressed / Released：前の固定ステップから今までに起きたか。初めて聞かれた動作は今の状態を返す。
+    bool ReadInputLatch(std::string_view action, bool released, bool currentFrame);
+    std::unordered_map<std::string, InputLatch>& InputLatches() noexcept { return inputLatches_; }
+
+    // --- 手応え（HIKARI_GameFeedback.cpp）：顿帧、カメラの一跳ね、光り、音楽の切り替え、追いかけカメラ ---
+    void AddHitStop(float seconds, float scale);
+    void SetTimeScale(float scale);
+    void SetPaused(bool paused);
+    void AddCameraShake(float amplitude, float seconds, float frequency);
+    void AddCameraKick(::HIKARI::Vec3 offset, float seconds);
+    void AddCameraFov(float radians, float seconds);
+    void AddPostPulse(std::string effectId, uint32_t parameterIndex, float value, float seconds);
+    void FollowCamera(uint64_t entity, ::HIKARI::Vec3 offset, float smoothSeconds);
+    void Flash(uint64_t entity, const ::HIKARI::Color& color, float strength, float seconds);
+    uint64_t PlayMusic(uint64_t playback, float volume, float fadeSeconds);
+    void StopMusic(float fadeSeconds);
+    bool HasActiveFeedback() const noexcept;
+    float CurrentHitStopScale() const noexcept; // 顿帧が効いていなければ 1
+
+    // --- Params（HIKARI_GameServicesData.cpp）---
+    void SetParam(std::string_view key, const GameParamValue& value);
+    const GameParamValue* FindParam(std::string_view key) const noexcept;
+
+    // --- 資産（音・字体・場面の名前を GUID から引く）---
+    void BindAssetDatabase(const AssetDatabase* database) noexcept { assetDatabase_ = database; }
+    const AssetDatabase* GetAssetDatabase() const noexcept { return assetDatabase_; }
+    std::string& UiFont() noexcept { return uiFont_; }
+    uint32_t NextUiOrder() noexcept { return uiOrder_++; }
+    // Ui::Button：このフレームで主ボタンが押された瞬間か（一フレームに一度だけ読む）。
+    bool PointerPressedThisFrame(bool down) noexcept;
 
     // 持ち主の回呼を、場を設定し例外を受けて呼ぶ。失敗した持ち主は止める。
     template <class F>
@@ -252,6 +354,68 @@ private:
     void ForEachRunnable(uint32_t callbackBit, Callback&& callback);
     void ReportFailure(std::string_view owner, std::string_view callback, std::string_view reason) noexcept;
 
+    // 協程の記録。枠は DLL の記憶。番号順に並び、決まった所で続ける。
+    struct TaskRecord {
+        uint64_t id = 0u;
+        void* frame = nullptr;
+        detail::OwnerKind ownerKind = detail::OwnerKind::None;
+        void* owner = nullptr; // 器（GameComponentAdapter / GameSystemAdapter）
+        detail::WaitKind wait = detail::WaitKind::None;
+        double wakeTime = 0.0;
+        uint64_t wakeFrame = 0u;
+        uint64_t fixedRemaining = 0u;
+        double deadline = -1.0;
+        void* context = nullptr;
+        bool (*predicate)(void* context) = nullptr;
+        bool* result = nullptr;
+        uint64_t subscription = 0u;
+        bool eventReceived = false;
+        uint64_t animEntity = 0u;
+        std::string markerName{};
+        AnimCursor cursor{};
+        uint64_t suspendFrame = 0u;
+        uint64_t child = 0u;
+        bool childEnded = false;
+        uint64_t parent = 0u; // この Task を待っている親
+        uint64_t resumedPass = 0u;
+        bool running = false;
+        bool finished = false;
+        bool cancelled = false;
+    };
+    struct AnimListener {
+        uint64_t id = 0u;
+        detail::OwnerKind ownerKind = detail::OwnerKind::None;
+        void* owner = nullptr;
+        uint64_t entity = 0u;
+        std::string name{};
+        AnimCursor cursor{};
+        bool active = true;
+        detail::GameCallback callback{};
+    };
+    TaskRecord* FindTask(uint64_t task) const noexcept;
+    bool IsOwnerRunnable(detail::OwnerKind kind, void* owner) const noexcept;
+    // 持ち主（部品・システム）の場で呼ぶ。例外は持ち主を止める。持ち主が止まっている・居なければ呼ばずに false。
+    bool InvokeOwnerRaw(detail::OwnerKind kind, void* owner, const char* callback, void (*thunk)(void* context),
+                        void* context);
+    template <class F>
+    bool InvokeOwner(detail::OwnerKind kind, void* owner, const char* callback, F& function) {
+        return InvokeOwnerRaw(kind, owner, callback, [](void* context) { (*static_cast<F*>(context))(); }, &function);
+    }
+    void ResumeTasks(bool fixedPoint);
+    void ResumeTask(TaskRecord& record);
+    bool IsTaskReady(TaskRecord& record);
+    void CancelRecord(TaskRecord& record) noexcept;
+    void DestroyTaskFrame(TaskRecord& record) noexcept;
+    void CancelTasksOf(const void* owner) noexcept;
+    void CollectTasks() noexcept;
+    void ResetTasks() noexcept;
+    bool SampleAnimation(uint64_t entity, PROJECT::GameAnimationSample& out);
+    AnimCursor CursorOf(uint64_t entity);
+    void UpdateAnimListeners();
+    void UpdateFeedback(const FrameContext& frame);
+    void ResetFeedback() noexcept;
+    void SyncParams();
+
     World* world_ = nullptr;
     FrameContext frame_{};
     bool playActive_ = false;
@@ -276,6 +440,36 @@ private:
     uint64_t nextTimerId_ = 1u;
     GameEventBus events_{};
     Stats stats_{};
+
+    // 協程
+    std::vector<std::unique_ptr<TaskRecord>> tasks_{};
+    std::unordered_map<uint64_t, TaskRecord*> taskById_{};
+    std::vector<std::unique_ptr<AnimListener>> animListeners_{};
+    AnimationSampler animationSampler_{};
+    uint64_t nextTaskId_ = 1u;
+    uint64_t nextAnimListenerId_ = 1u;
+    uint64_t taskPass_ = 0u;
+    uint32_t taskIterating_ = 0u;
+    double realSeconds_ = 0.0;
+
+    // 入力の溜め・UI
+    std::unordered_map<std::string, InputLatch> inputLatches_{};
+    const AssetDatabase* assetDatabase_ = nullptr;
+    std::string uiFont_{};
+    uint32_t uiOrder_ = 0u;
+    uint64_t pointerFrame_ = ~0ull;
+    bool pointerWasDown_ = false;
+    bool pointerPressed_ = false;
+    uint64_t paramsSyncedRevision_ = 0u;
+    uint64_t paramsSyncedStore_ = 0u;
+
+    // 手応え（HIKARI_GameFeedback.cpp の中だけで使う）
+    struct FeedbackState;
+    struct FeedbackStateDeleter {
+        void operator()(FeedbackState* state) const noexcept;
+    };
+    std::unique_ptr<FeedbackState, FeedbackStateDeleter> feedback_{};
+    FeedbackState& Feedback();
 };
 
 } // namespace HIKARI::GAME

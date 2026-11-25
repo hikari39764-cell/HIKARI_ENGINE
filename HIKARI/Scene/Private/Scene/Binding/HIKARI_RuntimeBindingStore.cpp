@@ -84,6 +84,50 @@ bool RuntimeBindingStore::WriteVariable(std::string_view variableId, const Value
     return true;
 }
 
+RuntimeBindingStore::GameParamWrite RuntimeBindingStore::WriteGameParam(std::string_view variableId, const Value& value,
+                                                                        std::string_view writerId) {
+    if (variableId.empty() || writerId.empty() || !IsValueFinite(value)) {
+        return GameParamWrite::Invalid;
+    }
+    const VariableDefinition* definition = catalog_.FindVariable(variableId);
+    const bool typeConflict = definition != nullptr && !IsValueCompatible(value, definition->defaultValue.type);
+    const std::string id(variableId);
+    const auto owner = writers_.find(id);
+    if (owner == writers_.end()) {
+        writers_.emplace(id, writerId);
+    } else if (owner->second != writerId) {
+        return GameParamWrite::WriterConflict;
+    }
+    auto current = values_.find(id);
+    if (current == values_.end() || current->second != value) {
+        values_[id] = value;
+        ++revision_;
+        snapshotDirty_ = true;
+    }
+    return typeConflict ? GameParamWrite::TypeConflict : GameParamWrite::Written;
+}
+
+void RuntimeBindingStore::ClearGameParams(std::string_view writerId) noexcept {
+    try {
+        for (auto writer = writers_.begin(); writer != writers_.end();) {
+            if (writer->second != writerId) {
+                ++writer;
+                continue;
+            }
+            const VariableDefinition* definition = catalog_.FindVariable(writer->first);
+            if (definition != nullptr) {
+                values_[writer->first] = definition->defaultValue;
+            } else {
+                values_.erase(writer->first);
+            }
+            writer = writers_.erase(writer);
+            ++revision_;
+            snapshotDirty_ = true;
+        }
+    } catch (...) {
+    }
+}
+
 bool RuntimeBindingStore::ReadObjectVariable(RuntimeObjectHandle object, std::string_view variableId,
                                              Value& outValue) const noexcept {
     if (!object.IsValid()) {

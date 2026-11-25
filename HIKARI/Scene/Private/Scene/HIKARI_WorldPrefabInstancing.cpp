@@ -408,6 +408,27 @@ bool World::ReleasePrefabRequest(GameProjectPrefabRequestHandle request) noexcep
     return true;
 }
 
+bool World::ApplyQueuedPrefabRequestNow(uint64_t requestId) noexcept {
+    // 列にこの要求の命令しか無い時だけ流す（他の命令を順番より先に流さない）。流し方は FlushQueuedCommands と同じ。
+    if (!IsOwnerThread() || worldClosing_ || structureReadDepth_ != 0u || commandFlushActive_ ||
+        pendingCommands_.size() != 1u) {
+        return false;
+    }
+    const PendingWorldCommand& queued = pendingCommands_.front();
+    if (queued.kind != WorldCommandKind::PrefabInstantiate || queued.payload == nullptr ||
+        queued.payload->kind != WorldCommandPayloadKind::PrefabInstantiate ||
+        static_cast<const WorldPrefabInstantiatePayload*>(queued.payload.get())->requestId != requestId) {
+        return false;
+    }
+    try {
+        (void)FlushQueuedCommands(WorldCommandPhase::FrameEnd);
+    } catch (...) {
+        return false;
+    }
+    const auto found = prefabRequests_.find(requestId);
+    return found != prefabRequests_.end() && found->second.result.state == GameProjectPrefabRequestState::Succeeded;
+}
+
 WorldMutationResult World::ApplyQueuedPrefabInstantiate(const PendingWorldCommand& command) {
     if (command.payload == nullptr || command.payload->kind != WorldCommandPayloadKind::PrefabInstantiate) {
         return WorldMutationResult::InvalidComponentData;

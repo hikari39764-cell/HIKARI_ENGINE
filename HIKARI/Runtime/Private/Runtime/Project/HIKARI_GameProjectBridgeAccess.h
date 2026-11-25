@@ -1,7 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <json.hpp>
 
@@ -35,5 +38,18 @@ GamePrefabSpawn RequestGamePrefabSpawn(World& world, std::string_view prefabAsse
                                        const Transform3D& rootTransform) noexcept;
 // 終わった要求（成功・失敗・取り消し）を世界へ返す。まだ途中なら false（次のフレームでまた呼ぶ）。
 bool ReleaseFinishedGamePrefabRequest(World& world, uint64_t request) noexcept;
+
+// 物体の動画の今の再生位置と、今の片の印（模型の資産の animationMarkers）。動画の部品が無ければ false。
+struct GameAnimationSample {
+    uint64_t clipId = 0u;
+    std::string clipName{};
+    float timeSeconds = 0.0f;
+    float durationSeconds = 0.0f;
+    bool loop = false;
+    bool playing = false;
+    bool finished = false;
+    std::vector<std::pair<std::string, float>> markers{}; // 名前、秒
+};
+bool SampleGameAnimation(World& world, RuntimeObjectHandle object, GameAnimationSample& out) noexcept;
 
 } // namespace HIKARI::PROJECT

@@ -7,6 +7,7 @@
 
 namespace HIKARI {
 
+class AssetDatabase;
 struct FrameContext;
 class World;
 class WorldServiceRegistry;
@@ -25,6 +26,8 @@ using GameHostPtr = std::unique_ptr<GameHost, GameHostDeleter>;
 GameHostPtr CreateGameHost();
 // 世界を結び、世界のサービスに登録する（部品・システムは世界に付く時にここから GameHost を引く）。
 bool RegisterGameHostService(GameHost& host, World& world, WorldServiceRegistry& services);
+// 音・字体・場面・データ資産を GUID や名前から引くための資産庫（場面が持ち、GameHost より長く生きる）。
+void BindGameAssetDatabase(GameHost& host, const AssetDatabase* database) noexcept;
 
 // 一フレームの段（DocumentSceneBase::Update の順に呼ぶ）。
 void BeginGameFrame(GameHost& host, const FrameContext& frame, bool playActive);

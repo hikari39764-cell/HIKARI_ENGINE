@@ -58,6 +58,13 @@ public:
     bool ResetVariableToDefault(std::string_view variableId, std::string_view writerId);
     std::string_view GetWriter(std::string_view variableId) const noexcept;
 
+    // ゲーム層の Params：目録（runtime_bindings.json）に無い名前も書ける（最初に書いた型で決まる）。目録に同じ名前で
+    // 別の型の宣言があれば宣言を使わずに書き、TypeConflict を返す（呼び手が一度だけ報告する）。範囲は確かめない。
+    enum class GameParamWrite : uint8_t { Written, TypeConflict, WriterConflict, Invalid };
+    GameParamWrite WriteGameParam(std::string_view variableId, const Value& value, std::string_view writerId);
+    // writerId が書いた値を外す（目録にある名前は既定値へ戻す）。Play の終わりに呼ぶ。
+    void ClearGameParams(std::string_view writerId) noexcept;
+
     // Events remain observable for their emission frame and the following
     // frame. Consumers that can run before or after a producer must track
     // EventRecord::sequence and ignore records they already processed.

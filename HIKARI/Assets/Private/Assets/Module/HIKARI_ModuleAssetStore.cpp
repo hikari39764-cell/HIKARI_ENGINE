@@ -31,4 +31,8 @@ std::shared_ptr<const ModuleAssetText> ModuleAssetStore::Load(const AssetGuid& g
     return asset;
 }
 
+std::shared_ptr<const ModuleAssetText> ModuleAssetStore::LoadAnyType(const AssetGuid& guid, std::string& error) const {
+    return cache_.Load(guid, {}, error, true);
+}
+
 } // namespace HIKARI
