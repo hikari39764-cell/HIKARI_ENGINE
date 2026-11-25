@@ -1,8 +1,12 @@
 #include "Runtime/App/HIKARI_RuntimeEngineApp.h"
 
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
+
+#include <json.hpp>
 
 #include "Core/HIKARI_Logger.h"
 #include "Core/HIKARI_TimeService.h"
@@ -10,6 +14,9 @@
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
+#include "Scene/HIKARI_ComponentRegistry.h"
+#include "Scene/HIKARI_GameObject.h"
+#include "Scene/HIKARI_World.h"
 #include "Vfx/Post/HIKARI_PostSystem.h"
 
 namespace HIKARI::RUNTIME {
@@ -117,6 +124,108 @@ bool RuntimeEngineApp::ComposeInstalledModules(DocumentSceneBase& scene) {
         }
     }
     return true;
+}
+
+namespace {
+
+// 項目の部品の保存される値（DescribeProperties）を、文書の物体 ID・型・同じ型の何番目かで引けるように集める。
+std::map<std::string, nlohmann::json> CollectProjectComponentFields(DocumentSceneBase& scene) {
+    std::map<std::string, nlohmann::json> fields{};
+    const ComponentRegistry& registry = scene.GetComponentRegistry();
+    for (const auto& object : scene.GetWorld().GetObjects()) {
+        if (object == nullptr) {
+            continue;
+        }
+        std::map<std::string, size_t> ordinals{};
+        for (const auto& component : object->GetComponents()) {
+            if (component == nullptr) {
+                continue;
+            }
+            const std::string type(component->GetTypeName());
+            const ComponentTypeInfo* info = registry.Find(type);
+            if (info == nullptr || info->registrationSource != ComponentRegistrationSource::GameProject) {
+                continue;
+            }
+            nlohmann::json saved = nlohmann::json::object();
+            try {
+                component->Serialize(saved);
+            } catch (...) {
+                saved = nullptr;
+            }
+            fields[std::to_string(object->GetDocumentId().value) + "/" + type + "/" +
+                   std::to_string(ordinals[type]++)] = std::move(saved);
+        }
+    }
+    return fields;
+}
+
+} // namespace
+
+GameProjectModuleReloadResult RuntimeEngineApp::ReloadGameProjectModule() {
+    GameProjectModuleReloadResult result{};
+    auto* scene = dynamic_cast<DocumentSceneBase*>(sceneManager_.GetCurrentScene());
+    if (scene == nullptr) {
+        result.message = "no document scene is open";
+        return result;
+    }
+    if (!gameProjectModule_.IsHotReloadable()) {
+        result.message = "the project module is not loaded from a hot-reload copy (open the project from the editor)";
+        return result;
+    }
+    if (scene->IsRuntimePlayActive()) {
+        result.message = "stop Play before reloading the project module";
+        return result;
+    }
+
+    // 文書が使う項目の部品の型（新しい DLL に無くなった物を後で問題として出す）。
+    std::set<std::string> projectComponentTypes{};
+    for (const ComponentTypeInfo* info : scene->GetComponentRegistry().GetTypeInfos()) {
+        if (info != nullptr && info->registrationSource == ComponentRegistrationSource::GameProject) {
+            projectComponentTypes.insert(info->typeName);
+        }
+    }
+    const std::map<std::string, nlohmann::json> fieldsBefore = CollectProjectComponentFields(*scene);
+    result.projectComponentsBefore = fieldsBefore.size();
+
+    if (!scene->ReleaseRuntimeForModuleReload()) {
+        result.message = "the scene could not release the project module";
+        return result;
+    }
+    std::string loadMessage{};
+    const bool loaded = gameProjectModule_.ReloadFromSource(loadMessage);
+    // 新しい DLL でも、前の DLL へ戻した時でも、登記と World は文書から作り直す（戻せなかった時は項目の部品なしで開く）。
+    const bool rebuilt = scene->ReloadRuntimeFeaturesFromProjectSettings();
+
+    const ComponentRegistry& registry = scene->GetComponentRegistry();
+    std::set<std::string> missing{};
+    for (const SceneObjectData& object : scene->GetSceneDocument().objects) {
+        for (const SceneComponentData& component : object.components) {
+            if (projectComponentTypes.contains(component.type) && registry.Find(component.type) == nullptr &&
+                missing.insert(component.type).second) {
+                HIKARI_LOG_WARN("[GameProjectReload] component type " + component.type +
+                                " is no longer registered by the project module; the scene keeps its data "
+                                "(first object id " +
+                                std::to_string(object.id.value) + ") and does not create it until it returns");
+            }
+        }
+    }
+    result.missingComponentTypes.assign(missing.begin(), missing.end());
+
+    const std::map<std::string, nlohmann::json> fieldsAfter = CollectProjectComponentFields(*scene);
+    result.projectComponentsAfter = fieldsAfter.size();
+    for (const auto& [key, value] : fieldsAfter) {
+        if (const auto before = fieldsBefore.find(key); before != fieldsBefore.end() && before->second == value) {
+            ++result.projectComponentsWithSameFields;
+        }
+    }
+
+    result.success = loaded && rebuilt;
+    if (!loaded) {
+        result.message = loadMessage;
+    } else if (!rebuilt) {
+        result.message = "the module was reloaded but the scene could not be rebuilt; see the log";
+    }
+    return result;
 }
 
 void RuntimeEngineApp::Update(float deltaTime) {

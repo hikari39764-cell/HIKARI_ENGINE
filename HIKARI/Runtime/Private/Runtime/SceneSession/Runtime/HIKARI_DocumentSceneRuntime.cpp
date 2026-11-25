@@ -309,6 +309,27 @@ bool DocumentSceneBase::EndRuntimePlay() {
     HIKARI_LOG_INFO("Document scene restored after runtime Play in " + ElapsedMilliseconds(started) + " ms.");
     return true;
 }
+bool DocumentSceneBase::ReleaseRuntimeForModuleReload() {
+    if (state_->runtime.playActive) {
+        HIKARI_LOG_WARN("[GameProjectReload] the project module cannot be replaced during Play");
+        return false;
+    }
+    // 会話の OnSceneExiting・システムの OnWorldDetached・部品の OnDetach はまだ古い DLL で走る。
+    DetachAndStopGameProjectSession(state_->runtime);
+    state_->runtime.presentationModelService.Clear();
+    state_->runtime.localFogService.Clear();
+    state_->runtime.fluidInteractionService.Clear();
+    // 登記表は部品の作り方・システムの作り方・Mass の型・描画代理を DLL の関数として持つ。Feature は DLL が作り、
+    // DLL の関数で壊す。どれも FreeLibrary より前に空にする。
+    state_->runtime.componentRegistry.Clear();
+    state_->runtime.massSchemaRegistry.Clear();
+    state_->runtime.systemTypeRegistry.Clear();
+    state_->runtime.componentSystemPolicy.Clear();
+    state_->runtime.featureCatalog.Clear();
+    state_->runtime.featureInstallReport = {};
+    return true;
+}
+
 bool DocumentSceneBase::RegisterRuntimeFeatures() {
     state_->runtime.componentRegistry.Clear();
     state_->runtime.massSchemaRegistry.Clear();

@@ -123,6 +123,10 @@ DocumentSceneEditorController::DocumentSceneEditorController()
             HIKARI_LOG_ERROR("[HeadlessSession] invalid session name: " + headlessSession_);
             headlessSessionExit_ = true;
         }
+        // 無頭の会話は人が hikari session start で項目の作業のために起こすもので、切り替える面板も無い。項目源码の操作を
+        // 通す（外の工程を起こす操作は AllowsHeadlessSessionOperation がさらに project.module.build などに絞る）。
+        if (!headlessSessionExit_)
+            agentHost_.SetAccessMode(EDITOR::AGENT::AgentAccessMode::DevelopProject);
     }
     draftRecovery_ = headlessSession_.empty() && !pendingBackgroundRun_;
     agentHost_.SetExecutor([this](const std::string& operation, const nlohmann::json& parameters) {

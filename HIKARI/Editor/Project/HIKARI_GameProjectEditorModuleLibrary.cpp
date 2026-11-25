@@ -5,6 +5,7 @@
 #include <system_error>
 #include <utility>
 
+#include "Core/HIKARI_Logger.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Editor/Projects/HIKARI_ProjectProcess.h"
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
@@ -27,6 +28,8 @@ bool GameProjectEditorModuleLibrary::LoadForLaunch(std::string& outMessage) {
         outMessage.clear();
         return true;
     }
+    // 項目自身の編集器 DLL は影の写しを読み、原本を構築し直せるようにしておく。挿件包の編集器 DLL（Load を直接呼ぶ）は原本のまま。
+    shadowCopyRequested_ = RUNTIME::IsGameProjectModuleShadowCopyAvailable();
     return Load(*explicitPath, outMessage);
 }
 
@@ -45,9 +48,47 @@ bool GameProjectEditorModuleLibrary::Load(const std::filesystem::path& modulePat
         outMessage = "GameProject Editor companion was not found: " + TEXT::PathToUtf8(resolved);
         return false;
     }
+    return LoadResolved(resolved, true, outMessage);
+}
 
+bool GameProjectEditorModuleLibrary::LoadResolved(const std::filesystem::path& source, bool allowInPlace,
+                                                  std::string& outMessage) {
+    const RUNTIME::GameProjectModuleFileSignature signature = RUNTIME::ReadGameProjectModuleFileSignature(source);
+    std::filesystem::path copy{};
+    if (shadowCopyRequested_) {
+        std::string copyMessage{};
+        if (!RUNTIME::CreateGameProjectModuleShadowCopy(source, copy, copyMessage)) {
+            if (!allowInPlace) {
+                outMessage = "GameProject Editor companion copy failed: " + copyMessage;
+                return false;
+            }
+            HIKARI_LOG_WARN("[GameProjectReload] " + copyMessage +
+                            "; the Editor companion is loaded in place and cannot be hot-reloaded.");
+            copy.clear();
+        }
+    }
+    // 写しから読む時も、原本の隣の依存 DLL を探せるようにする。
+    DLL_DIRECTORY_COOKIE sourceDirectory = nullptr;
+    if (!copy.empty()) {
+        sourceDirectory = AddDllDirectory(source.parent_path().c_str());
+    }
+    const bool loaded = LoadBinary(copy.empty() ? source : copy, outMessage);
+    if (sourceDirectory != nullptr) {
+        RemoveDllDirectory(sourceDirectory);
+    }
+    if (!loaded) {
+        RUNTIME::ReleaseGameProjectModuleShadowCopy(copy);
+        return false;
+    }
+    modulePath_ = source;
+    shadowCopy_ = std::move(copy);
+    loadedSignature_ = signature;
+    return true;
+}
+
+bool GameProjectEditorModuleLibrary::LoadBinary(const std::filesystem::path& binary, std::string& outMessage) {
     HMODULE library =
-        LoadLibraryExW(resolved.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        LoadLibraryExW(binary.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (library == nullptr) {
         outMessage = PROJECT_PROCESS::MakeWindowsError("Loading GameProject Editor companion", GetLastError());
         return false;
@@ -57,7 +98,7 @@ bool GameProjectEditorModuleLibrary::Load(const std::filesystem::path& modulePat
     if (entryPoint == nullptr) {
         outMessage = "GameProject Editor companion is missing " +
                      std::string(EDITOR_PROJECT::kGameProjectEditorModuleApiEntryPoint) + ": " +
-                     TEXT::PathToUtf8(resolved);
+                     TEXT::PathToUtf8(binary);
         FreeLibrary(library);
         return false;
     }
@@ -79,7 +120,7 @@ bool GameProjectEditorModuleLibrary::Load(const std::filesystem::path& modulePat
 
     void* instance = api->createInstance();
     if (instance == nullptr) {
-        outMessage = "GameProject Editor companion instance creation failed: " + TEXT::PathToUtf8(resolved);
+        outMessage = "GameProject Editor companion instance creation failed: " + TEXT::PathToUtf8(binary);
         FreeLibrary(library);
         return false;
     }
@@ -101,24 +142,79 @@ bool GameProjectEditorModuleLibrary::Load(const std::filesystem::path& modulePat
     libraryHandle_ = library;
     api_ = api;
     instance_ = instance;
-    modulePath_ = std::move(resolved);
     moduleId_ = moduleId;
     outMessage.clear();
     return true;
 }
 
-void GameProjectEditorModuleLibrary::Reset() noexcept {
+bool GameProjectEditorModuleLibrary::ReloadFromSource(std::string& outMessage) {
+    if (!IsHotReloadable()) {
+        outMessage = "the Editor companion was not loaded from a hot-reload copy";
+        return false;
+    }
+    const std::filesystem::path source = modulePath_;
+    const std::filesystem::path previousCopy = shadowCopy_;
+    const RUNTIME::GameProjectModuleFileSignature previousSignature = loadedSignature_;
+    const std::string previousModuleId = moduleId_;
+    Unload(true);
+
+    std::string loadMessage{};
+    bool loaded = LoadResolved(source, false, loadMessage);
+    if (loaded && moduleId_ != previousModuleId) {
+        loadMessage = "the rebuilt Editor companion reports a different module id (" + moduleId_ + ")";
+        Unload(false);
+        loaded = false;
+    }
+    if (loaded) {
+        RUNTIME::ReleaseGameProjectModuleShadowCopy(previousCopy);
+        outMessage.clear();
+        return true;
+    }
+    std::string rollbackMessage{};
+    if (LoadBinary(previousCopy, rollbackMessage)) {
+        modulePath_ = source;
+        shadowCopy_ = previousCopy;
+        loadedSignature_ = previousSignature;
+        outMessage = loadMessage + " (the previous Editor companion was loaded again)";
+    } else {
+        RUNTIME::ReleaseGameProjectModuleShadowCopy(previousCopy);
+        outMessage = loadMessage + "; loading the previous Editor companion again also failed: " + rollbackMessage;
+    }
+    return false;
+}
+
+void GameProjectEditorModuleLibrary::Unload(bool keepShadowCopy) noexcept {
     if (api_ != nullptr && instance_ != nullptr && api_->destroyInstance != nullptr) {
         api_->destroyInstance(instance_);
     }
     instance_ = nullptr;
     api_ = nullptr;
     moduleId_.clear();
-    modulePath_.clear();
     if (libraryHandle_ != nullptr) {
         FreeLibrary(static_cast<HMODULE>(libraryHandle_));
         libraryHandle_ = nullptr;
     }
+    if (!shadowCopy_.empty()) {
+        if (RUNTIME::IsGameProjectModuleStillMapped(shadowCopy_)) {
+            HIKARI_LOG_WARN(
+                "[GameProjectReload] the previous Editor companion copy is still mapped after FreeLibrary: " +
+                TEXT::PathToUtf8(shadowCopy_));
+        }
+        if (!keepShadowCopy) {
+            RUNTIME::ReleaseGameProjectModuleShadowCopy(shadowCopy_);
+        }
+        shadowCopy_.clear();
+    }
+}
+
+void GameProjectEditorModuleLibrary::Reset() noexcept {
+    Unload(false);
+    modulePath_.clear();
+    loadedSignature_ = {};
+}
+
+RUNTIME::GameProjectModuleFileSignature GameProjectEditorModuleLibrary::ReadSourceSignature() const noexcept {
+    return RUNTIME::ReadGameProjectModuleFileSignature(modulePath_);
 }
 
 bool GameProjectEditorModuleLibrary::IsLoaded() const noexcept {
