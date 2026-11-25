@@ -11,6 +11,8 @@ class SystemTypeRegistry;
 struct SceneDocument;
 
 struct ComponentSystemRule {
+    // componentType がこれなら、場面にどの部品があってもなくても入れる（HIKARI_USES を書かないゲームのシステム）。
+    static constexpr std::string_view kAnyScene = "*";
     std::string componentType{};
     std::string systemId{};
     int defaultExecutionOrder = 0;

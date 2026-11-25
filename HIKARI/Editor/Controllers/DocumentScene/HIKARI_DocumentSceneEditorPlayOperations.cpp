@@ -12,6 +12,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationContext.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Runtime/Diagnostics/HIKARI_PerformanceCapture.h"
+#include "Runtime/Game/HIKARI_GameDiagnostics.h"
 #include "Core/Paths/HIKARI_ExecutablePath.h"
 #include "Editor/Agent/HIKARI_AgentConnection.h"
 #include "Editor/Agent/HIKARI_HeadlessEngineRun.h"
@@ -1194,6 +1195,7 @@ void DocumentSceneEditorController::TickAgentPlayRun() {
             run.contactSheetResult = WriteRunContactSheet(run, aiOperationScene_->GetAssetDatabase().GetLibraryRoot() /
                                                                    "EditorAI" / "Captures");
         aiOperationScene_->SetViewCameraOverride(std::nullopt);
+        run.gameRuntime = GAME::DescribeGameRuntime(aiOperationScene_->GetWorld());
         if (run.pauseAfter && aiPlaySession_->IsRunning() && !aiPlaySession_->IsPaused())
             aiPlaySession_->TogglePause();
         run.phase = Phase::Done;
@@ -1250,6 +1252,12 @@ EDITOR::EditorOperationResult DocumentSceneEditorController::PollAgentPlayRun(ui
         data["tracked"] = ThinSamples(run.samples);
     if (run.perfReport)
         data["perf"] = DescribeRunPerf(run);
+    if (!run.gameRuntime.is_null()) {
+        // ゲームの代码：出錯で止まった物と、型ごとの時間（perf の区間に限らず Play の間の平均）。
+        data["game"] = run.gameRuntime;
+        if (run.perfReport && data.contains("perf"))
+            data["perf"]["gameCode"] = run.gameRuntime.value("timings", nlohmann::json::array());
+    }
     data["play"] = DescribePlayState().data;
     if (run.phase == Phase::Failed) {
         EDITOR::EditorOperationResult result = EDITOR::OperationFailure("RUN_FAILED", run.error);

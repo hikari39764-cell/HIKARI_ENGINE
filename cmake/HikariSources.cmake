@@ -664,6 +664,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectRegistration.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameEntityBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameEventBus.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameFault.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameFeedback.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameHost.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameModuleEntry.cpp"

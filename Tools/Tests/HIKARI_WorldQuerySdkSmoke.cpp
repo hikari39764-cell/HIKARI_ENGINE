@@ -1,7 +1,9 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -26,6 +28,7 @@
 #include "Tools/Tests/Internal/HIKARI_ContractAssert.h"
 #include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 // HIKARI/Game.h の Range・Group・Color は引擎の項目表（JSONFIELDS）の名前とぶつかるので、引擎のヘッダーの後に読む。
+#include "Runtime/Game/HIKARI_GameDiagnostics.h"
 #include "Runtime/Game/HIKARI_GameHost.h"
 #include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
 
@@ -445,8 +448,12 @@ void VerifyGameLayer() {
     assert(detail::RegisterGameModuleRaw(context, detail::GameModuleDesc{"Test", types.components, types.systems}));
     assert(components.Find("Test.Probe") != nullptr && components.Find("Test.Other") != nullptr);
     assert(systems.Find("Test.Watcher") != nullptr);
-    assert(policy.GetRules().size() == 1u && policy.GetRules()[0].componentType == "Test.Probe" &&
-           policy.GetRules()[0].systemId == "Test.Watcher");
+    // HIKARI_USES の有る Watcher は Probe のある場面だけ、無い Ticker はどの場面にも入る（"*" の規則）。
+    assert(policy.GetRules().size() == 2u);
+    for (const ComponentSystemRule& rule : policy.GetRules()) {
+        assert((rule.systemId == "Test.Watcher" && rule.componentType == "Test.Probe") ||
+               (rule.systemId == "Test.Ticker" && rule.componentType == ComponentSystemRule::kAnyScene));
+    }
 
     // 項目の表は宣言の順（静的初期化の順に頼る作りを、ここで固定する）。
     std::vector<std::string_view> fieldIds{};
@@ -991,6 +998,118 @@ void VerifyGameTasks() {
     }
 }
 
+// ------------------------------------------------------------------------------------------------
+// 卡 5：出錯の隔離。空ポインタ・零除算・throw・CHECK(false)・スタック溢れ・協程の中の例外の六つ。どれも落ちずに
+// その部品だけが止まり、物体名・型・回呼・場所が記録される。他の部品は動き続け、Play を始め直すと記録は空になる。
+// ------------------------------------------------------------------------------------------------
+volatile bool gKeepRecursing = true;
+
+__declspec(noinline) int RecurseForever(int depth) {
+    volatile char pad[1024];
+    pad[0] = static_cast<char>(depth);
+    if (gKeepRecursing) {
+        return RecurseForever(depth + 1) + pad[0];
+    }
+    return pad[0];
+}
+
+struct Faulty : HIKARI::Component {
+    HIKARI_COMPONENT(Faulty)
+    void OnStart() override {
+        if (mode == 6) {
+            (void)ThrowLater();
+        }
+    }
+    void Update(float) override {
+        switch (mode) {
+        case 1: {
+            int* volatile pointer = nullptr;
+            *pointer = 1;
+            break;
+        }
+        case 2: {
+            volatile int zero = 0;
+            volatile int one = 1;
+            result = one / zero;
+            break;
+        }
+        case 3: throw std::runtime_error("わざと投げた");
+        case 4: HIKARI_CHECK(mode != 4, "わざと失敗"); break;
+        case 5: result = RecurseForever(0); break;
+        default: break;
+        }
+    }
+    HIKARI::Task ThrowLater() {
+        co_await HIKARI::WaitFrames{1};
+        throw std::runtime_error("協程の中で投げた");
+    }
+    int mode = 0;
+    volatile int result = 0;
+};
+
+void VerifyGameFaults() {
+    using namespace HIKARI;
+    GameFixture fixture{};
+    constexpr const char* kNames[] = {"NullPointer", "DivideByZero", "Throw", "Check", "StackOverflow", "TaskThrow"};
+    std::vector<Faulty*> faulty{};
+    for (int mode = 1; mode <= 6; ++mode) {
+        GameObject* object = fixture.world.CreateObject(kNames[mode - 1]);
+        assert(object != nullptr);
+        AddGameComponent(*object, fixture.components, "Test.Faulty");
+        Faulty* component = ComponentOf<Faulty>(*object);
+        assert(component != nullptr);
+        component->mode = mode;
+        faulty.push_back(component);
+    }
+    GAME::GameComponentAdapter* healthyAdapter = nullptr;
+    Runner* healthy = fixture.AddRunner("Healthy", healthyAdapter);
+    InScope(fixture.host, healthyAdapter, [&] { (void)healthy->Forever(); });
+
+    for (int frame = 0; frame < 4; ++frame) {
+        fixture.Step();
+    }
+    for (Faulty* component : faulty) {
+        assert(component->IsStopped());
+    }
+    assert(!healthy->IsStopped() && healthy->ticks >= 2);
+    const std::vector<GAME::GameFaultRecord>& faults = fixture.host.GetFaults();
+    assert(faults.size() == 6u);
+    for (const GAME::GameFaultRecord& fault : faults) {
+        std::printf("[GameFault] %s/%s %s at %s (%s): %s\n", fault.object.c_str(), fault.owner.c_str(),
+                    fault.callback.c_str(), fault.location.c_str(), fault.function.c_str(), fault.reason.c_str());
+        assert(fault.owner == "Test.Faulty" && !fault.object.empty() && !fault.reason.empty());
+    }
+    const auto find = [&faults](std::string_view object) -> const GAME::GameFaultRecord& {
+        const auto found = std::find_if(faults.begin(), faults.end(), [object](const GAME::GameFaultRecord& fault) {
+            return fault.object == object;
+        });
+        assert(found != faults.end());
+        return *found;
+    };
+    assert(find("NullPointer").reason.find("access violation") != std::string::npos);
+    assert(find("NullPointer").callback == "Update" && !find("NullPointer").location.empty());
+    assert(find("DivideByZero").reason.find("divide by zero") != std::string::npos);
+    assert(find("Throw").reason.find("わざと投げた") != std::string::npos);
+    assert(find("Check").reason.find("わざと失敗") != std::string::npos &&
+           find("Check").location.find("HIKARI_WorldQuerySdkSmoke.cpp:") != std::string::npos);
+    assert(find("StackOverflow").reason.find("stack overflow") != std::string::npos);
+    assert(find("TaskThrow").callback == "Task" &&
+           find("TaskThrow").reason.find("協程の中で投げた") != std::string::npos);
+    // 場所が DbgHelp で引ければ源のファイル:行（PDB が無ければモジュール+ずれ）。
+    assert(find("NullPointer").location.find("HIKARI_WorldQuerySdkSmoke.cpp:") != std::string::npos ||
+           find("NullPointer").location.find("+0x") != std::string::npos);
+
+    // 診断の JSON（編集器の結果・面板が読む）。
+    const nlohmann::json diagnostics = GAME::DescribeGameRuntime(fixture.world);
+    assert(diagnostics.at("stopped").size() == 6u && diagnostics.at("frames").get<uint64_t>() >= 4u);
+    assert(!diagnostics.at("timings").empty());
+
+    // Play を止めて始め直すと記録は空になる。
+    fixture.Step(false);
+    fixture.Step(true);
+    assert(fixture.host.GetFaults().empty());
+}
+
 } // namespace GameLayerTest
 
 int main() {
@@ -1000,5 +1119,6 @@ int main() {
     VerifyNavigationSourcePublication();
     GameLayerTest::VerifyGameLayer();
     GameLayerTest::VerifyGameTasks();
+    GameLayerTest::VerifyGameFaults();
     return 0;
 }

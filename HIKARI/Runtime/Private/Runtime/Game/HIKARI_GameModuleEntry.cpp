@@ -198,6 +198,12 @@ bool RegisterGameModuleRaw(RuntimeFeatureContext& context, const GameModuleDesc&
             }
             const std::vector<std::string> uses =
                 system.uses != nullptr ? SplitTypeNames(system.uses()) : std::vector<std::string>{};
+            if (uses.empty()) {
+                // HIKARI_USES を書かないシステムは、どの場面にも入る（既にある場面を読んだ時も）。
+                registered = policy.Register(ComponentSystemRule{std::string(ComponentSystemRule::kAnyScene),
+                                                                 type->systemId, type->order}) &&
+                             registered;
+            }
             for (const std::string& componentName : uses) {
                 registered =
                     policy.Register(ComponentSystemRule{moduleId + "." + componentName, type->systemId, type->order}) &&

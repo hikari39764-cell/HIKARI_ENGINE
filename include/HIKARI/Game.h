@@ -11,7 +11,9 @@
 //   * 名前空間は HIKARI。マクロは HIKARI_ 前置き。短い名前は FIELD と STATE の二つだけ（HIKARI_NO_SHORT_MACROS で消せる）。
 //   * 回呼は既定で Play 中だけ走る（編集中も Update させたい部品は HIKARI_COMPONENT_EDITOR）。
 //   * サービスは引擎があなたの回呼を呼んでいる間だけ有効（引擎が入口で「今の世界」を設定する）。回呼の外で呼ぶと既定値を返す。
-//   * HIKARI_CHECK が失敗した部品・システム、例外を投げた部品・システムは止まり、他は動き続ける。
+//   * HIKARI_CHECK が失敗した部品・システム、例外を投げた部品・システム、空ポインタ・零除算・スタック溢れを起こした
+//     部品・システムは止まり、他は動き続ける（問題一覧に物体・部品・回呼・ファイル:行が出る。Play を始め直すと戻る）。
+//     限度：メモリを壊した（他人の領域へ書いた）後は戻せない。SEH で抜けた所の局所変数の後片付けは走らない。
 //   * 協程は持ち主（部品かシステム）に属し、持ち主が消える・止まる、Play を止める、場面を変える、DLL を差し替える時に
 //     待っている所で壊される（局所変数は普通に片付き、続きは走らない）。co_await をまたいで部品のポインタを持たない
 //     （Entity か Ref<T> を持つ）。
@@ -787,7 +789,8 @@ namespace Camera {
 HIKARI_GAME_API void Shake(float amplitude, float seconds, float frequency = 24.0f);
 HIKARI_GAME_API void Kick(Vec3 worldDirection, float distance, float seconds);
 HIKARI_GAME_API void Fov(float degreesOffset, float seconds);
-// 後処理の引数の一跳ね。postParam は "効果ID#引数の番号"（例 "engine.post.effect.chromatic#0"）。
+// 後処理の引数の一跳ね。postParam は効果の引数の名前（"chromaticPixels"、"chroma.pixels" のように「効果か引数の一部.引数の一部」
+// でもよい。今効いている全体の後処理から探す）か、"効果ID#引数の番号"（例 "engine.post.effect.chromatic#0"）。
 HIKARI_GAME_API void PostPulse(std::string_view postParam, float value, float seconds);
 // 簡単な追いかけカメラ（毎フレーム呼ぶ。target の位置 + offset から target を見る）。凝ったカメラは部品を書く。
 HIKARI_GAME_API void Follow(Entity target, Vec3 offset, float smoothSeconds = 0.1f);

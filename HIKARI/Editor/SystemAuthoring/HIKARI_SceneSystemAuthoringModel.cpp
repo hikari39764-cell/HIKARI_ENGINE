@@ -70,6 +70,12 @@ std::vector<SceneSystemAuthoringRow> BuildSceneSystemAuthoringRows(
             if (rule.systemId != systemId) {
                 continue;
             }
+            if (rule.componentType == ComponentSystemRule::kAnyScene) {
+                // どの場面にも入るゲームのシステム（HIKARI_USES 無し）：既定で入る物として見せる。
+                row.projectDefault = true;
+                row.defaultExecutionOrder = rule.defaultExecutionOrder;
+                continue;
+            }
             row.componentDriven = true;
             if (row.requiredComponentTypes.empty()) {
                 row.defaultExecutionOrder = rule.defaultExecutionOrder;

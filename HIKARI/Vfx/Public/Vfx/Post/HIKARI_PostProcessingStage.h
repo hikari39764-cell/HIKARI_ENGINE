@@ -58,6 +58,10 @@ public:
     bool RequiresStableSceneDepth() const noexcept;
     bool SubmitEffectParameter(std::string_view effectId, uint32_t index, uint32_t channelMask,
                                const DirectX::XMFLOAT4& value, int32_t priority, uint64_t sourceId);
+    // 今効いている全体の層から引数を名前で探す。"chromaticPixels" のような引数の名前そのままか、"chroma.pixels" のように
+    // 「効果か引数の名前の一部.引数の名前の一部」（大文字小文字を問わない）。
+    bool FindParameterByKey(std::string_view key, std::string& outEffectId, uint32_t& outSlot,
+                            uint32_t& outChannel) const;
     void ClearGlobalEffects();
     bool SetActionPostFrame(uint64_t worldId, uint64_t frameIndex, std::string_view effectId,
                             std::shared_ptr<const PostEffectDefinition> effect, const PostParameterBlock& values,

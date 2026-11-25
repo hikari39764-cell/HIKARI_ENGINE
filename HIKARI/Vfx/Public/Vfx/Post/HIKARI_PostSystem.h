@@ -94,6 +94,8 @@ public:
     // 実行中の全体効果のパラメーターを 1 フレームだけ上書きする。effectId の層が無ければ無視する（同じ効果の層すべてへ）。
     static bool SubmitEffectParameter(std::string_view effectId, uint32_t index, uint32_t channelMask,
                                       const DirectX::XMFLOAT4& value, int32_t priority, uint64_t sourceId);
+    // 引数の名前で 1 フレームだけ上書きする（今効いている全体の層から探す。見つからなければ false）。
+    static bool SubmitEffectParameterByKey(std::string_view key, float value, int32_t priority, uint64_t sourceId);
     static bool GetRadialScreenWarp(float& curvature, float& strength) noexcept;
     static void SetBloomSettings(const BloomSettings& settings);
     static void SetScreenReadability(const RENDER3D::ScreenReadabilityFrame& frame);

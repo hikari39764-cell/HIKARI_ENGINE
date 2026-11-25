@@ -18,6 +18,7 @@
 #include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
+#include "Vfx/Post/HIKARI_PostSystem.h"
 
 namespace HIKARI::GAME {
 namespace {
@@ -128,6 +129,7 @@ struct GameHost::FeedbackState {
     struct PostPulse {
         std::string effectId{};
         uint32_t parameterIndex = 0u;
+        std::string parameterKey{}; // effectId が空の時：効果の引数の名前（chroma.pixels など）
         float value = 0.0f;
         float seconds = 0.0f;
         float elapsed = 0.0f;
@@ -245,7 +247,22 @@ void GameHost::AddCameraFov(float radians, float seconds) {
 
 void GameHost::AddPostPulse(std::string effectId, uint32_t parameterIndex, float value, float seconds) {
     if (!effectId.empty() && std::isfinite(value) && std::isfinite(seconds) && seconds > 0.0f) {
-        Feedback().posts.push_back(FeedbackState::PostPulse{std::move(effectId), parameterIndex, value, seconds, 0.0f});
+        FeedbackState::PostPulse pulse{};
+        pulse.effectId = std::move(effectId);
+        pulse.parameterIndex = parameterIndex;
+        pulse.value = value;
+        pulse.seconds = seconds;
+        Feedback().posts.push_back(std::move(pulse));
+    }
+}
+
+void GameHost::AddPostPulseByKey(std::string parameterKey, float value, float seconds) {
+    if (!parameterKey.empty() && std::isfinite(value) && std::isfinite(seconds) && seconds > 0.0f) {
+        FeedbackState::PostPulse pulse{};
+        pulse.parameterKey = std::move(parameterKey);
+        pulse.value = value;
+        pulse.seconds = seconds;
+        Feedback().posts.push_back(std::move(pulse));
     }
 }
 
@@ -404,10 +421,15 @@ void GameHost::UpdateFeedback(const FrameContext& frame) {
         (void)view.GetCamera().SubmitModifier(modifier);
     }
 
-    // 後処理の引数の一跳ね（このフレームだけ有効な要求を毎フレーム出す）。
+    // 後処理の引数の一跳ね（このフレームだけ有効な要求を毎フレーム出す）。名前で書いた物（effectId が空、parameterKey に
+    // 効果の引数の名前）は、今効いている全体の後処理の層から引数を探して上書きする。
     for (FeedbackState::PostPulse& pulse : state.posts) {
         pulse.elapsed += dt;
         const float value = pulse.value * PulseEnvelope(pulse.elapsed, pulse.seconds);
+        if (pulse.effectId.empty()) {
+            (void)POST::PostSystem::SubmitEffectParameterByKey(pulse.parameterKey, value, 0, kPostSource);
+            continue;
+        }
         GameProjectPostProfileParameterRequest request{};
         request.sourceId = kPostSource;
         request.parameterIndex = pulse.parameterIndex;
@@ -582,8 +604,12 @@ void PostPulse(std::string_view postParam, float value, float seconds) {
     if (host == nullptr) {
         return;
     }
-    // "効果ID#番号"。番号が無ければ 0。
+    // "効果ID#番号" でなければ効果の引数の名前（chroma.pixels、chromaticPixels など）。
     const size_t hash = postParam.rfind('#');
+    if (hash == std::string_view::npos) {
+        host->AddPostPulseByKey(std::string(postParam), value, seconds);
+        return;
+    }
     uint32_t index = 0u;
     std::string_view effect = postParam;
     if (hash != std::string_view::npos) {

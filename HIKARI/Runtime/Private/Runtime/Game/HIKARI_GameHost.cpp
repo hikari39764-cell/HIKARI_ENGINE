@@ -1,9 +1,12 @@
 #include "Runtime/Game/HIKARI_GameHost.h"
+#include "Runtime/Game/HIKARI_GameDiagnostics.h"
 #include "Runtime/Game/HIKARI_GameLayer.h"
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <exception>
+#include <type_traits>
 #include <string>
 #include <utility>
 
@@ -19,34 +22,43 @@ namespace HIKARI::GAME {
 namespace {
 
 thread_local const GameCallScope* tCurrentScope = nullptr;
-std::string DescribeOwner(const GameComponentAdapter& adapter) {
-    const GameObject* owner = adapter.GetOwner();
-    return (owner != nullptr ? owner->GetName() : std::string("(no object)")) + "/" + adapter.GetType().typeName;
-}
+template <class F>
+struct GuardedInvocation {
+    F* function = nullptr;
+    GameFault* fault = nullptr;
+};
 
-std::string DescribeCheck(const detail::CheckFailure& failure) {
-    std::string text = "CHECK(" + std::string(failure.expression != nullptr ? failure.expression : "") +
-                       ") failed at " + std::string(failure.file != nullptr ? failure.file : "?") + ":" +
-                       std::to_string(failure.line);
-    if (failure.message != nullptr && failure.message[0] != '\0') {
-        text += ": ";
-        text += failure.message;
+// C++ の例外はここで受ける（SEH は外側の CallWithStructuredGuard が受ける）。
+template <class F>
+void GuardedThunk(void* context) {
+    auto& invocation = *static_cast<GuardedInvocation<F>*>(context);
+    try {
+        (*invocation.function)();
+    } catch (const detail::CheckFailure& failure) {
+        *invocation.fault = MakeCheckFault(failure.file, failure.line, failure.expression, failure.message);
+    } catch (const std::exception& exception) {
+        invocation.fault->kind = GameFault::Kind::Exception;
+        invocation.fault->message = std::string("exception: ") + exception.what();
+    } catch (...) {
+        invocation.fault->kind = GameFault::Kind::Exception;
+        invocation.fault->message = "unknown exception";
     }
-    return text;
 }
 
+// ゲームの代码を呼ぶ唯一の守り：C++ 例外も SEH（アクセス違反・零除算・スタック溢れ）も受け、stop(fault) を呼ぶ。
 template <class Stop, class F>
 bool GuardedCall(Stop&& stop, F&& function) {
-    try {
-        function();
+    using Function = std::remove_reference_t<F>;
+    GameFault fault{};
+    GuardedInvocation<Function> invocation{&function, &fault};
+    const bool returned = CallWithStructuredGuard(&GuardedThunk<Function>, &invocation, fault);
+    if (returned && fault.kind == GameFault::Kind::None) {
         return true;
-    } catch (const detail::CheckFailure& failure) {
-        stop(DescribeCheck(failure));
-    } catch (const std::exception& exception) {
-        stop(std::string("exception: ") + exception.what());
-    } catch (...) {
-        stop("unknown exception");
     }
+    if (fault.kind == GameFault::Kind::Structured) {
+        ResolveFaultLocation(fault);
+    }
+    stop(fault);
     return false;
 }
 
@@ -120,8 +132,8 @@ bool GameComponentAdapter::Describe(PropertyFieldsMode mode, const nlohmann::jso
     const GameCallScope* outer = host != nullptr ? &scope : CurrentCallScope();
     GameCallScopeGuard guard(outer != nullptr ? *outer : GameCallScope{});
     return GuardedCall(
-        [this](const std::string& reason) {
-            HIKARI_LOG_ERROR("[Game] " + type_->typeName + " fields failed: " + reason);
+        [this](const GameFault& fault) {
+            HIKARI_LOG_ERROR("[Game] " + type_->typeName + " fields failed: " + DescribeFault(fault));
         },
         [&]() { type_->describe(fields, component_); });
 }
@@ -188,8 +200,12 @@ bool GameHost::InvokeComponent(GameComponentAdapter& adapter, const char* callba
     }
     GameCallScopeGuard scope(GameCallScope{this, &adapter, nullptr, callback});
     ++stats_.componentCallbacks;
-    return GuardedCall([&](const std::string& reason) { StopComponent(adapter, callback, reason); },
-                       std::forward<F>(function));
+    const auto started = std::chrono::steady_clock::now();
+    const bool succeeded = GuardedCall([&](const GameFault& fault) { StopComponent(adapter, callback, fault); },
+                                       std::forward<F>(function));
+    AddTiming(&adapter.GetType(), adapter.GetType().typeName,
+              std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
+    return succeeded;
 }
 
 template <class F>
@@ -199,8 +215,38 @@ bool GameHost::InvokeSystem(GameSystemAdapter& adapter, const char* callback, F&
         return false;
     }
     GameCallScopeGuard scope(GameCallScope{this, nullptr, &adapter, callback});
-    return GuardedCall([&](const std::string& reason) { StopSystem(adapter, callback, reason); },
-                       std::forward<F>(function));
+    const auto started = std::chrono::steady_clock::now();
+    const bool succeeded =
+        GuardedCall([&](const GameFault& fault) { StopSystem(adapter, callback, fault); }, std::forward<F>(function));
+    AddTiming(&adapter.GetType(), adapter.GetType().systemId,
+              std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
+    return succeeded;
+}
+
+void GameHost::AddTiming(const void* type, const std::string& typeName, double seconds) noexcept {
+    if (!playActive_) {
+        return;
+    }
+    try {
+        GameTypeTiming& timing = timings_[type];
+        if (timing.typeName.empty()) {
+            timing.typeName = typeName;
+        }
+        timing.seconds += seconds;
+        ++timing.calls;
+    } catch (...) {
+    }
+}
+
+std::vector<GameTypeTiming> GameHost::GetTypeTimings() const {
+    std::vector<GameTypeTiming> timings{};
+    timings.reserve(timings_.size());
+    for (const auto& [type, timing] : timings_) {
+        timings.push_back(timing);
+    }
+    std::sort(timings.begin(), timings.end(),
+              [](const GameTypeTiming& left, const GameTypeTiming& right) { return left.seconds > right.seconds; });
+    return timings;
 }
 
 bool GameHost::InvokeOwnerRaw(detail::OwnerKind kind, void* owner, const char* callback, void (*thunk)(void* context),
@@ -218,17 +264,31 @@ bool GameHost::InvokeOwnerRaw(detail::OwnerKind kind, void* owner, const char* c
     return false;
 }
 
-void GameHost::ReportFailure(std::string_view owner, std::string_view callback, std::string_view reason) noexcept {
+void GameHost::ReportFailure(GameFaultRecord record) noexcept {
     try {
-        HIKARI_LOG_ERROR("[Game] " + std::string(owner) + " stopped in " + std::string(callback) + " (frame " +
-                         std::to_string(frame_.frameIndex) + "): " + std::string(reason) +
-                         ". Other components keep running; restart Play to run it again.");
+        // 問題一覧（play.run と無頭実行の problems は Logger の Warn 以上を読む）と同じ文面：物体/型、回呼、場所、理由。
+        std::string text = "[Game] ";
+        text += record.object.empty() ? record.owner : record.object + "/" + record.owner;
+        text += " stopped in " + record.callback;
+        if (!record.location.empty()) {
+            text += " at " + record.location;
+        }
+        if (!record.function.empty()) {
+            text += " (" + record.function + ")";
+        }
+        text += ", frame " + std::to_string(record.frame) + ": " + record.reason +
+                ". Other components keep running; restart Play to run it again.";
+        HIKARI_LOG_ERROR(text);
+        constexpr size_t kMaxFaults = 256u;
+        if (faults_.size() < kMaxFaults) {
+            faults_.push_back(std::move(record));
+        }
     } catch (...) {
     }
 }
 
 void GameHost::StopComponent(GameComponentAdapter& adapter, std::string_view callback,
-                             std::string_view reason) noexcept {
+                             const GameFault& fault) noexcept {
     Component* component = adapter.GetComponent();
     if (component == nullptr || SdkAccess::StoppedOf(*component)) {
         return;
@@ -237,12 +297,22 @@ void GameHost::StopComponent(GameComponentAdapter& adapter, std::string_view cal
     ++stats_.stoppedComponents;
     ReleaseOwner(&adapter);
     try {
-        ReportFailure(DescribeOwner(adapter), callback, reason);
+        GameFaultRecord record{};
+        const GameObject* owner = adapter.GetOwner();
+        record.object = owner != nullptr ? owner->GetName() : std::string("(no object)");
+        record.owner = adapter.GetType().typeName;
+        record.callback = std::string(callback);
+        record.location = FaultLocation(fault);
+        record.function = fault.function;
+        record.reason = fault.message;
+        record.frame = frame_.frameIndex;
+        record.entity = adapter.entity;
+        ReportFailure(std::move(record));
     } catch (...) {
     }
 }
 
-void GameHost::StopSystem(GameSystemAdapter& adapter, std::string_view callback, std::string_view reason) noexcept {
+void GameHost::StopSystem(GameSystemAdapter& adapter, std::string_view callback, const GameFault& fault) noexcept {
     System* system = adapter.GetSystem();
     if (system == nullptr || SdkAccess::StoppedOf(*system)) {
         return;
@@ -250,7 +320,18 @@ void GameHost::StopSystem(GameSystemAdapter& adapter, std::string_view callback,
     SdkAccess::StoppedOf(*system) = true;
     ++stats_.stoppedSystems;
     ReleaseOwner(&adapter);
-    ReportFailure(adapter.GetType().systemId, callback, reason);
+    try {
+        GameFaultRecord record{};
+        record.owner = adapter.GetType().systemId;
+        record.callback = std::string(callback);
+        record.location = FaultLocation(fault);
+        record.function = fault.function;
+        record.reason = fault.message;
+        record.frame = frame_.frameIndex;
+        record.system = true;
+        ReportFailure(std::move(record));
+    } catch (...) {
+    }
 }
 
 void GameHost::ReleaseOwner(void* owner) noexcept {
@@ -470,6 +551,13 @@ void GameHost::BeginFrame(const FrameContext& frame, bool playActive) {
     if (playActive && !playActive_) {
         playSeconds_ = 0.0;
         random_ = Random{};
+        // Play を始め直した：止まった物の記録と時間の集計は新しく始める。
+        faults_.clear();
+        timings_.clear();
+        timedFrames_ = 0u;
+    }
+    if (playActive) {
+        ++timedFrames_;
     }
     if (!playActive && playActive_) {
         // Play が終わった：Params は消え、顿帧・カメラの一跳ね・光りは戻す。
@@ -837,5 +925,32 @@ void DeliverGameEvents(GameHost& host) { host.DeliverEvents(); }
 void PostUpdateGame(GameHost& host, const FrameContext& frame) { host.PostUpdate(frame); }
 void EndGameFrame(GameHost& host) { host.EndFrame(); }
 void ResetGame(GameHost& host) noexcept { host.Reset(); }
+
+nlohmann::json DescribeGameRuntime(World& world) {
+    const GameHost* host = world.Services().Find<GameHost>();
+    if (host == nullptr) {
+        return nullptr;
+    }
+    nlohmann::json stopped = nlohmann::json::array();
+    for (const GameFaultRecord& fault : host->GetFaults()) {
+        stopped.push_back({{"object", fault.object},
+                           {"owner", fault.owner},
+                           {"callback", fault.callback},
+                           {"location", fault.location},
+                           {"function", fault.function},
+                           {"reason", fault.reason},
+                           {"frame", fault.frame},
+                           {"entity", fault.entity},
+                           {"system", fault.system}});
+    }
+    const uint64_t frames = (std::max)(host->GetTimedFrames(), uint64_t{1});
+    nlohmann::json timings = nlohmann::json::array();
+    for (const GameTypeTiming& timing : host->GetTypeTimings()) {
+        timings.push_back({{"type", timing.typeName},
+                           {"msPerFrame", timing.seconds * 1000.0 / static_cast<double>(frames)},
+                           {"calls", timing.calls}});
+    }
+    return {{"stopped", std::move(stopped)}, {"timings", std::move(timings)}, {"frames", host->GetTimedFrames()}};
+}
 
 } // namespace HIKARI::GAME

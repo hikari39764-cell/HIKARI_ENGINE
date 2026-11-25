@@ -2,6 +2,7 @@
 #include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <sstream>
 #include <string_view>
@@ -253,6 +254,47 @@ bool PostProcessingStage::SubmitEffectParameter(std::string_view effectId, uint3
             selected = {values[channel], priority, sourceId};
     }
     return true;
+}
+
+bool PostProcessingStage::FindParameterByKey(std::string_view key, std::string& outEffectId, uint32_t& outSlot,
+                                             uint32_t& outChannel) const {
+    if (key.empty())
+        return false;
+    const auto lower = [](std::string_view text) {
+        std::string out(text);
+        std::transform(out.begin(), out.end(), out.begin(),
+                       [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+        return out;
+    };
+    const auto pick = [&](const ActiveGlobalLayer& layer, const VFX::ParamDesc& param) {
+        outEffectId = layer.effectId;
+        outSlot = param.ref.slot;
+        outChannel = param.ref.channel & 3u;
+        return outSlot < kPostParameterSlotCount;
+    };
+    // 1) 引数の名前そのまま。
+    for (const ActiveGlobalLayer& layer : activeGlobalLayers_)
+        if (layer.effect)
+            if (const VFX::ParamDesc* param = FindPostParameter(*layer.effect, key))
+                return pick(layer, *param);
+    // 2) "前.後"：後が引数の名前に含まれ、前が引数の名前か効果の ID・名前に含まれる。
+    const size_t dot = key.rfind('.');
+    if (dot == std::string_view::npos || dot == 0u || dot + 1u >= key.size())
+        return false;
+    const std::string head = lower(key.substr(0, dot));
+    const std::string tail = lower(key.substr(dot + 1u));
+    for (const ActiveGlobalLayer& layer : activeGlobalLayers_) {
+        if (!layer.effect)
+            continue;
+        const bool effectMatches = lower(layer.effectId).find(head) != std::string::npos ||
+                                   lower(layer.effect->name).find(head) != std::string::npos;
+        for (const VFX::ParamDesc& param : layer.effect->params) {
+            const std::string name = lower(param.key);
+            if (name.find(tail) != std::string::npos && (effectMatches || name.find(head) != std::string::npos))
+                return pick(layer, param);
+        }
+    }
+    return false;
 }
 
 CommonParams PostProcessingStage::ResolveGlobalFrameParams(const ActiveGlobalLayer& layer) const noexcept {

@@ -235,11 +235,11 @@ void* GameHost::FinishTask(uint64_t task) noexcept {
     return parent->frame;
 }
 
-void GameHost::FailTask(uint64_t task, std::string_view reason) noexcept {
+void GameHost::FailTask(uint64_t task, const GameFault& fault) noexcept {
     TaskRecord* record = FindTask(task);
     if (record == nullptr) {
         try {
-            HIKARI_LOG_ERROR("[Game] a Task without an owner failed: " + std::string(reason));
+            HIKARI_LOG_ERROR("[Game] a Task without an owner failed: " + DescribeFault(fault));
         } catch (...) {
         }
         return;
@@ -247,9 +247,9 @@ void GameHost::FailTask(uint64_t task, std::string_view reason) noexcept {
     // 協程はこの後 final_suspend へ進む（FinishTask）。持ち主を止め、持ち主の他の協程も取り消す。
     record->cancelled = true;
     if (record->ownerKind == detail::OwnerKind::Component) {
-        StopComponent(*static_cast<GameComponentAdapter*>(record->owner), "Task", reason);
+        StopComponent(*static_cast<GameComponentAdapter*>(record->owner), "Task", fault);
     } else if (record->ownerKind == detail::OwnerKind::System) {
-        StopSystem(*static_cast<GameSystemAdapter*>(record->owner), "Task", reason);
+        StopSystem(*static_cast<GameSystemAdapter*>(record->owner), "Task", fault);
     }
 }
 
@@ -437,6 +437,16 @@ void GameHost::ResumeTask(TaskRecord& record) {
         // 持ち主が止まっていて呼べなかった：この協程はもう続かない。
         record.running = false;
         CancelRecord(record);
+    } else if (entered && record.running) {
+        // 走っている途中で SEH（アクセス違反など）に抜けられた：枠は待ち所に居ないので壊せない（壊すと未定義）。
+        // 持ち主はもう止めてある。枠は手放して漏らす（記録だけ片付ける）。
+        record.running = false;
+        record.cancelled = true;
+        record.frame = nullptr;
+        if (record.subscription != 0u) {
+            events_.Cancel(record.subscription);
+            record.subscription = 0u;
+        }
     }
 }
 
@@ -668,21 +678,17 @@ void* FinishTaskRaw(uint64_t task) noexcept {
 
 void FailTaskRaw(uint64_t task, const char* file, uint32_t line, const char* expression, const char* message) noexcept {
     try {
-        std::string reason{};
+        GAME::GameFault fault{};
         if (expression != nullptr) {
-            reason = "CHECK(" + std::string(expression) + ") failed at " + std::string(file != nullptr ? file : "?") +
-                     ":" + std::to_string(line);
-            if (message != nullptr && message[0] != '\0') {
-                reason += ": ";
-                reason += message;
-            }
+            fault = GAME::MakeCheckFault(file, line, expression, message);
         } else {
-            reason = std::string("exception in Task: ") + (message != nullptr ? message : "");
+            fault.kind = GAME::GameFault::Kind::Exception;
+            fault.message = std::string("exception in Task: ") + (message != nullptr ? message : "");
         }
         if (GameHost* host = ScopeHost()) {
-            host->FailTask(task, reason);
+            host->FailTask(task, fault);
         } else {
-            HIKARI_LOG_ERROR("[Game] Task failed outside a game callback: " + reason);
+            HIKARI_LOG_ERROR("[Game] Task failed outside a game callback: " + GAME::DescribeFault(fault));
         }
     } catch (...) {
     }

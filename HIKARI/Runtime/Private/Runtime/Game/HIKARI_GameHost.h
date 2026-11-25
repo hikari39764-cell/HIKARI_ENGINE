@@ -30,6 +30,7 @@
 
 #include "HIKARI/Game.h"
 #include "Runtime/Game/HIKARI_GameEventBus.h"
+#include "Runtime/Game/HIKARI_GameFault.h"
 
 namespace HIKARI {
 
@@ -189,6 +190,26 @@ struct GameParamValue {
     std::string text{};
 };
 
+// 出錯で止まった部品・システムの記録（「ゲーム実行」面板と問題一覧。Play を始め直すと空になる）。
+struct GameFaultRecord {
+    std::string object{};   // 物体名（システムは空）
+    std::string owner{};    // 部品・システムの型名（モジュール名.型名）
+    std::string callback{}; // 回呼名（Update、OnStart、Task……）
+    std::string location{}; // ファイル:行（分からなければモジュール+ずれ）
+    std::string function{}; // SEH の起きた関数
+    std::string reason{};
+    uint64_t frame = 0u;
+    uint64_t entity = 0u;
+    bool system = false;
+};
+
+// 型ごとのゲームの代码の時間（perf 付きの無頭実行の結果に出す）。
+struct GameTypeTiming {
+    std::string typeName{};
+    double seconds = 0.0;
+    uint64_t calls = 0u;
+};
+
 // 世界ごとのゲーム層：新しい部品・システムの登録表、段の呼び出し、イベント、時間の予約、フレーム末の消去と生成。
 // 世界のサービスとして登録され、所有者は DocumentSceneRuntimeState。
 class GameHost {
@@ -256,12 +277,17 @@ public:
     uint64_t EntityOf(detail::OwnerKind kind, void* owner) const noexcept;
     const Stats& GetStats() const noexcept { return stats_; }
     double RealSeconds() const noexcept { return realSeconds_; }
+    // 出錯で止まった物（Play を始め直すと空）。
+    const std::vector<GameFaultRecord>& GetFaults() const noexcept { return faults_; }
+    // 型ごとのゲームの代码の時間（Play の間の合計）と、その間のフレーム数。
+    std::vector<GameTypeTiming> GetTypeTimings() const;
+    uint64_t GetTimedFrames() const noexcept { return timedFrames_; }
 
     // --- 協程（HIKARI_GameTaskScheduler.cpp）---
     uint64_t StartTask(void* frame, detail::OwnerKind kind, void* owner);
     void SuspendTask(uint64_t task, void* frame, const detail::WaitDesc& wait);
     void* FinishTask(uint64_t task) noexcept;
-    void FailTask(uint64_t task, std::string_view reason) noexcept;
+    void FailTask(uint64_t task, const GameFault& fault) noexcept;
     bool IsTaskRunning(uint64_t task) const noexcept;
     void CancelTask(uint64_t task) noexcept;
     size_t GetLiveTaskCount() const noexcept;
@@ -290,6 +316,7 @@ public:
     void AddCameraKick(::HIKARI::Vec3 offset, float seconds);
     void AddCameraFov(float radians, float seconds);
     void AddPostPulse(std::string effectId, uint32_t parameterIndex, float value, float seconds);
+    void AddPostPulseByKey(std::string parameterKey, float value, float seconds);
     void FollowCamera(uint64_t entity, ::HIKARI::Vec3 offset, float smoothSeconds);
     void Flash(uint64_t entity, const ::HIKARI::Color& color, float strength, float seconds);
     uint64_t PlayMusic(uint64_t playback, float volume, float fadeSeconds);
@@ -343,8 +370,9 @@ private:
     bool IsComponentRunnable(const GameComponentAdapter& adapter) const noexcept;
     bool IsSystemRunnable(const GameSystemAdapter& adapter) const noexcept;
     void ProcessStarts();
-    void StopComponent(GameComponentAdapter& adapter, std::string_view callback, std::string_view reason) noexcept;
-    void StopSystem(GameSystemAdapter& adapter, std::string_view callback, std::string_view reason) noexcept;
+    void StopComponent(GameComponentAdapter& adapter, std::string_view callback, const GameFault& fault) noexcept;
+    void StopSystem(GameSystemAdapter& adapter, std::string_view callback, const GameFault& fault) noexcept;
+    void AddTiming(const void* type, const std::string& typeName, double seconds) noexcept;
     void ReleaseOwner(void* owner) noexcept;
     void CompactBuckets() noexcept;
     void CollectTimers() noexcept;
@@ -352,7 +380,7 @@ private:
     Bucket* FindBucket(const void* token) const noexcept;
     template <class Callback>
     void ForEachRunnable(uint32_t callbackBit, Callback&& callback);
-    void ReportFailure(std::string_view owner, std::string_view callback, std::string_view reason) noexcept;
+    void ReportFailure(GameFaultRecord record) noexcept;
 
     // 協程の記録。枠は DLL の記憶。番号順に並び、決まった所で続ける。
     struct TaskRecord {
@@ -440,6 +468,9 @@ private:
     uint64_t nextTimerId_ = 1u;
     GameEventBus events_{};
     Stats stats_{};
+    std::vector<GameFaultRecord> faults_{};
+    std::unordered_map<const void*, GameTypeTiming> timings_{};
+    uint64_t timedFrames_ = 0u;
 
     // 協程
     std::vector<std::unique_ptr<TaskRecord>> tasks_{};
