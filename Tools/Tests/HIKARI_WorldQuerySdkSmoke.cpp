@@ -32,6 +32,7 @@
 #include "Runtime/Game/HIKARI_GameDiagnostics.h"
 #include "Runtime/Game/HIKARI_GameHost.h"
 #include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
+#include "HIKARI/Extend/World.h"
 
 namespace {
 
@@ -719,6 +720,38 @@ struct SessionKeeper : HIKARI::System {
     }
 };
 
+// Extend の入口（HIKARI/Extend/World.h）を回呼の中から使う部品。
+struct Reacher : HIKARI::Component {
+    HIKARI_COMPONENT(Reacher)
+
+    void OnStart() override { (void)AfterPhysics(); }
+    void FixedUpdate(float) override {
+        const HIKARI::FrameContext& frame = HIKARI::Extend::CurrentFrame();
+        fixedSeen = frame.isFixedStep ? frame.fixedTickIndex : 0u;
+        const HIKARI::GameProjectObjectHandle handle = HIKARI::Extend::HandleOf(Self());
+        handleValid = handle.IsValid() && HIKARI::Extend::CurrentWorld().IsValid() &&
+                      HIKARI::Extend::ObjectOf(Self()).IsValid() && HIKARI::Extend::EntityOf(handle) == Self();
+    }
+    void Update(float) override {
+        const HIKARI::FrameContext& frame = HIKARI::Extend::CurrentFrame();
+        updateSawFixed = frame.isFixedStep;
+        updateFrame = frame.frameIndex;
+    }
+    HIKARI::Task AfterPhysics() {
+        for (;;) {
+            co_await HIKARI::WaitFixed{};
+            const HIKARI::FrameContext& frame = HIKARI::Extend::CurrentFrame();
+            taskFixedSeen = frame.isFixedStep ? frame.fixedTickIndex : 0u;
+        }
+    }
+
+    uint64_t fixedSeen = 0u;
+    uint64_t taskFixedSeen = 0u;
+    uint64_t updateFrame = 0u;
+    bool handleValid = false;
+    bool updateSawFixed = true;
+};
+
 struct GameFixture {
     HIKARI::ComponentRegistry components{};
     HIKARI::WorldMassSchemaRegistry massSchemas{};
@@ -1250,6 +1283,40 @@ void VerifyGameSessionSystems() {
     }
 }
 
+// ------------------------------------------------------------------------------------------------
+// Extend の入口：回呼の中の世界のビュー・時刻（固定ステップの段はその歩の物）・Entity と手綱の取り替え。
+// ------------------------------------------------------------------------------------------------
+void VerifyExtendWorld() {
+    using namespace HIKARI;
+    GameFixture fixture{};
+    GameObject* object = fixture.world.CreateObject("Reacher");
+    assert(object != nullptr);
+    AddGameComponent(*object, fixture.components, "Test.Reacher");
+    Reacher* reacher = ComponentOf<Reacher>(*object);
+    assert(reacher != nullptr);
+    fixture.Step();
+    fixture.FixedStep(41u);
+    assert(reacher->fixedSeen == 41u && reacher->handleValid && reacher->taskFixedSeen == 41u);
+    fixture.Step();
+    assert(!reacher->updateSawFixed && reacher->updateFrame == fixture.frame.frameIndex);
+
+    // 回呼の外では空の値。
+    const Entity self = reacher->Self();
+    assert(!Extend::CurrentWorld().IsValid() && !Extend::CurrentFrame().isFixedStep);
+    assert(!Extend::HandleOf(self).IsValid());
+    GameProjectObjectHandle handle{};
+    InScope(fixture.host, nullptr, [&] {
+        handle = Extend::HandleOf(self);
+        assert(handle.IsValid() && handle.value == self.Raw());
+        // 空・別の世界の手綱は空の Entity。
+        const GameProjectObjectHandle otherWorld{GameProjectWorldHandle{handle.world.value + 1u}, handle.value};
+        assert(!Extend::EntityOf(GameProjectObjectHandle{}) && !Extend::EntityOf(otherWorld));
+    });
+    // 消えた物体の手綱・Entity も空。
+    assert(fixture.world.DestroyObject(object->GetRuntimeHandle()) == WorldMutationResult::Success);
+    InScope(fixture.host, nullptr, [&] { assert(!Extend::HandleOf(self).IsValid() && !Extend::EntityOf(handle)); });
+}
+
 } // namespace GameLayerTest
 
 int main() {
@@ -1261,5 +1328,6 @@ int main() {
     GameLayerTest::VerifyGameTasks();
     GameLayerTest::VerifyGameFaults();
     GameLayerTest::VerifyGameSessionSystems();
+    GameLayerTest::VerifyExtendWorld();
     return 0;
 }

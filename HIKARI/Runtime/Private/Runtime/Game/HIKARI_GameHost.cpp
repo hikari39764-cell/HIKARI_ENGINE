@@ -613,6 +613,8 @@ void GameHost::FixedUpdate(const FrameContext& fixedFrame) {
         return;
     }
     inFixedStep_ = true;
+    fixedFrame_ = fixedFrame;
+    inFixedPhase_ = true;
     lastFixedTick_ = fixedFrame.fixedTickIndex;
     fixedDt_ = fixedFrame.fixedDt;
     const float dt = fixedFrame.fixedDt;
@@ -637,6 +639,7 @@ void GameHost::FixedUpdate(const FrameContext& fixedFrame) {
 void GameHost::DispatchTriggers(const FrameContext&) {
     if (!playActive_ || world_ == nullptr) {
         inFixedStep_ = false;
+        inFixedPhase_ = false;
         return;
     }
     const auto contacts = world_->FixedEvents().Read<PHYSICS::PhysicsContactEvent>();
@@ -681,6 +684,7 @@ void GameHost::DispatchTriggers(const FrameContext&) {
     inFixedStep_ = false;
     // WaitFixed の協程（物理を進めた後。ここで出した Physics::Move は次の固定ステップで効く）。
     ResumeTasks(true);
+    inFixedPhase_ = false;
     // 固定ステップが Pressed / Released を読み終えた：溜めを空にする。
     for (auto& [action, latch] : inputLatches_) {
         latch = {};

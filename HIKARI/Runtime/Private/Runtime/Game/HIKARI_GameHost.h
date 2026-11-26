@@ -263,6 +263,8 @@ public:
     Random& Rand() noexcept { return random_; }
     double Now() const noexcept { return playSeconds_; }
     const FrameContext& Frame() const noexcept { return frame_; }
+    // 今の回呼の時刻（Extend::CurrentFrame）：固定ステップの段（FixedUpdate から WaitFixed の協程まで）はその歩の物。
+    const FrameContext& CurrentFrame() const noexcept { return inFixedPhase_ ? fixedFrame_ : frame_; }
     float FixedDelta() const noexcept { return fixedDt_; }
     uint64_t MotionTickIndex() const noexcept;
     uint64_t EntityOf(detail::OwnerKind kind, void* owner) const noexcept;
@@ -447,6 +449,9 @@ private:
     bool sessionSystemsStarted_ = false;
     int32_t hitStopPriority_ = kDefaultHitStopPriority;
     FrameContext frame_{};
+    // 固定ステップの段（FixedUpdate の始めから DispatchTriggers の終わりまで）の FrameContext。
+    FrameContext fixedFrame_{};
+    bool inFixedPhase_ = false;
     bool playActive_ = false;
     bool inFixedStep_ = false;
     uint64_t lastFixedTick_ = 0u;
