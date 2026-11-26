@@ -3,6 +3,11 @@
 // ゲーム層の診断を引擎の外（編集器の「ゲーム実行」の面板、無頭実行の結果）へ出す入口。
 // HIKARI/Game.h も GameHost も読まずに使える（JSON で渡す）。
 
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include <json.hpp>
 
 namespace HIKARI {
@@ -17,5 +22,10 @@ namespace HIKARI::GAME {
 //   frames:  Play の間のフレーム数
 // GameHost が無ければ null。
 nlohmann::json DescribeGameRuntime(World& world);
+
+// Play 中の物体（runtimeObject は World の実行中の手綱の値）に付いた、型 componentType の新しい層の部品の STATE を
+// 「名前: 値」の行で返す（編集器の検査器が、文書の項目の下に読むだけで出す）。Play でない・見つからない・STATE が無い時は空。
+std::vector<std::string> DescribeGameComponentState(World& world, uint64_t runtimeObject,
+                                                    std::string_view componentType);
 
 } // namespace HIKARI::GAME

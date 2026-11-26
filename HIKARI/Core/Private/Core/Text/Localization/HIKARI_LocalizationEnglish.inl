@@ -1886,6 +1886,7 @@
     {"editor.ui.directional.intensity.3f.428ab2", "Directional Intensity: %.3f"},
     {"editor.ui.discard.unapplied.system.changes.9966c6", "Discard unapplied system changes?"},
     {"editor.ui.document.components.c124e2", "Document Components"},
+    {"editor.ui.component.running.values", "Running Values"},
     {"editor.ui.double.sided.s.dee3d8", "Double Sided: %s"}, {"editor.executableName", "EXE filename"},
     {"editor.ui.emissive.factor.3f.3f.3f.8e6c77", "Emissive Factor: %.3f %.3f %.3f"},
     {"editor.ui.emissive.strength.3f.9dd344", "Emissive Strength: %.3f"},

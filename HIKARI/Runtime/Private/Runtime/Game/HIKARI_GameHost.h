@@ -90,6 +90,10 @@ public:
 
     Component* GetComponent() const noexcept { return component_; }
     const GameComponentType& GetType() const noexcept { return *type_; }
+    // STATE の行だけを inspector へ出す（Play 中の値。FIELD も渡るが、受け手が描かない。DescribeGameComponentState）。
+    bool DescribeState(IInspectorBuilder& inspector) const {
+        return Describe(PropertyFieldsMode::Inspect, nullptr, nullptr, &inspector, true);
+    }
 
     // GameHost の記帳。
     GameHost* host = nullptr;

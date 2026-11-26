@@ -1622,6 +1622,7 @@
     {"editor.ui.directional.intensity.3f.428ab2", "平行光强度：%.3f"},
     {"editor.ui.discard.unapplied.system.changes.9966c6", "放弃尚未应用的系统修改？"},
     {"editor.ui.document.components.c124e2", "文档组件"}, {"editor.ui.double.sided.s.dee3d8", "双面：%s"},
+    {"editor.ui.component.running.values", "运行中的值"},
     {"editor.executableName", "EXE 文件名"},
     {"editor.ui.emissive.factor.3f.3f.3f.8e6c77", "自发光系数：%.3f %.3f %.3f"},
     {"editor.ui.emissive.strength.3f.9dd344", "自发光强度：%.3f"},

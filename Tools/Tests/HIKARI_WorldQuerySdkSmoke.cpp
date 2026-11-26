@@ -1317,6 +1317,26 @@ void VerifyExtendWorld() {
     InScope(fixture.host, nullptr, [&] { assert(!Extend::HandleOf(self).IsValid() && !Extend::EntityOf(handle)); });
 }
 
+// ------------------------------------------------------------------------------------------------
+// 編集器の検査器の「実行中の値」：Play 中の部品の STATE だけを行で返す（FIELD・組の見出しは出さない）。
+// ------------------------------------------------------------------------------------------------
+void VerifyComponentStateLines() {
+    using namespace HIKARI;
+    GameFixture fixture{};
+    GameObject* object = fixture.world.CreateObject("Watched");
+    assert(object != nullptr);
+    AddGameComponent(*object, fixture.components, "Test.Probe");
+    const uint64_t handle = object->GetRuntimeHandle().ToValue();
+    fixture.Step(false);
+    assert(GAME::DescribeGameComponentState(fixture.world, handle, "Test.Probe").empty());
+    fixture.Step();
+    fixture.Step();
+    const std::vector<std::string> lines = GAME::DescribeGameComponentState(fixture.world, handle, "Test.Probe");
+    assert(lines.size() == 1u && lines.front().rfind("timer: ", 0) == 0);
+    assert(GAME::DescribeGameComponentState(fixture.world, handle, "Test.Other").empty());
+    assert(GAME::DescribeGameComponentState(fixture.world, 0u, "Test.Probe").empty());
+}
+
 } // namespace GameLayerTest
 
 int main() {
@@ -1329,5 +1349,6 @@ int main() {
     GameLayerTest::VerifyGameFaults();
     GameLayerTest::VerifyGameSessionSystems();
     GameLayerTest::VerifyExtendWorld();
+    GameLayerTest::VerifyComponentStateLines();
     return 0;
 }

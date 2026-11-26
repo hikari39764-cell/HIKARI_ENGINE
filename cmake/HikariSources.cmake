@@ -672,6 +672,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameServicesBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameServicesData.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameServicesPresentation.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameStateWatch.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameTaskScheduler.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectSpawnBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectTransformBridge.cpp"

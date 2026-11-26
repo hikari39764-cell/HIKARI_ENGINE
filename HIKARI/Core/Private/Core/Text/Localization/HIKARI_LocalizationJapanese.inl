@@ -1908,6 +1908,7 @@
     {"editor.ui.directional.intensity.3f.428ab2", "平行光源の強度：%.3f"},
     {"editor.ui.discard.unapplied.system.changes.9966c6", "未適用のシステム変更を破棄しますか？"},
     {"editor.ui.document.components.c124e2", "ドキュメントのコンポーネント"},
+    {"editor.ui.component.running.values", "実行中の値"},
     {"editor.ui.double.sided.s.dee3d8", "両面：%s"}, {"editor.executableName", "EXE ファイル名"},
     {"editor.ui.emissive.factor.3f.3f.3f.8e6c77", "発光係数：%.3f %.3f %.3f"},
     {"editor.ui.emissive.strength.3f.9dd344", "発光強度：%.3f"},

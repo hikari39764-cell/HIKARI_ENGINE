@@ -15,6 +15,7 @@
 #include "Scene/Components/HIKARI_ProceduralMeshComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_SceneComponentId.h"
+#include "Runtime/Game/HIKARI_GameDiagnostics.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/Lighting/HIKARI_LightingAuthoringModel.h"
 
@@ -241,6 +242,17 @@ std::optional<SceneObjectAuthoringHistoryRequest> SceneComponentAuthoringSection
                     (void)scene.RebuildMaterialOverrides();
                 } else if (component.type == "ModelComponent") {
                     (void)scene.RebuildMaterialOverrides();
+                }
+            }
+        }
+        // Play 中は、ゲーム層の部品の動いている間の値（STATE）を、文書の項目の下に読むだけで出す。
+        if (runtimeObject.IsValid()) {
+            const std::vector<std::string> running =
+                GAME::DescribeGameComponentState(scene.GetWorld(), runtimeObject.ToValue(), component.type);
+            if (!running.empty()) {
+                ImGui::SeparatorText(TEXT::Localize("editor.ui.component.running.values").c_str());
+                for (const std::string& line : running) {
+                    ImGui::TextDisabled("%s", line.c_str());
                 }
             }
         }
