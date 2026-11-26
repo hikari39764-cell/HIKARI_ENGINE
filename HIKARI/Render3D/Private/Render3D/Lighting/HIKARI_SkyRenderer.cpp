@@ -35,6 +35,9 @@ using Microsoft::WRL::ComPtr;
 namespace {
 constexpr uint32_t kSkyConstantDrawCapacityPerFrame = 64u;
 constexpr uint64_t kInvalidSkyConstantFrameSerial = (std::numeric_limits<uint64_t>::max)();
+// 主光源の円盤の明るさの上限（Pre-Exposure 後の輝度。表示の白が 1）。白へ飽和し、Bloom が光の輪を作るのに十分で、
+// 数画素の円盤が時間方向の再構成と Bloom を不安定にしない大きさ。
+constexpr float kCelestialDiskMaxPreExposedLuminance = 32.0f;
 
 struct SkyCB {
     MATH::Mat4 inverseViewProj{};
@@ -44,7 +47,7 @@ struct SkyCB {
     MATH::Vec4 tintMode{};
     // 主光源の円盤。xyz 光源へ向かう方向、w 視半径 [rad]。
     MATH::Vec4 disk{};
-    // 円盤の平均輝度（大気の透過率込み）[nits]。
+    // rgb 円盤の平均輝度（大気の透過率込み）[nits]、w Pre-Exposure 後の輝度の上限。
     MATH::Vec4 diskLuminance{};
     // 夜空。xyz 太陽へ向かう方向（月の満ち欠け）、w 1 なら主光源の円盤は月。
     MATH::Vec4 moonPhase{};
@@ -624,7 +627,8 @@ void Render(const GFX::Context& graphics, const Camera3D& camera, const SceneEnv
     constants.cpu->disk = {solar.sunDirection.x, solar.sunDirection.y, solar.sunDirection.z, solar.sunAngularRadius};
     constants.cpu->diskLuminance = {solar.sunSourceColor.x * solar.sunTransmittance.x * diskScale,
                                     solar.sunSourceColor.y * solar.sunTransmittance.y * diskScale,
-                                    solar.sunSourceColor.z * solar.sunTransmittance.z * diskScale, 0.0f};
+                                    solar.sunSourceColor.z * solar.sunTransmittance.z * diskScale,
+                                    kCelestialDiskMaxPreExposedLuminance};
     constants.cpu->moonPhase = {frame.sun.toLight.x, frame.sun.toLight.y, frame.sun.toLight.z, moonDisk ? 1.0f : 0.0f};
     const StarSettings& stars = environment.stars;
     const MATH::Vec4 nightSky = stars.enabled && renderMode == SkyMode::Atmosphere

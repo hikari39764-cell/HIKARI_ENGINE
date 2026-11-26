@@ -14,6 +14,7 @@
 #include "Gfx/HIKARI_GpuFrameProfiler.h"
 #include "Render3D/Color/HIKARI_ColorGradingBake.h"
 #include "Render3D/Color/HIKARI_ViewExposure.h"
+#include "Render3D/Lighting/HIKARI_VolumetricCloudStage.h"
 #include "Render3D/Settings/HIKARI_RenderQualitySettings.h"
 #include "Vfx/Post/HIKARI_CombatScreenDistortionComposite.h"
 #include "Vfx/Post/HIKARI_PostEffect.h"
@@ -632,7 +633,13 @@ bool PostProcessingStage::ApplySunGlare(RenderTarget2D& source, RenderTarget2D& 
     sunGlareTarget_.BeginCapture(0, 0, 0, 0);
     bool rendered = quad.SetOutputFormat(sunGlareTarget_.GetFormat());
     if (rendered) {
-        quad.SetInputTexture(sceneDepthOwner.GetSrvHeap(), sceneDepthOwner.GetDepthSrvGpu());
+        // 雲に隠れる割合は、このフレームに合成した雲の画を太陽の位置で読む。雲を描いていないフレームは深度を
+        // 代わりに結び、shader は読まない。
+        const D3D12_GPU_DESCRIPTOR_HANDLE cloudOpacity =
+            RENDER3D::CLOUDS::GetCloudScreenOpacity(TIME::GetFrameContext().frameIndex);
+        const bool cloudsReadable = cloudOpacity.ptr != 0 && sceneDepthOwner.GetSrvHeap() == context_.srvHeap;
+        quad.SetInputTexture(sceneDepthOwner.GetSrvHeap(), sceneDepthOwner.GetDepthSrvGpu(),
+                             cloudsReadable ? cloudOpacity : sceneDepthOwner.GetDepthSrvGpu());
         CommonParams parameters = commonParams_;
         parameters.resolutionX = static_cast<float>(sunGlareTarget_.GetWidth());
         parameters.resolutionY = static_cast<float>(sunGlareTarget_.GetHeight());
@@ -649,6 +656,7 @@ bool PostProcessingStage::ApplySunGlare(RenderTarget2D& source, RenderTarget2D& 
                               static_cast<float>(sceneDepthOwner.GetHeight())};
         parameters.user[4] = {sunGlareFrame_.shaftIntensity, sunGlareFrame_.shaftLength, sunGlareFrame_.shaftDecay,
                               sunGlareFrame_.ghostIntensity};
+        parameters.user[5] = {cloudsReadable ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
         sunGlareEffect_->ApplyCommonParams(parameters);
         rendered = sunGlareEffect_->BindAndDraw(quad);
     }

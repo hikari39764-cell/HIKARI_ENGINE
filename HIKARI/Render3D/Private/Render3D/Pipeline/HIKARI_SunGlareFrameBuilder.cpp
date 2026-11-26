@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include "Render3D/Lighting/HIKARI_SkyRenderer.h"
-#include "Render3D/Lighting/HIKARI_VolumetricCloudStage.h"
 #include "Vfx/Post/HIKARI_PostProcessingTypes.h"
 
 namespace HIKARI::RENDER3D::PIPELINE {
@@ -35,11 +34,9 @@ POST::SunGlareFrame BuildSunGlareFrame(const Camera3D& camera, const SceneEnviro
     frame.colorR = sun.sunColor.x;
     frame.colorG = sun.sunColor.y;
     frame.colorB = sun.sunColor.z;
-    // 光芒はレンズの演出なので表示参照の明るさで持つ。大気の透過と地平線への沈み、雲に隠れる割合（天気からの
-    // 概算）で弱める。
-    const float visibility =
-        std::clamp(sun.sunRadiance / (std::max)(environment.sun.illuminance, 1.0e-3f), 0.0f, 1.0f) *
-        CLOUDS::EstimateCloudShading(environment).sunVisibility;
+    // 光芒はレンズの演出なので表示参照の明るさで持つ。大気の透過と地平線への沈みで弱める。雲と物体に隠れる割合は
+    // Post が画面の太陽の位置で読む（天気からの概算は空全体の平均で、雲の切れ間に見えている太陽まで消してしまう）。
+    const float visibility = std::clamp(sun.sunRadiance / (std::max)(environment.sun.illuminance, 1.0e-3f), 0.0f, 1.0f);
     frame.intensity = settings.intensity * visibility;
     frame.haloRadius = settings.haloRadius;
     frame.haloFalloff = settings.haloFalloff;
