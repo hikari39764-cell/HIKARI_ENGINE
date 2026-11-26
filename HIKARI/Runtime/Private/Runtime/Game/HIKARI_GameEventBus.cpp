@@ -288,6 +288,28 @@ void GameEventBus::Clear() noexcept {
     overflowReported_ = false;
 }
 
+void GameEventBus::ClearExcept(const std::function<bool(const Subscriber&)>& keep) noexcept {
+    for (QueuedEvent& event : queue_) {
+        DestroyEvent(event);
+    }
+    queue_.clear();
+    for (Subscriber& subscriber : subscribers_) {
+        if (subscriber.active && !keep(subscriber)) {
+            subscriber.active = false;
+            if (subscriber.callback.destroy != nullptr) {
+                subscriber.callback.destroy(subscriber.callback.context);
+            }
+            subscriber.callback = {};
+        }
+    }
+    const bool wasDelivering = delivering_;
+    delivering_ = false;
+    CollectGarbage();
+    delivering_ = wasDelivering;
+    emittedThisFrame_ = 0u;
+    overflowReported_ = false;
+}
+
 size_t GameEventBus::GetSubscriberCount() const noexcept {
     return static_cast<size_t>(std::count_if(subscribers_.begin(), subscribers_.end(),
                                              [](const Subscriber& subscriber) { return subscriber.active; }));

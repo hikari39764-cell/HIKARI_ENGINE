@@ -352,10 +352,17 @@ void GameHost::CollectTasks() noexcept {
         tasks_, [](const std::unique_ptr<TaskRecord>& record) { return !record->running && record->frame == nullptr; });
 }
 
-void GameHost::ResetTasks() noexcept {
+void GameHost::ResetTasks(bool keepSessionSystems) noexcept {
     // 世界が空になった後（持ち主はもう外れている）：残っている枠を壊す。持ち主の器はもう無いので場は世界だけ。
+    // keepSessionSystems：場面をまたぐシステムの協程（と動画の印の購読）は残す（枠は DLL の物で、DLL は替わらない）。
+    const auto kept = [this, keepSessionSystems](const TaskRecord& record) {
+        return keepSessionSystems && record.ownerKind == detail::OwnerKind::System && IsSessionOwner(record.owner);
+    };
     for (auto task = tasks_.rbegin(); task != tasks_.rend(); ++task) {
         TaskRecord& record = **task;
+        if (kept(record)) {
+            continue;
+        }
         record.cancelled = true;
         if (record.subscription != 0u) {
             events_.Cancel(record.subscription);
@@ -367,15 +374,24 @@ void GameHost::ResetTasks() noexcept {
             DestroyTaskFrame(record);
         }
     }
-    tasks_.clear();
+    std::erase_if(tasks_, [&kept](const std::unique_ptr<TaskRecord>& record) { return !kept(*record); });
     taskById_.clear();
+    for (const std::unique_ptr<TaskRecord>& record : tasks_) {
+        taskById_.emplace(record->id, record.get());
+    }
     taskIterating_ = 0u;
     for (const std::unique_ptr<AnimListener>& listener : animListeners_) {
+        if (keepSessionSystems && listener->active && listener->ownerKind == detail::OwnerKind::System &&
+            IsSessionOwner(listener->owner)) {
+            continue;
+        }
         if (listener->callback.destroy != nullptr) {
             listener->callback.destroy(listener->callback.context);
         }
+        listener->callback = {};
+        listener->active = false;
     }
-    animListeners_.clear();
+    std::erase_if(animListeners_, [](const std::unique_ptr<AnimListener>& listener) { return !listener->active; });
     for (void* frame : OrphanFrames()) {
         try {
             std::coroutine_handle<>::from_address(frame).destroy();

@@ -75,6 +75,17 @@ GameCallScopeGuard::~GameCallScopeGuard() { tCurrentScope = previous_; }
 
 const GameCallScope* CurrentCallScope() noexcept { return tCurrentScope; }
 
+GameHost* FindGameHost(World& world) noexcept {
+    try {
+        return world.Services().Find<GameHost>();
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+LegacyCallScope::LegacyCallScope(World& world, const char* callback) noexcept
+    : guard_(GameCallScope{FindGameHost(world), nullptr, nullptr, callback}) {}
+
 GameHost* CurrentHost(const char* service) noexcept {
     if (tCurrentScope != nullptr && tCurrentScope->host != nullptr) {
         return tCurrentScope->host;
@@ -563,9 +574,15 @@ void GameHost::BeginFrame(const FrameContext& frame, bool playActive) {
         // Play が終わった：Params は消え、顿帧・カメラの一跳ね・光りは戻す。
         ClearGameParams(world_);
         ResetFeedback();
+        // Play が終わった：場面をまたぐシステムも壊す（OnDestroy）。顿帧の優先度も既定へ。
+        DestroySessionSystems();
+        hitStopPriority_ = kDefaultHitStopPriority;
     }
     playActive_ = playActive;
     frame_ = frame;
+    if (playActive_ && !sessionSystemsStarted_) {
+        StartSessionSystems();
+    }
     realSeconds_ += static_cast<double>(frame.unscaledDt);
     uiOrder_ = 0u;
     if (playActive_) {
@@ -736,18 +753,92 @@ void GameHost::EndFrame() {
     CollectTasks();
 }
 
-void GameHost::Reset() noexcept {
+bool GameHost::IsSessionOwner(const void* owner) const noexcept {
+    if (owner == nullptr) {
+        return false;
+    }
+    for (const std::unique_ptr<GameSystemAdapter>& adapter : sessionSystems_) {
+        if (adapter.get() == owner) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void GameHost::StartSessionSystems() {
+    sessionSystemsStarted_ = true;
+    if (systemTypes_ == nullptr || world_ == nullptr) {
+        return;
+    }
+    std::vector<std::unique_ptr<GameSystemAdapter>> created{};
+    for (const std::string& systemId : systemTypes_->GetTypeNames()) {
+        const SystemTypeInfo* info = systemTypes_->Find(systemId);
+        if (info == nullptr || !info->sessionPersistent) {
+            continue;
+        }
+        std::unique_ptr<ISystem> system = systemTypes_->Create(systemId, nlohmann::json::object());
+        auto* adapter = dynamic_cast<GameSystemAdapter*>(system.get());
+        if (adapter == nullptr) {
+            HIKARI_LOG_ERROR("[Game] HIKARI_PERSIST system " + systemId + " could not be created");
+            continue;
+        }
+        (void)system.release();
+        created.emplace_back(adapter);
+    }
+    // HIKARI_AFTER を解いた順（登録の順）に並べる。AttachSystem も順で差し込むが、作る順を決めておく。
+    std::stable_sort(
+        created.begin(), created.end(),
+        [](const std::unique_ptr<GameSystemAdapter>& left, const std::unique_ptr<GameSystemAdapter>& right) {
+            return left->GetType().order < right->GetType().order;
+        });
+    for (std::unique_ptr<GameSystemAdapter>& adapter : created) {
+        AttachSystem(*adapter);
+        sessionSystems_.push_back(std::move(adapter));
+    }
+}
+
+void GameHost::DestroySessionSystems() noexcept {
+    sessionSystemsStarted_ = false;
+    // 後から作った物から壊す（OnDestroy は持ち主の場で走り、その持ち物は DetachSystem が外す）。
+    while (!sessionSystems_.empty()) {
+        std::unique_ptr<GameSystemAdapter> adapter = std::move(sessionSystems_.back());
+        sessionSystems_.pop_back();
+        try {
+            adapter.reset();
+        } catch (...) {
+        }
+    }
+}
+
+void GameHost::Reset(bool keepSessionSystems) noexcept {
+    if (!keepSessionSystems) {
+        // 場面をまたぐシステムは DLL の物：協程・購読・時間の予約を片付ける前に、持ち主の場で OnDestroy して壊す。
+        DestroySessionSystems();
+    }
     // 協程の枠・動画の印の購読は DLL の物：イベントの購読より先に片付ける（WaitEvent の購読は協程が持つ）。
-    ResetTasks();
+    ResetTasks(keepSessionSystems);
     ResetFeedback();
     inputLatches_.clear();
-    events_.Clear();
+    if (keepSessionSystems) {
+        // 届く前のイベントは捨てる。残す購読は場面をまたぐシステムの物と、その協程の WaitEvent（ResetTasks が
+        // 他の協程の購読を外し終えているので、ここに残る Task の購読は残す協程の物）。
+        events_.ClearExcept([this](const GameEventBus::Subscriber& subscriber) {
+            return subscriber.kind == detail::OwnerKind::Task || IsSessionOwner(subscriber.owner);
+        });
+    } else {
+        events_.Clear();
+    }
     for (TimerRecord& timer : timers_) {
+        if (keepSessionSystems && timer.active && IsSessionOwner(timer.owner)) {
+            continue;
+        }
         if (timer.callback.destroy != nullptr) {
             timer.callback.destroy(timer.callback.context);
         }
+        timer.callback = {};
+        timer.active = false;
     }
-    timers_.clear();
+    std::erase_if(timers_, [](const TimerRecord& timer) { return !timer.active; });
     for (const std::unique_ptr<Bucket>& bucket : buckets_) {
         for (GameComponentAdapter* adapter : bucket->members) {
             if (adapter != nullptr && adapter->host == this) {
@@ -760,7 +851,7 @@ void GameHost::Reset() noexcept {
         }
     }
     for (GameSystemAdapter* adapter : systems_) {
-        if (adapter != nullptr && adapter->host == this) {
+        if (adapter != nullptr && adapter->host == this && !(keepSessionSystems && IsSessionOwner(adapter))) {
             if (System* system = adapter->GetSystem()) {
                 SdkAccess::HostOf(*system) = nullptr;
             }
@@ -771,8 +862,12 @@ void GameHost::Reset() noexcept {
     buckets_.clear();
     bucketByToken_.clear();
     pendingStarts_.clear();
-    systems_.clear();
-    pendingSystemStarts_.clear();
+    std::erase_if(systems_, [this, keepSessionSystems](const GameSystemAdapter* adapter) {
+        return !(keepSessionSystems && IsSessionOwner(adapter));
+    });
+    std::erase_if(pendingSystemStarts_, [this, keepSessionSystems](const GameSystemAdapter* adapter) {
+        return !(keepSessionSystems && IsSessionOwner(adapter));
+    });
     delayedDestroys_.clear();
     destroyRequests_.clear();
     destroyRequested_.clear();
@@ -780,9 +875,11 @@ void GameHost::Reset() noexcept {
     vfxHandles_.clear();
     iterating_ = 0u;
     inFixedStep_ = false;
-    playSeconds_ = 0.0;
-    random_ = Random{};
-    stats_ = {};
+    if (!keepSessionSystems) {
+        playSeconds_ = 0.0;
+        random_ = Random{};
+        stats_ = {};
+    }
 }
 
 void GameHost::InvokeSubscriber(const GameEventBus::Subscriber& subscriber, const void* payload,
@@ -916,6 +1013,9 @@ bool RegisterGameHostService(GameHost& host, World& world, WorldServiceRegistry&
 }
 
 void BindGameAssetDatabase(GameHost& host, const AssetDatabase* database) noexcept { host.BindAssetDatabase(database); }
+void BindGameSystemTypes(GameHost& host, const SystemTypeRegistry* registry) noexcept {
+    host.BindSystemTypes(registry);
+}
 void BeginGameFrame(GameHost& host, const FrameContext& frame, bool playActive) { host.BeginFrame(frame, playActive); }
 void PreUpdateGame(GameHost& host, const FrameContext& frame) { host.PreUpdate(frame); }
 void FixedUpdateGame(GameHost& host, const FrameContext& fixedFrame) { host.FixedUpdate(fixedFrame); }
@@ -924,7 +1024,7 @@ void UpdateGame(GameHost& host, const FrameContext& frame) { host.Update(frame);
 void DeliverGameEvents(GameHost& host) { host.DeliverEvents(); }
 void PostUpdateGame(GameHost& host, const FrameContext& frame) { host.PostUpdate(frame); }
 void EndGameFrame(GameHost& host) { host.EndFrame(); }
-void ResetGame(GameHost& host) noexcept { host.Reset(); }
+void ResetGame(GameHost& host, bool keepSessionSystems) noexcept { host.Reset(keepSessionSystems); }
 
 nlohmann::json DescribeGameRuntime(World& world) {
     const GameHost* host = world.Services().Find<GameHost>();

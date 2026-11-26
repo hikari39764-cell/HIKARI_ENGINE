@@ -11,6 +11,7 @@
 
 #include "HIKARI/Project/GameComponent.h"
 #include "HIKARI/Project/NavigationSource.h"
+#include "Scene/Features/HIKARI_RuntimeFeatureCatalog.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
 #include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_ComponentSystemPolicy.h"
@@ -680,6 +681,44 @@ struct Ticker : HIKARI::System {
     }
 };
 
+// HIKARI_PERSIST：Play の間、場面をまたいで一つ。STATE は uint64_t・double も置ける。
+int gSessionStarted = 0;
+int gSessionDestroyed = 0;
+int gSessionEvents = 0;
+int gSessionTimers = 0;
+int gSessionLoops = 0;
+
+struct SessionPing {
+    int value = 0;
+};
+
+struct SessionKeeper : HIKARI::System {
+    HIKARI_SYSTEM(SessionKeeper)
+    HIKARI_PERSIST
+    HIKARI_USES(Probe)
+    HIKARI_STATE(uint64_t, frames, 0u)
+    HIKARI_STATE(double, total, 0.0)
+
+    void OnStart() override {
+        ++gSessionStarted;
+        On<SessionPing>([](const SessionPing& ping) { gSessionEvents += ping.value; });
+        Every(0.1f, []() { ++gSessionTimers; });
+        (void)Loop();
+    }
+    void PostUpdate(float dt) override {
+        ++frames;
+        total += static_cast<double>(dt);
+    }
+    void OnDestroy() override { ++gSessionDestroyed; }
+    HIKARI::Task Loop() {
+        Tracked local{};
+        for (;;) {
+            co_await HIKARI::WaitFrames{1};
+            ++gSessionLoops;
+        }
+    }
+};
+
 struct GameFixture {
     HIKARI::ComponentRegistry components{};
     HIKARI::WorldMassSchemaRegistry massSchemas{};
@@ -1110,6 +1149,107 @@ void VerifyGameFaults() {
     assert(fixture.host.GetFaults().empty());
 }
 
+// ------------------------------------------------------------------------------------------------
+// HIKARI_PERSIST（場面をまたぐシステム）、STATE の uint64_t・double、顿帧の優先度、RegisterGameLayer。
+// ------------------------------------------------------------------------------------------------
+void VerifyGameSessionSystems() {
+    using namespace HIKARI;
+    gSessionStarted = gSessionDestroyed = gSessionEvents = gSessionTimers = gSessionLoops = 0;
+    {
+        GameFixture fixture{};
+        fixture.host.BindSystemTypes(&fixture.systems);
+        // 登録：型は登録表にあるが、場面の予定表にも「部品があれば」の規則にも入らない（HIKARI_USES も無視）。
+        const SystemTypeInfo* info = fixture.systems.Find("Test.SessionKeeper");
+        assert(info != nullptr && info->sessionPersistent);
+        for (const ComponentSystemRule& rule : fixture.policy.GetRules()) {
+            assert(rule.systemId != "Test.SessionKeeper");
+        }
+        assert(SessionKeeper::HikariFieldList().count == 2u);
+
+        // 編集中（Play でない）は作らない。Play の最初のフレームで一つだけ作って OnStart。
+        fixture.Step(false);
+        assert(fixture.host.GetSessionSystems().empty() && gSessionStarted == 0);
+        fixture.Step(true);
+        assert(fixture.host.GetSessionSystems().size() == 1u && gSessionStarted == 1);
+        GAME::GameSystemAdapter* adapter = fixture.host.GetSessionSystems().front().get();
+        auto* keeper = static_cast<SessionKeeper*>(adapter->GetSystem());
+        for (int index = 0; index < 8; ++index) {
+            fixture.Step();
+        }
+        assert(keeper->frames == 9u && std::abs(keeper->total - 9.0 * 0.02) < 1.0e-6);
+        assert(gTrackedAlive == 1 && gSessionLoops >= 1 && gSessionTimers >= 1);
+        {
+            GAME::GameCallScopeGuard scope(GAME::GameCallScope{&fixture.host, nullptr, adapter, "test"});
+            keeper->Emit(SessionPing{2});
+        }
+        fixture.host.DeliverEvents();
+        assert(gSessionEvents == 2);
+
+        // 場面の入れ替え（世界を空にして Reset(true)）：システムは壊れず、購読・時間の予約・協程も続く。
+        // 届く前のイベントは捨てられる。
+        {
+            GAME::GameCallScopeGuard scope(GAME::GameCallScope{&fixture.host, nullptr, adapter, "test"});
+            keeper->Emit(SessionPing{100});
+        }
+        GameObject* oldObject = fixture.world.CreateObject("OldScene");
+        assert(oldObject != nullptr);
+        fixture.world.Clear();
+        fixture.host.Reset(true);
+        assert(fixture.host.GetSessionSystems().size() == 1u &&
+               fixture.host.GetSessionSystems().front().get() == adapter);
+        assert(gSessionDestroyed == 0 && gTrackedAlive == 1 && fixture.host.GetLiveTaskCount() == 1u);
+        const int loopsBefore = gSessionLoops;
+        const int timersBefore = gSessionTimers;
+        GameObject* newObject = fixture.world.CreateObject("NewScene");
+        assert(newObject != nullptr);
+        AddGameComponent(*newObject, fixture.components, "Test.Probe");
+        for (int index = 0; index < 8; ++index) {
+            fixture.Step();
+        }
+        assert(gSessionEvents == 2 && gSessionStarted == 1 && keeper->frames == 17u);
+        assert(gSessionLoops > loopsBefore && gSessionTimers > timersBefore);
+        {
+            GAME::GameCallScopeGuard scope(GAME::GameCallScope{&fixture.host, nullptr, adapter, "test"});
+            keeper->Emit(SessionPing{3});
+        }
+        fixture.host.DeliverEvents();
+        assert(gSessionEvents == 5);
+
+        // 顿帧の優先度：既定 200、サービスで替えられ、Play が終わると既定へ戻る。
+        assert(fixture.host.GetHitStopPriority() == GAME::GameHost::kDefaultHitStopPriority);
+        {
+            GAME::GameCallScopeGuard scope(GAME::GameCallScope{&fixture.host, nullptr, adapter, "test"});
+            Time::SetHitStopPriority(500);
+        }
+        assert(fixture.host.GetHitStopPriority() == 500);
+
+        // Play を止めると OnDestroy して壊れる（協程も）。始め直すと新しく作る。
+        fixture.Step(false);
+        assert(fixture.host.GetSessionSystems().empty() && gSessionDestroyed == 1 && gTrackedAlive == 0);
+        assert(fixture.host.GetHitStopPriority() == GAME::GameHost::kDefaultHitStopPriority);
+        fixture.Step(true);
+        assert(fixture.host.GetSessionSystems().size() == 1u && gSessionStarted == 2 && gTrackedAlive == 1);
+
+        // DLL の差し替え・終了（Reset）でも壊す。
+        fixture.world.Clear();
+        fixture.host.Reset();
+        assert(fixture.host.GetSessionSystems().empty() && gSessionDestroyed == 2 && gTrackedAlive == 0);
+    }
+
+    // 移行用の入口：旧い登録が残るモジュールから、同じ DLL の新しい部品・システムを機能として登録できる。
+    {
+        RuntimeFeatureCatalog catalog{};
+        assert(RegisterGameLayer(catalog, "Test"));
+        const std::vector<std::string> ids = catalog.GetFeatureIds();
+        assert(std::find(ids.begin(), ids.end(), "Test.Game") != ids.end());
+        // 場面の予定表の既定には、場面をまたぐシステムも「部品があれば」のシステムも入らない。
+        for (const SceneSystemData& entry : catalog.CreateDefaultSceneSystems()) {
+            assert(entry.systemId != "Test.SessionKeeper" && entry.systemId != "Test.Watcher");
+        }
+        catalog.Clear();
+    }
+}
+
 } // namespace GameLayerTest
 
 int main() {
@@ -1120,5 +1260,6 @@ int main() {
     GameLayerTest::VerifyGameLayer();
     GameLayerTest::VerifyGameTasks();
     GameLayerTest::VerifyGameFaults();
+    GameLayerTest::VerifyGameSessionSystems();
     return 0;
 }

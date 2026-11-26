@@ -31,7 +31,6 @@ constexpr uint64_t kCameraSource = 0x48494B4152494704ull;
 constexpr uint64_t kPostSource = 0x48494B4152494705ull;
 constexpr uint64_t kFollowSource = 0x48494B4152494706ull;
 constexpr int32_t kTimeScalePriority = 100;
-constexpr int32_t kHitStopPriority = 200;
 constexpr int32_t kPausePriority = 300;
 constexpr uint32_t kMaximumFlashMaterials = 64u;
 constexpr float kTwoPi = 6.28318530718f;
@@ -106,6 +105,7 @@ struct GameHost::FeedbackState {
     std::vector<std::pair<float, float>> pendingHitStops{}; // このフレームに足された物（秒、遅さ）。進めた後に入れる
     uint64_t hitStopToken = 0u;
     float submittedHitStopScale = -1.0f;
+    int32_t submittedHitStopPriority = 0;
     uint64_t timeScaleToken = 0u;
     uint64_t pauseToken = 0u;
 
@@ -375,14 +375,16 @@ void GameHost::UpdateFeedback(const FrameContext& frame) {
     float hitStopScale = 1.0f;
     float hitStopRemaining = 0.0f;
     if (state.hitStops.Current(hitStopScale, hitStopRemaining)) {
-        if (added || hitStopScale != state.submittedHitStopScale || state.hitStopToken == 0u) {
+        if (added || hitStopScale != state.submittedHitStopScale || state.hitStopToken == 0u ||
+            hitStopPriority_ != state.submittedHitStopPriority) {
             GameProjectTimeDilationRequest request{};
             request.sourceId = kHitStopSource;
-            request.priority = kHitStopPriority;
+            request.priority = hitStopPriority_;
             request.scale = hitStopScale;
             request.durationUnscaledSeconds = hitStopRemaining; // 引擎側も同じ時間で切れる（世界が消えても戻る）
             state.hitStopToken = view.GetTimeDilation().Request(request);
             state.submittedHitStopScale = hitStopScale;
+            state.submittedHitStopPriority = hitStopPriority_;
         }
     } else if (state.hitStopToken != 0u) {
         (void)view.GetTimeDilation().Release(state.hitStopToken);
@@ -568,6 +570,12 @@ void SetScale(float scale) {
 void HitStop(float seconds, float scale) {
     if (GameHost* host = CurrentHost("Time::HitStop")) {
         host->AddHitStop(seconds, scale);
+    }
+}
+
+void SetHitStopPriority(int priority) {
+    if (GameHost* host = CurrentHost("Time::SetHitStopPriority")) {
+        host->SetHitStopPriority(static_cast<int32_t>(priority));
     }
 }
 

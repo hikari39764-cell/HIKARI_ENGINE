@@ -595,7 +595,11 @@ void WatchValue(PropertyFields& fields, std::string_view label, const T& value) 
     if constexpr (std::is_same_v<T, bool>) {
         fields.WatchBool(label, value);
     } else if constexpr (std::is_integral_v<T>) {
-        fields.WatchInt(label, static_cast<int>(value));
+        if constexpr (sizeof(T) > sizeof(int)) {
+            fields.WatchText(label, std::to_string(value)); // uint64_t・int64_t は桁を落とさない
+        } else {
+            fields.WatchInt(label, static_cast<int>(value));
+        }
     } else if constexpr (std::is_floating_point_v<T>) {
         fields.WatchFloat(label, static_cast<float>(value));
     } else if constexpr (std::is_same_v<T, Vec3>) {
@@ -620,7 +624,8 @@ void WatchValue(PropertyFields& fields, std::string_view label, const T& value) 
     }
 }
 
-template <class Self, class T>
+// State が真（STATE）の項目は保存しないので、保存に使えない型（uint64_t・double など）も置ける。
+template <class Self, class T, bool State = false>
 struct FieldNode : FieldInfo {
     T Self::* member = nullptr;
 
@@ -638,13 +643,13 @@ struct FieldNode : FieldInfo {
     static void Describe(PropertyFields& fields, const FieldInfo& info, std::string_view fieldId, void* self) {
         const auto& node = static_cast<const FieldNode&>(info);
         T& value = static_cast<Self*>(self)->*(node.member);
-        if (info.isState) {
+        if constexpr (State) {
             if (fields.IsWatching()) {
                 WatchValue(fields, info.options.label.empty() ? fieldId : info.options.label, value);
             }
-            return;
+        } else {
+            DescribeValue(fields, info, fieldId, value);
         }
-        DescribeValue(fields, info, fieldId, value);
     }
 };
 
@@ -710,6 +715,7 @@ struct SystemTypeDesc {
     uint32_t (*callbacks)() noexcept = nullptr;
     std::string_view (*uses)() noexcept = nullptr;  // "A, B"（HIKARI_USES の中身）。空 = 常に使う
     std::string_view (*after)() noexcept = nullptr; // "X, Y"（HIKARI_AFTER の中身）
+    bool (*persistent)() noexcept = nullptr;        // HIKARI_PERSIST：Play の間、場面をまたいで一つなら真
     const SystemTypeDesc* next = nullptr;
 };
 
@@ -793,6 +799,7 @@ struct SystemNode {
         desc.callbacks = &Callbacks;
         desc.uses = &Uses;
         desc.after = &After;
+        desc.persistent = &Persistent;
         ModuleTypes& types = Types();
         if (types.lastSystem != nullptr) {
             types.lastSystem->next = &desc;
@@ -835,6 +842,13 @@ struct SystemNode {
             return {};
         }
     }
+    static bool Persistent() noexcept {
+        if constexpr (requires { T::kHikariPersist; }) {
+            return T::kHikariPersist;
+        } else {
+            return false;
+        }
+    }
 };
 
 // HIKARI_GAME が作るモジュールと機能。
@@ -842,7 +856,9 @@ class GameFeature final : public IRuntimeFeature {
 public:
     explicit GameFeature(std::string moduleId) : moduleId_(std::move(moduleId)), featureId_(moduleId_ + ".Game") {
         for (const SystemTypeDesc* system = Types().systems; system != nullptr; system = system->next) {
-            if (system->uses == nullptr || system->uses().empty()) {
+            // 場面をまたぐシステムは場面の予定表に入れず、Play の始まりに引擎が一つ作る。
+            if (!(system->persistent != nullptr && system->persistent()) &&
+                (system->uses == nullptr || system->uses().empty())) {
                 defaultSystemIds_.push_back(moduleId_ + "." + std::string(system->name));
             }
         }
@@ -866,6 +882,14 @@ private:
     std::vector<std::string> defaultSystemIds_{};
     std::vector<RuntimeSystemDefault> defaultSystems_{};
 };
+
+} // namespace detail
+
+inline bool RegisterGameLayer(RuntimeFeatureCatalog& catalog, std::string_view moduleId) {
+    return RegisterRuntimeFeature<detail::GameFeature>(catalog, std::string(moduleId));
+}
+
+namespace detail {
 
 class GameModule final : public RUNTIME::IGameProjectModule {
 public:
@@ -1117,7 +1141,7 @@ public:                                                                         
 
 #define HIKARI_DETAIL_FIELD(Type, Name, Init, OldId, IsState, ...)                                                     \
     Type Name = Init;                                                                                                  \
-    static inline const ::HIKARI::detail::FieldNode<HikariSelf, Type> hikariField_##Name{                              \
+    static inline const ::HIKARI::detail::FieldNode<HikariSelf, Type, IsState> hikariField_##Name{                     \
         HikariSelf::HikariFieldList(),                                                                                 \
         #Name,                                                                                                         \
         OldId,                                                                                                         \
@@ -1130,6 +1154,7 @@ public:                                                                         
 
 #define HIKARI_DETAIL_USES(...) static constexpr ::std::string_view kHikariUses = #__VA_ARGS__;
 #define HIKARI_DETAIL_AFTER(...) static constexpr ::std::string_view kHikariAfter = #__VA_ARGS__;
+#define HIKARI_DETAIL_PERSIST static constexpr bool kHikariPersist = true;
 
 #define HIKARI_DETAIL_CHECK(cond, ...)                                                                                 \
     do {                                                                                                               \

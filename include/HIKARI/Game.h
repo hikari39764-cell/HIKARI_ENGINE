@@ -18,7 +18,7 @@
 //     待っている所で壊される（局所変数は普通に片付き、続きは走らない）。co_await をまたいで部品のポインタを持たない
 //     （Entity か Ref<T> を持つ）。
 //
-// まだ無いもの：Debug の線・球・文字の描画と「動いている値」の面板（卡 5）、HIKARI_PERSIST（場面をまたぐシステム）、
+// まだ無いもの：Debug の線・球・文字の描画と「動いている値」の面板（卡 5）、
 // 予制体の実例の使い回し、データ資産の編集器の表（今は資産の JSON を直接書く）。
 #pragma once
 
@@ -43,6 +43,7 @@ namespace HIKARI {
 class Component;
 class System;
 class Entity;
+class RuntimeFeatureCatalog;
 struct SdkAccess;
 struct Color;
 namespace detail {
@@ -780,6 +781,10 @@ HIKARI_GAME_API uint64_t Frame();
 HIKARI_GAME_API void SetScale(float scale); // 全体のスロー 0..1（1 で戻す）。HitStop・Pause の方が強い
 // 顿帧：seconds（実時間）の間ゲーム時間を scale にする。重なると一番強い（遅い）物が効き、切れると自動で戻る。
 HIKARI_GAME_API void HitStop(float seconds, float scale = 0.0f);
+// 顿帧が引擎の時間の伸縮（TimeDilation）に出す優先度。既定 200（SetScale は 100、Pause は 300。大きい物が勝つ）。
+// 古い IGameProjectModule の代码が令牌で別の伸縮（TD2_2 は 300–330）を出している時、顿帧をそれより強くしたければ
+// 331 以上にする。Play が終わると既定へ戻る（場面を変えても残る）。
+HIKARI_GAME_API void SetHitStopPriority(int priority);
 HIKARI_GAME_API void Pause(bool paused);
 HIKARI_GAME_API Random& Rand(); // 世界の決まった乱数（Play を始めるたび同じ種）
 } // namespace Time
@@ -819,6 +824,7 @@ HIKARI_GAME_API void Error(std::string_view text);
 //     Group("組")     折り畳みの組
 // FIELD_AS("旧ID", type, name, default, options...)  名前を変えた項目：保存に無ければ旧 ID から読む。
 // STATE(type, name, default)               動いている間の状態：保存しない。Play 中は検査器に読むだけで出る。
+//                                          FIELD の型に加え、uint64_t・int64_t・double なども使える（保存しないので）。
 // 既定値に , を含む時は括弧で包む：FIELD(Vec3, offset, (Vec3{0, 1, 0}), "ずれ")
 // FIELD の型：bool int float Vec3 Color std::string Entity Prefab VfxAsset Sound Texture DataAsset AnimClip Action、
 //            HIKARI_ENUM で名前を付けた列挙。
@@ -848,6 +854,16 @@ HIKARI_GAME_API void Error(std::string_view text);
 // 同じ段の中で、このシステムをどのシステムの後に回すか（任意）。既定は登録の順。
 //   HIKARI_AFTER(WaveSystem)
 #define HIKARI_AFTER(...) HIKARI_DETAIL_AFTER(__VA_ARGS__)
+
+// 場面をまたぐシステム（任意。HIKARI_SYSTEM の後に書く）。旧 IGameProjectSession の代わり。
+//   * 実例は Play（ゲーム）の始まりに一つだけ作られ、場面を変えても壊れず、Play の終わり・DLL の差し替えで壊れる。
+//     場面の中の物体・部品は場面ごとに作り直されるので、場面をまたいで Entity・Ref<T>・T* を持ち越さない（毎回探し直す）。
+//   * 持ち物（On<E> の購読・After/Every・協程）も場面をまたいで続く。届く前のイベントは場面の入れ替わりで捨てられる。
+//   * HIKARI_USES は無視される（場面に依らず常に在る）。編集中（Play でない時）は作られない。
+//   * OnStart は Play の最初のフレーム（一度だけ）。場面の切り替えを知りたければ Scene::Current() を見る。
+//   HIKARI_SYSTEM(SessionState)
+//   HIKARI_PERSIST
+#define HIKARI_PERSIST HIKARI_DETAIL_PERSIST
 
 // 確かめ：失敗するとファイル:行・物体・部品を記録し、今の部品／システムを止め、今の回呼から抜ける。
 //   HIKARI_CHECK(target, "プレイヤーが見つからない");
@@ -888,6 +904,18 @@ enum class RunIn : uint8_t { Play, PlayAndEditor };
 //                             機能の ID は "TD2_2.Game"（項目設定の enabledRuntimeFeatures に入れる）。
 // ============================================================================================
 #define HIKARI_GAME(ModuleId) HIKARI_DETAIL_GAME(ModuleId)
+
+// 移行用：旧い登録（IRuntimeFeature / IGameProjectModule）が残るモジュールが、同じ DLL の新しい HIKARI_COMPONENT /
+// HIKARI_SYSTEM もこの機能で登録する。HIKARI_GAME は DLL の入口そのものを作るので、旧い入口が残る間は代わりに
+// RegisterGameLayer を自分の RegisterRuntimeFeatures から呼ぶ（HIKARI_GAME とは同時に書かない）。型名と機能の ID は
+// HIKARI_GAME と同じ（"<ModuleId>.<型名>"、"<ModuleId>.Game"）。旧い登録が全部無くなったら HIKARI_GAME の一行へ替える。
+//   bool RegisterRuntimeFeatures(HIKARI::RuntimeFeatureCatalog& catalog) override {
+//       return HIKARI::RegisterRuntimeFeature<OldFeature>(catalog) && HIKARI::RegisterGameLayer(catalog, "TD2_2");
+//   }
+// 旧い System / Component の回呼の間も、新しい部品・サービス（Entity::Get<T>、Params、Time、Camera など）は呼べる。
+namespace HIKARI {
+bool RegisterGameLayer(RuntimeFeatureCatalog& catalog, std::string_view moduleId);
+} // namespace HIKARI
 
 // ここから下は実装の詳細（detail 名前空間、HIKARI_DETAIL_* マクロ、テンプレートの定義）。ゲームを書く時は読まなくてよい。
 #include "HIKARI/Game/Detail.inl"

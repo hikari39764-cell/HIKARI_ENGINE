@@ -5,6 +5,7 @@
 #include <DbgHelp.h>
 #include <malloc.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <mutex>
@@ -147,11 +148,13 @@ void ResolveFaultLocation(GameFault& fault) noexcept {
         if (SymFromAddr(process, fault.address, &displacement, symbol) && (symbol->Flags & SYMFLAG_EXPORT) == 0u) {
             fault.function.assign(symbol->Name, symbol->NameLen);
         }
-        IMAGEHLP_LINE64 line{};
+        // 広い文字の版を使う：ANSI の版は、PDB に UTF-8 で入った非 ASCII のパス（日本語・中国語のフォルダ名）で
+        // ファイル名の後ろを欠いて返す。
+        IMAGEHLP_LINEW64 line{};
         line.SizeOfStruct = sizeof(line);
         DWORD lineDisplacement = 0u;
-        if (SymGetLineFromAddr64(process, fault.address, &lineDisplacement, &line) && line.FileName != nullptr) {
-            fault.file = line.FileName;
+        if (SymGetLineFromAddrW64(process, fault.address, &lineDisplacement, &line) && line.FileName != nullptr) {
+            fault.file = Narrow(line.FileName);
             fault.line = line.LineNumber;
         }
     } catch (...) {
@@ -174,10 +177,13 @@ GameFault MakeCheckFault(const char* file, uint32_t line, const char* expression
 std::string FaultLocation(const GameFault& fault) {
     if (!fault.file.empty()) {
         std::string file = fault.file;
-        // 長い絶対パスは最後の二段だけ（Source/Runtime/Foo.cpp 程度）にして読みやすくする。
-        const std::filesystem::path path(file);
-        if (path.has_parent_path() && path.parent_path().has_filename()) {
-            file = (path.parent_path().filename() / path.filename()).generic_string();
+        // 長い絶対パスは最後の二段だけ（Runtime/Foo.cpp 程度）にして読みやすくする。バイトのまま切る：PDB のパスは
+        // UTF-8 で、std::filesystem::path(std::string) は ANSI として読むので、日本語・中国語のフォルダ名があると壊れる。
+        const size_t last = file.find_last_of("\\/");
+        if (last != std::string::npos && last > 0u) {
+            const size_t parent = file.find_last_of("\\/", last - 1u);
+            file = file.substr(parent == std::string::npos ? 0u : parent + 1u);
+            std::replace(file.begin(), file.end(), '\\', '/');
         }
         return file + ":" + std::to_string(fault.line);
     }

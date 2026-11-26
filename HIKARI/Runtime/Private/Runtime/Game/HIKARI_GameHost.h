@@ -30,6 +30,7 @@
 
 #include "HIKARI/Game.h"
 #include "Runtime/Game/HIKARI_GameEventBus.h"
+#include "Runtime/Game/HIKARI_GameLayer.h"
 #include "Runtime/Game/HIKARI_GameFault.h"
 
 namespace HIKARI {
@@ -37,6 +38,7 @@ namespace HIKARI {
 class AssetDatabase;
 class GameObject;
 class IInspectorBuilder;
+class SystemTypeRegistry;
 class World;
 
 } // namespace HIKARI
@@ -121,26 +123,6 @@ public:
 private:
     std::shared_ptr<const GameSystemType> type_{};
     System* system_ = nullptr;
-};
-
-// 今の呼び出しの場（スレッドごと）。サービスの自由関数はここから世界と持ち主を取る。
-struct GameCallScope {
-    GameHost* host = nullptr;
-    GameComponentAdapter* component = nullptr;
-    GameSystemAdapter* system = nullptr;
-    const char* callback = "";
-};
-
-class GameCallScopeGuard {
-public:
-    explicit GameCallScopeGuard(const GameCallScope& scope) noexcept;
-    ~GameCallScopeGuard();
-    GameCallScopeGuard(const GameCallScopeGuard&) = delete;
-    GameCallScopeGuard& operator=(const GameCallScopeGuard&) = delete;
-
-private:
-    GameCallScope scope_{};
-    const GameCallScope* previous_ = nullptr;
 };
 
 const GameCallScope* CurrentCallScope() noexcept;
@@ -238,7 +220,16 @@ public:
     void PostUpdate(const FrameContext& frame);
     void EndFrame();
     // 世界が空になった後（作り直し・場面を出る・モジュールの差し替えの前）：DLL を指す物を全部外す。
-    void Reset() noexcept;
+    // keepSessionSystems（Play の途中の場面の切り替え）：HIKARI_PERSIST のシステムと、その購読・時間の予約・協程は残す。
+    void Reset(bool keepSessionSystems = false) noexcept;
+
+    // --- HIKARI_PERSIST（Play の間、場面をまたいで一つ。HIKARI_GameHost.cpp）---
+    // 型を引く登録表。Play の最初のフレームで、そこにある sessionPersistent の型を一つずつ作る。
+    void BindSystemTypes(const SystemTypeRegistry* registry) noexcept { systemTypes_ = registry; }
+    const std::vector<std::unique_ptr<GameSystemAdapter>>& GetSessionSystems() const noexcept {
+        return sessionSystems_;
+    }
+    bool IsSessionOwner(const void* owner) const noexcept;
 
     // 器からの出入り。
     void AttachComponent(GameComponentAdapter& adapter);
@@ -310,6 +301,10 @@ public:
 
     // --- 手応え（HIKARI_GameFeedback.cpp）：顿帧、カメラの一跳ね、光り、音楽の切り替え、追いかけカメラ ---
     void AddHitStop(float seconds, float scale);
+    // 顿帧が TimeDilation に出す優先度（既定 kDefaultHitStopPriority。Play が終わると戻る）。
+    static constexpr int32_t kDefaultHitStopPriority = 200;
+    void SetHitStopPriority(int32_t priority) noexcept { hitStopPriority_ = priority; }
+    int32_t GetHitStopPriority() const noexcept { return hitStopPriority_; }
     void SetTimeScale(float scale);
     void SetPaused(bool paused);
     void AddCameraShake(float amplitude, float seconds, float frequency);
@@ -436,7 +431,9 @@ private:
     void DestroyTaskFrame(TaskRecord& record) noexcept;
     void CancelTasksOf(const void* owner) noexcept;
     void CollectTasks() noexcept;
-    void ResetTasks() noexcept;
+    void ResetTasks(bool keepSessionSystems) noexcept;
+    void StartSessionSystems();
+    void DestroySessionSystems() noexcept;
     bool SampleAnimation(uint64_t entity, PROJECT::GameAnimationSample& out);
     AnimCursor CursorOf(uint64_t entity);
     void UpdateAnimListeners();
@@ -445,6 +442,10 @@ private:
     void SyncParams();
 
     World* world_ = nullptr;
+    const SystemTypeRegistry* systemTypes_ = nullptr;
+    std::vector<std::unique_ptr<GameSystemAdapter>> sessionSystems_{};
+    bool sessionSystemsStarted_ = false;
+    int32_t hitStopPriority_ = kDefaultHitStopPriority;
     FrameContext frame_{};
     bool playActive_ = false;
     bool inFixedStep_ = false;

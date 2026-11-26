@@ -191,9 +191,15 @@ bool RegisterGameModuleRaw(RuntimeFeatureContext& context, const GameModuleDesc&
             info.displayName = std::string(system.name);
             info.featureId = std::string(featureId);
             info.settings.defaultSettings = nlohmann::json::object();
+            const bool persistent = system.persistent != nullptr && system.persistent();
+            info.sessionPersistent = persistent;
             if (!systems.Register(std::move(info))) {
                 HIKARI_LOG_ERROR("[Game] system type " + type->systemId + " could not be registered");
                 registered = false;
+                continue;
+            }
+            if (persistent) {
+                // HIKARI_PERSIST は場面の予定表にも「部品があれば」の規則にも入れない（GameHost が Play の始まりに作る）。
                 continue;
             }
             const std::vector<std::string> uses =

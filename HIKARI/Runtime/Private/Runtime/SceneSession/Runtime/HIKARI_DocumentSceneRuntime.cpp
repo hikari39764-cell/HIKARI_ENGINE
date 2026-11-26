@@ -527,6 +527,7 @@ bool DocumentSceneBase::ConfigureRuntimeWorldServices() {
     // ゲーム層の部品・システムは世界に付く時にここから GameHost を引く。
     success = GAME::RegisterGameHostService(*state_->runtime.gameHost, state_->runtime.world, services) && success;
     GAME::BindGameAssetDatabase(*state_->runtime.gameHost, &state_->assets.Database());
+    GAME::BindGameSystemTypes(*state_->runtime.gameHost, &state_->runtime.systemTypeRegistry);
     success = services.Register(state_->runtime.gameplayCameraService) && success;
     success = services.Register(state_->runtime.runtimeAssetContextService) && success;
     success = services.Register(state_->camera.director) && success;
@@ -608,6 +609,14 @@ bool DocumentSceneBase::BuildSystemScheduleFromDocument() {
             continue;
         }
 
+        if (const SystemTypeInfo* typeInfo = state_->runtime.systemTypeRegistry.Find(entry.systemId);
+            typeInfo != nullptr && typeInfo->sessionPersistent) {
+            // HIKARI_PERSIST のシステムは場面ごとの予定表ではなく、Play の始まりに GameHost が一つだけ作る。
+            HIKARI_LOG_WARN("[SceneSystem] a HIKARI_PERSIST system is created by the game session, not listed in "
+                            "a scene: " +
+                            entry.systemId);
+            continue;
+        }
         std::unique_ptr<ISystem> system = state_->runtime.systemTypeRegistry.Create(entry.systemId, entry.settings);
         if (!system) {
             HIKARI_LOG_ERROR("[SceneSystem] factory failed: " + entry.systemId);
@@ -756,7 +765,9 @@ bool DocumentSceneBase::RebuildRuntimeWorld(bool reconfigureWorldServices, bool 
     // Service-owned snapshots are cleared only after every old object
     // has released its borrowed service references.
     state_->runtime.world.Clear();
-    GAME::ResetGame(*state_->runtime.gameHost);
+    // Play の途中の場面の切り替えでは、HIKARI_PERSIST のシステム（と持ち物）を残す。Play を終える再構築・編集の再構築では壊す。
+    GAME::ResetGame(*state_->runtime.gameHost,
+                    state_->runtime.playActive && !state_->runtime.stopGameProjectSessionAfterWorldDetach);
     state_->runtime.world.BindInstanceStore(&state_->identity.instances);
     state_->runtime.worldBuilt = false;
     if (state_->runtime.stopGameProjectSessionAfterWorldDetach) {

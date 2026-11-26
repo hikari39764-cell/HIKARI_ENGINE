@@ -5,6 +5,7 @@
 #endif
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -71,6 +72,8 @@ public:
     void Deliver(GameHost& host);
     // 列と購読を全部捨てる（DLL の destroy を呼ぶので、モジュールを外す前に呼ぶ）。
     void Clear() noexcept;
+    // 場面の入れ替わり：届く前のイベントを捨て、keep が偽の購読を外す（型の登録は残す。DLL は替わらない）。
+    void ClearExcept(const std::function<bool(const Subscriber&)>& keep) noexcept;
 
     size_t GetQueuedCount() const noexcept { return queue_.size(); }
     size_t GetSubscriberCount() const noexcept;
