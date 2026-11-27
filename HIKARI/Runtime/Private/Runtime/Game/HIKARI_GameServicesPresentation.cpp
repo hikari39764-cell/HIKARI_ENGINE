@@ -335,7 +335,13 @@ bool Text(std::string_view text, float x, float y, float size, Color color, Alig
     request.pixelHeight = size;
     request.textColor = ToUi(color);
     request.wrap = GameProjectUiTextWrap::None;
-    AlignmentOf(align, request.pivotX, request.pivotY, request.horizontalAlign, request.verticalAlign);
+    float anchorX = 0.0f;
+    float anchorY = 0.0f;
+    AlignmentOf(align, anchorX, anchorY, request.horizontalAlign, request.verticalAlign);
+    // 文字の枠は左上が基準（pivot は回転の中心にしか効かない）。(x, y) が枠のどこに当たるかは、枠を全体の大きさ分ずらして表す：
+    // 中央揃えなら (x, y) が文字の中央、下揃えなら下の縁になる（ずらさないと、枠の左上が (x, y) に来て、中央・下・右が画面の外へ出る）。
+    request.x = x - anchorX * request.maxWidth;
+    request.y = y - anchorY * request.maxHeight;
     return ui->SubmitText(font, text, request);
 }
 
