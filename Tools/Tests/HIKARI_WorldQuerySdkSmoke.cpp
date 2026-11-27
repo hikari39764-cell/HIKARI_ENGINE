@@ -24,6 +24,8 @@
 #include "Physics/HIKARI_PhysicsWorldService.h"
 #include "Scene/Components/HIKARI_IComponent.h"
 #include "Scene/HIKARI_GameObject.h"
+#include "Scene/HIKARI_ISystem.h"
+#include "Scene/HIKARI_SystemScheduler.h"
 #include "Scene/HIKARI_World.h"
 #include "Scene/Navigation/HIKARI_NavigationWorldService.h"
 #include "Tools/Tests/Internal/HIKARI_ContractAssert.h"
@@ -447,13 +449,18 @@ void VerifyGameLayer() {
     ComponentSystemPolicy policy{};
     RuntimeFeatureContext context = RuntimeFeatureContextAccess::Create(components, massSchemas, systems, policy);
     const detail::ModuleTypes& types = detail::Types();
-    assert(detail::RegisterGameModuleRaw(context, detail::GameModuleDesc{"Test", types.components, types.systems}));
+    assert(detail::RegisterGameModuleRaw(context, detail::GameModuleDesc{"Test", types.components, types.systems},
+                                         detail::kGameLayerLayoutVersion));
     assert(components.Find("Test.Probe") != nullptr && components.Find("Test.Other") != nullptr);
     assert(systems.Find("Test.Watcher") != nullptr);
-    // HIKARI_USES の有る Watcher は Probe のある場面だけ、無い Ticker はどの場面にも入る（"*" の規則）。
-    assert(policy.GetRules().size() == 2u);
+    // HIKARI_USES の有る Watcher と Phase* は Probe のある場面だけ、無い Ticker はどの場面にも入る（"*" の規則）。
+    // 場面をまたぐシステム（SessionKeeper・PhaseSession）は規則に入らない。
+    assert(policy.GetRules().size() == 6u);
     for (const ComponentSystemRule& rule : policy.GetRules()) {
-        assert((rule.systemId == "Test.Watcher" && rule.componentType == "Test.Probe") ||
+        assert(((rule.systemId == "Test.Watcher" || rule.systemId == "Test.PhaseOrder" ||
+                 rule.systemId == "Test.PhaseEarly" || rule.systemId == "Test.PhaseLate" ||
+                 rule.systemId == "Test.PhaseLateSecond") &&
+                rule.componentType == "Test.Probe") ||
                (rule.systemId == "Test.Ticker" && rule.componentType == ComponentSystemRule::kAnyScene));
     }
 
@@ -683,6 +690,8 @@ struct Ticker : HIKARI::System {
 };
 
 // HIKARI_PERSIST：Play の間、場面をまたいで一つ。STATE は uint64_t・double も置ける。
+// 場面をまたぐシステムの型は二つ：SessionKeeper と、段の位置の試験用の PhaseSession（どちらも Play の最初のフレームで作られる）。
+constexpr size_t kSessionSystemTypes = 2u;
 int gSessionStarted = 0;
 int gSessionDestroyed = 0;
 int gSessionEvents = 0;
@@ -766,7 +775,8 @@ struct GameFixture {
         using namespace HIKARI;
         RuntimeFeatureContext context = RuntimeFeatureContextAccess::Create(components, massSchemas, systems, policy);
         const detail::ModuleTypes& types = detail::Types();
-        assert(detail::RegisterGameModuleRaw(context, detail::GameModuleDesc{"Test", types.components, types.systems}));
+        assert(detail::RegisterGameModuleRaw(context, detail::GameModuleDesc{"Test", types.components, types.systems},
+                                             detail::kGameLayerLayoutVersion));
         assert(world.BindComponentRegistry(&components));
         host.BindWorld(&world);
         assert(world.Services().Register(host));
@@ -1203,7 +1213,7 @@ void VerifyGameSessionSystems() {
         fixture.Step(false);
         assert(fixture.host.GetSessionSystems().empty() && gSessionStarted == 0);
         fixture.Step(true);
-        assert(fixture.host.GetSessionSystems().size() == 1u && gSessionStarted == 1);
+        assert(fixture.host.GetSessionSystems().size() == kSessionSystemTypes && gSessionStarted == 1);
         GAME::GameSystemAdapter* adapter = fixture.host.GetSessionSystems().front().get();
         auto* keeper = static_cast<SessionKeeper*>(adapter->GetSystem());
         for (int index = 0; index < 8; ++index) {
@@ -1228,7 +1238,7 @@ void VerifyGameSessionSystems() {
         assert(oldObject != nullptr);
         fixture.world.Clear();
         fixture.host.Reset(true);
-        assert(fixture.host.GetSessionSystems().size() == 1u &&
+        assert(fixture.host.GetSessionSystems().size() == kSessionSystemTypes &&
                fixture.host.GetSessionSystems().front().get() == adapter);
         assert(gSessionDestroyed == 0 && gTrackedAlive == 1 && fixture.host.GetLiveTaskCount() == 1u);
         const int loopsBefore = gSessionLoops;
@@ -1261,7 +1271,8 @@ void VerifyGameSessionSystems() {
         assert(fixture.host.GetSessionSystems().empty() && gSessionDestroyed == 1 && gTrackedAlive == 0);
         assert(fixture.host.GetHitStopPriority() == GAME::GameHost::kDefaultHitStopPriority);
         fixture.Step(true);
-        assert(fixture.host.GetSessionSystems().size() == 1u && gSessionStarted == 2 && gTrackedAlive == 1);
+        assert(fixture.host.GetSessionSystems().size() == kSessionSystemTypes && gSessionStarted == 2 &&
+               gTrackedAlive == 1);
 
         // DLL の差し替え・終了（Reset）でも壊す。
         fixture.world.Clear();
@@ -1337,6 +1348,340 @@ void VerifyComponentStateLines() {
     assert(GAME::DescribeGameComponentState(fixture.world, 0u, "Test.Probe").empty());
 }
 
+// ------------------------------------------------------------------------------------------------
+// 表示名・NOTE・資産の FIELD（PostProfile / Sequence）、イベント流水、Debug の線・球・箱・文字の持続。
+// ------------------------------------------------------------------------------------------------
+struct Named : HIKARI::Component {
+    HIKARI_COMPONENT(Named, "表示名")
+    HIKARI_NOTE("説明の一行")
+    HIKARI_FIELD(HIKARI::Sequence, intro, {}, "演出")
+    HIKARI_FIELD(HIKARI::PostProfile, grade, {}, "後処理")
+    HIKARI_STATE(int, ticks, 0)
+    void Update(float) override { ++ticks; }
+};
+
+void VerifyGameDiagnosticsExtras() {
+    using namespace HIKARI;
+    static_assert(Probe::kHikariDisplayName.empty() && Named::kHikariDisplayName == "表示名");
+
+    GameFixture fixture{};
+    // 表示名：書けば検査器の見出しに、書かなければ型名。型 ID は変わらない。
+    assert(fixture.components.Find("Test.Named")->presentation.displayName == "表示名");
+    assert(fixture.components.Find("Test.Probe")->presentation.displayName == "Probe");
+    assert(fixture.components.Find("Test.Named")->typeName == "Test.Named");
+
+    // NOTE と資産の FIELD：NOTE は保存せず、資産は同じ $hikari.assetGuid の形で往復する。STATE の行にも NOTE は出ない。
+    assert(Named::HikariFieldList().count == 4u);
+    GameObject* object = fixture.world.CreateObject("Describer");
+    assert(object != nullptr);
+    AddGameComponent(*object, fixture.components, "Test.Named");
+    GAME::GameComponentAdapter* namedAdapter = nullptr;
+    Named* named = ComponentOf<Named>(*object, &namedAdapter);
+    assert(named != nullptr && namedAdapter != nullptr);
+    nlohmann::json saved{};
+    namedAdapter->Serialize(saved);
+    assert(saved.size() == 2u && saved.at("intro").contains("$hikari.assetGuid") &&
+           saved.at("grade").contains("$hikari.assetGuid"));
+    const nlohmann::json stored = {{"intro", {{"$hikari.assetGuid", "0123456789abcdef0123456789abcdef"}}},
+                                   {"grade", {{"$hikari.assetGuid", "fedcba9876543210fedcba9876543210"}}}};
+    std::string diagnostic{};
+    assert(namedAdapter->TryDeserialize(stored, diagnostic));
+    assert(named->intro.IsSet() && std::string(named->intro.guid) == "0123456789abcdef0123456789abcdef" &&
+           std::string(named->grade.guid) == "fedcba9876543210fedcba9876543210");
+    nlohmann::json resaved{};
+    namedAdapter->Serialize(resaved);
+    assert(resaved == stored);
+    fixture.Step();
+    fixture.Step();
+    const std::vector<std::string> lines =
+        GAME::DescribeGameComponentState(fixture.world, object->GetRuntimeHandle().ToValue(), "Test.Named");
+    assert(lines.size() == 1u && lines.front().rfind("ticks: ", 0) == 0);
+
+    // イベント流水：定向・全体・宛先が消えた時・巡の上限・輪の長さ。
+    GameObject* attacker = fixture.world.CreateObject("Attacker");
+    GameObject* victim = fixture.world.CreateObject("Victim");
+    assert(attacker != nullptr && victim != nullptr);
+    AddGameComponent(*attacker, fixture.components, "Test.Probe");
+    AddGameComponent(*victim, fixture.components, "Test.Probe");
+    GAME::GameComponentAdapter* attackerAdapter = nullptr;
+    Probe* attackerProbe = ComponentOf<Probe>(*attacker, &attackerAdapter);
+    Probe* victimProbe = ComponentOf<Probe>(*victim);
+    assert(attackerProbe != nullptr && victimProbe != nullptr);
+    fixture.Step(false);
+    fixture.Step(true); // Play を始め直す：流水は空から
+    assert(fixture.host.Events().GetLoggedTotal() == 0u);
+    const Entity victimEntity = victimProbe->Self();
+    InScope(fixture.host, attackerAdapter, [&] {
+        attackerProbe->Send(victimEntity, Damage{5.0f});
+        attackerProbe->Emit(Damage{1.0f});
+    });
+    fixture.host.DeliverEvents();
+    std::vector<GAME::EventLogEntry> log{};
+    fixture.host.Events().CopyLog(log);
+    assert(log.size() == 2u);
+    assert(log[0].type == "GameLayerTest::Damage" && log[0].directed &&
+           log[0].outcome == GAME::EventOutcome::Delivered);
+    assert(std::string(log[0].fromName) == "Attacker" && std::string(log[0].toName) == "Victim" &&
+           log[0].components == 1u && log[0].depth == 0u);
+    assert(!log[1].directed && log[1].outcome == GAME::EventOutcome::Delivered && log[1].components == 2u &&
+           log[1].to == 0u);
+    // 診断の JSON にも同じ流水が出る。
+    const nlohmann::json runtime = GAME::DescribeGameRuntime(fixture.world);
+    assert(runtime.at("events").size() == 2u);
+    assert(runtime.at("events")[0].at("from") == "Attacker" && runtime.at("events")[0].at("to") == "Victim" &&
+           runtime.at("events")[0].at("toKind") == "object" && runtime.at("events")[0].at("outcome") == "delivered");
+    assert(runtime.at("events")[1].at("toKind") == "broadcast" && runtime.at("events")[1].contains("fromEntity"));
+    assert(runtime.at("eventTotals").at("logged") == 2u);
+
+    // 宛先が消えている Send は捨てて、理由と物体名（消えた後でも）を残す。
+    InScope(fixture.host, attackerAdapter, [&] {
+        attackerProbe->Send(victimEntity, Damage{9.0f});
+        victimEntity.Destroy();
+    });
+    fixture.host.DeliverEvents();
+    fixture.host.Events().CopyLog(log);
+    assert(log.size() == 3u && log.back().outcome == GAME::EventOutcome::DroppedDeadTarget &&
+           std::string(log.back().toName) == "Victim");
+    assert(fixture.host.Events().GetStats().droppedDeadTarget == 1u);
+
+    // 巡の上限で捨てた一件が流水に出る（八巡の送達の後ろ）。
+    attackerProbe->loop = true;
+    InScope(fixture.host, attackerAdapter, [&] { attackerProbe->Emit(Ping{0}); });
+    fixture.host.DeliverEvents();
+    fixture.host.Events().CopyLog(log);
+    const size_t logged = log.size();
+    assert(std::count_if(log.begin(), log.end(), [](const GAME::EventLogEntry& entry) {
+               return entry.type == "GameLayerTest::Ping" && entry.outcome == GAME::EventOutcome::DroppedDepth;
+           }) == 1);
+    assert(log[logged - 1].outcome == GAME::EventOutcome::DroppedDepth);
+    assert(log[logged - 2].depth == 7u && log[logged - 2].outcome == GAME::EventOutcome::Delivered);
+    attackerProbe->loop = false;
+
+    // 輪は最近 256 件だけ（古い物から落ちる）。
+    InScope(fixture.host, attackerAdapter, [&] {
+        for (int index = 0; index < 300; ++index) {
+            attackerProbe->Emit(Damage{static_cast<float>(index)});
+        }
+    });
+    fixture.host.DeliverEvents();
+    fixture.host.Events().CopyLog(log);
+    assert(log.size() == GAME::GameEventBus::kLogCapacity && fixture.host.Events().GetLoggedTotal() > 300u);
+    assert(log.back().type == "GameLayerTest::Damage" && log.front().type == "GameLayerTest::Damage");
+    // Play を始め直すと流水は空になる。
+    fixture.Step(false);
+    fixture.Step(true);
+    fixture.host.Events().CopyLog(log);
+    assert(log.empty() && fixture.host.Events().GetLoggedTotal() == 0u);
+
+    // 記述子の並びの版が違う DLL は登録を断られ、何も登録されない。
+    {
+        ComponentRegistry strangerComponents{};
+        WorldMassSchemaRegistry strangerMass{};
+        SystemTypeRegistry strangerSystems{};
+        ComponentSystemPolicy strangerPolicy{};
+        RuntimeFeatureContext strangerContext =
+            RuntimeFeatureContextAccess::Create(strangerComponents, strangerMass, strangerSystems, strangerPolicy);
+        const detail::ModuleTypes& moduleTypes = detail::Types();
+        assert(!detail::RegisterGameModuleRaw(
+            strangerContext, detail::GameModuleDesc{"Stranger", moduleTypes.components, moduleTypes.systems},
+            detail::kGameLayerLayoutVersion + 1u));
+        assert(strangerComponents.Find("Stranger.Probe") == nullptr &&
+               strangerSystems.Find("Stranger.Watcher") == nullptr);
+    }
+
+#if !defined(HIKARI_SHIPPING)
+    // Debug の持続：0 秒は一度描いたら消え、正の秒は実時間（unscaledDt）で減って消える。描くまでは残る。
+    GameObject* drawer = fixture.world.CreateObject("Drawer");
+    assert(drawer != nullptr);
+    AddGameComponent(*drawer, fixture.components, "Test.Probe");
+    GAME::GameComponentAdapter* drawerAdapter = nullptr;
+    (void)ComponentOf<Probe>(*drawer, &drawerAdapter);
+    InScope(fixture.host, drawerAdapter, [] {
+        HIKARI::Debug::Line({0, 0, 0}, {1, 0, 0}, HIKARI::Color{});
+        HIKARI::Debug::Sphere({0, 0, 0}, 1.0f, HIKARI::Color{}, 0.05f);
+        HIKARI::Debug::Box({0, 0, 0}, {1, 1, 1}, HIKARI::Color{}, 0.0f);
+        HIKARI::Debug::Text({0, 0, 0}, "label", HIKARI::Color{}, 0.0f);
+        HIKARI::Debug::Line({0, 0, 0}, {std::nanf(""), 0, 0}, HIKARI::Color{}); // 数でない座標は覚えない
+    });
+    assert(fixture.host.GetDebugDrawCount() == 4u);
+    // 文字はフレーム末（EndFrame）に提出される（Ui の無いこの試験でも「描いた」印は付く）。線・球・箱は描画の始め。
+    fixture.Step(); // 描く前の線・球・箱は消えない
+    assert(fixture.host.GetDebugDrawCount() == 4u);
+    fixture.host.SubmitDebugStrokes();
+    fixture.Step(); // 0 秒の線・箱と文字は一度描いたので消え、球（0.05 - 0.02）だけ残る
+    assert(fixture.host.GetDebugDrawCount() == 1u);
+    fixture.host.SubmitDebugStrokes();
+    fixture.Step(); // 0.03 - 0.02
+    assert(fixture.host.GetDebugDrawCount() == 1u);
+    fixture.host.SubmitDebugStrokes();
+    fixture.Step(); // 0.01 - 0.02 → 尽きた
+    assert(fixture.host.GetDebugDrawCount() == 0u);
+#endif
+}
+
+// ------------------------------------------------------------------------------------------------
+// System の LateUpdate・PreRender：PostUpdate → LateUpdate → PreRender の順に呼ばれる。後の二つは HIKARI_LATE_ORDER（既定 100）の
+// 実行順ごとの入口（予定表のシステム）から呼ばれ、引擎のシステムと実行順の順に交ざる。同じ実行順なら引擎が先、同じ実行順の
+// 新しい層のシステムどうしは HIKARI_AFTER の順（場面をまたぐシステムも）。出錯の隔離と耗時も PostUpdate と同じ。
+// ------------------------------------------------------------------------------------------------
+std::vector<std::string> gPhaseLog{};
+
+void PrintPhaseLog(const char* label) {
+    std::printf("[GamePhases] %s:", label);
+    for (const std::string& entry : gPhaseLog) {
+        std::printf(" %s", entry.c_str());
+    }
+    std::printf("\n");
+    std::fflush(stdout); // 次の assert で止まっても、ここまでの行が残るように
+}
+
+struct PhaseOrder : HIKARI::System { // 実行順は既定の 100
+    HIKARI_SYSTEM(PhaseOrder)
+    HIKARI_USES(Probe)
+    void PostUpdate(float) override { gPhaseLog.push_back("PostUpdate"); }
+    void LateUpdate(float dt) override {
+        gPhaseLog.push_back("LateUpdate");
+        lastDt = dt;
+        HIKARI_CHECK(!failLate, "LateUpdate が失敗した");
+    }
+    void PreRender(float) override { gPhaseLog.push_back("PreRender"); }
+    bool failLate = false;
+    float lastDt = 0.0f;
+};
+
+struct PhaseEarly : HIKARI::System { // 台詞（85）より前
+    HIKARI_SYSTEM(PhaseEarly)
+    HIKARI_USES(Probe)
+    HIKARI_LATE_ORDER(80)
+    void LateUpdate(float) override { gPhaseLog.push_back("Early.LateUpdate"); }
+    void PreRender(float) override { gPhaseLog.push_back("Early.PreRender"); }
+};
+
+// 物理（120）より後。PhaseLateSecond は PhaseLate より先に宣言するが、HIKARI_AFTER で後ろへ回る。
+struct PhaseLateSecond : HIKARI::System {
+    HIKARI_SYSTEM(PhaseLateSecond)
+    HIKARI_USES(Probe)
+    HIKARI_AFTER(PhaseLate)
+    HIKARI_LATE_ORDER(125)
+    void LateUpdate(float) override { gPhaseLog.push_back("Late2.LateUpdate"); }
+    void PreRender(float) override { gPhaseLog.push_back("Late2.PreRender"); }
+};
+struct PhaseLate : HIKARI::System {
+    HIKARI_SYSTEM(PhaseLate)
+    HIKARI_USES(Probe)
+    HIKARI_LATE_ORDER(125)
+    void LateUpdate(float) override { gPhaseLog.push_back("Late.LateUpdate"); }
+    void PreRender(float) override { gPhaseLog.push_back("Late.PreRender"); }
+};
+
+// 場面をまたぐシステムも、自分の実行順（125）の入口に入る（同じ実行順の中では宣言の順で後ろ）。
+struct PhaseSession : HIKARI::System {
+    HIKARI_SYSTEM(PhaseSession)
+    HIKARI_PERSIST
+    HIKARI_LATE_ORDER(125)
+    void LateUpdate(float) override { gPhaseLog.push_back("Session.LateUpdate"); }
+    void PreRender(float) override { gPhaseLog.push_back("Session.PreRender"); }
+};
+
+// 引擎のシステムの替え玉：本物と同じく、自分が持つ段（late：LateUpdate、pre：PreRender）だけで名前を記録に残す。
+class EngineStandIn final : public HIKARI::ISystem {
+public:
+    EngineStandIn(std::string name, bool late, bool pre) : name_(std::move(name)), late_(late), pre_(pre) {}
+    std::string_view GetName() const override { return name_; }
+    void LateUpdate(HIKARI::World&, const HIKARI::FrameContext&) override {
+        if (late_) {
+            gPhaseLog.push_back(name_ + ".LateUpdate");
+        }
+    }
+    void PreRender(HIKARI::World&, const HIKARI::FrameContext&) override {
+        if (pre_) {
+            gPhaseLog.push_back(name_ + ".PreRender");
+        }
+    }
+
+private:
+    std::string name_;
+    bool late_ = false;
+    bool pre_ = false;
+};
+
+void VerifyGameSystemPhases() {
+    using namespace HIKARI;
+    gPhaseLog.clear();
+    GameFixture fixture{};
+    fixture.host.BindSystemTypes(
+        &fixture.systems); // 場面をまたぐシステム（PhaseSession）も Play の最初のフレームで作られる
+    assert((PhaseOrder::HikariFieldList().count == 0u));
+    // 実行順：HIKARI_LATE_ORDER を書かなければ既定の 100。型の登録表に載る。
+    static_assert(detail::kDefaultLateOrder == 100);
+    assert(fixture.systems.Find("Test.PhaseOrder")->gameLateOrder == 100 &&
+           fixture.systems.Find("Test.PhaseEarly")->gameLateOrder == 80 &&
+           fixture.systems.Find("Test.PhaseLate")->gameLateOrder == 125 &&
+           fixture.systems.Find("Test.PhaseSession")->gameLateOrder == 125);
+
+    // 引擎のシステムの替え玉：台詞 85・物理 120 の LateUpdate、水 95・モデルの提出 100・流体の障害物 185 の PreRender の位置。
+    SystemScheduler scheduler{};
+    assert(scheduler.AddSystem("Dialogue", 85, std::make_unique<EngineStandIn>("Dialogue", true, false)));
+    assert(scheduler.AddSystem("Physics", 120, std::make_unique<EngineStandIn>("Physics", true, false)));
+    assert(scheduler.AddSystem("Water", 95, std::make_unique<EngineStandIn>("Water", false, true)));
+    assert(scheduler.AddSystem("ModelRender", 100, std::make_unique<EngineStandIn>("ModelRender", false, true)));
+    assert(scheduler.AddSystem("FluidObstacle", 185, std::make_unique<EngineStandIn>("FluidObstacle", false, true)));
+    // 予定表を組んだ後に足す：型が選んだ実行順（80・100・125）ごとに一つ。同じ実行順の替え玉（ModelRender）より後になる。
+    assert(GAME::InstallGameLayerPhaseSystems(scheduler, fixture.host, fixture.systems));
+    assert((scheduler.GetExecutionOrder() == std::vector<std::string>{"HIKARI.GameLayerPhases.80", "Dialogue", "Water",
+                                                                      "ModelRender", "HIKARI.GameLayerPhases.100",
+                                                                      "Physics", "HIKARI.GameLayerPhases.125",
+                                                                      "FluidObstacle"}));
+
+    std::vector<std::unique_ptr<ISystem>> attached{};
+    for (const char* id : {"Test.PhaseOrder", "Test.PhaseEarly", "Test.PhaseLate", "Test.PhaseLateSecond"}) {
+        std::unique_ptr<ISystem> created = fixture.systems.Create(id, nlohmann::json::object());
+        assert(created != nullptr);
+        created->OnWorldAttached(fixture.world);
+        attached.push_back(std::move(created));
+    }
+    auto* phase = static_cast<PhaseOrder*>(static_cast<GAME::GameSystemAdapter*>(attached.front().get())->GetSystem());
+    assert((static_cast<GAME::GameSystemAdapter*>(attached.front().get())->GetType().callbacks &
+            (detail::kSystemLateUpdate | detail::kSystemPreRender)) ==
+           (detail::kSystemLateUpdate | detail::kSystemPreRender));
+
+    fixture.Step(); // OnStart（場面をまたぐシステムの作成も）→ PostUpdate
+    scheduler.LateUpdate(fixture.world, fixture.frame);
+    scheduler.PreRender(fixture.world, fixture.frame);
+    PrintPhaseLog("normal");
+    // 80 は台詞（85）の前、100 は台詞の後・物理（120）の前、125 は物理の後（同じ 125 は HIKARI_AFTER の順、場面をまたぐ物は最後）。
+    // PreRender の 80 は水（95）の前、100 は水・モデルの提出（同じ 100 は引擎が先）の後、125 は流体の障害物（185）の前。
+    assert((gPhaseLog == std::vector<std::string>{"PostUpdate", "Early.LateUpdate", "Dialogue.LateUpdate", "LateUpdate",
+                                                  "Physics.LateUpdate", "Late.LateUpdate", "Late2.LateUpdate",
+                                                  "Session.LateUpdate", "Early.PreRender", "Water.PreRender",
+                                                  "ModelRender.PreRender", "PreRender", "Late.PreRender",
+                                                  "Late2.PreRender", "Session.PreRender", "FluidObstacle.PreRender"}));
+    assert(std::abs(phase->lastDt - fixture.frame.gameDt) < 1.0e-6f);
+
+    // LateUpdate の出錯：そのシステムだけが止まり、PreRender は呼ばれない。他の入口・引擎の替え玉は動き続ける。耗時の表にも出る。
+    phase->failLate = true;
+    gPhaseLog.clear();
+    scheduler.LateUpdate(fixture.world, fixture.frame);
+    scheduler.PreRender(fixture.world, fixture.frame);
+    PrintPhaseLog("after failure");
+    assert((gPhaseLog == std::vector<std::string>{"Early.LateUpdate", "Dialogue.LateUpdate", "LateUpdate",
+                                                  "Physics.LateUpdate", "Late.LateUpdate", "Late2.LateUpdate",
+                                                  "Session.LateUpdate", "Early.PreRender", "Water.PreRender",
+                                                  "ModelRender.PreRender", "Late.PreRender", "Late2.PreRender",
+                                                  "Session.PreRender", "FluidObstacle.PreRender"}));
+    assert(phase->IsStopped() && fixture.host.GetFaults().size() == 1u &&
+           fixture.host.GetFaults().front().callback == "LateUpdate" &&
+           fixture.host.GetFaults().front().owner == "Test.PhaseOrder");
+    const std::vector<GAME::GameTypeTiming> timings = fixture.host.GetTypeTimings();
+    assert(std::any_of(timings.begin(), timings.end(),
+                       [](const GAME::GameTypeTiming& timing) { return timing.typeName == "Test.PhaseOrder"; }));
+
+    for (const std::unique_ptr<ISystem>& system : attached) {
+        system->OnWorldDetached(fixture.world);
+    }
+    attached.clear();
+}
+
 } // namespace GameLayerTest
 
 int main() {
@@ -1350,5 +1695,7 @@ int main() {
     GameLayerTest::VerifyGameSessionSystems();
     GameLayerTest::VerifyExtendWorld();
     GameLayerTest::VerifyComponentStateLines();
+    GameLayerTest::VerifyGameDiagnosticsExtras();
+    GameLayerTest::VerifyGameSystemPhases();
     return 0;
 }

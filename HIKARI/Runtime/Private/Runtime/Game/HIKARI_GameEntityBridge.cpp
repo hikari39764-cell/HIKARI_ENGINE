@@ -225,11 +225,18 @@ void EmitEventRaw(const EventTypeDesc& type, const void* event, OwnerKind ownerK
         return;
     }
     const uint64_t target = directed ? host->ResolveEntity(to) : 0u;
+    // 出したのがシステムなら、その型名を流水に出す。
+    const std::string_view senderSystem =
+        ownerKind == OwnerKind::System && owner != nullptr
+            ? std::string_view(static_cast<GAME::GameSystemAdapter*>(owner)->GetType().systemId)
+            : std::string_view{};
     if (directed && target == 0u) {
+        host->Events().RecordDropped(type, host->EntityOf(ownerKind, owner), to, true, host->Frame().frameIndex,
+                                     GAME::EventOutcome::DroppedDeadTarget, senderSystem);
         return;
     }
-    (void)host->Events().Emit(type, event, host->EntityOf(ownerKind, owner), target, directed,
-                              host->Frame().frameIndex);
+    (void)host->Events().Emit(type, event, host->EntityOf(ownerKind, owner), target, directed, host->Frame().frameIndex,
+                              senderSystem);
 }
 
 uint64_t SubscribeRaw(const EventTypeDesc& type, OwnerKind ownerKind, void* owner, GameCallback callback) {

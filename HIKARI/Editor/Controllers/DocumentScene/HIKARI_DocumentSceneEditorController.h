@@ -50,6 +50,7 @@
 #include "Editor/Settings/HIKARI_EditorSettingsPanel.h"
 #include "Editor/Shell/HIKARI_EditorShell.h"
 #include "Editor/Assets/Workspace/HIKARI_ResourceWorkspacePanel.h"
+#include "Editor/Panels/HIKARI_GameRuntimePanel.h"
 #include "Editor/Panels/HIKARI_ValidationLabPanel.h"
 #include "Editor/Tools/HIKARI_EditorToolHost.h"
 #include "Editor/Viewport/HIKARI_SceneCameraInset.h"
@@ -162,6 +163,7 @@ private:
     ResourceWorkspacePanel resourceWorkspacePanel_{};
     StatsPanel statsPanel_{};
     PerformanceAuditPanel performanceAuditPanel_{};
+    GameRuntimePanel gameRuntimePanel_{};
     EDITOR::SceneAuthoringUtilityWindows sceneAuthoringUtilityWindows_{};
     ValidationLabPanel validationLabPanel_{};
     EDITOR::EditorAuthoringSessionHost authoringSessions_{};

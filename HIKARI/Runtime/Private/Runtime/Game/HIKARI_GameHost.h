@@ -69,6 +69,7 @@ struct GameSystemType {
     RunIn runIn = RunIn::Play;
     uint32_t callbacks = 0u;
     int order = 0; // HIKARI_AFTER を解いた後の順
+    int lateOrder = detail::kDefaultLateOrder; // LateUpdate・PreRender の実行順（HIKARI_LATE_ORDER）
     System* (*create)() noexcept = nullptr;
     void (*destroy)(System* system) noexcept = nullptr;
 };
@@ -189,6 +190,19 @@ struct GameFaultRecord {
     bool system = false;
 };
 
+// Debug::Line / Sphere / Box / Text が覚える一件（世界座標。持続の計時はゲーム層が持つので、物体や部品が消えても残る）。
+struct DebugDrawItem {
+    enum class Kind : uint8_t { Line, Sphere, Box, Text };
+    Kind kind = Kind::Line;
+    ::HIKARI::Vec3 a{};  // 線の始点・球と箱の中心・文字の位置
+    ::HIKARI::Vec3 b{};  // 線の終点・箱の半分の大きさ
+    float radius = 0.0f; // 球の半径
+    ::HIKARI::Color color{};
+    float remaining = 0.0f; // 出してからの残り（実時間の秒）。一度描いた後のフレームごとに減る
+    bool drawn = false;     // 一度は描いた（0 秒の物はこの後の最初のフレームで捨てる）
+    std::string text{};     // Text の文字
+};
+
 // 型ごとのゲームの代码の時間（perf 付きの無頭実行の結果に出す）。
 struct GameTypeTiming {
     std::string typeName{};
@@ -222,6 +236,10 @@ public:
     void Update(const FrameContext& frame);
     void DeliverEvents();
     void PostUpdate(const FrameContext& frame);
+    // 引擎の予定表の LateUpdate・PreRender の段（GameLayerPhaseSystem から）。System::LateUpdate / PreRender を、その実行順
+    // （HIKARI_LATE_ORDER）のシステムだけ、HIKARI_AFTER の順に呼ぶ。
+    void LateUpdateSystems(const FrameContext& frame, int lateOrder);
+    void PreRenderSystems(const FrameContext& frame, int lateOrder);
     void EndFrame();
     // 世界が空になった後（作り直し・場面を出る・モジュールの差し替えの前）：DLL を指す物を全部外す。
     // keepSessionSystems（Play の途中の場面の切り替え）：HIKARI_PERSIST のシステムと、その購読・時間の予約・協程は残す。
@@ -325,6 +343,18 @@ public:
     bool HasActiveFeedback() const noexcept;
     float CurrentHitStopScale() const noexcept; // 顿帧が効いていなければ 1
 
+    // --- Debug の線・球・箱・文字（HIKARI_GameDebugDraw.cpp）---
+    static constexpr size_t kMaxDebugDrawItems = 16384u;
+    void AddDebugDraw(DebugDrawItem item);
+    // 線・球・箱：引擎のデバッグ線の列（描画の始めに空にされる）へ、覚えている物を全部出す。DEBUG::Reset の後に呼ぶ。
+    void SubmitDebugStrokes();
+    // 文字：画面の位置へ写して Ui の文字として出す。UI を組む前（フレーム末）に呼ぶ。
+    void SubmitDebugTexts();
+    // 描いた後のフレームごとに実時間を引き、尽きた物を捨てる（フレームの頭）。
+    void AgeDebugDraw(float unscaledDt) noexcept;
+    void ClearDebugDraw() noexcept;
+    size_t GetDebugDrawCount() const noexcept { return debugDraw_.size(); }
+
     // --- Params（HIKARI_GameServicesData.cpp）---
     void SetParam(std::string_view key, const GameParamValue& value);
     const GameParamValue* FindParam(std::string_view key) const noexcept;
@@ -368,6 +398,7 @@ private:
         float remaining = 0.0f;
     };
 
+    void RunSystemStage(uint32_t callbackBit, const char* callbackName, const FrameContext& frame, int lateOrder);
     bool IsComponentRunnable(const GameComponentAdapter& adapter) const noexcept;
     bool IsSystemRunnable(const GameSystemAdapter& adapter) const noexcept;
     void ProcessStarts();
@@ -479,6 +510,8 @@ private:
     GameEventBus events_{};
     Stats stats_{};
     std::vector<GameFaultRecord> faults_{};
+    std::vector<DebugDrawItem> debugDraw_{};
+    bool debugDrawFullReported_ = false;
     std::unordered_map<const void*, GameTypeTiming> timings_{};
     uint64_t timedFrames_ = 0u;
 

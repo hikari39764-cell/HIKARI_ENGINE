@@ -95,7 +95,8 @@ bool RegisterComponentType(ComponentRegistry& components, const std::string& mod
     };
     info.registrationSource = ComponentRegistrationSource::GameProject;
     info.gameProjectTypeToken = type->token;
-    info.presentation.displayName = std::string(desc.name);
+    // 表示名（HIKARI_COMPONENT の第二引数）は検査器の見出しと「部品を足す」の一覧が使う。無ければ型名。
+    info.presentation.displayName = std::string(desc.displayName.empty() ? desc.name : desc.displayName);
     info.presentation.category = "Game";
     info.presentation.featureId = std::string(featureId);
     return components.Register(std::move(info));
@@ -138,7 +139,14 @@ std::vector<const detail::SystemTypeDesc*> OrderSystems(std::string_view moduleI
 
 namespace detail {
 
-bool RegisterGameModuleRaw(RuntimeFeatureContext& context, const GameModuleDesc& desc) {
+bool RegisterGameModuleRaw(RuntimeFeatureContext& context, const GameModuleDesc& desc, uint32_t layoutVersion) {
+    if (layoutVersion != kGameLayerLayoutVersion) {
+        // 記述子の並びが違う DLL の中身は読まない（moduleId は先頭の項目で、どの版でも同じ位置）。
+        HIKARI_LOG_ERROR("[Game] module " + std::string(desc.moduleId) + " was built with game layer layout " +
+                         std::to_string(layoutVersion) + ", engine expects " + std::to_string(kGameLayerLayoutVersion) +
+                         ": rebuild the game DLL");
+        return false;
+    }
     if (desc.moduleId.empty()) {
         return false;
     }
@@ -171,6 +179,7 @@ bool RegisterGameModuleRaw(RuntimeFeatureContext& context, const GameModuleDesc&
             type->runIn = system.runIn;
             type->callbacks = system.callbacks();
             type->order = static_cast<int>(index);
+            type->lateOrder = system.lateOrder != nullptr ? system.lateOrder() : detail::kDefaultLateOrder;
             type->create = system.create;
             type->destroy = system.destroy;
 
@@ -193,6 +202,7 @@ bool RegisterGameModuleRaw(RuntimeFeatureContext& context, const GameModuleDesc&
             info.settings.defaultSettings = nlohmann::json::object();
             const bool persistent = system.persistent != nullptr && system.persistent();
             info.sessionPersistent = persistent;
+            info.gameLateOrder = type->lateOrder;
             if (!systems.Register(std::move(info))) {
                 HIKARI_LOG_ERROR("[Game] system type " + type->systemId + " could not be registered");
                 registered = false;

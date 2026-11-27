@@ -20,6 +20,13 @@ namespace HIKARI::GAME {
 //   stopped: [{object, owner, callback, location, function, reason, frame, entity, system}]  出錯で止まった物
 //   timings: [{type, msPerFrame, calls}]  型ごとのゲームの代码の時間（Play の間の平均、重い順）
 //   frames:  Play の間のフレーム数
+//   events:  イベント流水（最近 256 件、古い順）。送達と破棄の両方：
+//            [{frame 出したフレーム, round 何巡目, type 型名, from / fromKind(object|system|none) 出した物体名かシステムの型名,
+//              to / toKind(object|broadcast) 宛先の物体名（Send の時だけ）, components / systems / tasks 受けた数,
+//              outcome(delivered|dropped), reason(""|deadTarget|depthLimit|frameLimit|typeMismatch),
+//              fromEntity / toEntity 今も居る物体の実行中の手綱（編集器で選ぶ用。消えていれば無い）}]
+//            物体名は記録の時に写した物（消えた後でも読める。24 バイトで切る）。Play を始め直すと空になる。
+//   eventTotals: {logged 流水に記録した総数, delivered 受け手が呼ばれた回数, droppedDeadTarget, droppedDepth, droppedOverflow}
 // GameHost が無ければ null。
 nlohmann::json DescribeGameRuntime(World& world);
 

@@ -2,6 +2,7 @@
 #include "Runtime/Game/HIKARI_GameHost.h"
 
 #include <algorithm>
+#include <cstring>
 #include <new>
 #include <string>
 #include <utility>
@@ -42,13 +43,15 @@ const GameEventBus::TypeRecord* GameEventBus::FindType(uint64_t id) const noexce
 }
 
 bool GameEventBus::Emit(const detail::EventTypeDesc& desc, const void* event, uint64_t from, uint64_t to, bool directed,
-                        uint64_t frame) {
+                        uint64_t frame, std::string_view senderSystem) {
     const TypeRecord* type = RegisterType(desc);
     if (type == nullptr || event == nullptr) {
+        RecordDropped(desc, from, to, directed, frame, EventOutcome::DroppedBadType, senderSystem);
         return false;
     }
     if (emittedThisFrame_ >= kMaxEventsPerFrame) {
         ++stats_.droppedOverflow;
+        RecordDropped(desc, from, to, directed, frame, EventOutcome::DroppedOverflow, senderSystem);
         if (!overflowReported_) {
             overflowReported_ = true;
             stats_.lastError = "[GameEvent] more than " + std::to_string(kMaxEventsPerFrame) +
@@ -64,6 +67,12 @@ bool GameEventBus::Emit(const detail::EventTypeDesc& desc, const void* event, ui
     queued.frame = frame;
     queued.depth = delivering_ ? currentDepth_ + 1u : 0u;
     queued.directed = directed;
+    if (!senderSystem.empty()) {
+        try {
+            queued.senderSystem = InternName(detail::Fnv1a64(senderSystem), senderSystem);
+        } catch (...) {
+        }
+    }
     queued.data = ::operator new(type->size, std::align_val_t(type->align));
     try {
         type->copy(queued.data, event);
@@ -169,8 +178,12 @@ void GameEventBus::DestroyEvent(QueuedEvent& event) noexcept {
 void GameEventBus::DeliverOne(GameHost& host, const QueuedEvent& event) {
     if (event.directed && !host.IsEntityAlive(event.to)) {
         ++stats_.droppedDeadTarget;
+        RecordQueued(event, EventOutcome::DroppedDeadTarget, 0u, 0u, 0u);
         return;
     }
+    uint16_t componentHandlers = 0u;
+    uint16_t systemHandlers = 0u;
+    uint16_t taskHandlers = 0u;
     const EventInfo info{SdkAccess::MakeEntity(event.from), SdkAccess::MakeEntity(event.to), event.frame, event.depth};
     const uint64_t typeId = event.type->id;
     // 1. 定向（この物体への Send）か全体（Emit）の部品。購読の順。handler の中で購読が増えても今のイベントは届かない。
@@ -183,6 +196,7 @@ void GameEventBus::DeliverOne(GameHost& host, const QueuedEvent& event) {
         }
         host.InvokeSubscriber(subscriber, event.data, info);
         ++stats_.delivered;
+        ++componentHandlers;
     }
     // 2. システムはその型の全部のイベント。システムの順。
     std::vector<size_t> systems{};
@@ -201,14 +215,17 @@ void GameEventBus::DeliverOne(GameHost& host, const QueuedEvent& event) {
         }
         host.InvokeSubscriber(subscriber, event.data, info);
         ++stats_.delivered;
+        ++systemHandlers;
     }
     // 3. 協程の WaitEvent（一回きり）。中身を枠へ写すだけで、続けるのは次の決まった所（送達の途中では続けない）。
     for (size_t index = 0u; index < count; ++index) {
         const Subscriber subscriber = subscribers_[index];
         if (subscriber.active && subscriber.typeId == typeId && subscriber.kind == detail::OwnerKind::Task) {
             host.InvokeSubscriber(subscriber, event.data, info);
+            ++taskHandlers;
         }
     }
+    RecordQueued(event, EventOutcome::Delivered, componentHandlers, systemHandlers, taskHandlers);
 }
 
 void GameEventBus::Deliver(GameHost& host) {
@@ -258,6 +275,7 @@ void GameEventBus::Deliver(GameHost& host) {
         stats_.lastError = message;
         HIKARI_LOG_ERROR(message);
         for (QueuedEvent& event : current) {
+            RecordQueued(event, EventOutcome::DroppedDepth, 0u, 0u, 0u);
             DestroyEvent(event);
         }
     }
@@ -308,6 +326,100 @@ void GameEventBus::ClearExcept(const std::function<bool(const Subscriber&)>& kee
     delivering_ = wasDelivering;
     emittedThisFrame_ = 0u;
     overflowReported_ = false;
+}
+
+// ------------------------------------------------------------------------------------------------
+// イベント流水
+// ------------------------------------------------------------------------------------------------
+std::string_view GameEventBus::InternName(uint64_t key, std::string_view name) {
+    auto found = names_.find(key);
+    if (found == names_.end()) {
+        found = names_.try_emplace(key, name).first; // 新しい名前だけ確保する（型とシステムの数だけ）
+    }
+    return found->second;
+}
+
+void GameEventBus::CopyObjectName(char (&destination)[EventLogEntry::kNameBytes], uint64_t entity) const noexcept {
+    destination[0] = '\0';
+    if (entity == 0u || host_ == nullptr) {
+        return;
+    }
+    const GameObject* object = host_->ResolveObject(entity);
+    if (object == nullptr) {
+        return;
+    }
+    const std::string& name = object->GetName();
+    const size_t length = (std::min)(name.size(), EventLogEntry::kNameBytes - 1u);
+    std::memcpy(destination, name.data(), length);
+    destination[length] = '\0';
+}
+
+void GameEventBus::Record(const EventLogEntry& entry) noexcept {
+    log_[logNext_] = entry;
+    logNext_ = (logNext_ + 1u) % kLogCapacity;
+    logSize_ = (std::min)(logSize_ + 1u, kLogCapacity);
+    ++logTotal_;
+}
+
+void GameEventBus::RecordQueued(const QueuedEvent& event, EventOutcome outcome, uint16_t components, uint16_t systems,
+                                uint16_t tasks) noexcept {
+    try {
+        EventLogEntry entry{};
+        entry.frame = event.frame;
+        entry.from = event.from;
+        entry.to = event.directed ? event.to : 0u;
+        entry.type = InternName(event.type->id, event.type->name);
+        entry.fromSystem = event.senderSystem;
+        entry.depth = event.depth;
+        entry.components = components;
+        entry.systems = systems;
+        entry.tasks = tasks;
+        entry.outcome = outcome;
+        entry.directed = event.directed;
+        CopyObjectName(entry.fromName, event.from);
+        if (event.directed) {
+            CopyObjectName(entry.toName, event.to);
+        }
+        Record(entry);
+    } catch (...) {
+    }
+}
+
+void GameEventBus::RecordDropped(const detail::EventTypeDesc& desc, uint64_t from, uint64_t to, bool directed,
+                                 uint64_t frame, EventOutcome outcome, std::string_view senderSystem) noexcept {
+    try {
+        EventLogEntry entry{};
+        entry.frame = frame;
+        entry.from = from;
+        entry.to = directed ? to : 0u;
+        entry.type = InternName(desc.id, desc.name);
+        if (!senderSystem.empty()) {
+            entry.fromSystem = InternName(detail::Fnv1a64(senderSystem), senderSystem);
+        }
+        entry.outcome = outcome;
+        entry.directed = directed;
+        CopyObjectName(entry.fromName, from);
+        if (directed) {
+            CopyObjectName(entry.toName, to);
+        }
+        Record(entry);
+    } catch (...) {
+    }
+}
+
+void GameEventBus::CopyLog(std::vector<EventLogEntry>& out) const {
+    out.clear();
+    out.reserve(logSize_);
+    const size_t first = (logNext_ + kLogCapacity - logSize_) % kLogCapacity;
+    for (size_t index = 0u; index < logSize_; ++index) {
+        out.push_back(log_[(first + index) % kLogCapacity]);
+    }
+}
+
+void GameEventBus::ClearLog() noexcept {
+    logNext_ = 0u;
+    logSize_ = 0u;
+    logTotal_ = 0u;
 }
 
 size_t GameEventBus::GetSubscriberCount() const noexcept {

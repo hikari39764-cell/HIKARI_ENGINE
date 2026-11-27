@@ -643,6 +643,7 @@ void DocumentSceneEditorController::Draw(DocumentSceneBase& scene, EDITOR::Edito
     bool resetDockingLayoutRequested = false;
     const auto previousWorkspace = workspaceHost_.GetActive();
     const bool performanceAuditWasOpen = context_.windows.runtime.showPerformanceAudit;
+    const bool gameRuntimeWasOpen = context_.windows.runtime.showGameRuntime;
     exportJob_.Poll();
     projectCodeJob_.Poll();
     projectBuildAllowed_ = playSession.GetMode() == EDITOR::EditorPlayMode::None && !playSession.IsTransitioning();
@@ -750,6 +751,12 @@ void DocumentSceneEditorController::Draw(DocumentSceneBase& scene, EDITOR::Edito
     if (context_.windows.runtime.showPerformanceAudit) {
         performanceAuditPanel_.Draw(context_.windows.runtime.showPerformanceAudit,
                                     !performanceAuditWasOpen || previousWorkspace != workspaceHost_.GetActive());
+    }
+    // ゲーム実行の面板も全工作区で共通。選んだ物体は Play 中の世界の物体（診断の手綱から引く）。
+    if (context_.windows.runtime.showGameRuntime) {
+        gameRuntimePanel_.Draw(context_.windows.runtime.showGameRuntime,
+                               !gameRuntimeWasOpen || previousWorkspace != workspaceHost_.GetActive(), scene.GetWorld(),
+                               scene.IsRuntimePlayActive(), context_.selection);
     }
     sceneInspectorPanel_.ExecutePendingObjectCommand(scene, context_, selectionSync_, sceneObjectCommands_);
     if (auto history = sceneObjectCommands_.ConsumeHistoryRequest())

@@ -572,6 +572,10 @@ void DescribeValue(PropertyFields& fields, const FieldInfo& info, std::string_vi
         DescribeAssetGuid(fields, id, label, GameProjectAssetKind::Audio, value.guid);
     } else if constexpr (std::is_same_v<T, Texture>) {
         DescribeAssetGuid(fields, id, label, GameProjectAssetKind::Texture, value.guid);
+    } else if constexpr (std::is_same_v<T, PostProfile>) {
+        DescribeAssetGuid(fields, id, label, GameProjectAssetKind::PostProfile, value.guid);
+    } else if constexpr (std::is_same_v<T, Sequence>) {
+        DescribeAssetGuid(fields, id, label, GameProjectAssetKind::Sequence, value.guid);
     } else if constexpr (std::is_same_v<T, DataAsset>) {
         fields.Text(id, label, GameProjectTextBuffer(value.guid)); // 資産の種類の登録は次の卡（HIKARI_DATA の資産）
     } else if constexpr (std::is_same_v<T, AnimClip> || std::is_same_v<T, Action>) {
@@ -585,7 +589,8 @@ void DescribeValue(PropertyFields& fields, const FieldInfo& info, std::string_vi
         }
     } else {
         static_assert(sizeof(T) == 0u, "FIELD に使えない型（bool int float Vec3 Color std::string Entity Prefab "
-                                       "VfxAsset Sound Texture DataAsset AnimClip Action、HIKARI_ENUM の列挙）");
+                                       "VfxAsset Sound Texture DataAsset PostProfile Sequence AnimClip Action、"
+                                       "HIKARI_ENUM の列挙）");
     }
 }
 
@@ -653,6 +658,26 @@ struct FieldNode : FieldInfo {
     }
 };
 
+// 説明の一行（HIKARI_NOTE）。項目の並びの中の一つで、検査器にだけ読むだけで出す（保存も読込もしない）。
+// 組は直前の項目と同じにして、書いた位置のまま組の中に出る。STATE の行だけを集める受け手（Play 中の「実行中の値」）には
+// 出さない：その受け手は検査器の文字の行を全部 STATE として並べるため。
+struct NoteNode : FieldInfo {
+    std::string_view text{};
+
+    NoteNode(FieldList& list, std::string_view noteText) noexcept {
+        text = noteText;
+        options.group = list.tail != nullptr ? list.tail->options.group : std::string_view{};
+        describe = &Describe;
+        list.Append(*this);
+    }
+
+    static void Describe(PropertyFields& fields, const FieldInfo& info, std::string_view, void*) {
+        if (!fields.IsWatching()) {
+            fields.Note(static_cast<const NoteNode&>(info).text);
+        }
+    }
+};
+
 // 型の全部の項目を、今の用途（読込・保存・検査器）で一度ずつ評価する。
 inline void DescribeFields(PropertyFields& fields, const FieldList& list, void* self) {
     std::string_view group{};
@@ -693,10 +718,21 @@ enum SystemCallback : uint32_t {
     kSystemFixedUpdate = 1u << 2u,
     kSystemPostUpdate = 1u << 3u,
     kSystemOnDestroy = 1u << 4u,
+    kSystemLateUpdate = 1u << 5u,
+    kSystemPreRender = 1u << 6u,
 };
+
+// 引擎と DLL が同じ定義で読む記述子（ComponentTypeDesc・SystemTypeDesc・GameModuleDesc）の並びの版。これらの並びを
+// 変えたら一つ上げる。DLL は自分が編訳された時の版を RegisterGameModuleRaw に渡し、引擎の版と違えば登録を断る。
+// （GameModuleDesc の先頭の moduleId だけは、版が違っても読めるよう位置を動かさない。）
+inline constexpr uint32_t kGameLayerLayoutVersion = 3u;
+
+// HIKARI_LATE_ORDER を書かないシステムの、LateUpdate・PreRender の実行順（旧い IGameSystem の既定と同じ 100）。
+inline constexpr int kDefaultLateOrder = 100;
 
 struct ComponentTypeDesc {
     std::string_view name{};
+    std::string_view displayName{}; // 検査器・部品を足す一覧に出す名前（HIKARI_COMPONENT の第二引数）。空なら型名
     const void* token = nullptr;
     RunIn runIn = RunIn::Play;
     Component* (*create)() noexcept = nullptr;
@@ -716,6 +752,7 @@ struct SystemTypeDesc {
     std::string_view (*uses)() noexcept = nullptr;  // "A, B"（HIKARI_USES の中身）。空 = 常に使う
     std::string_view (*after)() noexcept = nullptr; // "X, Y"（HIKARI_AFTER の中身）
     bool (*persistent)() noexcept = nullptr;        // HIKARI_PERSIST：Play の間、場面をまたいで一つなら真
+    int (*lateOrder)() noexcept = nullptr;          // HIKARI_LATE_ORDER：LateUpdate・PreRender の実行順（既定 100）
     const SystemTypeDesc* next = nullptr;
 };
 
@@ -737,8 +774,11 @@ struct GameModuleDesc {
     const SystemTypeDesc* systems = nullptr;
 };
 
-// 引擎の登録表へ一つのモジュールの型を全部入れる（HIKARI_GAME の機能の Register から）。
-HIKARI_GAME_API bool RegisterGameModuleRaw(RuntimeFeatureContext& context, const GameModuleDesc& desc);
+// 引擎の登録表へ一つのモジュールの型を全部入れる（HIKARI_GAME の機能の Register から）。layoutVersion には
+// kGameLayerLayoutVersion を渡す。旧い Game.h で編訳した DLL は、この引数の無い旧い関数を import するので、読み込みの時に
+// 失敗する（記述子の並びが違う DLL を引擎が読んで壊れるのを防ぐ）。版が違えば引擎が理由を記録して false を返す。
+HIKARI_GAME_API bool RegisterGameModuleRaw(RuntimeFeatureContext& context, const GameModuleDesc& desc,
+                                           uint32_t layoutVersion);
 
 template <class T>
 struct ComponentNode {
@@ -746,6 +786,7 @@ struct ComponentNode {
 
     explicit ComponentNode(RunIn runIn) noexcept {
         desc.name = T::kHikariTypeName;
+        desc.displayName = T::kHikariDisplayName;
         desc.token = TokenOf<T>();
         desc.runIn = runIn;
         desc.create = &Create;
@@ -800,6 +841,7 @@ struct SystemNode {
         desc.uses = &Uses;
         desc.after = &After;
         desc.persistent = &Persistent;
+        desc.lateOrder = &LateOrder;
         ModuleTypes& types = Types();
         if (types.lastSystem != nullptr) {
             types.lastSystem->next = &desc;
@@ -826,6 +868,8 @@ struct SystemNode {
         mask |= std::is_same_v<decltype(&T::FixedUpdate), decltype(&System::FixedUpdate)> ? 0u : kSystemFixedUpdate;
         mask |= std::is_same_v<decltype(&T::PostUpdate), decltype(&System::PostUpdate)> ? 0u : kSystemPostUpdate;
         mask |= std::is_same_v<decltype(&T::OnDestroy), decltype(&System::OnDestroy)> ? 0u : kSystemOnDestroy;
+        mask |= std::is_same_v<decltype(&T::LateUpdate), decltype(&System::LateUpdate)> ? 0u : kSystemLateUpdate;
+        mask |= std::is_same_v<decltype(&T::PreRender), decltype(&System::PreRender)> ? 0u : kSystemPreRender;
         return mask;
     }
     static std::string_view Uses() noexcept {
@@ -847,6 +891,13 @@ struct SystemNode {
             return T::kHikariPersist;
         } else {
             return false;
+        }
+    }
+    static int LateOrder() noexcept {
+        if constexpr (requires { T::kHikariLateOrder; }) {
+            return T::kHikariLateOrder;
+        } else {
+            return kDefaultLateOrder;
         }
     }
 };
@@ -873,7 +924,8 @@ public:
     std::span<const RuntimeSystemDefault> GetDefaultSystems() const noexcept override { return defaultSystems_; }
     bool Register(RuntimeFeatureContext& context) override {
         const ModuleTypes& types = Types();
-        return RegisterGameModuleRaw(context, GameModuleDesc{moduleId_, types.components, types.systems});
+        return RegisterGameModuleRaw(context, GameModuleDesc{moduleId_, types.components, types.systems},
+                                     kGameLayerLayoutVersion);
     }
 
 private:
@@ -1116,10 +1168,11 @@ bool Read(std::string_view slot, T& out) {
         return list;                                                                                                   \
     }
 
-#define HIKARI_DETAIL_COMPONENT(Name, RunInValue)                                                                      \
+#define HIKARI_DETAIL_COMPONENT(Name, RunInValue, DisplayName)                                                         \
 public:                                                                                                                \
     using HikariSelf = Name;                                                                                           \
     static constexpr ::std::string_view kHikariTypeName = #Name;                                                       \
+    static constexpr ::std::string_view kHikariDisplayName = DisplayName;                                              \
     HIKARI_DETAIL_FIELD_LIST                                                                                           \
     static inline ::HIKARI::detail::ComponentNode<Name> hikariComponentNode{RunInValue};
 
@@ -1130,10 +1183,11 @@ public:                                                                         
     HIKARI_DETAIL_FIELD_LIST                                                                                           \
     static inline ::HIKARI::detail::SystemNode<Name> hikariSystemNode{RunInValue};
 
-#define HIKARI_DETAIL_DATA(Name)                                                                                       \
+#define HIKARI_DETAIL_DATA(Name, DisplayName)                                                                          \
 public:                                                                                                                \
     using HikariSelf = Name;                                                                                           \
     static constexpr ::std::string_view kHikariTypeName = #Name;                                                       \
+    static constexpr ::std::string_view kHikariDisplayName = DisplayName;                                              \
     HIKARI_DETAIL_FIELD_LIST                                                                                           \
     void HikariDescribe(::HIKARI::PropertyFields& fields) {                                                            \
         ::HIKARI::detail::DescribeFields(fields, HikariFieldList(), this);                                             \
@@ -1149,12 +1203,20 @@ public:                                                                         
         &HikariSelf::Name,                                                                                             \
         ::HIKARI::detail::MakeFieldOptions(__VA_ARGS__)};
 
+// 同じ class に何度も書けるよう、メンバーの名前に __COUNTER__ を付ける（__LINE__ は /ZI で貼り付けに使えない）。
+#define HIKARI_DETAIL_CAT2(a, b) a##b
+#define HIKARI_DETAIL_CAT(a, b) HIKARI_DETAIL_CAT2(a, b)
+#define HIKARI_DETAIL_NOTE(Text)                                                                                       \
+    static inline const ::HIKARI::detail::NoteNode HIKARI_DETAIL_CAT(hikariNote_, __COUNTER__){                        \
+        HikariSelf::HikariFieldList(), Text};
+
 #define HIKARI_DETAIL_ENUM(Enum, ...)                                                                                  \
     [[maybe_unused]] inline ::std::string_view HikariEnumNameList(Enum*) noexcept { return #__VA_ARGS__; }
 
 #define HIKARI_DETAIL_USES(...) static constexpr ::std::string_view kHikariUses = #__VA_ARGS__;
 #define HIKARI_DETAIL_AFTER(...) static constexpr ::std::string_view kHikariAfter = #__VA_ARGS__;
 #define HIKARI_DETAIL_PERSIST static constexpr bool kHikariPersist = true;
+#define HIKARI_DETAIL_LATE_ORDER(n) static constexpr int kHikariLateOrder = n;
 
 #define HIKARI_DETAIL_CHECK(cond, ...)                                                                                 \
     do {                                                                                                               \

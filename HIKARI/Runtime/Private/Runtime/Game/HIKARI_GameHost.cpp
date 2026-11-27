@@ -14,6 +14,7 @@
 #include "Physics/HIKARI_PhysicsTypes.h"
 #include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
 #include "Scene/HIKARI_GameObject.h"
+#include "Scene/HIKARI_SystemScheduler.h"
 #include "Scene/HIKARI_World.h"
 #include "Scene/HIKARI_WorldCommands.h"
 #include "Scene/HIKARI_WorldServiceRegistry.h"
@@ -199,7 +200,7 @@ void GameSystemAdapter::OnWorldDetached(World&) {
 // ------------------------------------------------------------------------------------------------
 // GameHost
 // ------------------------------------------------------------------------------------------------
-GameHost::GameHost() = default;
+GameHost::GameHost() { events_.BindHost(this); }
 
 GameHost::~GameHost() { Reset(); }
 
@@ -566,6 +567,7 @@ void GameHost::BeginFrame(const FrameContext& frame, bool playActive) {
         faults_.clear();
         timings_.clear();
         timedFrames_ = 0u;
+        events_.ClearLog();
     }
     if (playActive) {
         ++timedFrames_;
@@ -580,6 +582,7 @@ void GameHost::BeginFrame(const FrameContext& frame, bool playActive) {
     }
     playActive_ = playActive;
     frame_ = frame;
+    AgeDebugDraw(frame.unscaledDt);
     if (playActive_ && !sessionSystemsStarted_) {
         StartSessionSystems();
     }
@@ -734,6 +737,40 @@ void GameHost::PostUpdate(const FrameContext& frame) {
     CompactBuckets();
 }
 
+// LateUpdate・PreRender の段：PostUpdate と同じく、動いている（止まっていない）システムのうち、その回呼を書いて、実行順
+// （HIKARI_LATE_ORDER）が lateOrder の物を HIKARI_AFTER の順（systems_ の並び）に呼ぶ。出錯は PostUpdate と同じ入口
+// （InvokeSystem）で隔離し、耗時にも数える。
+void GameHost::RunSystemStage(uint32_t callbackBit, const char* callbackName, const FrameContext& frame,
+                              int lateOrder) {
+    ++iterating_;
+    const size_t count = systems_.size();
+    const float dt = frame.gameDt;
+    for (size_t index = 0u; index < count; ++index) {
+        GameSystemAdapter* adapter = systems_[index];
+        if (adapter != nullptr && adapter->GetType().lateOrder == lateOrder && IsSystemRunnable(*adapter) &&
+            (adapter->GetType().callbacks & callbackBit) != 0u) {
+            System* system = adapter->GetSystem();
+            (void)InvokeSystem(*adapter, callbackName, [system, callbackBit, dt]() {
+                if (callbackBit == detail::kSystemLateUpdate) {
+                    system->LateUpdate(dt);
+                } else {
+                    system->PreRender(dt);
+                }
+            });
+        }
+    }
+    --iterating_;
+    CompactBuckets();
+}
+
+void GameHost::LateUpdateSystems(const FrameContext& frame, int lateOrder) {
+    RunSystemStage(detail::kSystemLateUpdate, "LateUpdate", frame, lateOrder);
+}
+
+void GameHost::PreRenderSystems(const FrameContext& frame, int lateOrder) {
+    RunSystemStage(detail::kSystemPreRender, "PreRender", frame, lateOrder);
+}
+
 void GameHost::EndFrame() {
     if (world_ == nullptr) {
         return;
@@ -755,6 +792,8 @@ void GameHost::EndFrame() {
     ProcessStarts();
     CollectTimers();
     CollectTasks();
+    // OnStart や協程が出した Debug::Text も含めて、このフレームの UI へ。
+    SubmitDebugTexts();
 }
 
 bool GameHost::IsSessionOwner(const void* owner) const noexcept {
@@ -877,6 +916,7 @@ void GameHost::Reset(bool keepSessionSystems) noexcept {
     destroyRequested_.clear();
     prefabRequests_.clear();
     vfxHandles_.clear();
+    ClearDebugDraw();
     iterating_ = 0u;
     inFixedStep_ = false;
     if (!keepSessionSystems) {
@@ -1011,6 +1051,49 @@ void GameHostDeleter::operator()(GameHost* host) const noexcept { delete host; }
 
 GameHostPtr CreateGameHost() { return GameHostPtr(new GameHost()); }
 
+namespace {
+
+// 予定表の一つのシステム。LateUpdate・PreRender の段が来たら、GameHost の新しい層のシステムのうち、自分の実行順の物へ
+// 回す（他の段は何もしない）。持ち主は場面（DocumentSceneRuntimeState）で、GameHost はこの予定表より長く生きる。
+class GameLayerPhaseSystem final : public ISystem {
+public:
+    GameLayerPhaseSystem(GameHost& host, int lateOrder)
+        : host_(&host), lateOrder_(lateOrder), name_(GameLayerPhaseSystemId(lateOrder)) {}
+
+    std::string_view GetName() const override { return name_; }
+    void LateUpdate(World&, const FrameContext& frame) override { host_->LateUpdateSystems(frame, lateOrder_); }
+    void PreRender(World&, const FrameContext& frame) override { host_->PreRenderSystems(frame, lateOrder_); }
+
+private:
+    GameHost* host_ = nullptr;
+    int lateOrder_ = detail::kDefaultLateOrder;
+    std::string name_{};
+};
+
+} // namespace
+
+std::string GameLayerPhaseSystemId(int lateOrder) { return "HIKARI.GameLayerPhases." + std::to_string(lateOrder); }
+
+bool InstallGameLayerPhaseSystems(SystemScheduler& scheduler, GameHost& host, const SystemTypeRegistry& systemTypes) {
+    // ゲーム層のシステムの型が選んだ実行順を、重ならないように集める（小さい順。入口の足す順は予定表の順に関係しない）。
+    std::vector<int> orders{};
+    for (const std::string& systemId : systemTypes.GetTypeNames()) {
+        const SystemTypeInfo* info = systemTypes.Find(systemId);
+        if (info != nullptr && info->gameLateOrder.has_value() &&
+            std::find(orders.begin(), orders.end(), *info->gameLateOrder) == orders.end()) {
+            orders.push_back(*info->gameLateOrder);
+        }
+    }
+    std::sort(orders.begin(), orders.end());
+    bool installed = true;
+    for (const int order : orders) {
+        installed = scheduler.AddSystem(GameLayerPhaseSystemId(order), order,
+                                        std::make_unique<GameLayerPhaseSystem>(host, order)) &&
+                    installed;
+    }
+    return installed;
+}
+
 bool RegisterGameHostService(GameHost& host, World& world, WorldServiceRegistry& services) {
     host.BindWorld(&world);
     return services.Register(host);
@@ -1028,7 +1111,58 @@ void UpdateGame(GameHost& host, const FrameContext& frame) { host.Update(frame);
 void DeliverGameEvents(GameHost& host) { host.DeliverEvents(); }
 void PostUpdateGame(GameHost& host, const FrameContext& frame) { host.PostUpdate(frame); }
 void EndGameFrame(GameHost& host) { host.EndFrame(); }
+void SubmitGameDebugDraw(GameHost& host) { host.SubmitDebugStrokes(); }
 void ResetGame(GameHost& host, bool keepSessionSystems) noexcept { host.Reset(keepSessionSystems); }
+
+namespace {
+
+const char* OutcomeName(EventOutcome outcome) noexcept {
+    return outcome == EventOutcome::Delivered ? "delivered" : "dropped";
+}
+
+// 破棄の理由（送達した時は空）。
+const char* OutcomeReason(EventOutcome outcome) noexcept {
+    switch (outcome) {
+    case EventOutcome::Delivered: return "";
+    case EventOutcome::DroppedDeadTarget: return "deadTarget";
+    case EventOutcome::DroppedDepth: return "depthLimit";
+    case EventOutcome::DroppedOverflow: return "frameLimit";
+    case EventOutcome::DroppedBadType: return "typeMismatch";
+    }
+    return "";
+}
+
+// 流水を JSON へ。物体名は記録の時に写した物（消えた後でも読める）。entity は今も居る時だけ付ける（選ぶ用）。
+nlohmann::json DescribeEventLog(const GameHost& host) {
+    std::vector<EventLogEntry> log{};
+    host.Events().CopyLog(log);
+    nlohmann::json events = nlohmann::json::array();
+    for (const EventLogEntry& entry : log) {
+        nlohmann::json item = {
+            {"frame", entry.frame},
+            {"round", entry.depth},
+            {"type", std::string(entry.type)},
+            {"from", entry.from != 0u ? std::string(entry.fromName) : std::string(entry.fromSystem)},
+            {"fromKind", entry.from != 0u ? "object" : (entry.fromSystem.empty() ? "none" : "system")},
+            {"to", entry.directed ? std::string(entry.toName) : std::string()},
+            {"toKind", entry.directed ? "object" : "broadcast"},
+            {"components", entry.components},
+            {"systems", entry.systems},
+            {"tasks", entry.tasks},
+            {"outcome", OutcomeName(entry.outcome)},
+            {"reason", OutcomeReason(entry.outcome)}};
+        if (entry.from != 0u && host.IsEntityAlive(entry.from)) {
+            item["fromEntity"] = entry.from;
+        }
+        if (entry.directed && entry.to != 0u && host.IsEntityAlive(entry.to)) {
+            item["toEntity"] = entry.to;
+        }
+        events.push_back(std::move(item));
+    }
+    return events;
+}
+
+} // namespace
 
 nlohmann::json DescribeGameRuntime(World& world) {
     const GameHost* host = world.Services().Find<GameHost>();
@@ -1054,7 +1188,17 @@ nlohmann::json DescribeGameRuntime(World& world) {
                            {"msPerFrame", timing.seconds * 1000.0 / static_cast<double>(frames)},
                            {"calls", timing.calls}});
     }
-    return {{"stopped", std::move(stopped)}, {"timings", std::move(timings)}, {"frames", host->GetTimedFrames()}};
+    const GameEventBus::Stats& eventStats = host->Events().GetStats();
+    return {{"stopped", std::move(stopped)},
+            {"timings", std::move(timings)},
+            {"frames", host->GetTimedFrames()},
+            {"events", DescribeEventLog(*host)},
+            {"eventTotals",
+             {{"logged", host->Events().GetLoggedTotal()},
+              {"delivered", eventStats.delivered},
+              {"droppedDeadTarget", eventStats.droppedDeadTarget},
+              {"droppedDepth", eventStats.droppedDepth},
+              {"droppedOverflow", eventStats.droppedOverflow}}}};
 }
 
 } // namespace HIKARI::GAME

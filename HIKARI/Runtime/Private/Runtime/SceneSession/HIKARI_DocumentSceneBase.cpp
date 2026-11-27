@@ -504,6 +504,8 @@ void DocumentSceneBase::Render() {
     }
 
     RENDERER3D::DEBUG::Reset();
+    // ゲームの Debug::Line / Sphere / Box が覚えている物を、空にしたばかりのデバッグ線の列へ出す。
+    GAME::SubmitGameDebugDraw(*state_->runtime.gameHost);
     MODELRENDERER::ResetFrame();
     SKYRENDERER::Reset();
 

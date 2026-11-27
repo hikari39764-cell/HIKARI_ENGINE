@@ -639,6 +639,14 @@ bool DocumentSceneBase::BuildSystemScheduleFromDocument() {
         }
     }
 
+    // 新しい層のシステムの LateUpdate・PreRender の入口（HIKARI_LATE_ORDER の実行順ごと）。同じ実行順の引擎のシステムより
+    // 後になるよう、最後に足す。
+    if (!GAME::InstallGameLayerPhaseSystems(state_->runtime.systemScheduler, *state_->runtime.gameHost,
+                                            state_->runtime.systemTypeRegistry)) {
+        HIKARI_LOG_ERROR("[SceneSystem] the game layer phase systems could not be scheduled");
+        fullyConfigured = false;
+    }
+
     std::ostringstream schedule;
     const std::vector<std::string> order = state_->runtime.systemScheduler.GetExecutionOrder();
     for (size_t i = 0; i < order.size(); ++i) {

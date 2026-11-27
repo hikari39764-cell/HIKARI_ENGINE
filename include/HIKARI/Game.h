@@ -8,7 +8,7 @@
 // Camera / Debug）と、時間を待つ協程（Task + co_await Wait{...}）が付く。
 //
 // 決まり：
-//   * 名前空間は HIKARI。マクロは HIKARI_ 前置き。短い名前は FIELD と STATE の二つだけ（HIKARI_NO_SHORT_MACROS で消せる）。
+//   * 名前空間は HIKARI。マクロは HIKARI_ 前置き。短い名前は FIELD・STATE・NOTE の三つだけ（HIKARI_NO_SHORT_MACROS で消せる）。
 //   * 回呼は既定で Play 中だけ走る（編集中も Update させたい部品は HIKARI_COMPONENT_EDITOR）。
 //   * サービスは引擎があなたの回呼を呼んでいる間だけ有効（引擎が入口で「今の世界」を設定する）。回呼の外で呼ぶと既定値を返す。
 //   * HIKARI_CHECK が失敗した部品・システム、例外を投げた部品・システム、空ポインタ・零除算・スタック溢れを起こした
@@ -18,8 +18,7 @@
 //     待っている所で壊される（局所変数は普通に片付き、続きは走らない）。co_await をまたいで部品のポインタを持たない
 //     （Entity か Ref<T> を持つ）。
 //
-// まだ無いもの：Debug の線・球・文字の描画と「動いている値」の面板（卡 5）、
-// 予制体の実例の使い回し、データ資産の編集器の表（今は資産の JSON を直接書く）。
+// まだ無いもの：予制体の実例の使い回し、データ資産の編集器の表（今は資産の JSON を直接書く）。
 #pragma once
 
 #include <cmath>
@@ -330,6 +329,14 @@ struct DataAsset {
     char guid[40]{};
     bool IsSet() const { return guid[0] != 0; }
 };
+struct PostProfile { // 後処理の効果のプロファイル（検査器の選択は PostProfile の資産だけ）
+    char guid[40]{};
+    bool IsSet() const { return guid[0] != 0; }
+};
+struct Sequence { // 演出の資産（時計・カメラ・片段・部品・効果の拍。検査器の選択は Sequence の資産だけ）
+    char guid[40]{};
+    bool IsSet() const { return guid[0] != 0; }
+};
 // 動画の片と入力の動作の名前はただの文字列。FIELD で AnimClip / Action と書くのは検査器に選択肢を出すため。
 struct AnimClip {
     std::string name;
@@ -583,6 +590,17 @@ public:
     virtual void FixedUpdate(float /*dt*/) {} // 固定ステップごと：全部品の FixedUpdate の後、物理の前
     virtual void PostUpdate(float /*dt*/) {}  // イベントが届いた後、フレーム末の生成・消去の前
     virtual void OnDestroy() {}
+    // 後から足した二つの段（System だけ。Component には無い）。旧い IGameSystem の同名の段と同じ呼ばれ方で、引擎の予定表の
+    // 実行順の位置に入り、引擎のシステムと実行順の順に交ざって呼ばれる。位置は HIKARI_LATE_ORDER(n)（既定 100）で決め、
+    // 同じ実行順なら先に入った引擎の側が先（旧い予定表と同じ）。同じ実行順の新しい層のシステムどうしは HIKARI_AFTER の順。
+    // dt はゲーム時間。この二つの段の位置だけに効き、FixedUpdate・PostUpdate などは変わらない。
+    //   LateUpdate：引擎の LateUpdate の段。動画（150）・演出（170）などの Update が全部済んだ後で、動画が計算した骨の姿勢や
+    //               演出の結果を読める。この段の引擎のシステム：台詞 85、物理 120（物理体の表示の姿勢を補間して書く）、
+    //               カメラの流れ 180、カメラの追従 190、カメラの範囲 200。
+    //   PreRender ：描画の入力を集める段（DocumentSceneBase::RunSystemsPreRender）。この段の引擎のシステム：水 95、特効 98、
+    //               モデルの提出 100、流体の障害物 185。提出済みのモデルの姿勢を変えても、そのフレームの絵には効かない。
+    virtual void LateUpdate(float /*dt*/) {}
+    virtual void PreRender(float /*dt*/) {}
 
     // T 部品を持つ全部の物体を回る。fn(T&) か fn(Entity, T&)。回っている間の生成・消去はフレーム末なので崩れない。
     template <class T, class Fn>
@@ -806,6 +824,19 @@ namespace Debug {
 HIKARI_GAME_API void Log(std::string_view text);
 HIKARI_GAME_API void Warn(std::string_view text);
 HIKARI_GAME_API void Error(std::string_view text);
+
+// 世界へ線・球・箱・文字を重ねて描く（開発の確かめ用）。seconds が 0 ならこの一フレームだけ、正ならその実時間の間
+// （スロー・一時停止・顿帧に関係なく）出して消える。持続の計時はゲーム層が持つので、物体や部品が消えても残って時間で消える。
+//   * 線・球・箱は引擎のデバッグ線の描き手（編集器の補助線と同じ）で、常に手前に透けて出る。画面の最後に重ねるので、
+//     開発版（編集器の Play・無頭実行。スクリーンショットにも写る）で出る。出荷版（Shipping）では四つとも空操作で、
+//     何も覚えず何も描かない。
+//   * 文字は Ui の字体で、位置を画面へ写して出す（Ui::SetFont か項目の字体資産が要る。カメラの後ろは出ない）。
+//   * 一度に覚える数は 16384 まで。超えた分は捨てる（一度だけ警告）。
+HIKARI_GAME_API void Line(Vec3 a, Vec3 b, Color c, float seconds = 0.0f);
+HIKARI_GAME_API void Sphere(Vec3 center, float radius, Color c, float seconds = 0.0f);
+HIKARI_GAME_API void Box(Vec3 center, Vec3 halfExtents, Color c,
+                         float seconds = 0.0f); // 軸に沿った箱。halfExtents は半分の大きさ
+HIKARI_GAME_API void Text(Vec3 position, std::string_view text, Color c, float seconds = 0.0f);
 } // namespace Debug
 
 // ============================================================================================
@@ -816,6 +847,9 @@ HIKARI_GAME_API void Error(std::string_view text);
 // HIKARI_SYSTEM(Name)           システムの class の最初の行に書く。
 // HIKARI_DATA(Name)             FIELD だけの構造体（設定・保存のデータ）。
 // どれもモジュールの入口で登録を書かなくてよい：DLL を読んだ時に集まり、モジュールごとに登録・撤去される。
+// 部品とデータは第二引数に表示名を書ける：HIKARI_COMPONENT(Health, "体力")。検査器の見出しと「部品を足す」の一覧が
+// この名前で出る（型 ID の「モジュール名.Health」と保存の形は変わらない）。書かなければ型名のまま。
+// データの表示名は今は読む所が無い（データ資産の一覧ができた時に使う）。
 //
 // FIELD(type, name, default, options...)   メンバー + 保存 + 検査器。options：
 //     "表示名"        検査器の名前（最初の文字列）
@@ -825,26 +859,32 @@ HIKARI_GAME_API void Error(std::string_view text);
 // FIELD_AS("旧ID", type, name, default, options...)  名前を変えた項目：保存に無ければ旧 ID から読む。
 // STATE(type, name, default)               動いている間の状態：保存しない。Play 中は検査器に読むだけで出る。
 //                                          FIELD の型に加え、uint64_t・int64_t・double なども使える（保存しないので）。
+// NOTE("説明")                             検査器のその位置（直前の項目と同じ組の中）に読むだけの説明を一行出す。保存しない。
+//                                          部品とデータの class の中、FIELD と同じ並びに書く。
 // 既定値に , を含む時は括弧で包む：FIELD(Vec3, offset, (Vec3{0, 1, 0}), "ずれ")
-// FIELD の型：bool int float Vec3 Color std::string Entity Prefab VfxAsset Sound Texture DataAsset AnimClip Action、
-//            HIKARI_ENUM で名前を付けた列挙。
+// FIELD の型：bool int float Vec3 Color std::string Entity Prefab VfxAsset Sound Texture DataAsset PostProfile Sequence
+//            AnimClip Action、HIKARI_ENUM で名前を付けた列挙。資産の型（DataAsset 以外）は検査器の選択をその種類の
+//            資産だけに絞り、保存は同じ形（{"$hikari.assetGuid": GUID}）。
 //
 // 例：
 //   struct Enemy : Component {
-//       HIKARI_COMPONENT(Enemy)
+//       HIKARI_COMPONENT(Enemy, "敵")
+//       NOTE("hp が 0 になると deathFx を出して消える")
 //       FIELD(float, hp, 30.0f, "体力", Range(1, 9999))
 //       FIELD(VfxAsset, deathFx, {}, "倒れた時の効果")
 //       STATE(float, stun, 0.0f)
 //       void Update(float dt) override { ... }
 //   };
-#define HIKARI_COMPONENT(Name) HIKARI_DETAIL_COMPONENT(Name, ::HIKARI::RunIn::Play)
-#define HIKARI_COMPONENT_EDITOR(Name) HIKARI_DETAIL_COMPONENT(Name, ::HIKARI::RunIn::PlayAndEditor)
+// 表示名は省ける：`"" __VA_ARGS__` は省いた時は ""、書いた時は隣り合う文字列の連結で "表示名" になる。
+#define HIKARI_COMPONENT(Name, ...) HIKARI_DETAIL_COMPONENT(Name, ::HIKARI::RunIn::Play, "" __VA_ARGS__)
+#define HIKARI_COMPONENT_EDITOR(Name, ...) HIKARI_DETAIL_COMPONENT(Name, ::HIKARI::RunIn::PlayAndEditor, "" __VA_ARGS__)
 #define HIKARI_SYSTEM(Name) HIKARI_DETAIL_SYSTEM(Name, ::HIKARI::RunIn::Play)
 #define HIKARI_SYSTEM_EDITOR(Name) HIKARI_DETAIL_SYSTEM(Name, ::HIKARI::RunIn::PlayAndEditor)
-#define HIKARI_DATA(Name) HIKARI_DETAIL_DATA(Name)
+#define HIKARI_DATA(Name, ...) HIKARI_DETAIL_DATA(Name, "" __VA_ARGS__)
 #define HIKARI_FIELD(type, name, init, ...) HIKARI_DETAIL_FIELD(type, name, init, "", false, __VA_ARGS__)
 #define HIKARI_FIELD_AS(oldId, type, name, init, ...) HIKARI_DETAIL_FIELD(type, name, init, oldId, false, __VA_ARGS__)
 #define HIKARI_STATE(type, name, init) HIKARI_DETAIL_FIELD(type, name, init, "", true, #name)
+#define HIKARI_NOTE(text) HIKARI_DETAIL_NOTE(text)
 // 列挙の保存名（名前で保存するので、並べ替えても壊れない）。値は 0 から順に並ぶ列挙に限る：HIKARI_ENUM(EnemyKind, Melee, Ranged, Boss)
 #define HIKARI_ENUM(Enum, ...) HIKARI_DETAIL_ENUM(Enum, __VA_ARGS__)
 
@@ -854,6 +894,13 @@ HIKARI_GAME_API void Error(std::string_view text);
 // 同じ段の中で、このシステムをどのシステムの後に回すか（任意）。既定は登録の順。
 //   HIKARI_AFTER(WaveSystem)
 #define HIKARI_AFTER(...) HIKARI_DETAIL_AFTER(__VA_ARGS__)
+// このシステムの LateUpdate・PreRender を、引擎の予定表のどの実行順に入れるか（任意。HIKARI_SYSTEM の後に書く。既定 100）。
+// 旧い IGameSystem の executionOrder と同じ物差しで、引擎のシステムとの前後が決まる：80 なら台詞（85）の前、100 なら水・特効の
+// 後（モデルの提出と同じ 100 は引擎が先）、125 なら物理（120）の後でカメラの流れ（180）の前。この二つの段の位置だけに効く。
+// 引擎の LateUpdate の段：台詞 85、物理 120、カメラの流れ 180、カメラの追従 190、カメラの範囲 200。
+// 引擎の PreRender の段：水 95、特効 98、モデルの提出 100、流体の障害物 185。
+//   HIKARI_LATE_ORDER(125)
+#define HIKARI_LATE_ORDER(n) HIKARI_DETAIL_LATE_ORDER(n)
 
 // 場面をまたぐシステム（任意。HIKARI_SYSTEM の後に書く）。旧 IGameProjectSession の代わり。
 //   * 実例は Play（ゲーム）の始まりに一つだけ作られ、場面を変えても壊れず、Play の終わり・DLL の差し替えで壊れる。
@@ -876,6 +923,7 @@ HIKARI_GAME_API void Error(std::string_view text);
 #define FIELD(...) HIKARI_DETAIL_EXPAND(HIKARI_FIELD(__VA_ARGS__))
 #define FIELD_AS(...) HIKARI_DETAIL_EXPAND(HIKARI_FIELD_AS(__VA_ARGS__))
 #define STATE(...) HIKARI_DETAIL_EXPAND(HIKARI_STATE(__VA_ARGS__))
+#define NOTE(...) HIKARI_DETAIL_EXPAND(HIKARI_NOTE(__VA_ARGS__))
 #endif
 
 // 項目の選択肢の型（マクロの引数で使う）。
