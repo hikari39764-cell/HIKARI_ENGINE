@@ -205,7 +205,7 @@ FluidSourceGpu PackFluidSource(const FluidSourceSubmission& source, const MATH::
 
 FluidInteractionGpu PackFluidInteraction(const FluidInteraction& interaction, const MATH::Vec3& domainPosition,
                                          const MATH::Quat& domainRotation, const MATH::Vec3& domainVelocity,
-                                         float frameSeconds, float strengthScale) {
+                                         const MATH::Vec3& emitToStart, float strengthScale) {
     FluidInteractionGpu gpu{};
     const MATH::Vec3 basis[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
     MATH::Vec3 columns[3];
@@ -236,16 +236,13 @@ FluidInteractionGpu PackFluidInteraction(const FluidInteraction& interaction, co
     set(4, RotateToFluidLocal(domainRotation, motion), static_cast<float>(interaction.shape));
     set(5, RotateToFluidLocal(domainRotation, interaction.worldPosition - domainPosition),
         interaction.strength * strengthScale);
-    // 注入の掃き：そのフレームに動いた線分（中心から始めの位置へ、域の局所。GPU はこの線分の上で重みを時間平均する）。
-    // 動いた量は服务が記した実際の移動（域の時間倍率に左右されない）から、局所空間の域自身の動き（域の時間）を引く。
+    // 注入の掃き：この子步に動く線分（中心から始めの位置へ、域の局所。GPU はこの線分の上で重みを時間平均する）。
     // 力の行 6 は x に吸収率 [1/s]。注入の行 6 の w は、烟の代わりに燃料を入れる印。
     MATH::Vec3 toStart{};
-    if (interaction.kind == FluidInteractionKind::Emit) {
-        toStart =
-            RotateToFluidLocal(domainRotation, (interaction.displacement - domainVelocity * frameSeconds) * -1.0f);
-    } else if (interaction.kind == FluidInteractionKind::Force) {
+    if (interaction.kind == FluidInteractionKind::Emit)
+        toStart = emitToStart;
+    else if (interaction.kind == FluidInteractionKind::Force)
         toStart.x = interaction.absorption;
-    }
     set(6, toStart, interaction.fuel ? 1.0f : 0.0f);
     return gpu;
 }
