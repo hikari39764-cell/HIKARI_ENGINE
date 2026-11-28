@@ -136,8 +136,8 @@ bool CreateProject(const ProjectCreationRequest& request, ProjectCreationResult&
         !SERIALIZATION::JSON::WriteJsonFile(
             stagingRoot / "ProjectSettings" / "project_settings.json",
             nlohmann::json{
-                {"enabledRuntimeFeatures", nlohmann::json::array({"Rendering", "Lighting", "Camera", "HIKARI.SceneFlow",
-                                                                  identifier + ".Gameplay"})},
+                // "<モジュール名>.Game"（HIKARI_GAME の部品・システム）は書かなくても有効。
+                {"enabledRuntimeFeatures", nlohmann::json::array({"Rendering", "Lighting", "Camera", "HIKARI.SceneFlow"})},
                 {"startupSceneGuid", ""},
                 {"version", 5}},
             &outMessage) ||
