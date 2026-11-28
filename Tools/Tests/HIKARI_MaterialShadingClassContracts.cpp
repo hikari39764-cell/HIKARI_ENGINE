@@ -79,11 +79,13 @@ void SdkRegistrationContracts() {
     desc.anchor = 1u;
     desc.screenLayers = 1u;
     desc.overlay = 1u;
+    desc.outline = 1u;
     Require(RegisterThroughSdk("HIKARI.Contract.Sdk", desc), "A well-formed SDK shading class must register");
     const auto registered = FindShadingClass();
     Require(registered && registered->moduleId == "HIKARI.Contract.Sdk" && registered->nodeType == "CharacterToon" &&
                 registered->version == "1" && registered->vertexAmbient && registered->anchor &&
-                registered->screenLayers && registered->overlay && registered->shaderSource.is_absolute(),
+                registered->screenLayers && registered->overlay && registered->outline &&
+                registered->shaderSource.is_absolute(),
             "The SDK description must reach the engine registry with the module id");
     Require(registered->parameters.size() == 3u && registered->parameters[1].type == MaterialValueType::Float3 &&
                 registered->parameters[1].slot == 30u && registered->parameters[0].component == 3u &&

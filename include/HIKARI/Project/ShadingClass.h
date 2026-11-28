@@ -100,6 +100,11 @@ struct GameProjectShadingClassDesc {
     // 読める。静止した網格が丸ごと隠れた時は前向きの可視の判定で外れ、重ねも描かれないことがある。
     // この構造体を変えた版の SDK では、模块を作り直す（大きさの合わない記述は断られる）。
     uint32_t overlay = 0u;
+    // 1：類が描線の色を決める。材質に描線の節点がある類の面（描くか・太さは節点の引数）で、引擎の幾何の描線の後に
+    // 同じ殻をもう一度描き、類の HLSL の
+    //   float4 HikariShadeClassOutline(HikariShadingSurface surface)  // 表示参照の色（a が 0 ならその画素は引擎の色のまま）
+    // で塗り替える（貼り図の暗い色で描線を塗る、部位ごとに色を変えるなど）。
+    uint32_t outline = 0u;
 };
 
 // IGameProjectModule::RegisterImportExtensions の中で呼ぶ（模块を読むたびに、編集器・遊戯・無頭のどれでも呼ばれる）。

@@ -225,6 +225,11 @@ uint HikariShadeClassScreenLayers(HikariShadingSurface surface)
     const uint face = HikariShadingParameter(29u, 0.0f.xxxx).x > 0.5f ? 4u : 0u;
     return 1u | face | (surface.isFrontFace ? 0u : 8u) | (HikariShadingHasBaseColorTexture() ? 2u : 0u);
 }
+// 描線の変体で呼ばれる（基本色の暗い色）。
+float4 HikariShadeClassOutline(HikariShadingSurface surface)
+{
+    return float4(surface.baseColor * 0.2f, HikariShadingScreenLayerDepth(0u, HikariShadingScreenUv()) >= 0.0f ? 1.0f : 0.0f);
+}
 // 重ねの変体で呼ばれる（層も読める）。
 float4 HikariShadeClassOverlay(HikariShadingSurface surface)
 {
@@ -263,7 +268,8 @@ float4 HikariShadeClassOverlay(HikariShadingSurface surface)
     for (size_t variant = 0u; variant < ASSETS::SHADER::kShadingClassPixelVariantCount; ++variant) {
         const auto kind = static_cast<ASSETS::SHADER::ShadingClassPixelVariant>(variant);
         if (kind == ASSETS::SHADER::ShadingClassPixelVariant::ScreenLayers ||
-            kind == ASSETS::SHADER::ShadingClassPixelVariant::Overlay)
+            kind == ASSETS::SHADER::ShadingClassPixelVariant::Overlay ||
+            kind == ASSETS::SHADER::ShadingClassPixelVariant::Outline)
             continue;
         blob.Reset();
         if (!GFX::CompileModuleShaderFileSm6(shaders / "PublicShadingClassPlain.hlsl", "main", L"ps_6_6",

@@ -241,7 +241,8 @@ void BindSurfaceRecordFrameResourcesInternal(const MeshDrawContext& ctx) {
     BindOceanSpectrumData(ctx.binding, ctx.oceanSpectrumTable, ctx.oceanSpectrumValid, ctx.oceanSpectrumResolution);
     BindShadowMap(ctx.binding);
     if (ctx.passKind == MeshDrawPassKind::Forward || ctx.passKind == MeshDrawPassKind::ScreenLayers ||
-        ctx.passKind == MeshDrawPassKind::ShadingClassOverlay) {
+        ctx.passKind == MeshDrawPassKind::ShadingClassOverlay ||
+        ctx.passKind == MeshDrawPassKind::ShadingClassOutline) {
         BindSkyCube(ctx.binding);
         BindSceneDepth(ctx.binding);
         BindSceneColor(ctx.binding);

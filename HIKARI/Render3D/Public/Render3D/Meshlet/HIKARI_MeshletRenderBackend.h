@@ -41,6 +41,9 @@ enum class MeshletPipelineKind : uint32_t {
     // 着色の類の重ね：前向き不透明の後、模块の類の面のうち隠れた画素（深度が奥）だけを類の重ねの PS で前乗算の
     // 不透明度で描く（深度は書かない）。類が重ねを描くと登記し、類の PSO が出来た時だけある。
     ShadingClassOverlay,
+    // 着色の類の描線の色：引擎の幾何の描線の後、描線を持つ模块の類の面の殻を類の描線の PS でもう一度描く（同じ殻なので
+    // 深度は等しく、色だけが塗り替わる）。類が描線の色を決めると登記し、類の PSO が出来た時だけある。
+    ShadingClassOutline,
 };
 
 namespace MeshletPipelineMask {
@@ -61,9 +64,10 @@ constexpr uint32_t GeometryAuxFeatureMask = 1u << 9;
 // 模块の着色の類が出来てから作る任意の段（全体の就绪に入れない）。
 constexpr uint32_t ScreenLayers = 1u << 10;
 constexpr uint32_t ShadingClassOverlay = 1u << 11;
+constexpr uint32_t ShadingClassOutline = 1u << 12;
 constexpr uint32_t MainRenderer = ForwardOpaque | ForwardDepthAware | ForwardTransparent | GeometryAux |
                                   GeometryAuxFeatureMask | GeometryOutline | VisibilityOverlay | DepthPrepass |
-                                  WaterVisibility | ScreenLayers | ShadingClassOverlay;
+                                  WaterVisibility | ScreenLayers | ShadingClassOverlay | ShadingClassOutline;
 constexpr uint32_t ShadowRenderer = Shadow;
 constexpr uint32_t All = MainRenderer | ShadowRenderer;
 } // namespace MeshletPipelineMask
@@ -106,6 +110,7 @@ struct MeshletRenderBackendStats {
     size_t shadowSubmittedDispatchCount = 0;
     size_t screenLayersSubmittedDispatchCount = 0;
     size_t shadingClassOverlaySubmittedDispatchCount = 0;
+    size_t shadingClassOutlineSubmittedDispatchCount = 0;
     size_t backFaceSubmitCallCount = 0;
     size_t doubleSidedSubmitCallCount = 0;
 };
@@ -148,6 +153,8 @@ public:
     bool HasScreenLayerPipelines() const;
     // 着色の類の重ねを描ける（模块の着色の類が重ねを描き、その PSO が出来ている）。
     bool HasShadingClassOverlayPipelines() const;
+    // 着色の類の描線の色を描ける（模块の着色の類が描線の色を決め、その PSO が出来ている）。
+    bool HasShadingClassOutlinePipelines() const;
     void Reset();
     // 終了の前に：模块の着色の類の編訳をやめさせて待つ（編訳器と着色器の残しを静的な破棄より先に手放す）。
     void FinishBackgroundWork() noexcept;

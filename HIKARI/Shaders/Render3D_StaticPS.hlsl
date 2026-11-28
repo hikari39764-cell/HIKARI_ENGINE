@@ -177,11 +177,23 @@ float4 main(PSInput input) : SV_TARGET
     const float3 l = normalize(-gDirectionalDir.xyz);
 #if HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_MODULE && \
     ((defined(HIKARI_SHADING_CLASS_SCREEN_LAYERS_PASS) && HIKARI_SHADING_CLASS_SCREEN_LAYERS_PASS) || \
-        (defined(HIKARI_SHADING_CLASS_OVERLAY_PASS) && HIKARI_SHADING_CLASS_OVERLAY_PASS))
+        (defined(HIKARI_SHADING_CLASS_OVERLAY_PASS) && HIKARI_SHADING_CLASS_OVERLAY_PASS) || \
+        (defined(HIKARI_SHADING_CLASS_OUTLINE_PASS) && HIKARI_SHADING_CLASS_OUTLINE_PASS))
     // 屏幕深度层の変体：類が選んだ層の通道へこの面の 1/視深度を書く（MAX で混ぜ、各層の最も近い面が残る）。
-    // 重ねの変体：隠れた画素で類の重ねの色と不透明度を前乗算で返す。どちらも前向きの着色の前段（材質の式・筆触・
-    // 法線図・貼り紙）は通らない：基本色は係数 × 貼り図、裁剪は材質の閾値、法線は幾何の法線。
+    // 重ねの変体：隠れた画素で類の重ねの色と不透明度を前乗算で返す。描線の変体：描線を持つ面の殻を類の色で塗る。
+    // どれも前向きの着色の前段（材質の式・筆触・法線図・貼り紙）は通らない：基本色は係数 × 貼り図、裁剪は材質の閾値、
+    // 法線は幾何の法線。
     {
+#if defined(HIKARI_SHADING_CLASS_OUTLINE_PASS) && HIKARI_SHADING_CLASS_OUTLINE_PASS
+        // 引擎の描線の PS と同じく、殻の基底の層だけ、描線を持つ材質だけ。
+        if (input.shellLayer.y < 0.5f)
+            discard;
+        uint outlineProgramFlags = materialData.instanceFlags;
+        if (gUseSurfaceGpuScene != 0u)
+            outlineProgramFlags |= HikariGetSurfaceGpuSceneInstanceAt(input.surfaceGpuSceneIndex).materialProgramFlags;
+        if ((outlineProgramFlags & HIKARI_PROGRAM_FLAG_FEATURE_GEOMETRY_OUTLINE) == 0u)
+            discard;
+#endif
         float4 layerAlbedo = materialData.baseColor;
         if (materialData.hasBaseColorTexture != 0u)
         {
@@ -204,6 +216,11 @@ float4 main(PSInput input) : SV_TARGET
         const float inverseDepth = 1.0f / max(HikariCameraViewDepth(input.worldPosWS), 1.0e-4f);
         return float4((layers & 1u) != 0u ? inverseDepth : 0.0f, (layers & 2u) != 0u ? inverseDepth : 0.0f,
             (layers & 4u) != 0u ? inverseDepth : 0.0f, (layers & 8u) != 0u ? inverseDepth : 0.0f);
+#elif defined(HIKARI_SHADING_CLASS_OUTLINE_PASS) && HIKARI_SHADING_CLASS_OUTLINE_PASS
+        const float4 outlineColor = HikariShadeClassOutline(shadingSurface);
+        if (outlineColor.a <= 0.0f)
+            discard;
+        return float4(HikariDisplayReferredToScene(max(outlineColor.rgb, 0.0f.xxx), gViewExposure), 1.0f);
 #else
         const float4 overlay = HikariShadeClassOverlay(shadingSurface);
         const float overlayAlpha = saturate(overlay.a);
