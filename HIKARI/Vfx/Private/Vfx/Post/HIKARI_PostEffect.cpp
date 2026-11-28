@@ -38,7 +38,8 @@ bool BuildPostEffectPasses(const PostEffectDefinition& definition, const AssetRe
     prepared.reserve(definition.passes.size());
     for (const auto& pass : definition.passes) {
         auto instance = std::make_unique<PostEffect>();
-        if (!instance->LoadPixelShader(pass, registry, definition.requiresSurfaceFeatureMask))
+        if (!instance->LoadPixelShader(pass, registry, definition.requiresSurfaceFeatureMask,
+                                       definition.requiresSceneDepth))
             return false;
         prepared.push_back(std::move(instance));
     }
@@ -102,7 +103,8 @@ bool PostEffect::CreateConstantBuffer() {
     constantDrawCursors_.fill(0u);
     return true;
 }
-bool PostEffect::LoadPixelShader(const PostEffectPass& pass, const AssetRegistry* registry, bool surfaceFeatureMask) {
+bool PostEffect::LoadPixelShader(const PostEffectPass& pass, const AssetRegistry* registry, bool surfaceFeatureMask,
+                                 bool sceneDepth) {
     const bool projectShader = !pass.shaderAssetGuid.value.empty();
     if (context_.device == nullptr || pass.entryId.empty() || pass.programId.empty() == !projectShader ||
         (projectShader && (registry == nullptr || !IsValidAssetGuid(pass.shaderAssetGuid.value)))) {
@@ -128,7 +130,8 @@ bool PostEffect::LoadPixelShader(const PostEffectPass& pass, const AssetRegistry
     if (projectShader) {
         for (const auto& binding : resolved.lease.GetEntry()->bindings) {
             if (binding.kind == ASSETS::SHADER::ShaderResourceBindingKind::ShaderResource &&
-                (binding.registerIndex == 1u || (binding.registerIndex == 2u && !surfaceFeatureMask))) {
+                ((binding.registerIndex == 1u && !sceneDepth) ||
+                 (binding.registerIndex == 2u && !surfaceFeatureMask))) {
                 DEBUGLOG::PushRenderError("[PostEffect][ERROR] Project shader uses an undeclared surface input.");
                 return false;
             }

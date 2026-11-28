@@ -24,8 +24,9 @@ public:
     ~PostEffect();
     static void UpdateContext(const GFX::Context& ctx);
 
+    // 項目の着色器は宣言した入力だけを使える（surfaceFeatureMask = t2、sceneDepth = t1）。引擎の着色器は問わない。
     bool LoadPixelShader(const PostEffectPass& pass, const AssetRegistry* registry = nullptr,
-                         bool surfaceFeatureMask = false);
+                         bool surfaceFeatureMask = false, bool sceneDepth = false);
 
     void ApplyCommonParams(const CommonParams& p);
 
