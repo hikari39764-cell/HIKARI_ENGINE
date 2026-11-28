@@ -37,7 +37,8 @@ MATH::Vec3 ViewpointOrbitDirection(float azimuthDegrees, float elevationDegrees)
 Camera3D MakeViewpointCamera(const MATH::Vec3& eye, const MATH::Vec3& look, float fovYRadians, float aspect);
 
 // 指定機位から主ビュー用の相机を作る。orbit は物体の表示姿勢（物理の補間後）の位置を中心にする。物体が無い・機位が
-// 有限でない・eye と target が重なる時は nullopt（呼び出し側はゲームの相机をそのまま使う）。
+// 有限でない・eye と target が重なる時は nullopt（呼び出し側はゲームの相机をそのまま使う）。近・遠とレンズ（景深・
+// 運動ブラー）はゲームの相机のもの。
 // 景深と運動ブラーは使わない（MakeViewpointCamera の相机は既定でどちらも無効）。
 std::optional<Camera3D> ResolveViewCameraOverride(const ViewCameraOverride& value, const World& world,
                                                   const Camera3D& gameCamera, float aspect);
