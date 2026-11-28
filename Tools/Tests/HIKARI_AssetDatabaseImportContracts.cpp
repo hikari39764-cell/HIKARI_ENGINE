@@ -1697,6 +1697,7 @@ void CheckMetaCreationKeepsExisting(HIKARI::AssetDatabase& database, const HIKAR
 }
 
 void CheckProjectPostContracts(const std::filesystem::path& testRoot);
+void CheckModuleShaderIncludeContracts(const std::filesystem::path& testRoot);
 
 int main(int argc, char** argv) {
     HIKARI::RUNTIME::InstallBuiltInAssetProviders();
@@ -1889,6 +1890,7 @@ int main(int argc, char** argv) {
 #endif
     CheckPostAssets(database, root);
     CheckProjectPostContracts(root);
+    CheckModuleShaderIncludeContracts(root);
     CheckPainterlyEngineDependencies(root);
     CheckPartitionedScene(root);
     CheckWorldInstanceFile(root);

@@ -5,6 +5,7 @@
 #include <exception>
 #include <iterator>
 #include <unordered_set>
+#include "Core/IO/HIKARI_PathNormalization.h"
 #include "Core/Text/HIKARI_AsciiCase.h"
 #include "Core/Text/HIKARI_Trim.h"
 namespace HIKARI::GFX::INTERNAL {
@@ -116,7 +117,7 @@ bool ExtractIncludeDirectives(const std::vector<uint8_t>& bytes, std::vector<Inc
     outDirectives = std::move(directives);
     return true;
 }
-// 公开着色层の下を指す include か（`HIKARI/../Include/...` のような抜け道は正規化で潰す）。
+// 引擎の着色器目录からの相対路径が公开着色层の下か（`HIKARI/../Include/...` のような抜け道は正規化で潰す）。
 bool IsPublicShaderInclude(const std::filesystem::path& path) {
     const std::filesystem::path normalized = path.lexically_normal();
     const auto first = normalized.begin();
@@ -139,6 +140,27 @@ private:
     bool IsRootEnabled(ShaderCookIncludeRoot kind) const noexcept {
         return std::any_of(includeRoots_.begin(), includeRoots_.end(),
                            [kind](const ShaderCookRoot& root) { return root.kind == kind; });
+    }
+    // 引擎の外の文件（物理的に引擎の着色器目录の外にある文件）から、引擎の着色器目录の中の公开层以外の文件へは
+    // 届かせない。どの根で見つかったかではなく物理的な位置で判じる（Project の根が引擎の目录の祖先でも抜けない）。
+    // 引擎の文件どうし（公开层の头から内部の头へ）は制限しない。EngineSdk の根を使わない依頼は引擎の头を読まない。
+    bool AdmitInclude(const ShaderCookFile& parent, const IncludeDirective& directive, const ShaderCookFile& child,
+                      std::string& outError) const {
+        if (!externalSource_) {
+            return true;
+        }
+        const auto engine = std::find_if(includeRoots_.begin(), includeRoots_.end(), [](const ShaderCookRoot& root) {
+            return root.kind == ShaderCookIncludeRoot::EngineSdk;
+        });
+        if (engine == includeRoots_.end() || PATHS::IsCanonicalDescendant(engine->physicalRoot, parent.physicalPath) ||
+            !PATHS::IsCanonicalDescendant(engine->physicalRoot, child.physicalPath) ||
+            IsPublicShaderInclude(child.physicalPath.lexically_relative(engine->physicalRoot))) {
+            return true;
+        }
+        outError = "shaders outside the engine may include only the public layer " +
+                   std::string(kEngineSdkPublicShaderDirectory) + "/: " + directive.path.generic_string() +
+                   " (included from " + parent.dependency.logicalPath + ")";
+        return false;
     }
     bool AddAlias(const std::filesystem::path& alias, const std::shared_ptr<const ShaderCookFile>& file,
                   std::string& outError) {
@@ -191,6 +213,9 @@ private:
             std::string ignored{};
             if (ReadShaderCookPhysicalFile(parentRoot, parent.physicalPath.parent_path() / directive.path, extension,
                                            local, ignored)) {
+                if (!AdmitInclude(parent, directive, local, outError)) {
+                    return false;
+                }
                 outRoot = parentRoot;
                 outFile = std::move(local);
                 return true;
@@ -215,11 +240,7 @@ private:
                 ": " + directive.path.generic_string() + " (included from " + parent.dependency.logicalPath + ")";
             return false;
         }
-        if (externalSource_ && parentRoot.kind != ShaderCookIncludeRoot::EngineSdk &&
-            matches.front().first.kind == ShaderCookIncludeRoot::EngineSdk && !IsPublicShaderInclude(directive.path)) {
-            outError = "shaders outside the engine may include only the public layer " +
-                       std::string(kEngineSdkPublicShaderDirectory) + "/: " + directive.path.generic_string() +
-                       " (included from " + parent.dependency.logicalPath + ")";
+        if (!AdmitInclude(parent, directive, matches.front().second, outError)) {
             return false;
         }
         outRoot = std::move(matches.front().first);

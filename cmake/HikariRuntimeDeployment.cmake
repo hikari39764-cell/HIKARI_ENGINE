@@ -145,6 +145,18 @@ function(hikari_configure_runtime_deployment target_name)
                 PATTERN "*.hlsli"
                 PATTERN "*.h"
                 PATTERN "BuiltinShaderCatalog.json")
+        # 部署（POST_BUILD）と同じく、源から消えた着色器を入れた先からも消す。
+        string(CONCAT hikari_shader_install_prune_code
+            "execute_process(\n"
+            "  COMMAND \"${CMAKE_COMMAND}\"\n"
+            "    \"-DHIKARI_SHADER_SOURCE=${HIKARI_SOURCE_ROOT}/HIKARI/Shaders\"\n"
+            "    \"-DHIKARI_SHADER_DEPLOYED=\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${HIKARI_INSTALL_RUNTIME_PREFIX}EngineContent/Shaders\"\n"
+            "    -P \"${HIKARI_SOURCE_ROOT}/cmake/HikariPruneDeployedShaders.cmake\"\n"
+            "  RESULT_VARIABLE _hikari_shader_prune_result)\n"
+            "if(NOT _hikari_shader_prune_result EQUAL 0)\n"
+            "  message(FATAL_ERROR \"Pruning stale installed shaders failed.\")\n"
+            "endif()")
+        install(CODE "${hikari_shader_install_prune_code}")
         string(CONCAT hikari_shader_install_validation_code
             "execute_process(\n"
             "  COMMAND \"${CMAKE_COMMAND}\"\n"

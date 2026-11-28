@@ -17,6 +17,7 @@
 #include <new>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <d3dcompiler.h>
@@ -103,9 +104,11 @@ void ReportCompileError(const std::string& message) {
     }
 }
 
+// sourceDirectoryFirst：原文のフォルダを引擎の着色器フォルダより先に探す（include 計画で編む模块の着色器。計画の根の
+// 順（模块の根 → EngineSdk）と同じにしないと、<Local.hlsli> の候補を DXC が先に引擎側で問い、計画の外として断られる）。
 void AppendCommonArgs(std::vector<LPCWSTR>& args, std::vector<std::wstring>& owned, const wchar_t* sourceName,
                       const char* entry, const wchar_t* profile, const wchar_t* filePath,
-                      std::span<const wchar_t* const> defines) {
+                      std::span<const wchar_t* const> defines, bool sourceDirectoryFirst) {
     const std::wstring entryW = WidenAscii(entry);
     owned.push_back(sourceName != nullptr ? std::wstring(sourceName) : L"HIKARI_RuntimeShader");
     owned.push_back(entryW);
@@ -115,6 +118,9 @@ void AppendCommonArgs(std::vector<LPCWSTR>& args, std::vector<std::wstring>& own
         const std::filesystem::path sourcePath(filePath);
         if (sourcePath.has_parent_path()) {
             owned.push_back(sourcePath.parent_path().wstring());
+            if (sourceDirectoryFirst) {
+                std::swap(owned[3], owned[4]);
+            }
         }
     }
 
@@ -171,8 +177,8 @@ bool CopyDxcBlobToD3DBlob(IDxcBlob* shaderBlob, ID3DBlob** outBlob) {
 
 // 実行時に原文から作ったシェーダーを利用者フォルダーに残し、次の起動では読み直すだけにする（原文の翻訳と
 // dxcompiler の読み込みを省く）。鍵には実行ファイルの大きさと更新時刻を含める。
-// 出荷ビルド：引擎に同梱の原文と翻訳器は実行ファイルと一緒にしか変わらないので、それで足りる。モジュールの着色器は
-// 実行ファイルと別に入れ替わるので、同じフォルダの原文（取り込まれる .hlsli を含む）の大きさと更新時刻も鍵に含める。
+// 出荷ビルド：引擎に同梱の原文と翻訳器は実行ファイルと一緒にしか変わらないので、それで足りる。模块の着色器は
+// 実行ファイルと別に入れ替わるので、include 計画に入った全部の文件の中身の哈希を鍵に含める（CompileSourceCached）。
 // 開発用のビルド：引擎の着色器の原文も直されるので、引擎の着色器フォルダ全体の印を全部の鍵に含める（取り込まれる
 // .hlsli を直しても古い結果を拾わない）。これが無い間は起動のたびに 1〜5 秒かけて編み直していた。
 const std::string& ExecutableStamp() {
@@ -188,7 +194,8 @@ const std::string& ExecutableStamp() {
     return stamp;
 }
 
-// フォルダ（下位を含む）の .hlsl / .hlsli 全部の印（パス・大きさ・更新時刻）。
+#if !defined(HIKARI_SHIPPING)
+// フォルダ（下位を含む）の .hlsl / .hlsli 全部の印（パス・大きさ・更新時刻）。開発用のビルドの引擎の着色器の印だけが使う。
 std::wstring ShaderFolderStamp(const std::filesystem::path& folder) {
     std::vector<std::wstring> entries{};
     std::error_code error{};
@@ -208,6 +215,7 @@ std::wstring ShaderFolderStamp(const std::filesystem::path& folder) {
     }
     return stamp;
 }
+#endif
 
 #if defined(HIKARI_SHIPPING)
 std::filesystem::path RuntimeShaderCacheDirectory() {
@@ -366,7 +374,7 @@ bool CompileDxcBuffer(const DxcBuffer& source, const wchar_t* sourceName, const 
     std::vector<std::wstring> owned;
     owned.reserve(5);
     args.reserve(16 + defines.size() * 2u);
-    AppendCommonArgs(args, owned, sourceName, entry, profile, filePath, defines);
+    AppendCommonArgs(args, owned, sourceName, entry, profile, filePath, defines, includePlan != nullptr);
 
     std::scoped_lock invocationLock(INTERNAL::GetDxcInvocationMutex());
     ComPtr<IDxcResult> result;
@@ -400,10 +408,10 @@ bool CompileDxcBuffer(const DxcBuffer& source, const wchar_t* sourceName, const 
 
     ComPtr<IDxcBlob> shaderBlob;
     hr = result->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(shaderBlob.GetAddressOf()), nullptr);
-    if (!HIKARI_DX_CHECK(hr, "ShaderCompiler::GetObject")) {
-        return false;
+    if (!HIKARI_DX_CHECK(hr, "ShaderCompiler::GetObject") || !CopyDxcBlobToD3DBlob(shaderBlob.Get(), outBlob)) {
+        return fail("[ShaderCompiler][ERROR] DXC produced no shader object for " + NarrowUtf8(sourceName));
     }
-    return CopyDxcBlobToD3DBlob(shaderBlob.Get(), outBlob);
+    return true;
 }
 } // namespace
 
@@ -467,10 +475,6 @@ bool CompileShaderFileSm6(const wchar_t* path, const char* entry, const wchar_t*
         std::ifstream file(source, std::ios::binary);
         std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         if (!text.empty()) {
-            if (!IsEngineShaderLogicalPath(std::filesystem::path(path).lexically_normal())) {
-                const std::wstring siblings = ShaderFolderStamp(source.parent_path());
-                text.append(reinterpret_cast<const char*>(siblings.data()), siblings.size() * sizeof(wchar_t));
-            }
             AppendDefinesToKeyText(text, defines);
             cacheKey = RuntimeShaderKey(text.data(), text.size(), path, entry, profile);
             if (LoadRuntimeShaderCache(cacheKey, outBlob))
@@ -625,8 +629,14 @@ bool CompileModuleShaderSourceSm6(const char* source, size_t sourceBytes, const 
     // 空の計画：include は全部「計画の外」として拒否される。
     static const std::shared_ptr<const INTERNAL::ShaderIncludePlan> noIncludes =
         std::make_shared<const INTERNAL::ShaderIncludePlan>();
-    return CompileSourceCached(source, sourceBytes, virtualName, nullptr, entry, profile, {}, noIncludes, outBlob,
-                               &outError);
+    if (CompileSourceCached(source, sourceBytes, virtualName, nullptr, entry, profile, {}, noIncludes, outBlob,
+                            &outError)) {
+        return true;
+    }
+    if (outError.find("include") != std::string::npos) {
+        outError += "\nmodule compute shaders cannot #include: pass the whole HLSL in the source string";
+    }
+    return false;
 }
 
 } // namespace HIKARI::GFX

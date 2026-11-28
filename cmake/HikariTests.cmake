@@ -58,7 +58,8 @@ if(HIKARI_WITH_EDITOR_BUILD)
         hikari_add_contract(${name} assets Editor)
     endforeach()
     target_sources(HIKARI_AssetDatabaseImportContracts PRIVATE
-        "${HIKARI_SOURCE_ROOT}/Tools/Tests/HIKARI_ProjectPostContracts.cpp")
+        "${HIKARI_SOURCE_ROOT}/Tools/Tests/HIKARI_ProjectPostContracts.cpp"
+        "${HIKARI_SOURCE_ROOT}/Tools/Tests/HIKARI_ModuleShaderIncludeContracts.cpp")
     foreach(name IN ITEMS EditorControlContracts MaterialWorkspaceEditingContracts)
         hikari_add_contract(${name} editor Editor)
     endforeach()
