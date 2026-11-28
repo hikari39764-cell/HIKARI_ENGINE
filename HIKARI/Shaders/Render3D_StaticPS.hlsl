@@ -175,11 +175,12 @@ float4 main(PSInput input) : SV_TARGET
     const float distanceToCamera = length(toCamera);
     const float3 v = HikariCameraViewDirection(input.worldPosWS);
     const float3 l = normalize(-gDirectionalDir.xyz);
-#if HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_MODULE && defined(HIKARI_SHADING_CLASS_SCREEN_LAYERS_PASS) && \
-    HIKARI_SHADING_CLASS_SCREEN_LAYERS_PASS
-    // 屏幕深度层の変体：類が選んだ層の通道へこの面の 1/視深度を書く（MAX で混ぜ、各層の最も近い面が残る）。深度を
-    // 使わず全部の面を塗るので、前向きの着色の前段（材質の式・筆触・法線図・貼り紙）は通らない：基本色は係数 × 貼り図、
-    // 裁剪は材質の閾値、法線は幾何の法線。
+#if HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_MODULE && \
+    ((defined(HIKARI_SHADING_CLASS_SCREEN_LAYERS_PASS) && HIKARI_SHADING_CLASS_SCREEN_LAYERS_PASS) || \
+        (defined(HIKARI_SHADING_CLASS_OVERLAY_PASS) && HIKARI_SHADING_CLASS_OVERLAY_PASS))
+    // 屏幕深度层の変体：類が選んだ層の通道へこの面の 1/視深度を書く（MAX で混ぜ、各層の最も近い面が残る）。
+    // 重ねの変体：隠れた画素で類の重ねの色と不透明度を前乗算で返す。どちらも前向きの着色の前段（材質の式・筆触・
+    // 法線図・貼り紙）は通らない：基本色は係数 × 貼り図、裁剪は材質の閾値、法線は幾何の法線。
     {
         float4 layerAlbedo = materialData.baseColor;
         if (materialData.hasBaseColorTexture != 0u)
@@ -196,12 +197,21 @@ float4 main(PSInput input) : SV_TARGET
         HikariBuildShadingClassInputs(input, materialData, layerAlbedo, geometricNormal, surfaceGeometricNormal, v, l,
             frame, shadingSurface);
         HikariBeginShadingClassFrame(frame);
+#if defined(HIKARI_SHADING_CLASS_SCREEN_LAYERS_PASS) && HIKARI_SHADING_CLASS_SCREEN_LAYERS_PASS
         const uint layers = HikariShadeClassScreenLayers(shadingSurface);
         if (layers == 0u)
             discard;
         const float inverseDepth = 1.0f / max(HikariCameraViewDepth(input.worldPosWS), 1.0e-4f);
         return float4((layers & 1u) != 0u ? inverseDepth : 0.0f, (layers & 2u) != 0u ? inverseDepth : 0.0f,
             (layers & 4u) != 0u ? inverseDepth : 0.0f, (layers & 8u) != 0u ? inverseDepth : 0.0f);
+#else
+        const float4 overlay = HikariShadeClassOverlay(shadingSurface);
+        const float overlayAlpha = saturate(overlay.a);
+        if (overlayAlpha <= 0.0f)
+            discard;
+        return float4(HikariDisplayReferredToScene(max(overlay.rgb, 0.0f.xxx), gViewExposure) * overlayAlpha,
+            overlayAlpha);
+#endif
     }
 #endif
     const float cloudSolarVisibility=costAlbedoOnly || costNoCloudShadow ||

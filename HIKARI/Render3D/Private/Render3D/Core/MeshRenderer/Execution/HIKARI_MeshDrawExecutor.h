@@ -55,6 +55,8 @@ enum class MeshDrawPassKind {
     WaterVisibility,
     // 着色の類の屏幕深度层（前向き不透明の前。前向きと同じ束縛で、層そのものは読まない）。
     ScreenLayers,
+    // 着色の類の重ね（前向き不透明の後。前向きと同じ束縛で、層も読む）。
+    ShadingClassOverlay,
 };
 
 struct MeshDrawContext {

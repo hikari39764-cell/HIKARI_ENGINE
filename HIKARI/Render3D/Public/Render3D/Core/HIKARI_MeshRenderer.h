@@ -126,6 +126,10 @@ bool RenderGeometryAuxSecondPhase(const GFX::Context& graphics, RENDER3D::SURFAC
 bool HasScreenLayerWork();
 // 前向き不透明の前に、類の面だけを層の目标へ描く（0 で消し、各通道 MAX）。描けたら true。
 bool RenderScreenLayersPass(const GFX::Context& graphics, RENDER3D::SURFACE::SceneScreenLayerBuffer& layers);
+// 着色の類の重ね：類が重ねを描くと登記し、その PSO が出来ていて、前向き不透明に類の面がある。
+bool HasShadingClassOverlayWork();
+// 前向き不透明の直後、同じ色と深度の目标へ、類の面のうち隠れた画素だけを類の重ねで描く。描けたら true。
+bool RenderShadingClassOverlayPass(const GFX::Context& graphics, const MeshPassResources& passResources);
 bool HasStylizedFeatureMaskBackend();
 bool HasGeometryOutlineFeatureBackend();
 bool HasVisibilityOverlayFeatureBackend();

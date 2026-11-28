@@ -347,6 +347,24 @@ bool RenderScreenLayersPass(const GFX::Context& graphics, RENDER3D::SURFACE::Sce
     return written;
 }
 
+bool HasShadingClassOverlayWork() {
+    return gMeshRendererState.meshletRenderBackend.HasShadingClassOverlayPipelines() &&
+           HasGpuDrivenPassSource(RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque) &&
+           gMeshRendererState.gpuDrivenLayer.IsMeshShaderConsumable(
+               RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque);
+}
+
+bool RenderShadingClassOverlayPass(const GFX::Context& graphics, const MeshPassResources& passResources) {
+    if (graphics.cmdList == nullptr)
+        return false;
+    GFX::PIX::ScopedGpuEvent pix(graphics.cmdList, GFX::PIX::kColorRender, "ShadingClass.Overlay");
+    // 前向き不透明の可視範囲を使う（類の AS が模块の類の面だけを残す）。色と深度の目标は前向きのまま。
+    return ExecuteGeometryBackendPlan(graphics, RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque, passResources,
+                                      MeshDrawPassKind::ShadingClassOverlay,
+                                      RENDER3D::MESHLET::MeshletPipelineKind::ShadingClassOverlay)
+        .gpuBackendExecuted;
+}
+
 bool HasStylizedFeatureMaskBackend() {
     return gMeshRendererState.meshletRenderBackend.GetStats().geometryFeatureMaskPipelineReady;
 }

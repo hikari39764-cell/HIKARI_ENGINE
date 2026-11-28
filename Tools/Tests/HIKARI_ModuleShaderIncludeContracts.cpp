@@ -225,6 +225,12 @@ uint HikariShadeClassScreenLayers(HikariShadingSurface surface)
     const uint face = HikariShadingParameter(29u, 0.0f.xxxx).x > 0.5f ? 4u : 0u;
     return 1u | face | (surface.isFrontFace ? 0u : 8u) | (HikariShadingHasBaseColorTexture() ? 2u : 0u);
 }
+// 重ねの変体で呼ばれる（層も読める）。
+float4 HikariShadeClassOverlay(HikariShadingSurface surface)
+{
+    const float behind = HikariShadingScreenLayerDepth(1u, HikariShadingScreenUv()) > 0.0f ? 0.8f : 0.0f;
+    return float4(surface.baseColor, behind * surface.opacity);
+}
 #include "HIKARI/ShadingClassForward.hlsli"
 )hlsl";
     const auto shadingClassDefines = [](size_t variant) {
@@ -232,7 +238,7 @@ uint HikariShadeClassScreenLayers(HikariShadingSurface surface)
                                             ASSETS::SHADER::kShadingClassBaseDefines.end());
         const ASSETS::SHADER::ShadingClassPixelVariantDefines& extra =
             ASSETS::SHADER::kShadingClassVariantDefines[variant];
-        for (const wchar_t* define : {extra.lighting, extra.capture}) {
+        for (const wchar_t* define : {extra.lighting, extra.capture, extra.pass}) {
             if (define != nullptr)
                 defines.push_back(define);
         }

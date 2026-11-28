@@ -278,6 +278,13 @@ float HikariShadingScreenLayerDepth(uint layer, float2 uv)
     return layer == 0u ? depths.x : layer == 1u ? depths.y : layer == 2u ? depths.z : depths.w;
 }
 
+// ---- 重ね ----
+// 類が重ねを描くと登記した時（GameProjectShadingClassDesc::overlay）、引擎は前向き不透明の後に類の面のうち手前の面に
+// 隠れた画素（深度が奥）だけをもう一度描く。類は次の関数を定義し、表示参照の色と不透明度（0 で描かない）を返す：
+//   float4 HikariShadeClassOverlay(HikariShadingSurface surface)
+// 層を描く変体と同じく光・影・環境は読めない（面・材質・相机・物体・時間・屏幕深度层は読める）。前髪の向こうの眉眼を
+// 透かす時は、屏幕深度层で手前の面が何かを確かめて不透明度を決める。
+
 // ---- 相机 ----
 // 位置と向き（世界の単位ベクトル。右・上・前。TAA の揺らしに依らない）。
 float3 HikariShadingCameraPosition()

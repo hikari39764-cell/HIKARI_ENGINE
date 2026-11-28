@@ -139,6 +139,13 @@ bool ExecuteForwardOpaque(const GRAPH::RenderGraphPassContext& graphPass, void* 
                 (void)ReplaceTexturePublication(context.sceneSurfaces, subsurfaceKey, buffer.GetSubsurfaceView(),
                                                 SURFACE::SceneSurfaceProducer::ForwardOpaque);
         }
+        // 着色の類の重ね（眉眼を前髪に透かすなど）：不透明の直後、類の面のうち隠れた画素だけを類の色で重ねる。
+        if (state.result.opaqueSucceeded && MESHRENDERER::HasShadingClassOverlayWork()) {
+            MESHRENDERER::MeshPassResources overlayResources = resources;
+            overlayResources.reflectionCapture = false;
+            overlayResources.subsurfaceCapture = false;
+            (void)MESHRENDERER::RenderShadingClassOverlayPass(frame.graphics, overlayResources);
+        }
         // 路径追跡の参照は Forward が描いた不透明面の色を置き換える（空と、後で重ねる半透明はそのまま）。
         if (state.result.opaqueSucceeded && IsPathTracedRenderDebugView(context.debugView)) {
             const SCREENSPACE::PathTracedReferenceInputs pathInputs{

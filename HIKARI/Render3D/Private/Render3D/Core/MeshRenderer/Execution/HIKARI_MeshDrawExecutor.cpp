@@ -240,7 +240,8 @@ void BindSurfaceRecordFrameResourcesInternal(const MeshDrawContext& ctx) {
     BindSurfaceFeatureFloats(ctx.binding, ctx.surfaceFeatureFloats);
     BindOceanSpectrumData(ctx.binding, ctx.oceanSpectrumTable, ctx.oceanSpectrumValid, ctx.oceanSpectrumResolution);
     BindShadowMap(ctx.binding);
-    if (ctx.passKind == MeshDrawPassKind::Forward || ctx.passKind == MeshDrawPassKind::ScreenLayers) {
+    if (ctx.passKind == MeshDrawPassKind::Forward || ctx.passKind == MeshDrawPassKind::ScreenLayers ||
+        ctx.passKind == MeshDrawPassKind::ShadingClassOverlay) {
         BindSkyCube(ctx.binding);
         BindSceneDepth(ctx.binding);
         BindSceneColor(ctx.binding);
@@ -250,7 +251,7 @@ void BindSurfaceRecordFrameResourcesInternal(const MeshDrawContext& ctx) {
         BindSsao(ctx.binding);
         BindLightProbeResources(ctx.binding);
         // 層を描く間は層を読まない（同じ貼り図へ書いている）。
-        if (ctx.passKind == MeshDrawPassKind::Forward)
+        if (ctx.passKind != MeshDrawPassKind::ScreenLayers)
             BindScreenLayers(ctx.binding);
     } else if (ctx.passKind == MeshDrawPassKind::WaterVisibility) {
         // The independent water depth pass samples authoritative
