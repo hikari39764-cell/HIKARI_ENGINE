@@ -202,6 +202,15 @@ HikariShadingResponse HikariShadeClass(HikariShadingSurface surface)
         HikariShadingHalfExtent().x * dot(HikariShadingCameraForward(), surface.view) * 1.0e-3f;
     response.additive += mul(HikariShadingObjectAxes(), surface.tangent.xyz) * surface.tangent.w * 1.0e-3f +
         (HikariShadingObjectPosition() - HikariShadingCameraPosition()) * HikariShadingObjectScale() * 1.0e-6f;
+    // 貼り図の mip と大きさ、基本色の貼り図そのもの、遮蔽。
+    const float2 baseUv = HikariShadingBaseColorUv();
+    const float baseLod = log2(max(HikariShadingBaseColorTextureSize().x, 1.0f) / 64.0f);
+    response.additive += HikariShadingHasBaseColorTexture()
+        ? HikariShadingBaseColorTextureLevel(baseUv, baseLod).rgb * HikariShadingBaseColorFactor().rgb * 1.0e-3f
+        : 0.0f.xxx;
+    response.additive += (HikariShadingTextureWrapLevel(3u, surface.uv, 2.0f, 0.0f.xxxx).rgb +
+        HikariShadingTextureClampLevel(4u, surface.uv, 3.0f, 0.0f.xxxx).rgb) * HikariShadingTextureSize(3u).x * 1.0e-6f +
+        HikariShadingOcclusionTexture() * 1.0e-3f;
     response.additive += frac(HikariShadingTime() + HikariShadingTimeStep() + HikariShadingRealTime() +
         HikariShadingRealDeltaTime()) * (surface.isFrontFace ? 1.0e-3f : 2.0e-3f) + surface.uv1.xyx * 1.0e-3f;
     return response;

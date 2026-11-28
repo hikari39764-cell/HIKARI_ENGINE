@@ -79,6 +79,58 @@ float4 HikariShadingTextureClamp(uint slot, float2 uv, float4 fallback)
 {
     return HikariSampleMaterialProgramTexture(gHikariShadingClassFrame.material, slot, gLinearClamp, uv, fallback);
 }
+// 同じく mip を決めて引く（lod は mip の段。0 が原寸）と、原寸の大きさ（画素。貼り図が無ければ 0）。
+float4 HikariShadingTextureWrapLevel(uint slot, float2 uv, float lod, float4 fallback)
+{
+    return HikariShadingClassSampleLevel(HikariLoadMaterialProgramResource(gHikariShadingClassFrame.material, slot),
+        gLinearWrap, uv, lod, fallback);
+}
+float4 HikariShadingTextureClampLevel(uint slot, float2 uv, float lod, float4 fallback)
+{
+    return HikariShadingClassSampleLevel(HikariLoadMaterialProgramResource(gHikariShadingClassFrame.material, slot),
+        gLinearClamp, uv, lod, fallback);
+}
+float2 HikariShadingTextureSize(uint slot)
+{
+    return HikariShadingClassTextureSize(
+        HikariLoadMaterialProgramResource(gHikariShadingClassFrame.material, slot));
+}
+
+// ---- 基本色と遮蔽の貼り図（材質の色を掛けない線形の値。局所の平均・色で分ける遮罩などに）----
+// surface.baseColor は貼り図 × 材質の色 × 式・貼り紙を通した色。こちらは貼り図そのもの。
+bool HikariShadingHasBaseColorTexture()
+{
+    return gHikariShadingClassFrame.material.hasBaseColorTexture != 0u;
+}
+// 材質の基本色の係数（線形、a は不透明度）。
+float4 HikariShadingBaseColorFactor()
+{
+    return gHikariShadingClassFrame.material.baseColor;
+}
+// この画素の基本色の貼り図の UV（材質の UV の組・変換・回転を掛けた後）。
+float2 HikariShadingBaseColorUv()
+{
+    return HikariResolveMaterialUv(gHikariShadingClassFrame.material, HIKARI_MATERIAL_UV_BASE_COLOR,
+        gHikariShadingClassFrame.uv, gHikariShadingClassFrame.uv1);
+}
+// 基本色の貼り図を mip を決めて引く（貼り図が無ければ 1）と、原寸の大きさ（画素）。
+float4 HikariShadingBaseColorTextureLevel(float2 uv, float lod)
+{
+    return HikariShadingClassSampleLevel(gHikariShadingClassFrame.material.baseColorTextureDescriptorIndex,
+        gLinearWrap, uv, lod, 1.0f.xxxx);
+}
+float2 HikariShadingBaseColorTextureSize()
+{
+    return HikariShadingClassTextureSize(gHikariShadingClassFrame.material.baseColorTextureDescriptorIndex);
+}
+// 遮蔽（AO）の貼り図の r（材質の遮蔽の強さを掛けない。貼り図が無ければ 1）。
+float HikariShadingOcclusionTexture()
+{
+    const float2 uv = HikariResolveMaterialUv(gHikariShadingClassFrame.material, HIKARI_MATERIAL_UV_OCCLUSION,
+        gHikariShadingClassFrame.uv, gHikariShadingClassFrame.uv1);
+    return HikariSampleMaterialTexture(gHikariShadingClassFrame.material.occlusionTextureDescriptorIndex,
+        gLinearWrap, uv, 1.0f.xxxx).r;
+}
 
 // ---- 太陽（方向光）----
 // 面から太陽への単位の向き。

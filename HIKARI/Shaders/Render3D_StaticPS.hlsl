@@ -544,6 +544,8 @@ float4 main(PSInput input) : SV_TARGET
             frame.anchor = input.characterCenterWS;
             frame.objectDataIndex = input.objectDataIndex;
             frame.surfaceGpuSceneIndex = input.surfaceGpuSceneIndex;
+            frame.uv = input.uv;
+            frame.uv1 = input.uv1;
             HikariBeginShadingClassFrame(frame);
             HikariShadingSurface shadingSurface;
             shadingSurface.baseColor = albedo.rgb;
