@@ -108,10 +108,12 @@ public:
                                        const RENDER3D::RenderTextureView* surfaceFeatureMask = nullptr,
                                        MATH::Vec2 rasterJitterPixels = {});
     // stableSceneDepth は時間方向に均した出力の解像度の深度（R32_FLOAT）。あれば深度を読む全体の層はこちらを読む。
+    // screenLayers は着色の類の屏幕深度层（主の視点だけ。泛光の screenLayerScale が層 0 の画素の泛光を減らす）。
     RenderTarget2D* ResolveHdr(RenderTarget2D& source, QuadDrawer& quad, bool debugOutput, const char* temporalBackend,
                                bool lightingEnabled, RenderTarget2D* sceneDepthOwner,
                                const RENDER3D::RenderTextureView* surfaceFeatureMask = nullptr,
-                               RenderTarget2D* preservedVfx = nullptr, ID3D12Resource* stableSceneDepth = nullptr);
+                               RenderTarget2D* preservedVfx = nullptr, ID3D12Resource* stableSceneDepth = nullptr,
+                               const RENDER3D::RenderTextureView* screenLayers = nullptr);
     // ツールプレビュー用の HDR 解決：この段に渡された演出の画面効果（SetSequenceEffects）を掛け、bloom を加算合成する。
     // 本編と同じ pass を同じ順序で使い、ゲーム状態に紐づく後処理（画面衝撃・自動露出計測・サングレア・遷移・全体後処理の層）
     // は引き込まない。同じ入力なら同じ結果になる。戻り値は結果の入った目標（source か、この段の一時目標）。
@@ -156,7 +158,8 @@ private:
     bool EnsureTemporalOutput(int width, int height, DXGI_FORMAT format);
     bool ApplySunGlare(RenderTarget2D& source, RenderTarget2D& sceneDepthOwner, QuadDrawer& quad);
     RenderTarget2D* ApplyActionScreenImpulse(RenderTarget2D& source, QuadDrawer& quad);
-    RenderTarget2D* ApplyBloom(RenderTarget2D& source, QuadDrawer& quad);
+    RenderTarget2D* ApplyBloom(RenderTarget2D& source, QuadDrawer& quad,
+                               const RENDER3D::RenderTextureView* screenLayers = nullptr);
     RenderTarget2D* ApplyFxaa(RenderTarget2D& source, QuadDrawer& quad);
     void LogState(const char* reason) const;
 

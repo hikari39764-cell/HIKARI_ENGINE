@@ -20,6 +20,7 @@
 #include "Render3D/Temporal/HIKARI_TemporalFrameState.h"
 #include "Render3D/Temporal/HIKARI_TemporalResolveStage.h"
 #include "Render3D/Temporal/HIKARI_TemporalScreenCompositePass.h"
+#include "Render3D/ScreenSpace/HIKARI_ScreenSpacePasses.h"
 #include "Render3D/Surface/HIKARI_SceneSurfaceSet.h"
 #include "Vfx/Post/HIKARI_GameUiCompositionStage.h"
 #include "Vfx/Post/HIKARI_PostPresentationStage.h"
@@ -704,10 +705,13 @@ RenderTarget2D* PostSystem::EndSceneCaptureAndResolveFinal() {
         return nullptr;
     }
     GFX::GPU_PROFILE::ScopedGpuTimer hdrTimer(context_.cmdList, GFX::GPU_PROFILE::Pass::PostHdr);
+    // 着色の類の屏幕深度层（この帧に主の視点が書いた時だけ有効）。
+    const RENDER3D::RenderTextureView screenLayers =
+        RENDER3D::SCREENSPACE::GetScreenSpaceRuntimeState().screenLayerBuffer.GetView();
     return processingStage_.ResolveHdr(*output, quad_, RENDER3D::GetRenderDebugOutputRoute().bypassPostProcessing,
                                        RENDER3D::TEMPORAL::ToString(temporal.backend),
-                                       captureStage_.IsLightingEnabled(), captured, featureMask, preserved,
-                                       stableDepth);
+                                       captureStage_.IsLightingEnabled(), captured, featureMask, preserved, stableDepth,
+                                       screenLayers.IsSampleable() ? &screenLayers : nullptr);
 }
 
 RenderTarget2D* PostSystem::ResolveFinalSceneToLdr(RenderTarget2D& source, DXGI_FORMAT outputFormat) {

@@ -714,7 +714,8 @@ RenderTarget2D* PostProcessingStage::NormalizeTemporalOutput(RenderTarget2D& sou
     return ready ? &temporalOutput_ : nullptr;
 }
 
-RenderTarget2D* PostProcessingStage::ApplyBloom(RenderTarget2D& source, QuadDrawer& quad) {
+RenderTarget2D* PostProcessingStage::ApplyBloom(RenderTarget2D& source, QuadDrawer& quad,
+                                                const RENDER3D::RenderTextureView* screenLayers) {
     bloomDebugStats_ = {};
     bloomDebugStats_.enabled = bloomSettings_.enabled;
     bloomDebugStats_.threshold = bloomSettings_.threshold;
@@ -737,6 +738,9 @@ RenderTarget2D* PostProcessingStage::ApplyBloom(RenderTarget2D& source, QuadDraw
     // 閾値は露出後の明るさ。縮小 shader が場面色の空間へ P/E で戻す。
     const float displayToScene = RENDER3D::COLOR::MakeViewExposureConstants(exposureState_).z;
     std::array<RenderTarget2D*, std::tuple_size_v<decltype(bloomLevels_)>> outputs{};
+    // 屏幕深度层 0 の画素を減らす時は、先頭の段に層を t2 で渡す（引擎の縮小 shader だけが読む）。
+    const bool layerScale =
+        screenLayers != nullptr && screenLayers->IsSampleable() && bloomSettings_.screenLayerScale < 1.0f;
     RenderTarget2D* input = &source;
     int width = (std::max)((source.GetWidth() + 1) / 2, 1);
     int height = (std::max)((source.GetHeight() + 1) / 2, 1);
@@ -744,9 +748,12 @@ RenderTarget2D* PostProcessingStage::ApplyBloom(RenderTarget2D& source, QuadDraw
     bloomDebugStats_.textureHeight = height;
     for (uint32_t i = 0; i < count; ++i) {
         CommonParams params = commonParams_;
-        params.user[0] = {bloomSettings_.threshold, bloomSettings_.intensity / float(count), i == 0 ? 1.0f : 0.0f, 0};
-        params.user[1] = {1.0f / float(input->GetWidth()), 1.0f / float(input->GetHeight()), displayToScene, 0};
-        outputs[i] = bloomLevels_[i].Execute(*input, quad, params, width, height);
+        const bool masked = i == 0 && layerScale;
+        params.user[0] = {bloomSettings_.threshold, bloomSettings_.intensity / float(count), i == 0 ? 1.0f : 0.0f,
+                          std::clamp(bloomSettings_.screenLayerScale, 0.0f, 1.0f)};
+        params.user[1] = {1.0f / float(input->GetWidth()), 1.0f / float(input->GetHeight()), displayToScene,
+                          masked ? 1.0f : 0.0f};
+        outputs[i] = bloomLevels_[i].Execute(*input, quad, params, width, height, masked ? screenLayers : nullptr);
         if (outputs[i] == nullptr || outputs[i] == input || !outputs[i]->GetResource()) {
             bloomDebugStats_.failed = true;
             return nullptr;
@@ -903,7 +910,8 @@ RenderTarget2D* PostProcessingStage::ResolveHdr(RenderTarget2D& source, QuadDraw
                                                 const char* temporalBackend, bool lightingEnabled,
                                                 RenderTarget2D* sceneDepthOwner,
                                                 const RENDER3D::RenderTextureView* surfaceFeatureMask,
-                                                RenderTarget2D* preservedVfx, ID3D12Resource* stableSceneDepth) {
+                                                RenderTarget2D* preservedVfx, ID3D12Resource* stableSceneDepth,
+                                                const RENDER3D::RenderTextureView* screenLayers) {
     RenderTarget2D* output = &source;
     commonParams_.resolutionX = static_cast<float>((std::max)(1, output->GetWidth()));
     commonParams_.resolutionY = static_cast<float>((std::max)(1, output->GetHeight()));
@@ -944,7 +952,7 @@ RenderTarget2D* PostProcessingStage::ResolveHdr(RenderTarget2D& source, QuadDraw
         actionDebug.bypassed = actionDebug.requested;
     }
     GFX::GPU_PROFILE::ScopedGpuTimer bloomTimer(context_.cmdList, GFX::GPU_PROFILE::Pass::PostBloom);
-    RenderTarget2D* bloom = debugOutput ? nullptr : ApplyBloom(*output, quad);
+    RenderTarget2D* bloom = debugOutput ? nullptr : ApplyBloom(*output, quad, screenLayers);
     if (bloom && bloom->GetResource()) {
         output->Rebind();
         if (quad.SetOutputFormat(output->GetFormat())) {

@@ -237,6 +237,9 @@ struct BloomSettings {
     float radius = 1.0f;
     // ピラミッドの段数。多いほど光の輪が遠くまで届く。
     uint32_t downsampleCount = 6;
+    // 着色の類の屏幕深度层 0（類が決める。角色卡通なら角色全体）に面がある画素が泛光へ入る割合。1 で変えない。
+    // 低い閾値の柔らかい泛光で場面だけを滲ませ、角色の線と色を保つ（主の視点だけ。層の無い視点では 1）。
+    float screenLayerScale = 1.0f;
 };
 
 struct FogSettings {
