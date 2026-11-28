@@ -1,6 +1,8 @@
 #include "Include/Post/HIKARI_PostEffectInterface.hlsli"
 
 Texture2D<float> gSceneDepth : register(t0);
+// このフレームに合成した雲の画（画面空間。alpha は 1 - 透過率）。gUser[5].x が 0 のフレームは読まない。
+Texture2D<float4> gCloudColor : register(t1);
 SamplerState gLinearClamp : register(s0);
 
 float HikariDepthIsSky(float depth)
@@ -16,6 +18,21 @@ float HikariSampleSkyVisibility(float2 uv)
     }
     return HikariDepthIsSky(
         gSceneDepth.SampleLevel(gLinearClamp, uv, 0.0f));
+}
+
+// 太陽のまわりの雲の透過率（十字の 5 点の平均）。雲の画は雲の解像度で滑らかなので、少ない点で足りる。
+float HikariResolveCloudTransmittance(float2 sunUv, float radius)
+{
+    if (gUser[5].x < 0.5f)
+    {
+        return 1.0f;
+    }
+    float opacity = gCloudColor.SampleLevel(gLinearClamp, sunUv, 0.0f).a;
+    opacity += gCloudColor.SampleLevel(gLinearClamp, sunUv + float2(radius, 0.0f), 0.0f).a;
+    opacity += gCloudColor.SampleLevel(gLinearClamp, sunUv - float2(radius, 0.0f), 0.0f).a;
+    opacity += gCloudColor.SampleLevel(gLinearClamp, sunUv + float2(0.0f, radius), 0.0f).a;
+    opacity += gCloudColor.SampleLevel(gLinearClamp, sunUv - float2(0.0f, radius), 0.0f).a;
+    return 1.0f - saturate(opacity / 5.0f);
 }
 
 float HikariResolveSunVisibility(float2 sunUv)
@@ -52,7 +69,7 @@ float HikariResolveSunVisibility(float2 sunUv)
             gLinearClamp,
             sunUv + float2(-diagonal.x, diagonal.y),
             0.0f));
-    return visibility / 9.0f;
+    return visibility / 9.0f * HikariResolveCloudTransmittance(sunUv, radius);
 }
 
 float HikariResolveRadialShaft(

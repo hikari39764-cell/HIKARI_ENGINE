@@ -98,8 +98,6 @@ public:
     // 行く Light 出力（VfxLightOutputProfile::followFluidGlow）が位置・光束・色に使う。終わった実例の分は捨てる。
     // HIKARI_VfxFluidPlayback.cpp。
     void ReceiveFluidGlow(std::span<const RENDER3D::FLUID::FluidGlowReport> reports);
-    // 有効な Mesh 出力レイヤーを world サンプルとして書き出す。
-    size_t CollectMeshLayers(std::vector<VfxLayerMeshSample>& outSamples) const;
     void Reset();
 
 private:

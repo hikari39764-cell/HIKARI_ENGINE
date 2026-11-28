@@ -12,6 +12,7 @@
 #include "Editor/Commands/HIKARI_EditorOperationContext.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Runtime/Diagnostics/HIKARI_PerformanceCapture.h"
+#include "Runtime/Game/HIKARI_GameDiagnostics.h"
 #include "Core/Paths/HIKARI_ExecutablePath.h"
 #include "Editor/Agent/HIKARI_AgentConnection.h"
 #include "Editor/Agent/HIKARI_HeadlessEngineRun.h"
@@ -22,6 +23,7 @@
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Physics/Components/HIKARI_ColliderComponent.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
+#include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
 #include "Scene/Navigation/HIKARI_NavigationWorldService.h"
@@ -762,9 +764,21 @@ void DocumentSceneEditorController::RegisterPlayOperations() {
                      entry["worldBounds"] = {{"min", JsonMath::ToJsonArray(bounds.min)},
                                              {"max", JsonMath::ToJsonArray(bounds.max)}};
                  nlohmann::json components = nlohmann::json::array();
-                 for (const auto& component : object->GetComponents())
+                 nlohmann::json projectFields = nlohmann::json::object();
+                 for (const auto& component : object->GetComponents()) {
                      components.push_back(std::string(component->GetTypeName()));
+                     // ゲームの部品は今の値（Play 中の世界の FIELD）も返す。
+                     const ComponentTypeInfo* info =
+                         aiOperationScene_->GetComponentRegistry().Find(component->GetTypeName());
+                     if (info != nullptr && info->registrationSource == ComponentRegistrationSource::GameProject) {
+                         nlohmann::json fields = nlohmann::json::object();
+                         component->Serialize(fields);
+                         projectFields[std::string(component->GetTypeName())] = std::move(fields);
+                     }
+                 }
                  entry["components"] = std::move(components);
+                 if (!projectFields.empty())
+                     entry["fields"] = std::move(projectFields);
                  if (const auto* collider = object->GetComponent<ColliderComponent>()) {
                      nlohmann::json shapes = nlohmann::json::array();
                      for (const ResolvedColliderShape& shape : collider->ResolveShapes())
@@ -1181,6 +1195,7 @@ void DocumentSceneEditorController::TickAgentPlayRun() {
             run.contactSheetResult = WriteRunContactSheet(run, aiOperationScene_->GetAssetDatabase().GetLibraryRoot() /
                                                                    "EditorAI" / "Captures");
         aiOperationScene_->SetViewCameraOverride(std::nullopt);
+        run.gameRuntime = GAME::DescribeGameRuntime(aiOperationScene_->GetWorld());
         if (run.pauseAfter && aiPlaySession_->IsRunning() && !aiPlaySession_->IsPaused())
             aiPlaySession_->TogglePause();
         run.phase = Phase::Done;
@@ -1237,6 +1252,12 @@ EDITOR::EditorOperationResult DocumentSceneEditorController::PollAgentPlayRun(ui
         data["tracked"] = ThinSamples(run.samples);
     if (run.perfReport)
         data["perf"] = DescribeRunPerf(run);
+    if (!run.gameRuntime.is_null()) {
+        // ゲームの代码：出錯で止まった物と、型ごとの時間（perf の区間に限らず Play の間の平均）。
+        data["game"] = run.gameRuntime;
+        if (run.perfReport && data.contains("perf"))
+            data["perf"]["gameCode"] = run.gameRuntime.value("timings", nlohmann::json::array());
+    }
     data["play"] = DescribePlayState().data;
     if (run.phase == Phase::Failed) {
         EDITOR::EditorOperationResult result = EDITOR::OperationFailure("RUN_FAILED", run.error);

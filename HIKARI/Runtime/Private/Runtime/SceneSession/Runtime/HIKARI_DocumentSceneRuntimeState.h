@@ -12,6 +12,7 @@
 #include "Scene/Prefab/HIKARI_PrefabAssetStore.h"
 #include "Core/HIKARI_FixedStepClock.h"
 #include "Runtime/Diagnostics/HIKARI_RuntimeDebugService.h"
+#include "Runtime/Game/HIKARI_GameLayer.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneRenderHook.h"
 #include "Gameplay/Motion/HIKARI_CharacterMotionStateService.h"
 #include "Gameplay/Motion/HIKARI_MotionIntentService.h"
@@ -115,6 +116,9 @@ struct DocumentSceneRuntimeState {
     AnimationStateMachineAssetStore animationStateMachineAssets{};
     PrefabAssetStore prefabAssets{};
     DialogueAssetStore dialogueAssets{};
+    // ゲーム層（新しい部品・システム・イベント）。世界のサービスとして登録し、世界より長く生きる。
+    // 定義（HIKARI/Game.h を含む）は場面の TU へ持ち込まず、HIKARI_GameLayer.h の入口で動かす。
+    GAME::GameHostPtr gameHost = GAME::CreateGameHost();
     // World borrows registries/services above and must be destroyed first.
     World world{};
     bool playActive = false;

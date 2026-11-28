@@ -264,11 +264,18 @@ void TestAgentHost() {
     CHECK(code.get()["ok"] == true && executed.size() == 7u);
     host.SetAccessMode(AGENT::AgentAccessMode::Content);
     CHECK(host.Execute(R"({"operation":"project.build.status"})")["code"] == "PROJECT_ACCESS_REQUIRED");
-    // 無頭の会話：外部プロセスの操作は後ろの試玩だけ通す。ほかの権限の操作には触れない。
+    // 無頭の会話：外部プロセスの操作は後ろの試玩と項目モジュールの構築（熱い再読込）だけ通す。ほかの権限の操作には触れない。
     CHECK(AGENT::AllowsHeadlessSessionOperation(EditorOperationPermission::ExecuteExternalProcess, "play.background") &&
+          AGENT::AllowsHeadlessSessionOperation(EditorOperationPermission::ExecuteExternalProcess,
+                                                "project.module.build") &&
           !AGENT::AllowsHeadlessSessionOperation(EditorOperationPermission::ExecuteExternalProcess, "export.start") &&
           !AGENT::AllowsHeadlessSessionOperation(EditorOperationPermission::ExecuteExternalProcess, "project.build") &&
           AGENT::AllowsHeadlessSessionOperation(EditorOperationPermission::ModifyProjectFiles, "project.save"));
+    // 項目モジュールの構築と差し替えも「开发项目」だけ。状態を読むのは誰でもよい。
+    CHECK(!AGENT::AllowsAgentOperation(AGENT::AgentAccessMode::Content, "project.module.build") &&
+          !AGENT::AllowsAgentOperation(AGENT::AgentAccessMode::Content, "project.module.reload") &&
+          AGENT::AllowsAgentOperation(AGENT::AgentAccessMode::Content, "project.module.status") &&
+          AGENT::AllowsAgentOperation(AGENT::AgentAccessMode::DevelopProject, "project.module.reload"));
 
     // 人が場面を操作している間は修改を待たせ、読むだけの操作は通す。松手すると順番どおりに実行する。
     bool editing = true;

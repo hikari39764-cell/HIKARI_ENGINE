@@ -39,6 +39,7 @@ struct RuntimeFeatureContextAccess {
     static void SetFeatureId(RuntimeFeatureContext& context, std::string_view featureId) noexcept {
         context.featureId_ = featureId;
     }
+    static std::string_view FeatureId(const RuntimeFeatureContext& context) noexcept { return context.featureId_; }
 };
 
 } // namespace HIKARI

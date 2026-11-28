@@ -110,6 +110,10 @@ public:
     bool IsRuntimeFeatureActive(std::string_view featureId) const noexcept;
     std::vector<SceneSystemData> CreateProjectDefaultSceneSystems() const;
     bool ReloadRuntimeFeaturesFromProjectSettings();
+    // 項目モジュールの DLL を差し替える前に、DLL の code を指す物を全部外す：会話を止め、システムと物体（項目の部品は
+    // DLL が確保した物）を壊し、部品・システム・Mass・結び付け・Feature の登記を空にする。Play 中は断る。
+    // 文書はそのまま（部品の編集した値は文書が持つ）。差し替えた後に ReloadRuntimeFeaturesFromProjectSettings で作り直す。
+    bool ReleaseRuntimeForModuleReload();
     SceneRuntimeBuilder& GetRuntimeBuilder();
     const SceneRuntimeBuilder& GetRuntimeBuilder() const;
 

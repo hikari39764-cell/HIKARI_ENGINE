@@ -29,6 +29,7 @@
 #include "Scene/Vfx/HIKARI_ActionPostReactionService.h"
 #include "Gfx/HIKARI_DescriptorHeapLayout.h"
 #include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
+#include "RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.h"
 #include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorPool.h"
 #include "Scene/HIKARI_SceneDocument.h"
 #include "Scene/Serialization/HIKARI_SceneSerializer.h"
@@ -133,6 +134,167 @@ void CheckActionPostSubmission() {
         "Action Post CPU: atomic arbitration, validation, freeze/late rejection, expiry, clear/reset, World/thread/pause passed.");
 }
 
+// 長期領域を埋めて細切れにしても、トーンマッピングは一フレームだけの区画から入力を取り、色調整の LUT を必ず掛ける。
+// 区画が埋まった時は色調整と後処理の連鎖のための末尾だけが残り、それも尽きると調整なしで描く。枠を使い直す時は前に
+// その枠を使ったフレームの fence を確かめ、終わっていなければ渡さない。
+void CheckToneMappingUnderDescriptorPressure(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu,
+                                             HIKARI::GFX::Context& context, HIKARI::POST::QuadDrawer& quad,
+                                             ID3D12Resource* readback, const HIKARI::BloomSettings& bloom) {
+    using namespace HIKARI;
+    using RENDER3D::FrameTransientDescriptorUser;
+    const auto advance = [&](uint64_t serial, uint32_t frameIndex) {
+        context.currentFrameRetireFenceValue = serial;
+        context.frameIndex = frameIndex;
+        GFX::PublishCurrentContext(context);
+        RENDER3D::UpdateRenderResourceDescriptorPoolContext(context);
+        POST::PostEffect::UpdateContext(context);
+    };
+    gpu.ResetCommands();
+    advance(5u, 1u);
+
+    RenderTarget2D gray;
+    gray.UpdateContext(context);
+    assert(gray.Init(GFX::VIDEO_MEMORY::Owner::Post, 4, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, false,
+                     {.5f, .5f, .5f, 1.f}));
+    POST::PostProcessingStage stage;
+    stage.UpdateContext(context);
+    stage.SetBloomSettings(bloom);
+    auto exposure = stage.GetExposureState();
+    exposure.exposure = 1;
+    exposure.preExposure = 1;
+    stage.SetExposureFrame(exposure);
+    ColorGradingSettings grading{};
+    grading.shadowsTint = grading.midtonesTint = grading.highlightsTint = {1.f, 0.f, 0.f};
+    uint8_t rgb[3]{};
+    const auto resolve = [&](uint64_t submitFence) {
+        gray.BeginCapture(.5f, .5f, .5f, 1.f);
+        gray.EndCapture();
+        RenderTarget2D* output = stage.ResolveLdr(gray, DXGI_FORMAT_R8G8B8A8_UNORM, quad, nullptr, nullptr);
+        assert(output && output->GetWidth() == 4);
+        // 表示の解決の後に FXAA の連鎖が入ると出力は RGBA16F になる。描画先の状態は RenderTarget2D が持つものに従う。
+        const DXGI_FORMAT format = output->GetFormat();
+        const bool half = format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+        assert(half || format == DXGI_FORMAT_R8G8B8A8_UNORM);
+        output->TransitionColor(D3D12_RESOURCE_STATE_COPY_SOURCE);
+        const D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{0u, {format, 4u, 1u, 1u, 256u}};
+        const CD3DX12_TEXTURE_COPY_LOCATION from(output->GetResource(), 0u), to(readback, footprint);
+        gpu.commands->CopyTextureRegion(&to, 0u, 0u, 0u, &from, nullptr);
+        output->TransitionColor(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        gpu.SubmitAndWait(submitFence);
+        void* mapped = nullptr;
+        const HRESULT mappedResult = readback->Map(0u, nullptr, &mapped);
+        if (FAILED(mappedResult))
+            std::fprintf(stderr, "tone mapping readback (fence %llu) map 0x%08lx removed 0x%08lx\n",
+                         static_cast<unsigned long long>(submitFence), static_cast<unsigned long>(mappedResult),
+                         static_cast<unsigned long>(gpu.device->GetDeviceRemovedReason()));
+        assert(SUCCEEDED(mappedResult));
+        for (uint32_t index = 0u; index < 3u; ++index) {
+            const float value = half ? DirectX::PackedVector::XMConvertHalfToFloat(
+                                           static_cast<const uint16_t*>(mapped)[index])
+                                     : static_cast<float>(static_cast<const uint8_t*>(mapped)[index]) / 255.f;
+            rgb[index] = static_cast<uint8_t>(std::clamp(value, 0.f, 1.f) * 255.f + .5f);
+        }
+        readback->Unmap(0u, nullptr);
+        gpu.ResetCommands();
+    };
+    const auto channel = [&](size_t index) { return static_cast<uint32_t>(rgb[index]); };
+    const auto graded = [&]() {
+        return channel(0u) > 32u && channel(1u) * 4u < channel(0u) && channel(2u) * 4u < channel(0u);
+    };
+    const auto neutral = [&]() { return channel(0u) > 32u && channel(1u) * 4u >= channel(0u) * 3u; };
+
+    // 細切れにする前：色調整なしは灰色のまま、赤だけを残す色調整は緑と青を消す。
+    resolve(5u);
+    std::fprintf(stderr, "tone mapping neutral rgb %u %u %u\n", channel(0u), channel(1u), channel(2u));
+    assert(neutral());
+    stage.SetColorGrading(grading, nullptr);
+    resolve(6u);
+    std::fprintf(stderr, "tone mapping graded rgb %u %u %u\n", channel(0u), channel(1u), channel(2u));
+    assert(graded());
+
+    // 長期領域を全部取り、一つおきに返して、連続 3 個が取れない細切れにする。それでも色調整は掛かる。
+    std::vector<RENDER3D::RenderResourceView> filler;
+    for (;;) {
+        const RENDER3D::RenderResourceView view = RENDER3D::AllocateRenderResourceDescriptor();
+        if (!view.IsValid())
+            break;
+        filler.push_back(view);
+    }
+    assert(filler.size() > 2u);
+    for (size_t index = 0u; index < filler.size(); index += 2u) {
+        assert(RENDER3D::ReleaseRenderResourceDescriptor(filler[index]));
+        filler[index] = {};
+    }
+    assert(RENDER3D::AllocateRenderResourceDescriptorRange(3u).empty());
+    assert(RENDER3D::GetRenderResourceDescriptorPoolStats().largestFreeRange == 1u);
+    const uint32_t failedBefore = RENDER3D::GetFrameTransientDescriptorStats().failedTotal;
+    resolve(7u);
+    assert(graded());
+    assert(RENDER3D::GetFrameTransientDescriptorStats().failedTotal == failedBefore);
+
+    // 区画を普通の用途で埋めると、末尾の予約だけが残り、色調整はそこから取れる。
+    advance(8u, 2u);
+    uint32_t normal = 0u;
+    while (RENDER3D::AllocateFrameTransientDescriptors(context, 1u, FrameTransientDescriptorUser::Other))
+        ++normal;
+    assert(normal ==
+           GFX::DESCRIPTOR::kFrameTransientDescriptorCountPerFrame - RENDER3D::kFrameTransientCriticalReserve);
+    resolve(8u);
+    assert(graded());
+    // 予約も尽きると色調整の入力も取れず、失敗を数える（その時の描画の代わりの束縛は ResolveLdr の側の問題で、
+    // 根の表 3 を張らないまま描くので WARP では device が外れる。ここでは描かずに数えるところまで確かめる）。
+    while (RENDER3D::AllocateFrameTransientDescriptors(context, 1u, FrameTransientDescriptorUser::ToneMapping)) {
+    }
+    const uint32_t failedFull = RENDER3D::GetFrameTransientDescriptorStats().failedTotal;
+    assert(!RENDER3D::AllocateFrameTransientDescriptors(context, 3u, FrameTransientDescriptorUser::ToneMapping));
+    assert(RENDER3D::GetFrameTransientDescriptorStats().failedTotal == failedFull + 1u);
+    assert(RENDER3D::GetFrameTransientDescriptorStats().used ==
+           GFX::DESCRIPTOR::kFrameTransientDescriptorCountPerFrame);
+
+    // 枠 1 を使い直す：前に使った序号 5 は終わっているので先頭から渡す。同じ buffer の範囲は一つの SRV にまとめる。
+    advance(10u, 1u);
+    const RENDER3D::FrameTransientDescriptorSpan first =
+        RENDER3D::AllocateFrameTransientDescriptors(context, 1u, FrameTransientDescriptorUser::Other);
+    assert(first && first.first == GFX::DESCRIPTOR::kFrameTransientDescriptorBegin +
+                                       GFX::DESCRIPTOR::kFrameTransientDescriptorCountPerFrame);
+    {
+        Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
+        const CD3DX12_HEAP_PROPERTIES heap(D3D12_HEAP_TYPE_DEFAULT);
+        const auto desc = CD3DX12_RESOURCE_DESC::Buffer(256u);
+        assert(SUCCEEDED(gpu.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                                             D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                                             IID_PPV_ARGS(&buffer))));
+        const GFX::GpuBufferRange range = GFX::WholeBufferRange(buffer.Get(), 16u);
+        const uint32_t a = RENDER3D::AcquireFrameTransientBufferSrv(context, range, FrameTransientDescriptorUser::Mesh);
+        const uint32_t b = RENDER3D::AcquireFrameTransientBufferSrv(context, range, FrameTransientDescriptorUser::Mesh);
+        assert(a != UINT32_MAX && a == b);
+    }
+    gpu.SubmitAndWait(10u);
+
+    // 枠 2 を序号 11 で使い（GPU へはまだ出さない）、序号 12 でもう一度枠 2 を使おうとすると、11 が終わっていないので
+    // 渡さない。12 まで終わった後の序号 13 では使い直せる。
+    gpu.ResetCommands();
+    advance(11u, 2u);
+    assert(RENDER3D::AllocateFrameTransientDescriptors(context, 1u, FrameTransientDescriptorUser::Other));
+    const uint32_t blockedBefore = RENDER3D::GetFrameTransientDescriptorStats().blockedResets;
+    advance(12u, 2u);
+    assert(RENDER3D::GetFrameTransientDescriptorStats().blockedResets == blockedBefore + 1u);
+    assert(!RENDER3D::AllocateFrameTransientDescriptors(context, 1u, FrameTransientDescriptorUser::ToneMapping));
+    gpu.SubmitAndWait(12u);
+    gpu.ResetCommands();
+    advance(13u, 2u);
+    assert(RENDER3D::AllocateFrameTransientDescriptors(context, 1u, FrameTransientDescriptorUser::Other));
+    gpu.SubmitAndWait(13u);
+
+    stage.Shutdown();
+    gray.Finalize();
+    for (const RENDER3D::RenderResourceView& view : filler)
+        if (view.IsValid())
+            (void)RENDER3D::ReleaseRenderResourceDescriptor(view);
+    std::puts("Frame transient descriptors GPU: color grading under persistent-pool pressure, critical reserve, "
+              "full region fallback, slot reuse fence check and buffer SRV dedup passed.");
+}
+
 void CheckPostSurfaceDraw(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu,
                           std::shared_ptr<const HIKARI::POST::PostEffectDefinition> definition,
                           const HIKARI::AssetRegistry& registry) {
@@ -207,8 +369,10 @@ void CheckPostSurfaceDraw(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu,
         params.resolutionX = 4.f;
         params.resolutionY = 1.f;
         auto* output = chain.Execute(source, quad, params, 0, 0, &maskView);
-        assert(output != &source && retirement.GetPendingCount() >= 3u);
-        assert(RENDER3D::GetRenderResourceDescriptorPoolStats().used == 4u);
+        // 連鎖の入力（場面・深度・特性マスク）は一フレームだけの区画から取り、長期領域にはマスクだけが残る。
+        assert(output != &source);
+        assert(RENDER3D::GetRenderResourceDescriptorPoolStats().used == 1u);
+        assert(RENDER3D::GetFrameTransientDescriptorStats().used >= 3u);
         barrier = CD3DX12_RESOURCE_BARRIER::Transition(
             output->GetResource(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE);
         gpu.commands->ResourceBarrier(1u, &barrier);
@@ -380,11 +544,12 @@ void CheckPostSurfaceDraw(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu,
             depthSource.Finalize();
         }
         std::puts("Post Geometry Ink GPU: pre-temporal routing, fractional coverage, HDR color and alpha passed.");
+        CheckToneMappingUnderDescriptorPressure(gpu, context, quad, readback.Get(), bloom);
         source.Finalize();
         quad.Finalize();
     }
     RENDER3D::RetireRenderResourceDescriptor(maskDescriptor, context, "PostMaskContract");
-    retirement.Collect(4u);
+    retirement.Collect(13u);
     RENDER3D::ShutdownRenderResourceDescriptorPool();
     POST::PostEffect::UpdateContext({});
     GFX::ClearCurrentContext();

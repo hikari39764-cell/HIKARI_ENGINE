@@ -95,6 +95,9 @@ struct HcmeshFileInfo {
     uint32_t maxVerticesPerCluster = 0;
     uint64_t geometryByteSize = 0;
     uint64_t metadataByteSize = 0;
+    // 模型空間の包囲箱（頭にある値。全ての LOD を含む）。
+    MATH::Vec4 localBoundsMin{};
+    MATH::Vec4 localBoundsMax{};
     std::string sourceModelGuid{};
     std::string sourceModelPath{};
 };

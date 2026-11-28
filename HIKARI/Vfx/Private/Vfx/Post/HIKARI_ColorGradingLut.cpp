@@ -120,12 +120,9 @@ bool ColorGradingLut::Upload(const GFX::Context& context) {
 
 ToneMappingInputs::ToneMappingInputs(const GFX::Context& context, QuadDrawer& quad, RenderTarget2D& source,
                                      ID3D12Resource* gradingLut, ID3D12Resource* sceneDepth)
-    : context_(context), views_(RENDER3D::AllocateRenderResourceDescriptorRange(3u)) {
-    if (views_.size() != 3u || context.device == nullptr || context.srvHeap == nullptr) {
-        for (auto& view : views_) {
-            RENDER3D::RetireRenderResourceDescriptor(view, context_, "ToneMappingInputs");
-        }
-        views_.clear();
+    : views_(RENDER3D::AllocateFrameTransientDescriptors(context, 3u, RENDER3D::FrameTransientDescriptorUser::ToneMapping)) {
+    if (!views_ || context.device == nullptr || context.srvHeap == nullptr) {
+        views_ = {};
         return;
     }
     D3D12_SHADER_RESOURCE_VIEW_DESC view{};
@@ -133,22 +130,16 @@ ToneMappingInputs::ToneMappingInputs(const GFX::Context& context, QuadDrawer& qu
     view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     view.Texture2D.MipLevels = 1u;
     view.Format = source.GetFormat();
-    context.device->CreateShaderResourceView(source.GetResource(), &view, views_[0].cpu);
+    context.device->CreateShaderResourceView(source.GetResource(), &view, views_.Cpu(0u));
     view.Format = DXGI_FORMAT_R32_FLOAT;
-    context.device->CreateShaderResourceView(sceneDepth, &view, views_[2].cpu);
+    context.device->CreateShaderResourceView(sceneDepth, &view, views_.Cpu(2u));
     view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
     view.Format = kLutFormat;
     view.Texture3D.MostDetailedMip = 0u;
     view.Texture3D.MipLevels = 1u;
     view.Texture3D.ResourceMinLODClamp = 0.0f;
-    context.device->CreateShaderResourceView(gradingLut, &view, views_[1].cpu);
-    quad.SetInputTexture(context.srvHeap, views_[0].gpu, views_[1].gpu);
-}
-
-ToneMappingInputs::~ToneMappingInputs() {
-    for (auto& view : views_) {
-        RENDER3D::RetireRenderResourceDescriptor(view, context_, "ToneMappingInputs");
-    }
+    context.device->CreateShaderResourceView(gradingLut, &view, views_.Cpu(1u));
+    quad.SetInputTexture(context.srvHeap, views_.Gpu(0u), views_.Gpu(1u));
 }
 
 } // namespace HIKARI::POST

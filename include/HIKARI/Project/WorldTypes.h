@@ -242,6 +242,7 @@ enum class GameProjectWorldCommandPhase : uint8_t {
     SystemPreRender = 14u,
     SystemRender = 15u,
     SystemPostRender = 16u,
+    FrameEnd = 17u,
 };
 
 struct GameProjectWorldCommandFailure {

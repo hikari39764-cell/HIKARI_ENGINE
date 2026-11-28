@@ -93,6 +93,10 @@ CloudSolarVisibilityFrame PrepareCloudLightingFrame(const PIPELINE::RenderFrameC
 // 最後に描いた雲の空。雲が見えなくなると空になる。
 CloudSkyView GetCloudSkyView();
 
+// このフレームに主ビューへ合成した雲の画（画面空間。alpha は 1 - 透過率）。レンズの光芒が、太陽が雲に隠れる割合を
+// 画面の太陽の位置で読む。このフレームに主ビューの雲を描いていなければ空。
+D3D12_GPU_DESCRIPTOR_HANDLE GetCloudScreenOpacity(uint64_t frameIndex);
+
 // 半分の解像度で雲を追跡し、時間方向に混ぜて場面へ合成する。
 bool ExecuteVolumetricCloudStage(const PIPELINE::RenderFrameContext& frame,
                                  const TEMPORAL::TemporalFrameState& temporalFrame, const SceneEnvironment& environment,

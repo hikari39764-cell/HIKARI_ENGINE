@@ -11,7 +11,9 @@
 #include <Windows.h>
 #include <d3dx12.h>
 
+#include "RenderContracts/Asset/HIKARI_AssetTypes.h"
 #include "RenderContracts/Geometry/HIKARI_HcmeshFormat.h"
+#include "Project/Paths/HIKARI_ProjectPath.h"
 #include "Core/HIKARI_Logger.h"
 #include "Core/Numeric/HIKARI_IntegerConversion.h"
 #include "Core/Numeric/HIKARI_NonZeroCounter.h"
@@ -681,6 +683,27 @@ ClusterGeometryResourceHandle LoadClusterGeometryResource(const std::filesystem:
     }
     RebuildStats();
     return handle;
+}
+
+std::string ResolveModelClusteredGeometryPath(const ModelAssetDescriptor& descriptor,
+                                              const std::filesystem::path& projectRoot) {
+    if (descriptor.clusteredGeometryPath.empty()) {
+        return {};
+    }
+    return PROJECT_PATHS::ResolveProjectPath(projectRoot, descriptor.clusteredGeometryPath).generic_string();
+}
+
+const ClusterGeometryResourceRecord* FindReadyClusterGeometryResource(const std::string& sourceKey) {
+    ClusterGeometryResourceSystemState& state = State();
+    if (sourceKey.empty() || !EnterOwnerThread(state)) {
+        return nullptr;
+    }
+    const auto record = state.recordsBySourceKey.find(sourceKey);
+    if (record == state.recordsBySourceKey.end() || !record->second.ready ||
+        !GetRenderResourcePool().IsAlive(record->second.handle.ToUntyped())) {
+        return nullptr;
+    }
+    return &record->second;
 }
 
 const ClusterGeometryResourceRecord* GetClusterGeometryResource(ClusterGeometryResourceHandle handle) {

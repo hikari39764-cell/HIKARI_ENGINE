@@ -349,7 +349,8 @@ inline bool IsRenderGeometryEntryIdentityValid(std::string_view programId, Rende
     case RenderGeometryRootLayout::ParticleCompaction:
         return (id == "BuildDrawArgsCS" || id == "CompactDrawCS" || id == "ResetDrawCS") && entry.entry.entry == id;
     case RenderGeometryRootLayout::ParticleDraw:
-        return (id == "ParticlePS" || id == "ParticleSpriteMS" || id == "ParticleShapeMS" || id == "ParticleAS") &&
+        return (id == "ParticlePS" || id == "ParticleSpriteMS" || id == "ParticleShapeMS" || id == "ParticleAS" ||
+                id == "ParticleModelAS" || id == "ParticleModelMS") &&
                entry.entry.entry == id;
     case RenderGeometryRootLayout::WorldSpriteDraw:
         return (id == "WorldSpriteMS" || id == "WorldSpritePS" || id == "WorldSpriteDepthPS" ||
@@ -483,7 +484,7 @@ inline bool ValidateRenderGeometryShaderArtifact(const ShaderCookedArtifact& art
     }
     const size_t expectedEntryCount =
         rootLayout == RenderGeometryRootLayout::ParticleDraw
-            ? (artifact.programId == "HIKARI.EngineShader.Render3D_ParticleGpuDrivenRaster" ? 2u : 4u)
+            ? (artifact.programId == "HIKARI.EngineShader.Render3D_ParticleGpuDrivenRaster" ? 2u : 6u)
         : rootLayout == RenderGeometryRootLayout::ParticleSimulation
             ? 6u // Reset、Update、Spawn、CollisionDepth、Event*
         : rootLayout == RenderGeometryRootLayout::ParticleCompaction ? 3u

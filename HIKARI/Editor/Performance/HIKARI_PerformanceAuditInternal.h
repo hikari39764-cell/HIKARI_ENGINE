@@ -16,7 +16,9 @@
 #include "Render3D/Pipeline/HIKARI_RenderFramePipeline.h"
 #include "Render3D/Material/HIKARI_GpuMaterialRegistry.h"
 #include "Render3D/Resources/HIKARI_ClusterGeometryResourceSystem.h"
+#include "RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.h"
 #include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorPool.h"
+#include "Render3D/Vfx/HIKARI_FluidVolumePass.h"
 #include "Render3D/ScreenSpace/HIKARI_ScreenSpacePasses.h"
 #include "Render3D/ScreenSpace/HIKARI_SsaoRenderer.h"
 #include "Render3D/Settings/HIKARI_RenderQualitySettings.h"
@@ -62,6 +64,12 @@ struct RuntimePerformanceSnapshot {
     RENDER3D::RAYTRACING::RuntimeRayTracingStats rayScene{};
     RENDER3D::ClusterGeometryResourceSystemStats clusterResources{};
     RENDER3D::RenderResourceDescriptorPoolStats descriptorPool{};
+    RENDER3D::FrameTransientDescriptorStats frameTransientDescriptors{};
+    // 流体の域の数と預かり（流体の資源の預かりの行が読む。perDomain は写さない）。
+    uint32_t fluidPoolIdleDomains = 0u;
+    uint64_t fluidPoolReused = 0u;
+    uint64_t fluidPoolCreated = 0u;
+    uint32_t fluidDomainDescriptors = 0u;
     RENDER3D::SCREENSPACE::SsaoDebugState ssao{};
     RENDER3D::SCREENSPACE::DepthVisibilityDebugState depthVisibility{};
     RENDER3D::VOLUMETRIC::VolumetricLightingStats volumetric{};

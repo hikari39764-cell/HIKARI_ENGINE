@@ -265,6 +265,8 @@ private:
     void ClearPendingAssetOpen() noexcept;
     void ResetAssetRefreshStatus() noexcept;
     void OnDocumentChanged();
+    // 網格出力の模型の包囲箱（模型空間）。簇幾何の頭から読み、パスごとに覚える。取景だけに使う。
+    bool FindModelPreviewBounds(std::string_view modelGuid, MATH::Vec3& outMinimum, MATH::Vec3& outMaximum);
     void NormalizeSelection();
     std::string AllocateStableId(std::string_view prefix) const;
     bool ContainsStableId(std::string_view id) const noexcept;
@@ -312,8 +314,9 @@ private:
     void DrawCurveEditor(const VFX::VfxEmitterData& emitter);
     void DrawDiagnostics();
 
-    // 現在描画中のフレームのレジストリ。貼図プレビューの解決に使う。
+    // 現在描画中のフレームのレジストリ。貼図プレビューと網格出力の模型の解決に使う。
     const AssetRegistry* frameAssetRegistry_ = nullptr;
+    std::unordered_map<std::string, std::array<MATH::Vec3, 2>> modelPreviewBounds_{};
     VfxEditorDocument document_{};
     VfxPreviewSession preview_;
 

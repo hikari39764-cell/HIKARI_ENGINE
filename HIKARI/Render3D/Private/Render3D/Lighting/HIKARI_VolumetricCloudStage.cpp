@@ -1380,6 +1380,15 @@ CloudSkyView GetCloudSkyView() {
     return {state.skyMap.srv.gpu, state.skyVersion};
 }
 
+D3D12_GPU_DESCRIPTOR_HANDLE GetCloudScreenOpacity(uint64_t frameIndex) {
+    const StageState& state = State();
+    const CloudTexture& composited = state.historyColor[state.historyReadIndex];
+    if (!state.historyValid || state.lastFrameIndex != frameIndex || !(state.lastViewId == kPrimaryRenderViewId) ||
+        !composited.IsValid())
+        return {};
+    return composited.srv.gpu;
+}
+
 const VolumetricCloudStageStats& GetVolumetricCloudStageStats() { return State().stats; }
 
 void ShutdownVolumetricCloudStage() {

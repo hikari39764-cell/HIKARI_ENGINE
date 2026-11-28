@@ -1,6 +1,7 @@
 #include "HIKARI/Project/WorldView.h"
 
 #include "HIKARI/Project/PrefabView.h"
+#include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectServiceBridgeInternal.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectWorldBridgeInternal.h"
@@ -11,6 +12,58 @@ namespace HIKARI {
 PrefabView GameProjectSdkAccess::MakePrefabView(World& world) noexcept {
     return PrefabView(GameProjectWorldHandle{world.GetRuntimeIdentity()});
 }
+
+RuntimeObjectHandle GameProjectSdkAccess::RequestPrefabSpawnRoot(World& world, std::string_view prefabAssetGuid,
+                                                                 const GameProjectPrefabInstantiateOptions& options,
+                                                                 uint64_t& outRequest) noexcept {
+    outRequest = 0u;
+    const GameProjectPrefabSubmission submission = world.RequestPrefabInstantiate(prefabAssetGuid, options);
+    if (!submission.Accepted()) {
+        return {};
+    }
+    const auto request = world.prefabRequests_.find(submission.request.value);
+    if (request == world.prefabRequests_.end() || request->second.payload == nullptr ||
+        request->second.payload->objects.empty()) {
+        return {};
+    }
+    outRequest = submission.request.value;
+    return request->second.payload->objects.front().object;
+}
+
+bool GameProjectSdkAccess::ReleaseFinishedPrefabRequest(World& world, uint64_t request) noexcept {
+    const GameProjectPrefabRequestHandle handle{GameProjectWorldHandle{world.GetRuntimeIdentity()}, request};
+    GameProjectPrefabRequestResult result{};
+    if (!world.ReadPrefabRequestResult(handle, result)) {
+        return true;
+    }
+    if (result.state == GameProjectPrefabRequestState::Pending) {
+        return false;
+    }
+    (void)world.ReleasePrefabRequest(handle);
+    return true;
+}
+
+namespace PROJECT {
+
+GamePrefabSpawn RequestGamePrefabSpawn(World& world, std::string_view prefabAssetGuid,
+                                       const Transform3D& rootTransform) noexcept {
+    GameProjectPrefabInstantiateOptions options{};
+    options.overrideRootTransform = 1u;
+    options.rootLocalTransform.position = {rootTransform.position.x, rootTransform.position.y,
+                                           rootTransform.position.z};
+    options.rootLocalTransform.rotation = {rootTransform.rotation.x, rootTransform.rotation.y, rootTransform.rotation.z,
+                                           rootTransform.rotation.w};
+    options.rootLocalTransform.scale = {rootTransform.scale.x, rootTransform.scale.y, rootTransform.scale.z};
+    GamePrefabSpawn spawn{};
+    spawn.root = GameProjectSdkAccess::RequestPrefabSpawnRoot(world, prefabAssetGuid, options, spawn.request);
+    return spawn;
+}
+
+bool ReleaseFinishedGamePrefabRequest(World& world, uint64_t request) noexcept {
+    return GameProjectSdkAccess::ReleaseFinishedPrefabRequest(world, request);
+}
+
+} // namespace PROJECT
 
 PrefabView WorldView::GetPrefabs() const noexcept {
     World* world = GameProjectSdkAccess::GetWorld(*this);

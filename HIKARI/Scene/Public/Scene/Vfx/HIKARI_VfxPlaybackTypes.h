@@ -96,16 +96,4 @@ struct VfxLayerLightSample {
     uint32_t outputIndex = 0u;
 };
 
-// Mesh 出力レイヤーのサンプル。描画側はこの値だけで scene render cache の
-// 一時オブジェクトを組み立てられる。
-struct VfxLayerMeshSample {
-    uint64_t playbackNamespace = 0u;
-    VfxPlaybackHandle handle{};
-    uint32_t emitterIndex = 0u;
-    std::string meshAssetGuid{};
-    std::string materialAssetGuid{};
-    VfxWorldTransform worldTransform{};
-    uint32_t flags = 0u;
-};
-
 } // namespace HIKARI::VFX

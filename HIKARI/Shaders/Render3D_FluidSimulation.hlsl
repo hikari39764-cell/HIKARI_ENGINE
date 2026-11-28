@@ -584,8 +584,8 @@ void ApplySinks(float3 p, inout float4 smoke, inout float fuel, inout float temp
     temperature *= kept;
 }
 
-// 注入の重み：半径の中で中心から二乗に弱まる重みを、このフレームに動いた線分（中心から sweep.xyz）の上で時間平均する
-// （半径の半分以下の刻みで 1〜8 個。流体源の HikariFluidSweepSamples と同じ考え方で、続くフレームの注入が重ならない）。
+// 注入の重み：半径の中で中心から二乗に弱まる重みを、この子步に動く線分（中心から sweep.xyz）の上で時間平均する
+// （半径の半分以下の刻みで 1〜8 個。流体源の HikariFluidSweepSamples と同じ考え方で、続く子步の注入が重ならない）。
 float HikariFluidEmitFalloff(HikariFluidInteraction interaction, float3 p)
 {
     const float radius = max(interaction.extents.x, 1.0e-4f);

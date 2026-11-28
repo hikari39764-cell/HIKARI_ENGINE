@@ -10,7 +10,6 @@
 #include "Gfx/HIKARI_GfxContext.h"
 #include "Render3D/Core/HIKARI_MeshPassResources.h"
 #include "Gfx/HIKARI_GpuBufferRange.h"
-#include "Render3D/Core/MeshRenderer/Bindings/HIKARI_MeshFrameDescriptorRing.h"
 #include "Render3D/Core/MeshRenderer/Bindings/HIKARI_MeshPassResourceTable.h"
 #include "Render3D/Lighting/HIKARI_LocalLightList.h"
 #include "Render3D/Core/MeshRenderer/Pipeline/HIKARI_MeshRootParameters.h"
@@ -55,9 +54,9 @@ struct MeshBindingContext {
     int fallbackCubeTextureHandle = -1;
     MeshPassResources passResources{};
     MeshBindingStateCache* cache = nullptr;
-    // 資源の索引表を上げる先と、根から外した buffer の記述子を作る環（今のフレームの枠の分）。
+    // 資源の索引表を上げる先（今のフレームの枠の分）。根から外した buffer の記述子は一フレームだけの区画
+    // （RENDER3D::AcquireFrameTransientBufferSrv）に作る。
     DX::DynamicUploadBuffer* passResourceTableUploads = nullptr;
-    MeshFrameDescriptorRing* descriptorRing = nullptr;
     // モジュールの面の root（surfaceExtensionRootSig）へ張っている。場面の加速構造の枠があるのはこの root だけ。
     bool surfaceExtensionRoot = false;
 };

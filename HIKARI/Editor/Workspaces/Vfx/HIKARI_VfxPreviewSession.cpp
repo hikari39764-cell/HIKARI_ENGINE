@@ -677,6 +677,7 @@ bool VfxPreviewSession::CopyFrom(const VfxPreviewSession& source, std::string& m
     previewLightYaw_ = source.previewLightYaw_;
     previewLightIntensity_ = source.previewLightIntensity_;
     previewBackdrop_ = source.previewBackdrop_;
+    modelBounds_ = source.modelBounds_;
     return true;
 }
 

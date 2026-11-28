@@ -69,9 +69,51 @@ bool EditorEngineApp::Initialize() {
         }
         status.editorLoaded = true;
         installedEditorModules_.push_back(std::move(library));
+        installedEditorModuleNames_.push_back(status.manifest.name);
     }
     if (const auto workspace = ReadRuntimeCommandLinePath(L"--open-workspace"))
         gameProjectWorkspaceHost_.RequestWorkspace(TEXT::PathToUtf8(*workspace));
+    hotReload_.RegisterOperations(documentSceneEditorController_.Operations());
+    return true;
+}
+
+bool EditorEngineApp::ReloadProjectEditorModule(std::string& outMessage) {
+    if (!gameProjectEditorModule_.IsHotReloadable()) {
+        outMessage = "the project Editor companion is not loaded from a hot-reload copy";
+        return false;
+    }
+    if (gameProjectWorkspaceHost_.HasUnsavedChanges()) {
+        outMessage = "save the project workspace documents before the Editor companion is reloaded";
+        return false;
+    }
+    // 作業区・窓・工具・操作・場面の聞き手は DLL の物を指し、撤销の記録は DLL の物を持つ。全部外してから DLL を替える。
+    documentSceneEditorController_.DiscardModuleUndoEntries();
+    gameProjectWorkspaceHost_.Shutdown();
+    std::string reloadMessage{};
+    const bool reloaded = gameProjectEditorModule_.ReloadFromSource(reloadMessage);
+
+    // 新しい DLL（読めなければ読み直した前の DLL）と挿件包の DLL を、起動の時と同じ順で登録し直す。
+    std::string registerMessage{};
+    if (gameProjectEditorModule_.IsLoaded() && !RegisterEditorModule(gameProjectEditorModule_, {}, registerMessage)) {
+        gameProjectWorkspaceHost_.ReportModuleFailure(registerMessage);
+    }
+    for (size_t index = 0u; index < installedEditorModules_.size(); ++index) {
+        std::string message{};
+        if (!RegisterEditorModule(*installedEditorModules_[index], installedEditorModuleNames_[index], message)) {
+            HIKARI_LOG_ERROR("[ProjectModules] " + std::string(installedEditorModules_[index]->GetModuleId()) +
+                             " editor: " + message);
+            gameProjectWorkspaceHost_.ReportModuleFailure(message);
+            registerMessage = registerMessage.empty() ? message : registerMessage;
+        }
+    }
+    if (!reloaded) {
+        outMessage = std::move(reloadMessage);
+        return false;
+    }
+    if (!registerMessage.empty()) {
+        outMessage = "the Editor companion was reloaded but could not be registered again: " + registerMessage;
+        return false;
+    }
     return true;
 }
 
@@ -110,6 +152,8 @@ void EditorEngineApp::RenderHostUi() {
 }
 
 void EditorEngineApp::UpdateHostSessions() {
+    // 項目モジュールの差し替えはフレームの外（ここ）で行う。Play を止める要求は直後の Play の更新で処理される。
+    hotReload_.Update();
     if (auto* documentScene = dynamic_cast<DocumentSceneBase*>(runtimeApp_.GetCurrentScene())) {
         if (SERVICES::ConsumeRuntimeSessionEndRequest()) {
             editorPlaySession_.RequestStop(PlayStopReason::WindowClose);
@@ -132,6 +176,7 @@ bool EditorEngineApp::ShouldExitHost() const {
 }
 
 void EditorEngineApp::Shutdown() {
+    hotReload_.Shutdown();
     documentSceneEditorController_.DiscardModuleUndoEntries();
     gameProjectWorkspaceHost_.Shutdown();
     while (!installedEditorModules_.empty()) {

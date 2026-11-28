@@ -4,7 +4,7 @@ cbuffer SkyCB : register(b0)
     float4 gSkyScaleYaw;            // x radiance scale, y yaw, z pre-exposure, w below-horizon ground share (0 haze, 1 ground)
     float4 gSkyTintMode;            // rgb tint, a SkyMode
     float4 gSkyDisk;                // xyz toward the primary light, w angular radius [rad]
-    float4 gSkyDiskLuminance;       // rgb average disk luminance incl. transmittance [nits]
+    float4 gSkyDiskLuminance;       // rgb average disk luminance incl. transmittance [nits], a limit after pre-exposure
     float4 gSkyMoonPhase;           // xyz toward sun, w primary disk is the moon
     float4 gSkyStars;               // x star intensity, y limiting magnitude, z night background [nits], w time [s]
     float4 gSkyCelestialX;          // celestial -> world columns
@@ -296,7 +296,16 @@ float3 AddCelestialDisk(float3 color, float3 dir)
         const float mu = sqrt(1.0f - r * r);
         shading = (1.0f - kLimbDarkening * (1.0f - mu)) / (1.0f - kLimbDarkening / 3.0f);
     }
-    return color + luminance * shading * edge;
+    // 円盤の明るさの上限（Pre-Exposure 後の輝度）。画面では白に飽和するので見た目は変わらない。上限が無いと数画素の
+    // 円盤が白の数万倍になり、時間方向の再構成（TAA / DLSS）のわずかな揺れが Bloom で大きな明滅になり、露出が動く
+    // たびに光の輪の大きさも変わる。縁の塗り分け（edge）より前に抑え、縁の滑らかさを保つ。
+    float3 disk = luminance * shading;
+    const float preExposed = max(disk.r, max(disk.g, disk.b)) * gSkyScaleYaw.z;
+    if (gSkyDiskLuminance.a > 0.0f && preExposed > gSkyDiskLuminance.a)
+    {
+        disk *= gSkyDiskLuminance.a / preExposed;
+    }
+    return color + disk * edge;
 }
 
 float3 SampleAtmosphereSkyView(float3 dir)

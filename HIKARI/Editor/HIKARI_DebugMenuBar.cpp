@@ -468,6 +468,8 @@ void DebugMenuBar::Draw(DebugWindowState& windows, EDITOR::EditorToolHost& toolH
             ImGui::MenuItem(TEXT::Localize("menu.windows.debugView").c_str(), nullptr, &windows.runtime.showDebugView);
             ImGui::MenuItem(TEXT::LocalizeWindow("editor.ui.performance.audit.e54bcf", "Performance Audit").c_str(),
                             nullptr, &windows.runtime.showPerformanceAudit);
+            ImGui::MenuItem(TEXT::Localize("menu.windows.gameRuntime").c_str(), nullptr,
+                            &windows.runtime.showGameRuntime);
             ImGui::MenuItem(TEXT::Localize("menu.aiAssistant").c_str(), nullptr, &windows.runtime.showAiAssistant);
             ImGui::EndMenu();
         }

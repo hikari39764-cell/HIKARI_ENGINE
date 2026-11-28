@@ -148,6 +148,15 @@ bool PostSystem::SubmitEffectParameter(std::string_view effectId, uint32_t index
     return initialized_ &&
            processingStage_.SubmitEffectParameter(effectId, index, channelMask, value, priority, sourceId);
 }
+bool PostSystem::SubmitEffectParameterByKey(std::string_view key, float value, int32_t priority, uint64_t sourceId) {
+    std::string effectId;
+    uint32_t slot = 0u;
+    uint32_t channel = 0u;
+    if (!initialized_ || !processingStage_.FindParameterByKey(key, effectId, slot, channel))
+        return false;
+    return processingStage_.SubmitEffectParameter(effectId, slot, 1u << channel,
+                                                  DirectX::XMFLOAT4{value, value, value, value}, priority, sourceId);
+}
 bool PostSystem::GetRadialScreenWarp(float& curvature, float& strength) noexcept {
     curvature = strength = 0.0f;
     if (!initialized_)

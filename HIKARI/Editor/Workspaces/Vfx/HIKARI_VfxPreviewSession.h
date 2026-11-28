@@ -69,6 +69,10 @@ public:
 
     bool SeekPreview(float seconds, std::string& outMessage);
     void SetEmitterHidden(std::string_view emitterId, bool hidden) noexcept;
+    // 網格出力の模型の包囲箱を引く関数（取景に使う）。副本にも写す。
+    void SetModelBoundsLookup(std::function<bool(std::string_view, MATH::Vec3&, MATH::Vec3&)> lookup) {
+        modelBounds_ = std::move(lookup);
+    }
     // 後台撮影の副本に、背景（表示値の RGB）と参照網格の表示を指定する。表示中の工作区には使わない。
     void SetBackdrop(const std::array<float, 3>& rgb) noexcept { previewBackdrop_ = rgb; }
     void SetGuideGrid(bool visible) noexcept {
@@ -165,6 +169,7 @@ private:
     float previewLightIntensity_ = 2.0f;
     // 一様な背景の明るさ（表示参照）。
     std::array<float, 3> previewBackdrop_{0.025f, 0.025f, 0.025f};
+    std::function<bool(std::string_view, MATH::Vec3&, MATH::Vec3&)> modelBounds_{};
     std::unordered_set<std::string> hiddenEmitterIds_{};
     // SetOnlyLayers の指定（子孫まで広げたもの）。onlyLayersActive_ が偽なら無視する。
     std::unordered_set<std::string> onlyLayerIds_{};

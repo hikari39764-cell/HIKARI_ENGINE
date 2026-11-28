@@ -28,6 +28,8 @@ public:
     // moduleAssetTypeId は清単の typeId。その種類でない資産は渡さずに理由を返す。毎フレーム呼んでよい。
     std::shared_ptr<const ModuleAssetText> Load(const AssetGuid& guid, std::string_view moduleAssetTypeId,
                                                 std::string& error) const;
+    // 種類を問わずに読む（種類の確かめは呼び手。ゲーム層のデータ資産は "モジュール名.型名" の末尾で確かめる）。
+    std::shared_ptr<const ModuleAssetText> LoadAnyType(const AssetGuid& guid, std::string& error) const;
 
 private:
     AssetFileCache<ModuleAssetText, AssetType::ModuleAsset, &LoadModuleAssetText> cache_{};

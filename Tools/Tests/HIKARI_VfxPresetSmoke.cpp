@@ -22,6 +22,7 @@
 #include "Assets/Vfx/Compiler/HIKARI_VfxCompiler.h"
 #include "Assets/Vfx/HIKARI_VfxBuiltinTextureCatalog.h"
 #include "Assets/Vfx/HIKARI_VfxPresetRegistry.h"
+#include "Assets/Vfx/HIKARI_VfxPrewarm.h"
 #include "Assets/Vfx/HIKARI_VfxValidation.h"
 #include "Assets/Vfx/HIKARI_VfxLayerAnimation.h"
 #include "Assets/Vfx/Serialization/HIKARI_VfxSourceJson.h"
@@ -500,25 +501,42 @@ int wmain(int argc, wchar_t** argv) {
                     "Gradient stops were not preserved by the source JSON");
         }
         {
-            // Mesh 出力: モデル参照レイヤーは粒子 pass へ渡さず、モデル描画
-            // 側のサンプルとしてだけ公開される。
+            // Mesh 出力: 模型は粒子 pass の Model 形状として描かれ、層の効果・合成・PreserveColor が使える。
+            // 模型は特効の依存に入り（打包で抜けない）、帯の拖尾とだけは組めない。
+            using RENDER3D::PARTICLES::ParticleRenderShape;
+            const std::string modelGuid = "0123456789abcdef0123456789abcdef";
             VfxAssetData asset = MakeDefaultVfxAssetData();
             asset.name = "Mesh output contract";
             VfxEmitterData& layer = asset.emitters.front();
             layer.meshOutput.enabled = true;
-            layer.meshOutput.meshAssetGuid = AssetGuid{"model.crystal.contract"};
-            layer.meshOutput.castShadows = true;
-            require(HasVfxErrors(ValidateVfxAsset(asset)), "Particle mesh output must not silently discard simulation");
+            layer.meshOutput.meshAssetGuid = AssetGuid{modelGuid};
+            require(!HasVfxErrors(ValidateVfxAsset(asset)), "Particle layer mesh output failed validation");
             layer.kind = VfxLayerKind::Shape;
-            require(!HasVfxErrors(ValidateVfxAsset(asset)), "Mesh output layer failed validation");
+            layer.renderCommon.postProcessMode = VfxPostProcessMode::PreserveColor;
+            MaterialEffectStep flow{};
+            flow.id = "effect.mesh.flow";
+            flow.kind = MaterialEffectKind::UvFlow;
+            flow.parameters = {0.5f, 0.0f, 0.0f, 0.0f};
+            layer.effects.push_back(flow);
+            require(!HasVfxErrors(ValidateVfxAsset(asset)), "Mesh output with effects and PreserveColor failed");
             const auto compiled = CompileVfxAsset(asset);
             if (!compiled.success)
                 for (const auto& diagnostic : compiled.diagnostics)
                     std::cerr << diagnostic.code << ": " << diagnostic.message << '\n';
             require(compiled.success, "Mesh output asset did not compile");
-            require(compiled.program.emitters.front().render.meshAssetGuid == "model.crystal.contract" &&
-                        (compiled.program.emitters.front().render.meshOutputFlags & 1u) != 0u,
-                    "Mesh output reference was lost during compile");
+            const auto& compiledRender = compiled.program.emitters.front().render;
+            require(compiledRender.meshAssetGuid == modelGuid && compiledRender.shape == ParticleRenderShape::Model,
+                    "Mesh output did not compile to the Model shape");
+            require(std::any_of(compiled.program.dependencyGuids.begin(), compiled.program.dependencyGuids.end(),
+                                [&](const AssetGuid& dependency) { return dependency.value == modelGuid; }),
+                    "Mesh output model is not an effect dependency");
+            const auto prewarm = CollectVfxPrewarmMaterials(compiled.program);
+            require(prewarm.size() == 1u && prewarm.front().modelAssetGuid == modelGuid,
+                    "Mesh output model is not prewarmed");
+            std::string programError{};
+            VfxProgram unpaired = compiled.program;
+            unpaired.emitters.front().render.meshAssetGuid.clear();
+            require(!ValidateVfxProgram(unpaired, programError), "Model shape without a model asset was accepted");
 
             VfxPlaybackService playback{};
             VfxPlayRequest request{};
@@ -526,18 +544,26 @@ int wmain(int argc, wchar_t** argv) {
             request.program = std::make_shared<VfxProgram>(compiled.program);
             require(playback.PlayDetailed(request).IsAccepted(), "Mesh output playback was rejected");
             playback.Update(1u, 1.0f / 60.0f);
-            require(playback.GetRenderInput().emitters.empty(),
-                    "Mesh output layer was still submitted to the particle pass");
-            std::vector<VfxLayerMeshSample> meshSamples{};
-            require(playback.CollectMeshLayers(meshSamples) == 1u &&
-                        meshSamples.front().meshAssetGuid == "model.crystal.contract" &&
-                        (meshSamples.front().flags & 1u) != 0u,
-                    "Mesh output layer did not publish a mesh sample");
+            const auto& submitted = playback.GetRenderInput().emitters;
+            require(submitted.size() == 1u && submitted.front().render.shape == ParticleRenderShape::Model &&
+                        submitted.front().render.meshAssetGuid == modelGuid,
+                    "Mesh output layer was not submitted to the particle pass as a Model shape");
 
-            // 参照が欠けたまま有効化すると検証で止まる。
+            // 参照が欠けたまま有効化すると検証で止まる。帯の拖尾とも組めない。
             VfxAssetData missing = asset;
             missing.emitters.front().meshOutput.meshAssetGuid = {};
             require(HasVfxErrors(ValidateVfxAsset(missing)), "Mesh output without a model asset was accepted");
+            VfxAssetData trail = asset;
+            trail.emitters.front().history.mode = VfxHistoryMode::Trail;
+            require(HasVfxErrors(ValidateVfxAsset(trail)), "Mesh output with a Trail history was accepted");
+            // 組の層は何も描かないので、網格出力を開いたら誤り。
+            VfxAssetData group = asset;
+            group.emitters.front().kind = VfxLayerKind::Group;
+            const std::vector<VfxDiagnostic> groupDiagnostics = ValidateVfxAsset(group);
+            require(std::any_of(
+                        groupDiagnostics.begin(), groupDiagnostics.end(),
+                        [](const VfxDiagnostic& diagnostic) { return diagnostic.code == "Vfx.MeshOutputLayerKind"; }),
+                    "Mesh output on a Group layer was accepted");
         }
         {
             // 接続ターゲット: 2 層目の幾何が「自分の原点 → 1 層目の原点」へ
@@ -837,9 +863,11 @@ int wmain(int argc, wchar_t** argv) {
             auto invalid = cooked;
             invalid.emitters.back().parentEmitterIndex = 0;
             require(!ValidateVfxProgram(invalid, error), "Cooked adjustment accepted children");
+            // 網格出力は合成の中でも使える（Model 形状と模型の GUID が揃っていれば通る）。
             invalid = cooked;
-            invalid.emitters.back().render.meshAssetGuid = "model.uncomposited";
-            require(!ValidateVfxProgram(invalid, error), "Model output silently escaped composition");
+            invalid.emitters.back().render.shape = RENDER3D::PARTICLES::ParticleRenderShape::Model;
+            invalid.emitters.back().render.meshAssetGuid = "0123456789abcdef0123456789abcdef";
+            require(ValidateVfxProgram(invalid, error), "Model output inside a composition was rejected");
             auto disabled = cooked;
             disabled.emitters.front().authoredOverrides.enabled = 0;
             VfxPlaybackService bypassed;

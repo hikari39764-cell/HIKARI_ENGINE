@@ -33,6 +33,7 @@
 #include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorAccess.h"
 #include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorPool.h"
 #include "RenderCore/Resources/HIKARI_TextureResourceSystem.h"
+#include "Render3D/Resources/HIKARI_ClusterGeometryResourceSystem.h"
 #include "Render3D/Vfx/HIKARI_GpuParticleParameterPacking.h"
 #include "Render3D/Vfx/Internal/HIKARI_GpuParticleShaderInterop.h"
 #include "Render3D/Vfx/Internal/HIKARI_GpuParticleStorage.h"
@@ -138,9 +139,20 @@ struct EmitterAllocation {
     uint64_t eventSpawnFrame = (std::numeric_limits<uint64_t>::max)();
 };
 
+// 網格出力（Model 形状）の層が描く模型の簇（GpuParticleShapeState の末尾へ写す）。
+struct ParticleModelDraw {
+    uint32_t descriptorIndex = UINT32_MAX;
+    uint32_t clusterCount = 0u;
+    uint32_t spanCount = 0u;
+    float radius = 0.0f;
+    std::array<uint32_t, kMaximumParticleModelClusterSpans> spanFirst{};
+    std::array<uint32_t, kMaximumParticleModelClusterSpans> spanEnd{};
+};
+
 struct DrawItem {
     ParticleEmitterInstanceKey key{};
     ParticleEmitterRenderParameters render{};
+    ParticleModelDraw model{};
     MATH::Vec3 worldPosition{0.0f, 0.0f, 0.0f};
     uint32_t particleOffset = 0u;
     uint32_t particleCapacity = 0u;
@@ -164,7 +176,7 @@ uint32_t AlignParticleCount(uint32_t value) noexcept {
 uint32_t DispatchGroupCount(uint32_t value) noexcept { return (value + kThreadGroupSize - 1u) / kThreadGroupSize; }
 
 // 形状（ジオメトリ）段が読む per-draw パラメータを組み立てる唯一の実装。
-GpuParticleShapeState BuildShapeState(const ParticleEmitterRenderParameters& render) {
+GpuParticleShapeState BuildShapeState(const ParticleEmitterRenderParameters& render, const ParticleModelDraw& model) {
     GpuParticleShapeState state{};
     state.renderShapeParamsA = MakeGpuParticleFloat4(render.ribbonWidth, render.ringOuterRadius, render.ringInnerRadius,
                                                      render.ringStartAngleRadians);
@@ -198,7 +210,50 @@ GpuParticleShapeState BuildShapeState(const ParticleEmitterRenderParameters& ren
             MakeGpuParticleFloat4(effect.rotation.x, effect.rotation.y, effect.rotation.z, effect.rotation.w);
         gpu.scale = MakeGpuParticleFloat4(effect.scale.x, effect.scale.y, effect.scale.z, 0);
     }
+    state.modelDescriptorIndex = model.descriptorIndex;
+    state.modelClusterCount = model.clusterCount;
+    state.modelSpanCount = model.spanCount;
+    state.modelRadius = model.radius;
+    state.modelSpanFirst = model.spanFirst;
+    state.modelSpanEnd = model.spanEnd;
     return state;
+}
+
+// 読み込み済みの簇幾何から、最も細かい LOD の簇の区間・総数・包囲半径を取る。区間が多すぎる・簇が多すぎる模型は
+// 描かない（失敗の理由を返す）。
+const char* BuildParticleModelDraw(const ClusterGeometryResourceRecord& record, ParticleModelDraw& outDraw) {
+    outDraw = {};
+    std::vector<std::pair<uint32_t, uint32_t>> ranges{};
+    for (const CLUSTER::ClusterGeometrySurfaceLodRange& range : record.surfaceLodRanges)
+        if (range.lodIndex == 0u && range.clusterCount != 0u)
+            ranges.emplace_back(range.firstCluster, range.clusterCount);
+    std::sort(ranges.begin(), ranges.end());
+    // 隣り合う区間は一つにまとめる（簇番号が続いていれば同じ区間）。
+    uint32_t total = 0u;
+    uint32_t nextCluster = 0u;
+    for (const auto& [first, count] : ranges) {
+        if (outDraw.spanCount == 0u || first != nextCluster) {
+            if (outDraw.spanCount == kMaximumParticleModelClusterSpans)
+                return "the model has too many separate surfaces for mesh output";
+            outDraw.spanFirst[outDraw.spanCount++] = first;
+        }
+        total += count;
+        outDraw.spanEnd[outDraw.spanCount - 1u] = total;
+        nextCluster = first + count;
+    }
+    if (total == 0u)
+        return "the model has no clusters";
+    if (total > kMaximumParticleModelClusters)
+        return "the model has more clusters than mesh output can draw";
+    const MATH::Vec4& minimum = record.layout.localBoundsMin;
+    const MATH::Vec4& maximum = record.layout.localBoundsMax;
+    const float x = (std::max)(std::abs(minimum.x), std::abs(maximum.x));
+    const float y = (std::max)(std::abs(minimum.y), std::abs(maximum.y));
+    const float z = (std::max)(std::abs(minimum.z), std::abs(maximum.z));
+    outDraw.radius = std::sqrt(x * x + y * y + z * z);
+    outDraw.clusterCount = total;
+    outDraw.descriptorIndex = record.srv.descriptorIndex;
+    return nullptr;
 }
 } // namespace
 
@@ -255,6 +310,18 @@ struct ParticleGpuDrivenPass::Impl {
     // 歪み層の的（戦闘の画面歪み遮罩）。この view の描画解像度で持ち、歪み層のある frame だけ描き直す
     RenderTarget2D distortionMask{};
     std::unordered_set<std::string> residentStandardTextures{};
+    // 網格出力の模型：GUID ごとの簇幾何のパスと源の鍵（資産登録の版ごとに引き直す）、その版で読み込みを試したか。
+    // 報告済みの問題（一つの模型の同じ問題は一度だけ書く）と、描画の時に未準備だった模型（次のフレームの頭で予熱する）。
+    struct ModelEntry {
+        uint64_t registryId = 0u;
+        uint64_t registryRevision = 0u;
+        std::string path{};
+        std::string sourceKey{};
+        bool loadAttempted = false;
+    };
+    std::unordered_map<std::string, ModelEntry> modelEntries{};
+    std::unordered_set<std::string> reportedModelProblems{};
+    std::vector<std::string> pendingModelLoads{};
     uint64_t prewarmedRegistryId = 0u;
     uint64_t prewarmedRegistryRevision = 0u;
     const std::vector<VfxPrewarmMaterial>* prewarmedEngineMaterials = nullptr;
@@ -398,6 +465,72 @@ struct ParticleGpuDrivenPass::Impl {
                              std::to_string(loadStats.requested) + " failed=" + std::to_string(loadStats.failed));
         }
         return resident && dependenciesValid;
+    }
+
+    ModelEntry& FindModelEntry(const std::string& guid, const AssetRegistry* registry) {
+        ModelEntry& entry = modelEntries[guid];
+        const uint64_t registryId = registry != nullptr ? registry->GetInstanceId() : 0u;
+        const uint64_t registryRevision = registry != nullptr ? registry->GetRevision() : 0u;
+        if (entry.registryId != registryId || entry.registryRevision != registryRevision) {
+            entry = {};
+            entry.registryId = registryId;
+            entry.registryRevision = registryRevision;
+            const auto* descriptor =
+                registry != nullptr ? registry->FindAs<ModelAssetDescriptor>(AssetGuid{guid}) : nullptr;
+            // パスの組み立ては場面の物体と同じ関数（相対パスは作業ディレクトリ＝プロジェクトの根から解決）。
+            if (descriptor != nullptr) {
+                entry.path = ResolveModelClusteredGeometryPath(*descriptor, {});
+                entry.sourceKey = BuildClusterGeometryResourceSourceKey(entry.path);
+            }
+        }
+        return entry;
+    }
+
+    void ReportModelProblem(const std::string& guid, const std::string& problem, bool warning) {
+        if (!reportedModelProblems.insert(guid + ":" + problem).second)
+            return;
+        const std::string message = "[ParticleGpuDrivenPass][ModelOutput] model " + guid + ": " + problem;
+        if (warning)
+            HIKARI_LOG_WARN(message);
+        else
+            HIKARI_LOG_INFO(message);
+    }
+
+    // 予熱：資産登録の版ごとに一度だけ簇幾何を読み込む（読み込み済みなら更新だけ確かめる）。描画の途中では呼ばない。
+    void PrewarmModel(const std::string& guid, const AssetRegistry* registry) {
+        ModelEntry& entry = FindModelEntry(guid, registry);
+        if (entry.sourceKey.empty()) {
+            ReportModelProblem(guid, "it is not registered or has no imported cluster geometry", true);
+            return;
+        }
+        if (entry.loadAttempted)
+            return;
+        entry.loadAttempted = true;
+        if (!LoadClusterGeometryResource(entry.path))
+            ReportModelProblem(guid, "failed to load its cluster geometry " + entry.path, true);
+    }
+
+    // 描画の準備：読み込み済みの簇幾何だけを引く。未準備ならこのフレームは描かず、次のフレームの頭で予熱する。
+    bool ResolveModel(const std::string& guid, const AssetRegistry* registry, ParticleModelDraw& outDraw) {
+        ModelEntry& entry = FindModelEntry(guid, registry);
+        const ClusterGeometryResourceRecord* record =
+            entry.sourceKey.empty() ? nullptr : FindReadyClusterGeometryResource(entry.sourceKey);
+        if (record == nullptr) {
+            if (!entry.loadAttempted &&
+                std::find(pendingModelLoads.begin(), pendingModelLoads.end(), guid) == pendingModelLoads.end())
+                pendingModelLoads.push_back(guid);
+            if (entry.loadAttempted)
+                ReportModelProblem(guid, "its cluster geometry is not available; the layer is not drawn", true);
+            else
+                ReportModelProblem(guid, "its cluster geometry is not loaded yet; the layer is skipped until it is",
+                                   false);
+            return false;
+        }
+        if (const char* problem = BuildParticleModelDraw(*record, outDraw)) {
+            ReportModelProblem(guid, problem, true);
+            return false;
+        }
+        return true;
     }
 
     void CoalesceFreeRanges() {
@@ -988,6 +1121,10 @@ struct ParticleGpuDrivenPass::Impl {
                 continue;
 
             DrawItem item{};
+            // 網格出力：模型の簇が読み込み済みでなければこのフレームは描かない（模拟は進める）。
+            if (submission.render.shape == ParticleRenderShape::Model &&
+                !ResolveModel(submission.render.meshAssetGuid, source->assetRegistry, item.model))
+                continue;
             item.key = submission.key;
             item.render = submission.render;
             item.worldPosition = submission.worldPosition;
@@ -1091,7 +1228,7 @@ struct ParticleGpuDrivenPass::Impl {
             preparedShapeAddress = storage.GetShapeStateGpuAddress(uploadFrameSlot) +
                                    uint64_t{shapeUploadCursor} * sizeof(GpuParticleShapeState);
             for (const auto& item : drawItems)
-                shapes[shapeUploadCursor + item.drawIndex] = BuildShapeState(item.render);
+                shapes[shapeUploadCursor + item.drawIndex] = BuildShapeState(item.render, item.model);
             GFX::UPLOAD_TRAFFIC::Record(GFX::UPLOAD_TRAFFIC::Owner::Particles,
                                         uint64_t{shapeCount} * sizeof(GpuParticleShapeState));
             shapeUploadCursor += shapeCount;
@@ -1249,7 +1386,10 @@ struct ParticleGpuDrivenPass::Impl {
                                                                                                : 0u;
             const uint32_t depthIndex = item.render.depthMode == ParticleDepthMode::ForegroundAccent ? 0u : 1u;
             const uint32_t shapeIndex =
-                item.render.shape == ParticleRenderShape::Sprite && item.render.spatialEffects.empty() ? 0u : 1u;
+                item.render.shape == ParticleRenderShape::Model ? INTERNAL::kParticleDrawModelShape
+                : item.render.shape == ParticleRenderShape::Sprite && item.render.spatialEffects.empty()
+                    ? INTERNAL::kParticleDrawSpriteShape
+                    : INTERNAL::kParticleDrawProceduralShape;
             ID3D12PipelineState* pipeline = pipelines.GetDrawPipeline(shapeIndex, blendIndex, depthIndex);
             if (pipeline == nullptr) {
                 ++stats.materialFailures;
@@ -1378,6 +1518,9 @@ struct ParticleGpuDrivenPass::Impl {
         drawItems.clear();
         drawOrder.clear();
         residentStandardTextures.clear();
+        modelEntries.clear();
+        reportedModelProblems.clear();
+        pendingModelLoads.clear();
         prewarmedRegistryId = 0u;
         prewarmedRegistryRevision = 0u;
         prewarmedEngineMaterials = nullptr;
@@ -1457,7 +1600,10 @@ bool ParticleGpuDrivenPass::PrepareFrame(const GFX::Context& context, const Part
             // 空の初回フレームでも、登録済み VFX と内蔵 VFX の描画資源を準備する。事件の再生・時刻・乱数は進めない。
             // 実際に参照する貼図だけを同じ常駐経路へ渡し、内蔵カタログ全体の遅延読込を避ける。
             ParticleRenderInput dependencies{};
-            const auto addDependency = [&dependencies](const VfxPrewarmMaterial& material) {
+            std::vector<std::string> models{};
+            const auto addDependency = [&dependencies, &models](const VfxPrewarmMaterial& material) {
+                if (!material.modelAssetGuid.empty())
+                    models.push_back(material.modelAssetGuid);
                 ParticleEmitterRenderParameters& render = dependencies.emitters.emplace_back().render;
                 render.materialMode = material.materialMode;
                 render.colorTextureAssetGuid = material.colorTextureAssetGuid;
@@ -1495,6 +1641,10 @@ bool ParticleGpuDrivenPass::PrepareFrame(const GFX::Context& context, const Part
                     for (const auto& dependency : dependencies.emitters) {
                         (void)impl_->materialResolver.Resolve(dependency.render, &assets, source->externalValues);
                     }
+                    // 網格出力の模型の簇幾何も先に読み込む（描画の途中ではファイルを読まない）。
+                    for (const std::string& model : models) {
+                        impl_->PrewarmModel(model, &assets);
+                    }
                 }
             }
             impl_->prewarmedRegistryId = assets.GetInstanceId();
@@ -1512,6 +1662,12 @@ bool ParticleGpuDrivenPass::PrepareFrame(const GFX::Context& context, const Part
     }
     if (impl_ == nullptr)
         return false;
+    // 前のフレームの描画で未準備だった網格出力の模型（予熱の一覧に無い、編集中の特効など）をここで読み込む。
+    if (!impl_->pendingModelLoads.empty() && source != nullptr) {
+        for (const std::string& model : impl_->pendingModelLoads)
+            impl_->PrewarmModel(model, source->assetRegistry);
+        impl_->pendingModelLoads.clear();
+    }
     impl_->lastPrepareFailure = "";
     impl_->fluidFlow = fluidFlow != nullptr ? *fluidFlow : FLUID::FluidFlowView{};
     return impl_->PrepareFrame(context, source, materialRegistry);

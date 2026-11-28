@@ -128,9 +128,6 @@ bool MeshFrameResourceStore::Initialize(ID3D12Device* device, ID3D12DescriptorHe
         }
         frame.materialUploadNeedsRetry = false;
         frame.materialProgramUploadNeedsRetry = false;
-        frame.descriptorRing.Initialize(GFX::DESCRIPTOR::kMeshFrameDescriptorBegin +
-                                            frameIndex * GFX::DESCRIPTOR::kMeshFrameDescriptorCount,
-                                        GFX::DESCRIPTOR::kMeshFrameDescriptorCount);
         if (!GFX::D3D12_BUFFER::CreateMappedUploadBuffer(device, objectBytes, frame.objectCB,
                                                          reinterpret_cast<void**>(&frame.objectMapped)) ||
             !GFX::D3D12_BUFFER::CreateGpuResidentMappedBuffer(
@@ -173,7 +170,6 @@ void MeshFrameResourceStore::Activate(uint32_t frameIndex) {
     activeFrameIndex_ = frameIndex % GFX::kFrameResourceCount;
     Active().materialUploads.ResetForFrame(GFX::GetCurrentContext().currentFrameRetireFenceValue);
     Active().passResourceTableUploads.ResetForFrame(GFX::GetCurrentContext().currentFrameRetireFenceValue);
-    Active().descriptorRing.Reset();
 }
 
 bool MeshFrameResourceStore::HasActiveDrawResources() const {

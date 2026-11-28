@@ -2,18 +2,22 @@
 #include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <sstream>
 #include <string_view>
 
 #include "Core/HIKARI_TimeService.h"
 #include "Core/HIKARI_Logger.h"
+#include "Core/HIKARI_RateLimitedReport.h"
 #include "Diagnostics/HIKARI_DebugLogBuffer.h"
 #include "Gfx/HIKARI_GfxDebugConfig.h"
 #include "Gfx/HIKARI_GpuFrameProfiler.h"
 #include "Render3D/Color/HIKARI_ColorGradingBake.h"
 #include "Render3D/Color/HIKARI_ViewExposure.h"
+#include "Render3D/Lighting/HIKARI_VolumetricCloudStage.h"
 #include "Render3D/Settings/HIKARI_RenderQualitySettings.h"
+#include "RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.h"
 #include "Vfx/Post/HIKARI_CombatScreenDistortionComposite.h"
 #include "Vfx/Post/HIKARI_PostEffect.h"
 #include "Vfx/Post/HIKARI_PostQuadDrawer.h"
@@ -23,6 +27,26 @@ namespace {
 void LogCombatVfx(CORE::LogLevel level, const std::string& message) noexcept {
     try {
         CORE::Log(level, message);
+    } catch (...) {
+    }
+}
+
+// 色調整の LUT があるのに、トーンマッピングの入力の記述子が取れずこのフレームは調整なしで描いた時の警告
+// （最初はすぐ、その後は 2 秒に 1 回、抑えた回数を添える）。
+void ReportSkippedColorGrading() noexcept {
+    static CORE::RateLimitedReport report{};
+    uint32_t suppressed = 0u;
+    if (!report.Allow(suppressed)) {
+        return;
+    }
+    try {
+        const RENDER3D::FrameTransientDescriptorStats frame = RENDER3D::GetFrameTransientDescriptorStats();
+        LogCombatVfx(CORE::LogLevel::Warn,
+                     "[PostProcessing] color grading skipped this frame: tone mapping descriptors unavailable "
+                     "(frame transient used " +
+                         std::to_string(frame.used) + "/" + std::to_string(frame.capacityPerFrame) + " failedTotal " +
+                         std::to_string(frame.failedTotal) + " blockedResets " +
+                         std::to_string(frame.blockedResets) + ", suppressed " + std::to_string(suppressed) + ")");
     } catch (...) {
     }
 }
@@ -253,6 +277,47 @@ bool PostProcessingStage::SubmitEffectParameter(std::string_view effectId, uint3
             selected = {values[channel], priority, sourceId};
     }
     return true;
+}
+
+bool PostProcessingStage::FindParameterByKey(std::string_view key, std::string& outEffectId, uint32_t& outSlot,
+                                             uint32_t& outChannel) const {
+    if (key.empty())
+        return false;
+    const auto lower = [](std::string_view text) {
+        std::string out(text);
+        std::transform(out.begin(), out.end(), out.begin(),
+                       [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+        return out;
+    };
+    const auto pick = [&](const ActiveGlobalLayer& layer, const VFX::ParamDesc& param) {
+        outEffectId = layer.effectId;
+        outSlot = param.ref.slot;
+        outChannel = param.ref.channel & 3u;
+        return outSlot < kPostParameterSlotCount;
+    };
+    // 1) 引数の名前そのまま。
+    for (const ActiveGlobalLayer& layer : activeGlobalLayers_)
+        if (layer.effect)
+            if (const VFX::ParamDesc* param = FindPostParameter(*layer.effect, key))
+                return pick(layer, *param);
+    // 2) "前.後"：後が引数の名前に含まれ、前が引数の名前か効果の ID・名前に含まれる。
+    const size_t dot = key.rfind('.');
+    if (dot == std::string_view::npos || dot == 0u || dot + 1u >= key.size())
+        return false;
+    const std::string head = lower(key.substr(0, dot));
+    const std::string tail = lower(key.substr(dot + 1u));
+    for (const ActiveGlobalLayer& layer : activeGlobalLayers_) {
+        if (!layer.effect)
+            continue;
+        const bool effectMatches = lower(layer.effectId).find(head) != std::string::npos ||
+                                   lower(layer.effect->name).find(head) != std::string::npos;
+        for (const VFX::ParamDesc& param : layer.effect->params) {
+            const std::string name = lower(param.key);
+            if (name.find(tail) != std::string::npos && (effectMatches || name.find(head) != std::string::npos))
+                return pick(layer, param);
+        }
+    }
+    return false;
 }
 
 CommonParams PostProcessingStage::ResolveGlobalFrameParams(const ActiveGlobalLayer& layer) const noexcept {
@@ -590,7 +655,13 @@ bool PostProcessingStage::ApplySunGlare(RenderTarget2D& source, RenderTarget2D& 
     sunGlareTarget_.BeginCapture(0, 0, 0, 0);
     bool rendered = quad.SetOutputFormat(sunGlareTarget_.GetFormat());
     if (rendered) {
-        quad.SetInputTexture(sceneDepthOwner.GetSrvHeap(), sceneDepthOwner.GetDepthSrvGpu());
+        // 雲に隠れる割合は、このフレームに合成した雲の画を太陽の位置で読む。雲を描いていないフレームは深度を
+        // 代わりに結び、shader は読まない。
+        const D3D12_GPU_DESCRIPTOR_HANDLE cloudOpacity =
+            RENDER3D::CLOUDS::GetCloudScreenOpacity(TIME::GetFrameContext().frameIndex);
+        const bool cloudsReadable = cloudOpacity.ptr != 0 && sceneDepthOwner.GetSrvHeap() == context_.srvHeap;
+        quad.SetInputTexture(sceneDepthOwner.GetSrvHeap(), sceneDepthOwner.GetDepthSrvGpu(),
+                             cloudsReadable ? cloudOpacity : sceneDepthOwner.GetDepthSrvGpu());
         CommonParams parameters = commonParams_;
         parameters.resolutionX = static_cast<float>(sunGlareTarget_.GetWidth());
         parameters.resolutionY = static_cast<float>(sunGlareTarget_.GetHeight());
@@ -607,6 +678,7 @@ bool PostProcessingStage::ApplySunGlare(RenderTarget2D& source, RenderTarget2D& 
                               static_cast<float>(sceneDepthOwner.GetHeight())};
         parameters.user[4] = {sunGlareFrame_.shaftIntensity, sunGlareFrame_.shaftLength, sunGlareFrame_.shaftDecay,
                               sunGlareFrame_.ghostIntensity};
+        parameters.user[5] = {cloudsReadable ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
         sunGlareEffect_->ApplyCommonParams(parameters);
         rendered = sunGlareEffect_->BindAndDraw(quad);
     }
@@ -952,6 +1024,9 @@ RenderTarget2D* PostProcessingStage::ResolveLdr(RenderTarget2D& source, DXGI_FOR
     const ToneMappingInputs inputs(context_, quad, source, gradingLut, sceneDepth);
     if (!inputs) {
         quad.SetInputTexture(source.GetSrvHeap(), source.GetSrvGpu());
+        if (gradingLut != nullptr) {
+            ReportSkippedColorGrading();
+        }
     }
     CommonParams parameters = commonParams_;
     float radialCurvature = 0.0f;

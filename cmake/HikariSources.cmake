@@ -180,7 +180,6 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxCompositionProjection.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxLightOutput.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxFluidShapeCache.cpp"
-    "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxMeshOutput.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_VfxPlayerSystem.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_CombatPresentationService.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Scene/Private/Scene/Vfx/HIKARI_CombatAfterimageService.cpp"
@@ -271,7 +270,6 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Core/MeshRenderer/Passes/HIKARI_MeshTemporalVelocityCollector.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Core/MeshRenderer/Frame/HIKARI_MeshFrameResources.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Core/MeshRenderer/Frame/HIKARI_MeshViewFrameResources.cpp"
-    "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Core/MeshRenderer/Bindings/HIKARI_MeshFrameDescriptorRing.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Core/MeshRenderer/Bindings/HIKARI_MeshResourceBindings.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Core/MeshRenderer/Capture/HIKARI_MeshSecondaryCaptureRenderer.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Core/MeshRenderer/Bindings/HIKARI_MeshPassResourceResolver.cpp"
@@ -360,6 +358,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Resources/Internal/HIKARI_ClusterGeometrySourceIdentity.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/RenderCore/Private/RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorAccess.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/RenderCore/Private/RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorPool.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/RenderCore/Private/RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/RenderCore/Private/RenderCore/Resources/HIKARI_RenderResourcePool.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/RenderCore/Private/RenderCore/Resources/HIKARI_RenderResourceSystem.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/RenderCore/Private/RenderCore/Resources/HIKARI_TextureResourceSystem.cpp"
@@ -656,12 +655,26 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectDisplaySettingsBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectVfxBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectModuleLibrary.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectModuleShadowCopy.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectSessionRuntimeExtension.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectBindingBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectPropertyFieldsBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectMassBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectQueryBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectRegistration.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameDebugDraw.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameEntityBridge.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameEventBus.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameExtendBridge.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameFault.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameFeedback.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameHost.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameModuleEntry.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameServicesBridge.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameServicesData.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameServicesPresentation.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameStateWatch.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameTaskScheduler.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectSpawnBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectTransformBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectWorldBridge.cpp"
@@ -794,6 +807,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Vfx/Fluid/HIKARI_FluidResidency.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Vfx/Fluid/HIKARI_FluidShapeVolume.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Vfx/Fluid/HIKARI_FluidSolver.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Vfx/Fluid/HIKARI_FluidResourcePool.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Vfx/Fluid/HIKARI_FluidVolumePass.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/Vfx/HIKARI_ParticleCompositionRenderer.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private/Render3D/DepthOfField/HIKARI_CameraDepthOfFieldStage.cpp"
@@ -842,8 +856,9 @@ endif()
 set(HIKARI_GAME_PROJECT_SDK_EXPORT_SOURCES ${HIKARI_RUNTIME_SOURCES})
 # Runtime Bridge translation units own the public SDK entry points. Classify
 # by that responsibility instead of maintaining another list of individual APIs.
+# The game layer (include/HIKARI/Game.h) is implemented under Runtime/Game and exports its entry points too.
 set(HIKARI_GAME_PROJECT_SDK_EXPORT_PATTERN
-    "(HIKARI_GameProject[^/]*Bridge|HIKARI_GameProjectRegistration)\\.cpp$")
+    "(HIKARI_GameProject[^/]*Bridge|HIKARI_GameProjectRegistration|Runtime/Game/HIKARI_Game[^/]*)\\.cpp$")
 list(
     FILTER
     HIKARI_GAME_PROJECT_SDK_EXPORT_SOURCES
@@ -902,6 +917,7 @@ set(HIKARI_EDITOR_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Projects/HIKARI_RecentProjectStore.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Projects/HIKARI_ProjectSdkDocs.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Project/HIKARI_GameProjectEditorModuleLibrary.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Project/HIKARI_GameProjectHotReload.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Project/HIKARI_GameProjectEditorOperationRegistration.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Project/HIKARI_GameProjectEditorDocumentService.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Project/HIKARI_GameProjectEditorWorkspaceRegistry.cpp"
@@ -1321,6 +1337,7 @@ set(HIKARI_EDITOR_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Panels/HIKARI_InputActionMapEditorMonitor.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Panels/HIKARI_InputActionMapEditorRebind.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Panels/HIKARI_InputActionMapEditorWidgets.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Panels/HIKARI_GameRuntimePanel.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Panels/HIKARI_ValidationLabPanel.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Assets/Browser/HIKARI_AssetBrowserAssetCreation.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Editor/Assets/Browser/HIKARI_AssetBrowserCommon.cpp"

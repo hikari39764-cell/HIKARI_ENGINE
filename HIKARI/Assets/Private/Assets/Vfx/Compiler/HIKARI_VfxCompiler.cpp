@@ -590,10 +590,10 @@ VfxCompileResult CompileVfxAsset(const VfxAssetData& asset) {
         emitter.render.connectEndOffset = source.connectTarget.endOffset;
         emitter.render.connectFlags =
             (source.connectTarget.orient ? 1u : 0u) | (source.connectTarget.stretch ? 2u : 0u);
+        // 網格出力：形状は模型の簇（Model）になり、renderShape の形状欄は使わない。材質・合成は同じ経路。
         if (source.meshOutput.enabled && source.meshOutput.meshAssetGuid.IsValid()) {
+            emitter.render.shape = ParticleRenderShape::Model;
             emitter.render.meshAssetGuid = source.meshOutput.meshAssetGuid.value;
-            emitter.render.meshOutputFlags =
-                (source.meshOutput.castShadows ? 1u : 0u) | (source.meshOutput.receiveShadow ? 2u : 0u);
         }
         // 参照レイヤーは ID ではなく添字で持つ。実行時に文字列を引かない。
         if (source.connectTarget.mode == VfxConnectTargetMode::LayerOrigin) {
@@ -664,6 +664,10 @@ VfxCompileResult CompileVfxAsset(const VfxAssetData& asset) {
         // 流体源の形にする模型も依存にする（特効だけが参照する模型が、打包の時に抜け落ちないように）。
         if (source.kind == VfxLayerKind::FluidSource && !source.fluidSource.shapeModel.empty()) {
             program.dependencyGuids.push_back(AssetGuid{source.fluidSource.shapeModel});
+        }
+        // 網格出力の模型も同じ理由で依存にする。
+        if (!emitter.render.meshAssetGuid.empty()) {
+            program.dependencyGuids.push_back(AssetGuid{emitter.render.meshAssetGuid});
         }
         program.emitters.push_back(std::move(emitter));
     }

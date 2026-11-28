@@ -81,7 +81,9 @@ enum class WorldCommandPhase : uint8_t {
     SystemLateUpdate,
     SystemPreRender,
     SystemRender,
-    SystemPostRender
+    SystemPostRender,
+    // ゲーム層のフレーム末（消去 → 湧きの反映 → OnStart）。
+    FrameEnd
 };
 
 struct WorldCommandSubmission {
@@ -153,6 +155,7 @@ struct WorldPrefabSpawnObjectPayload {
     RuntimeObjectHandle parent{};
     WorldCommandLocalTransform transform{};
     std::string name{};
+    std::vector<std::string> tags{};
 };
 
 struct WorldPrefabInstantiatePayload final : WorldCommandPayload {

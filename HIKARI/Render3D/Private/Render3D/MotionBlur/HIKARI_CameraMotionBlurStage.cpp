@@ -20,6 +20,7 @@
 #include "Gfx/HIKARI_ShaderDeviceCapabilities.h"
 #include "Gfx/HIKARI_VideoMemory.h"
 #include "RenderCore/Targets/HIKARI_RenderTarget2D.h"
+#include "RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.h"
 #include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorPool.h"
 #include "Render3D/Temporal/HIKARI_TemporalFrameState.h"
 
@@ -258,13 +259,12 @@ bool IsCameraMotionBlurActive(const CAMERA::MotionBlurSettings& settings, Motion
            ResolveSampleCount(quality) > 0u;
 }
 
-// 色と深度の SRV をフレームごとに作り、フレームの終わりに返す（運動ベクトルは時域資源の SRV をそのまま使う）。
+// 色と深度の SRV をフレームごとに一フレームだけの区画へ作る（運動ベクトルは時域資源の SRV をそのまま使う）。
 class FrameInputs {
 public:
     FrameInputs(const GFX::Context& context, const CameraMotionBlurInputs& inputs)
-        : context_(context), views_(AllocateRenderResourceDescriptorRange(2u)) {
-        if (views_.size() != 2u) {
-            Release();
+        : views_(AllocateFrameTransientDescriptors(context, 2u, FrameTransientDescriptorUser::MotionBlur)) {
+        if (!views_) {
             return;
         }
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
@@ -272,27 +272,20 @@ public:
         view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         view.Texture2D.MipLevels = 1u;
         view.Format = inputs.sceneColor->GetFormat();
-        context.device->CreateShaderResourceView(inputs.sceneColor->GetResource(), &view, views_[0].cpu);
+        context.device->CreateShaderResourceView(inputs.sceneColor->GetResource(), &view, views_.Cpu(0u));
         view.Format = DXGI_FORMAT_R32_FLOAT;
-        context.device->CreateShaderResourceView(inputs.sceneDepthOwner->GetDepthResource(), &view, views_[1].cpu);
+        context.device->CreateShaderResourceView(inputs.sceneDepthOwner->GetDepthResource(), &view, views_.Cpu(1u));
     }
-    ~FrameInputs() { Release(); }
     FrameInputs(const FrameInputs&) = delete;
     FrameInputs& operator=(const FrameInputs&) = delete;
 
-    explicit operator bool() const noexcept { return views_.size() == 2u; }
-    D3D12_GPU_DESCRIPTOR_HANDLE operator[](size_t index) const noexcept { return views_[index].gpu; }
-
-private:
-    void Release() noexcept {
-        for (RenderResourceView& view : views_) {
-            RetireRenderResourceDescriptor(view, context_, "CameraMotionBlur.FrameInputs");
-        }
-        views_.clear();
+    explicit operator bool() const noexcept { return static_cast<bool>(views_); }
+    D3D12_GPU_DESCRIPTOR_HANDLE operator[](size_t index) const noexcept {
+        return views_.Gpu(static_cast<uint32_t>(index));
     }
 
-    GFX::Context context_{};
-    std::vector<RenderResourceView> views_{};
+private:
+    FrameTransientDescriptorSpan views_{};
 };
 
 } // namespace

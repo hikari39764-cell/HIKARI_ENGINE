@@ -162,6 +162,22 @@ function(hikari_configure_module_target target)
     endif()
 endfunction()
 
+# 編集器の最適化構成（EditorRelease）でも PDB を出す：ゲームの代码が落ちた時に、編集器が DbgHelp で
+# 「ファイル:行」まで解く（HIKARI_GameFault）。最適化は変えない（/Zi は代码を変えず、リンクの /OPT は明示で保つ）。
+# 出た PDB は DLL の隣（PDB_OUTPUT_DIRECTORY）に置かれ、熱い再読込の影の写しが DLL と一緒に写す。
+function(_hikari_enable_editor_symbols target)
+    if(MSVC)
+        target_compile_options("${target}" PRIVATE "$<$<CONFIG:EditorRelease>:/Zi>")
+        target_link_options(
+            "${target}"
+            PRIVATE
+                "$<$<CONFIG:EditorRelease>:/DEBUG>"
+                "$<$<CONFIG:EditorRelease>:/OPT:REF>"
+                "$<$<CONFIG:EditorRelease>:/OPT:ICF>"
+                "$<$<CONFIG:EditorRelease>:/INCREMENTAL:NO>")
+    endif()
+endfunction()
+
 # DLL の名前と、構成ごとの出力先。
 function(_hikari_set_module_output target output_name archive_directory debug_directory editor_release_directory
          shipping_directory)

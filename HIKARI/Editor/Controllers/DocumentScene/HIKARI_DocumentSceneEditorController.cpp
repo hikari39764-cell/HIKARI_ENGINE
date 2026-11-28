@@ -123,6 +123,10 @@ DocumentSceneEditorController::DocumentSceneEditorController()
             HIKARI_LOG_ERROR("[HeadlessSession] invalid session name: " + headlessSession_);
             headlessSessionExit_ = true;
         }
+        // 無頭の会話は人が hikari session start で項目の作業のために起こすもので、切り替える面板も無い。項目源码の操作を
+        // 通す（外の工程を起こす操作は AllowsHeadlessSessionOperation がさらに project.module.build などに絞る）。
+        if (!headlessSessionExit_)
+            agentHost_.SetAccessMode(EDITOR::AGENT::AgentAccessMode::DevelopProject);
     }
     draftRecovery_ = headlessSession_.empty() && !pendingBackgroundRun_;
     agentHost_.SetExecutor([this](const std::string& operation, const nlohmann::json& parameters) {
@@ -639,6 +643,7 @@ void DocumentSceneEditorController::Draw(DocumentSceneBase& scene, EDITOR::Edito
     bool resetDockingLayoutRequested = false;
     const auto previousWorkspace = workspaceHost_.GetActive();
     const bool performanceAuditWasOpen = context_.windows.runtime.showPerformanceAudit;
+    const bool gameRuntimeWasOpen = context_.windows.runtime.showGameRuntime;
     exportJob_.Poll();
     projectCodeJob_.Poll();
     projectBuildAllowed_ = playSession.GetMode() == EDITOR::EditorPlayMode::None && !playSession.IsTransitioning();
@@ -746,6 +751,12 @@ void DocumentSceneEditorController::Draw(DocumentSceneBase& scene, EDITOR::Edito
     if (context_.windows.runtime.showPerformanceAudit) {
         performanceAuditPanel_.Draw(context_.windows.runtime.showPerformanceAudit,
                                     !performanceAuditWasOpen || previousWorkspace != workspaceHost_.GetActive());
+    }
+    // ゲーム実行の面板も全工作区で共通。選んだ物体は Play 中の世界の物体（診断の手綱から引く）。
+    if (context_.windows.runtime.showGameRuntime) {
+        gameRuntimePanel_.Draw(context_.windows.runtime.showGameRuntime,
+                               !gameRuntimeWasOpen || previousWorkspace != workspaceHost_.GetActive(), scene.GetWorld(),
+                               scene.IsRuntimePlayActive(), context_.selection);
     }
     sceneInspectorPanel_.ExecutePendingObjectCommand(scene, context_, selectionSync_, sceneObjectCommands_);
     if (auto history = sceneObjectCommands_.ConsumeHistoryRequest())

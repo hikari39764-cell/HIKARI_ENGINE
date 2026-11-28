@@ -8,8 +8,7 @@ std::vector<VfxPrewarmMaterial> CollectVfxPrewarmMaterials(const VfxProgram& pro
     std::vector<VfxPrewarmMaterial> result;
     for (const VfxProgramEmitter& emitter : program.emitters) {
         const auto& render = emitter.render;
-        if ((emitter.kind != VfxLayerKind::Particles && emitter.kind != VfxLayerKind::Shape) ||
-            !render.meshAssetGuid.empty()) {
+        if (emitter.kind != VfxLayerKind::Particles && emitter.kind != VfxLayerKind::Shape) {
             continue;
         }
         VfxPrewarmMaterial& material = result.emplace_back();
@@ -18,6 +17,7 @@ std::vector<VfxPrewarmMaterial> CollectVfxPrewarmMaterials(const VfxProgram& pro
         material.materialAssetGuid = render.materialAssetGuid;
         material.effectMaterial = render.effectMaterial;
         material.effectMaterialKey = render.effectMaterialKey;
+        material.modelAssetGuid = render.meshAssetGuid;
     }
     return result;
 }

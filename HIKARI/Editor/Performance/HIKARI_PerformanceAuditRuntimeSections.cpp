@@ -55,6 +55,27 @@ void DrawResourceSummaryTable(const RuntimePerformanceSnapshot& s) {
                   s.clusterResources.ownerThreadViolationCount);
         MetricRow("Descriptor Pool Used / Capacity / Failed", "%u / %u / %u", s.descriptorPool.used,
                   s.descriptorPool.capacity, s.descriptorPool.failedAllocationCount);
+        MetricRow("Persistent Pool Largest Free / Allocs per frame", "%u / %u (frees %u)",
+                  s.descriptorPool.largestFreeRange, s.descriptorPool.lastFrameAllocationCount,
+                  s.descriptorPool.lastFrameFreeCount);
+        const RENDER3D::FrameTransientDescriptorStats& transient = s.frameTransientDescriptors;
+        MetricRow("Frame Transient Used / Peak / Capacity", "%u / %u / %u", transient.lastFrameUsed,
+                  transient.peakUsed, transient.capacityPerFrame);
+        MetricRow("Frame Transient Failed (last frame / total) / Blocked Resets", "%u / %u / %u",
+                  transient.lastFrameFailed, transient.failedTotal, transient.blockedResets);
+        const auto userUsed = [&](RENDER3D::FrameTransientDescriptorUser user) {
+            return transient.lastFrameUsedByUser[static_cast<size_t>(user)];
+        };
+        MetricRow("Frame Transient Mesh / Post / Other", "%u / %u / %u",
+                  userUsed(RENDER3D::FrameTransientDescriptorUser::Mesh),
+                  userUsed(RENDER3D::FrameTransientDescriptorUser::ToneMapping) +
+                      userUsed(RENDER3D::FrameTransientDescriptorUser::PostChain),
+                  userUsed(RENDER3D::FrameTransientDescriptorUser::MotionBlur) +
+                      userUsed(RENDER3D::FrameTransientDescriptorUser::Fluid) +
+                      userUsed(RENDER3D::FrameTransientDescriptorUser::Other));
+        MetricRow("Fluid Pool Idle / Reused / Created / Domain Descriptors", "%u / %llu / %llu / %u",
+                  s.fluidPoolIdleDomains, static_cast<unsigned long long>(s.fluidPoolReused),
+                  static_cast<unsigned long long>(s.fluidPoolCreated), s.fluidDomainDescriptors);
         MetricRow("Cluster Descriptor Used / Capacity / Failed", "%u / %u / %u", s.descriptorPool.clusterUsed,
                   s.descriptorPool.clusterCapacity, s.descriptorPool.clusterFailedAllocationCount);
         ImGui::EndTable();

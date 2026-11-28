@@ -30,13 +30,16 @@ nlohmann::json AccessFailure(std::string_view operation) {
 } // namespace
 
 bool AllowsAgentOperation(AgentAccessMode mode, std::string_view operation) noexcept {
-    // 項目源码の構築と、新しい模块を読み込む再起動。
+    // 項目源码の構築と、新しい模块を読み込む再起動・熱い再読込。
     return mode == AgentAccessMode::DevelopProject ||
-           (!operation.starts_with("project.build") && operation != "project.reload");
+           (!operation.starts_with("project.build") && operation != "project.reload" &&
+            operation != "project.module.build" && operation != "project.module.reload");
 }
 
 bool AllowsHeadlessSessionOperation(EditorOperationPermission permission, std::string_view operation) noexcept {
-    return permission != EditorOperationPermission::ExecuteExternalProcess || operation == "play.background";
+    // 無頭の会話で動かせる外の工程：後台の試玩と、項目モジュールをその場で構築して差し替えること。
+    return permission != EditorOperationPermission::ExecuteExternalProcess || operation == "play.background" ||
+           operation == "project.module.build";
 }
 
 AgentHost::AgentHost() = default;

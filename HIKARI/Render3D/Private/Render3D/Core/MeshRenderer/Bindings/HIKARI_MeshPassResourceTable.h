@@ -32,7 +32,7 @@ struct MeshPassResourceTable {
     uint32_t screenSpaceDepthPyramidMipCount = 0u;
     uint32_t oceanSpectrumValid = 0u;
     uint32_t oceanSpectrumResolution = 0u;
-    // 以下は buffer の SRV（MeshFrameDescriptorRing が通路の束縛の時に作る）。
+    // 以下は buffer の SRV（通路の束縛の時に一フレームだけの記述子の区画へ作る）。
     uint32_t localLights = 0u;
     uint32_t localLightClusterHeaders = 0u;
     uint32_t localLightClusterIndices = 0u;

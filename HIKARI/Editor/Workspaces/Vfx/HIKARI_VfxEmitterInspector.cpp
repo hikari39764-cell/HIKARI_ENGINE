@@ -333,10 +333,10 @@ void VfxWorkspaceController::DrawEmitterPlacement(AssetDatabase& database, const
         VfxInspectorPropertyEditor meshEditor(*this, database, emitter.id, statusMessage_);
         meshEditor.Bool(VfxUiText("Use Model Asset").c_str(), "meshOutput.enabled", emitter.meshOutput.enabled);
         if (emitter.meshOutput.enabled) {
-            // 網格出力は模型の材質で描く。層の色・効果・混合はまだ模型に作用しない。
+            // 網格出力は粒子層・形状層のどちらでも使える。模型が上の形状の代わりになり、層の材質・効果・混合で描く。
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            ImGui::TextWrapped("%s", VfxUiText("Uses only the model's own materials; layer color, effects and blend "
-                                               "do not affect the model yet.")
+            ImGui::TextWrapped("%s", VfxUiText("The model replaces the geometry above; its first UV set drives the "
+                                               "layer material and effects.")
                                          .c_str());
             ImGui::PopStyleColor();
             const std::string meshLabel = VfxUiText("Mesh");
@@ -349,10 +349,6 @@ void VfxWorkspaceController::DrawEmitterPlacement(AssetDatabase& database, const
                 (void)SetProperty(emitter.id, "meshOutput.meshAssetGuid", meshGuid, assignmentMessage, 0u, &database);
                 statusMessage_ = assignmentMessage;
             }
-            meshEditor.Bool(VfxUiText("Cast Shadows").c_str(), "meshOutput.castShadows",
-                            emitter.meshOutput.castShadows);
-            meshEditor.Bool(VfxUiText("Receive Shadows").c_str(), "meshOutput.receiveShadow",
-                            emitter.meshOutput.receiveShadow);
         }
     }
 }

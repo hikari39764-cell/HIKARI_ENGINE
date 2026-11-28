@@ -17,6 +17,7 @@
 #include "Core/HIKARI_Logger.h"
 #include "HIKARI/Project/ModelImportExtension.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
+#include "Runtime/Game/HIKARI_GameLayer.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectImportExtensions.h"
 #include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
@@ -123,6 +124,8 @@ void GameProjectComponentAdapter::OnAttach() {
         // World 外の一時オブジェクト（Inspector の既定値作成など）ではゲーム処理を走らせない。
         return;
     }
+    // 旧い回呼の間も新しいゲーム層の呼び出しの場を立てる（旧い代码から新しい部品・サービスを呼べる）。
+    GAME::LegacyCallScope legacyScope(*world, "Legacy OnAttach");
     GameComponentContext context = GameProjectSdkAccess::MakeGameComponentContext(*this, owner, *world);
     if (!InvokeProjectCallback(typeName_, "OnAttach", [this, &context]() { component_->OnAttach(context); })) {
         ReleaseAllVariables(context.GetWorld());
@@ -139,6 +142,7 @@ void GameProjectComponentAdapter::OnDetach() {
     if (world == nullptr) {
         return;
     }
+    GAME::LegacyCallScope legacyScope(*world, "Legacy OnDetach");
     GameComponentContext context = GameProjectSdkAccess::MakeGameComponentContext(*this, owner, *world);
     InvokeProjectCallback(typeName_, "OnDetach", [this, &context]() { component_->OnDetach(context); });
     ReleaseAllVariables(context.GetWorld());
@@ -153,6 +157,7 @@ void GameProjectComponentAdapter::Update(float deltaTime) {
     if (world == nullptr) {
         return;
     }
+    GAME::LegacyCallScope legacyScope(*world, "Legacy Update");
     GameComponentContext context = GameProjectSdkAccess::MakeGameComponentContext(*this, owner, *world);
     InvokeProjectCallback(typeName_, "Update",
                           [this, &context, deltaTime]() { component_->Update(context, deltaTime); });
@@ -332,6 +337,7 @@ bool GameProjectSystemAdapter::ExecuteRenderPass(const GameProjectRenderPassCont
         if (system_ == nullptr) {                                                                                      \
             return;                                                                                                    \
         }                                                                                                              \
+        GAME::LegacyCallScope legacyScope(world, #Method);                                                             \
         WorldView view = GameProjectSdkAccess::MakeWorldView(world);                                                   \
         InvokeProjectCallback(systemId_, #Method, [this, &view, &frame]() { system_->Method(view, frame); });          \
     }
@@ -340,6 +346,7 @@ void GameProjectSystemAdapter::OnWorldAttached(World& world) {
     if (system_ == nullptr) {
         return;
     }
+    GAME::LegacyCallScope legacyScope(world, "Legacy OnWorldAttached");
     WorldView view = GameProjectSdkAccess::MakeWorldView(world);
     InvokeProjectCallback(systemId_, "OnWorldAttached", [this, &view]() { system_->OnWorldAttached(view); });
 }
@@ -348,6 +355,7 @@ void GameProjectSystemAdapter::OnWorldDetached(World& world) {
     if (system_ == nullptr) {
         return;
     }
+    GAME::LegacyCallScope legacyScope(world, "Legacy OnWorldDetached");
     WorldView view = GameProjectSdkAccess::MakeWorldView(world);
     InvokeProjectCallback(systemId_, "OnWorldDetached", [this, &view]() { system_->OnWorldDetached(view); });
 }

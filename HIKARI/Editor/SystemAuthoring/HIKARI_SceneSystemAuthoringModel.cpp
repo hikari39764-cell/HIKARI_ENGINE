@@ -29,6 +29,11 @@ std::vector<SceneSystemAuthoringRow> BuildSceneSystemAuthoringRows(
     const SceneDocument& document, const SystemTypeRegistry& typeRegistry, const ComponentSystemPolicy& policy,
     const SystemScheduler& scheduler, const std::vector<SceneSystemData>& defaultSceneSystems) {
     std::vector<std::string> systemIds = typeRegistry.GetTypeNames();
+    // HIKARI_PERSIST のシステムは Play の始まりに引擎が作る物で、場面の予定表には出さない。
+    std::erase_if(systemIds, [&typeRegistry](const std::string& systemId) {
+        const SystemTypeInfo* info = typeRegistry.Find(systemId);
+        return info != nullptr && info->sessionPersistent;
+    });
     std::unordered_set<std::string> knownIds(systemIds.begin(), systemIds.end());
     for (const SceneSystemData& entry : document.systems) {
         if (knownIds.insert(entry.systemId).second) {
@@ -68,6 +73,12 @@ std::vector<SceneSystemAuthoringRow> BuildSceneSystemAuthoringRows(
 
         for (const ComponentSystemRule& rule : policy.GetRules()) {
             if (rule.systemId != systemId) {
+                continue;
+            }
+            if (rule.componentType == ComponentSystemRule::kAnyScene) {
+                // どの場面にも入るゲームのシステム（HIKARI_USES 無し）：既定で入る物として見せる。
+                row.projectDefault = true;
+                row.defaultExecutionOrder = rule.defaultExecutionOrder;
                 continue;
             }
             row.componentDriven = true;

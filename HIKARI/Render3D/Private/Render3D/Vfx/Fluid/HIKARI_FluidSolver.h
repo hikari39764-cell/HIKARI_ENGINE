@@ -186,10 +186,11 @@ struct FluidInteractionGpu {
 static_assert(sizeof(FluidInteractionGpu) == 112u);
 
 // 押すもの 1 つを域の局所空間へ移して詰める。domainVelocity は域の動く速さ（障碍物と注入の速度を域に対する速度にする）。
-// 注入は frameSeconds（そのフレームの時間）に動いた線分を掃き、strength に strengthScale を掛ける（この子步が入れる割合）。
+// 注入は worldPosition をこの子步の終わりにして渡し、emitToStart（そこから子步の始めの位置へ、域の局所）の線分を掃き、
+// strength に strengthScale を掛ける（この子步が入れる割合）。注入でないものは emitToStart を読まない。
 FluidInteractionGpu PackFluidInteraction(const FluidInteraction& interaction, const MATH::Vec3& domainPosition,
                                          const MATH::Quat& domainRotation, const MATH::Vec3& domainVelocity,
-                                         float frameSeconds, float strengthScale);
+                                         const MATH::Vec3& emitToStart, float strengthScale);
 
 // sparse なら速度・密度・燃料（燃焼する域）を予約資源で作る（住まいは空、UpdateFluidResidency が分块を貸す）。
 bool CreateFluidDomainResources(ID3D12Device* device, const FluidGridLayout& layout, FluidDomainResources& resources,

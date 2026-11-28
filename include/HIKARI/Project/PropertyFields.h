@@ -86,6 +86,12 @@ public:
     PropertyFieldsMode GetMode() const noexcept { return mode_; }
     bool IsLoading() const noexcept { return mode_ == PropertyFieldsMode::Load; }
     bool IsInspecting() const noexcept { return mode_ == PropertyFieldsMode::Inspect; }
+    // Inspector を Play 中の世界に対して描いている時だけ true。動いている間の状態（Watch*）はこの時だけ出る。
+    bool IsWatching() const noexcept { return mode_ == PropertyFieldsMode::Inspect && watch_; }
+    // Load で、保存値にこの ID の項目があるか（名前を変えた項目を旧 ID から読む時に使う）。他の用途では false。
+    HIKARI_GAME_PROJECT_SDK_API bool HasStoredValue(std::string_view id) const noexcept;
+    // 次の一つの項目の説明（Inspector でポインタを置いた時に出る）。文字は次の項目を描き終えるまで有効なこと。
+    HIKARI_GAME_PROJECT_SDK_API void NextTip(std::string_view text) noexcept;
 
     HIKARI_GAME_PROJECT_SDK_API bool Bool(std::string_view id, std::string_view label, bool& value);
     HIKARI_GAME_PROJECT_SDK_API bool Int(std::string_view id, std::string_view label, int& value,
@@ -96,6 +102,8 @@ public:
                                            float maximum, float speed = 0.1f);
     HIKARI_GAME_PROJECT_SDK_API bool Float3(std::string_view id, std::string_view label, GameProjectFloat3& value);
     HIKARI_GAME_PROJECT_SDK_API bool Color3(std::string_view id, std::string_view label, GameProjectFloat3& value);
+    // 不透明度付きの色（x,y,z,w = r,g,b,a）。保存形式は 4 要素の配列。
+    HIKARI_GAME_PROJECT_SDK_API bool Color4(std::string_view id, std::string_view label, GameProjectFloat4& value);
     // シーン内オブジェクトの参照。複製・Prefab 展開時に ID が付け替えられる。
     HIKARI_GAME_PROJECT_SDK_API bool SceneObject(std::string_view id, std::string_view label, uint64_t& sceneObjectId);
     HIKARI_GAME_PROJECT_SDK_API bool Vfx(std::string_view id, std::string_view label,
@@ -200,6 +208,12 @@ public:
     HIKARI_GAME_PROJECT_SDK_API bool Section(std::string_view label, bool defaultOpen = false);
     HIKARI_GAME_PROJECT_SDK_API void Note(std::string_view text);
     HIKARI_GAME_PROJECT_SDK_API bool Button(std::string_view label);
+    // 動いている間の値を読むだけで出す（IsWatching() の時だけ。保存も読込もしない）。
+    HIKARI_GAME_PROJECT_SDK_API void WatchBool(std::string_view label, bool value);
+    HIKARI_GAME_PROJECT_SDK_API void WatchInt(std::string_view label, int value);
+    HIKARI_GAME_PROJECT_SDK_API void WatchFloat(std::string_view label, float value);
+    HIKARI_GAME_PROJECT_SDK_API void WatchFloat3(std::string_view label, const GameProjectFloat3& value);
+    HIKARI_GAME_PROJECT_SDK_API void WatchText(std::string_view label, std::string_view text);
 
     // 固定長バッファ版の本体。収まらない保存値は切り詰めず空にする。
     HIKARI_GAME_PROJECT_SDK_API bool TextField(const GameProjectTextFieldDesc& field, char* value, size_t capacity);
@@ -209,10 +223,12 @@ private:
 
     static constexpr size_t kInspectorTextHeadroom = 256u;
 
-    PropertyFields(PropertyFieldsMode mode, void* archive, void* inspector) noexcept
-        : mode_(mode), archive_(archive), inspector_(inspector) {}
+    PropertyFields(PropertyFieldsMode mode, void* archive, void* inspector, bool watch = false) noexcept
+        : mode_(mode), archive_(archive), inspector_(inspector), watch_(watch) {}
 
     HIKARI_GAME_PROJECT_SDK_API size_t StoredTextSize(std::string_view id) const noexcept;
+    // 次の項目の説明を取り出して空にする（引擎の中だけ）。
+    std::string_view TakeTip() noexcept { return std::exchange(nextTip_, std::string_view{}); }
 
     bool TextString(const GameProjectTextFieldDesc& field, std::string& value) {
         size_t capacity = value.size() + 1u;
@@ -235,6 +251,8 @@ private:
     PropertyFieldsMode mode_ = PropertyFieldsMode::Load;
     void* archive_ = nullptr;
     void* inspector_ = nullptr;
+    bool watch_ = false;
+    std::string_view nextTip_{};
 };
 
 // 項目の宣言。部品（IGameComponent::DescribeProperties）以外のデータ、たとえばモジュールが自分のファイルに書く

@@ -58,9 +58,18 @@ struct ModelMaterialOverrideDesc {
     bool doubleSided = false;
 };
 
+// 動画の片の時間軸に打った印（模型の取り込み設定の任意の項目 animationMarkers）。ゲーム層の AnimEvent / Anim::OnEvent が
+// 再生がこの時刻をまたいだ時に知らせる。書いていない資産は印なし。
+struct AnimationMarkerDesc {
+    std::string clip;
+    std::string name;
+    float timeSeconds = 0.0f;
+};
+
 struct ModelAnimationImportDesc {
     std::string defaultClip;
     std::vector<AnimationClipAlias> clips;
+    std::vector<AnimationMarkerDesc> markers;
 };
 
 struct AssetDescriptor {
@@ -122,6 +131,8 @@ struct VfxPrewarmMaterial {
     std::string materialAssetGuid{};
     std::shared_ptr<const MaterialAssetDescriptor> effectMaterial{};
     std::string effectMaterialKey{};
+    // 網格出力の模型（Model 形状の層だけ）。描画側が簇の幾何を先に読み込む。
+    std::string modelAssetGuid{};
 };
 
 struct VfxAssetDescriptor final : AssetDescriptor {

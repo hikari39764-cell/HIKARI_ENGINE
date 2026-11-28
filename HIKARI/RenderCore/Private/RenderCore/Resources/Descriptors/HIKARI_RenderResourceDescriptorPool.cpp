@@ -4,9 +4,11 @@
 #include <string>
 
 #include "Core/HIKARI_Logger.h"
+#include "Core/HIKARI_RateLimitedReport.h"
 #include "Gfx/HIKARI_DescriptorAllocator.h"
 #include "Gfx/HIKARI_DescriptorHeapLayout.h"
 #include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
+#include "RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.h"
 
 namespace HIKARI::RENDER3D {
 
@@ -30,6 +32,13 @@ struct RenderResourceDescriptorPoolState {
     uint32_t failedAllocationCount = 0;
     uint32_t clusterFailedAllocationCount = 0;
     uint32_t rejectedContextUpdateCount = 0;
+    // フレームごとの確保・返却数（動的領域）。退役 fence の序号が進んだ時に前のフレームの分を締める。
+    uint64_t frameSerial = 0;
+    uint32_t frameStartAllocationCount = 0;
+    uint32_t frameStartFreeCount = 0;
+    uint32_t lastFrameAllocationCount = 0;
+    uint32_t lastFrameFreeCount = 0;
+    CORE::RateLimitedReport failureReport{};
     std::mutex mutex{};
 };
 
@@ -76,6 +85,48 @@ bool RefreshContext(RenderResourceDescriptorPoolState& state, const GFX::Context
     return true;
 }
 
+uint32_t LargestFreeRange(const GFX::DescriptorAllocator& allocator) {
+    const UINT begin = allocator.GetBegin();
+    const UINT count = allocator.GetCount();
+    uint32_t largest = 0u;
+    uint32_t run = 0u;
+    for (UINT offset = 0u; offset < count; ++offset) {
+        if (allocator.IsAllocated(GFX::DescriptorSlot{begin + offset})) {
+            run = 0u;
+        } else if (++run > largest) {
+            largest = run;
+        }
+    }
+    return largest;
+}
+
+// 動的領域が足りずに断った時の警告（最初はすぐ、その後は 2 秒に 1 回、抑えた回数を添える）。
+void ReportDynamicAllocationFailure(RenderResourceDescriptorPoolState& state, uint32_t requested) {
+    uint32_t suppressed = 0u;
+    if (!state.failureReport.Allow(suppressed)) {
+        return;
+    }
+    HIKARI_LOG_WARN("[DescriptorPool] allocation failed: requested=" + std::to_string(requested) +
+                    " used=" + std::to_string(state.allocator.GetUsedCount()) + "/" +
+                    std::to_string(state.allocator.GetCount()) +
+                    " largestFree=" + std::to_string(LargestFreeRange(state.allocator)) +
+                    " failedTotal=" + std::to_string(state.failedAllocationCount) +
+                    " (suppressed " + std::to_string(suppressed) + ")");
+}
+
+void AdvanceFrame(RenderResourceDescriptorPoolState& state, uint64_t frameSerial) {
+    if (frameSerial <= state.frameSerial) {
+        return;
+    }
+    if (state.frameSerial != 0u) {
+        state.lastFrameAllocationCount = state.allocationCount - state.frameStartAllocationCount;
+        state.lastFrameFreeCount = state.freeCount - state.frameStartFreeCount;
+    }
+    state.frameSerial = frameSerial;
+    state.frameStartAllocationCount = state.allocationCount;
+    state.frameStartFreeCount = state.freeCount;
+}
+
 RenderResourceView AllocateDescriptor(RenderResourceDescriptorPoolState& state) {
     RenderResourceView view{};
     if (!state.initialized || !state.contextAvailable || !state.contextCompatible || !HasValidContext(state.context)) {
@@ -86,6 +137,7 @@ RenderResourceView AllocateDescriptor(RenderResourceDescriptorPoolState& state) 
     const GFX::DescriptorSlot slot = state.allocator.Allocate();
     if (!slot.IsValid()) {
         ++state.failedAllocationCount;
+        ReportDynamicAllocationFailure(state, 1u);
         return view;
     }
 
@@ -109,6 +161,9 @@ std::vector<RenderResourceView> AllocateDescriptorRange(RenderResourceDescriptor
     const GFX::DescriptorSlot first = allocator.AllocateRange(count);
     if (!first.IsValid()) {
         ++failedAllocationCount;
+        if (&allocator == &state.allocator) {
+            ReportDynamicAllocationFailure(state, count);
+        }
         return views;
     }
     for (uint32_t offset = 0u; offset < count; ++offset) {
@@ -136,20 +191,29 @@ std::vector<RenderResourceView> AllocateClusterDescriptorRange(RenderResourceDes
 } // namespace
 
 void UpdateRenderResourceDescriptorPoolContext(const GFX::Context& ctx) {
-    RenderResourceDescriptorPoolState& state = State();
-    std::scoped_lock lock(state.mutex);
-    if (!RefreshContext(state, ctx) || state.initialized) {
-        return;
-    }
+    {
+        RenderResourceDescriptorPoolState& state = State();
+        std::scoped_lock lock(state.mutex);
+        if (!RefreshContext(state, ctx)) {
+            return;
+        }
 
-    // リソース層のSRVは、固定システムSRVの後ろにある動的領域だけを使う。
-    state.allocator.Initialize(GFX::DESCRIPTOR::kSystemSrvDynamicBegin, GFX::DESCRIPTOR::kSystemSrvDynamicCount);
-    state.clusterAllocator.Initialize(GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaBegin,
-                                      GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaCapacity);
-    state.initialized = true;
+        if (!state.initialized) {
+            // リソース層の長く持つ SRV は、堆の末尾の長期領域だけを使う（一フレームだけの記述子は FrameTransient 側）。
+            state.allocator.Initialize(GFX::DESCRIPTOR::kPersistentDescriptorBegin,
+                                       GFX::DESCRIPTOR::kPersistentDescriptorCount);
+            state.clusterAllocator.Initialize(GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaBegin,
+                                              GFX::DESCRIPTOR::kClusterGeometryDescriptorArenaCapacity);
+            state.initialized = true;
+        }
+        AdvanceFrame(state, ctx.currentFrameRetireFenceValue);
+    }
+    // 退役 fence の序号が進んでいれば、一フレームだけの記述子の区画も次のフレームの枠へ進める。
+    BeginFrameTransientDescriptors(ctx);
 }
 
 void ShutdownRenderResourceDescriptorPool() {
+    ShutdownFrameTransientDescriptors();
     RenderResourceDescriptorPoolState& state = State();
     std::scoped_lock lock(state.mutex);
     state.context = {};
@@ -169,6 +233,12 @@ void ShutdownRenderResourceDescriptorPool() {
     state.failedAllocationCount = 0;
     state.clusterFailedAllocationCount = 0;
     state.rejectedContextUpdateCount = 0;
+    state.frameSerial = 0;
+    state.frameStartAllocationCount = 0;
+    state.frameStartFreeCount = 0;
+    state.lastFrameAllocationCount = 0;
+    state.lastFrameFreeCount = 0;
+    state.failureReport = CORE::RateLimitedReport{};
 }
 
 RenderResourceView AllocateRenderResourceDescriptor() {
@@ -416,6 +486,9 @@ RenderResourceDescriptorPoolStats GetRenderResourceDescriptorPoolStats() {
     stats.failedAllocationCount = state.failedAllocationCount;
     stats.clusterFailedAllocationCount = state.clusterFailedAllocationCount;
     stats.rejectedContextUpdateCount = state.rejectedContextUpdateCount;
+    stats.largestFreeRange = state.initialized ? LargestFreeRange(state.allocator) : 0u;
+    stats.lastFrameAllocationCount = state.lastFrameAllocationCount;
+    stats.lastFrameFreeCount = state.lastFrameFreeCount;
     return stats;
 }
 

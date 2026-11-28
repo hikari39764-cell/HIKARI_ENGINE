@@ -37,7 +37,6 @@
 #include "Render3D/Runtime/HIKARI_SceneRenderCache.h"
 #include "Render3D/Runtime/HIKARI_RenderModelCache.h"
 #include "Assets/Models/HIKARI_ModelManager.h"
-#include "Scene/Vfx/HIKARI_VfxMeshOutput.h"
 #include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 #include "Scene/Components/Rendering/Vfx/HIKARI_VfxPlayerComponent.h"
 #include "Scene/Components/Rendering/Vfx/HIKARI_VfxPlayerComponentAuthoring.h"
@@ -124,6 +123,12 @@ void VfxCapabilitiesContracts() {
             assert(fields.contains("emitters[].modules.renderShape." + field.get<std::string>()));
     for (const auto& field : capabilities["renderShapes"]["common"]["uvFields"])
         assert(fields.contains("emitters[].modules.renderShape." + field.get<std::string>()));
+    // 網格出力（Model 形状）の約定：選ぶ欄は見本の meshOutput に実在し、簇の上限が範囲表にある。
+    const auto& modelOutput = capabilities["renderShapes"]["modelOutput"];
+    assert(modelOutput["type"] == "Model" && !modelOutput["fields"].empty() && !modelOutput["notes"].empty());
+    for (const auto& field : modelOutput["fields"])
+        assert(fields.contains("emitters[]." + field.get<std::string>()));
+    assert(capabilities["limits"]["modelClustersPerLayer"] == RENDER3D::PARTICLES::kMaximumParticleModelClusters);
     // 範囲表の全項目が、見本のどれかの欄に付いて出る（死んだ項目が無い）。
     assert(capabilities["format"]["unmatchedLimits"].empty());
     assert(fields["emitters[].modules.spawn.ratePerSecond"]["maximum"] == VFX::LIMITS::kSpawnRate.maximum);
@@ -2327,45 +2332,12 @@ int main() {
         }
     }
     {
-        // 空の VFX publisher でも、先行する通常オブジェクト更新を消してはならない。
-        using namespace RENDER3D::RUNTIME;
-        ModelAsset model;
-        model.SetState(ModelAsset::State::Loaded);
-        model.materials.emplace_back();
-        auto& primitive = model.meshes.emplace_back().primitives.emplace_back();
-        primitive.staticVertices.resize(3);
-        primitive.staticVertices[0].position = {0, 0, 0};
-        primitive.staticVertices[1].position = {1, 0, 0};
-        primitive.staticVertices[2].position = {0, 1, 0};
-        primitive.indices = {0, 1, 2};
-        model.nodes.emplace_back().meshIndex = 0;
-        RenderModelAsset renderModel;
-        assert(BuildRenderModelAsset(model, renderModel));
-        SceneRenderCache cache;
-        SceneRenderObjectDesc object;
-        object.id = {17};
-        object.model = &model;
-        object.renderModel = &renderModel;
-        cache.BeginSync(1);
-        cache.Upsert(object);
-        cache.EndSync();
-        cache.PreRenderSync();
-        cache.BeginPatchSync(2);
-        object.worldTransform.position.x = 3;
-        cache.Upsert(object);
-        cache.PreRenderSync();
-        const auto changed = cache.GetDirtySurfaceIndices();
-        assert(!changed.empty());
-        const auto version = cache.GetSurfaceDataVersion();
-        VFX::VfxMeshInstancePublisher publisher;
-        VFX::VfxPlaybackService playback;
-        AssetRegistry registry;
-        ModelManager manager;
-        RenderModelCache modelCache;
-        publisher.Publish(playback, cache, modelCache, registry, manager, {});
-        assert(cache.GetDirtySurfaceIndices() == changed);
-        assert(cache.GetSurfaceDataVersion() == version);
-        assert(cache.Find(object.id)->desc.worldTransform.position.x == 3);
+        // 網格出力は粒子 pass の Model 形状（既存の形状の番号は変えずに末尾へ足した）。
+        static_assert(static_cast<uint32_t>(ParticleRenderShape::MeshCapsule) == 11u);
+        static_assert(static_cast<uint32_t>(ParticleRenderShape::Model) == 12u);
+        ParticleEmitterRenderParameters render{};
+        render.shape = ParticleRenderShape::Model;
+        assert(ParticleGeometrySegments(render) == 1u);
     }
     return 0;
 }

@@ -11,7 +11,6 @@
 #include "Gfx/HIKARI_GfxContext.h"
 #include "Gfx/HIKARI_DynamicUploadBuffer.h"
 #include "Gfx/HIKARI_GpuBufferRange.h"
-#include "Render3D/Core/MeshRenderer/Bindings/HIKARI_MeshFrameDescriptorRing.h"
 #include "Render3D/Core/MeshRenderer/Frame/HIKARI_MeshViewFrameResources.h"
 #include "Render3D/Lighting/HIKARI_LocalLightList.h"
 #include "Render3D/Material/HIKARI_GpuMaterialRegistry.h"
@@ -36,7 +35,6 @@ struct MeshFrameResources {
     bool materialProgramUploadNeedsRetry = false;
     // 網格の通路の資源の索引表（MeshResourceBindings の CommitMeshPassResources）。
     DX::DynamicUploadBuffer passResourceTableUploads;
-    MeshFrameDescriptorRing descriptorRing;
     GFX::GpuBufferRange jointPalettes{};
 
     ObjectCB* objectMapped = nullptr;

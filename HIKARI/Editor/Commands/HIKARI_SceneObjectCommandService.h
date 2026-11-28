@@ -29,6 +29,8 @@ enum class SceneObjectCommandId {
     SaveAsPrefab,
     InstantiatePrefab,
     AddComponent,
+    // 引数はカンマ区切りのタグ（空ならタグを全部外す）。
+    SetTags,
 };
 
 struct SceneObjectCommandPresentation {

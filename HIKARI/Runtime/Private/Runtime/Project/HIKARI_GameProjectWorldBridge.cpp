@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectWorldBridgeInternal.h"
 #include "Scene/HIKARI_GameObject.h"
@@ -15,6 +16,8 @@ static_assert(static_cast<uint8_t>(WorldCommandKind::SetParent) ==
               static_cast<uint8_t>(GameProjectWorldCommandKind::SetParent));
 static_assert(static_cast<uint8_t>(WorldCommandPhase::SystemPostRender) ==
               static_cast<uint8_t>(GameProjectWorldCommandPhase::SystemPostRender));
+static_assert(static_cast<uint8_t>(WorldCommandPhase::FrameEnd) ==
+              static_cast<uint8_t>(GameProjectWorldCommandPhase::FrameEnd));
 
 ObjectView GameProjectSdkAccess::MakeObjectView(GameObject& object) noexcept {
     World* world = object.GetWorld();
@@ -25,6 +28,12 @@ ObjectView GameProjectSdkAccess::MakeObjectView(GameObject& object) noexcept {
 WorldView GameProjectSdkAccess::MakeWorldView(World& world) noexcept {
     return WorldView(GameProjectWorldHandle{world.GetRuntimeIdentity()});
 }
+
+namespace PROJECT {
+
+WorldView MakeGameWorldView(World& world) noexcept { return GameProjectSdkAccess::MakeWorldView(world); }
+
+} // namespace PROJECT
 
 GameObject* GameProjectSdkAccess::GetObject(const ObjectView& view, RuntimeWorldAccessResult* outAccess) noexcept {
     World* world = World::ResolveRuntimeWorld(view.handle_.world.value, outAccess);

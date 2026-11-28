@@ -118,4 +118,28 @@ inline std::span<const VfxRenderShapeContract> GetVfxRenderShapeContracts() noex
     return kVfxRenderShapeContracts;
 }
 
+// 網格出力（meshOutput）の約定。renderShape.type ではなく meshOutput.enabled で選ばれ、描画形状は Model になる。
+// HLSL の HIKARI_ParticleModelGeometry.hlsli（ParticleModelAS / ParticleModelMS）から読み取った事実。
+struct VfxModelOutputContract {
+    // 層のどの欄で選ぶか（emitters[] からの相対、コンマ区切り）。
+    std::string_view fields{};
+    std::string_view size{};
+    std::string_view uv{};
+    std::string_view orientation{};
+    std::string_view notes{};
+};
+
+inline constexpr VfxModelOutputContract kVfxModelOutputContract{
+    "meshOutput.enabled,meshOutput.meshAssetGuid",
+    "The model is drawn at its imported size in metres, multiplied per axis by the layer or particle scale "
+    "(scale.x, scale.y, scale.z); the anchor offsets the pivot in model units before scaling.",
+    "U and V are the model's first UV set; the renderShape UV fields (uvTilingU/V, uvRotationDegrees, uvSwapAxes) are "
+    "applied on top, and WorldLength treats the model's U range 0..1 as scale.x metres.",
+    "Model axes follow the layer or particle rotation (billboardMode and the renderShape type are ignored); the model's "
+    "local origin is the pivot.",
+    "Works on Shape and Particles layers. Layer colour and opacity curves, the effect stack, Alpha/Additive/Distortion "
+    "blending, depth modes, flipbooks and adjustment/group compositions all apply exactly as for procedural shapes. "
+    "Only the most detailed LOD is drawn, at most 1024 clusters per model; Trail history is not allowed (Afterimage "
+    "draws the model at each pose). The model is a dependency of the effect, so packaged games include it."};
+
 } // namespace HIKARI::VFX

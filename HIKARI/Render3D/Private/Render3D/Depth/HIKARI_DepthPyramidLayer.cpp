@@ -14,12 +14,12 @@
 #include "RenderContracts/Shader/HIKARI_DepthPyramidShaderContract.h"
 #include "Core/HIKARI_Logger.h"
 #include "Gfx/HIKARI_DXCheck.h"
-#include "Gfx/HIKARI_DescriptorAllocator.h"
 #include "Gfx/HIKARI_DescriptorHeapLayout.h"
 #include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
 #include "Gfx/HIKARI_PixProfiler.h"
 #include "Gfx/HIKARI_ShaderDeviceCapabilities.h"
 #include "Gfx/HIKARI_VideoMemory.h"
+#include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorPool.h"
 
 namespace HIKARI::RENDER3D::DEPTH {
 
@@ -44,73 +44,27 @@ uint32_t ComputeMipCount(uint32_t width, uint32_t height) {
 }
 // 整数の除算を切り上げる
 uint32_t DivRoundUp(uint32_t value, uint32_t divisor) { return (value + divisor - 1u) / divisor; }
-// デスクリプタアロケータの状態を保持する構造体
+// 深度ピラミッドの記述子は長期領域（RenderResourceDescriptorPool）から取る。退役には作った時の文脈
+// （退役 fence と遅延解放の列）を使うので、UpdateDepthPyramidContext で覚えておく。
 struct DescriptorState {
-    ID3D12Device* device = nullptr;
-    ID3D12DescriptorHeap* srvHeap = nullptr;
-    GFX::GpuDeferredReleaseQueue* deferredReleaseQueue = nullptr;
-    uint64_t retireFenceValue = 0;
-    GFX::DescriptorAllocator allocator{};
-    UINT descriptorSize = 0;
-    bool initialized = false;
+    GFX::Context context{};
 };
 
 DescriptorState& Descriptors() {
     static DescriptorState state{};
     return state;
 }
-// デスクリプタアロケータを初期化する。すでに初期化済みの場合は何もしない。
-bool EnsureDescriptorAllocator() {
-    DescriptorState& state = Descriptors();
-    ID3D12Device* device = state.device;
-    ID3D12DescriptorHeap* heap = state.srvHeap;
-    if (device == nullptr || heap == nullptr) {
-        return false;
-    }
 
-    if (!state.initialized) {
-        state.descriptorSize = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        state.allocator.Initialize(GFX::DESCRIPTOR::kDepthPyramidTransientDescriptorBegin,
-                                   GFX::DESCRIPTOR::kDepthPyramidTransientDescriptorCount);
-        state.initialized = true;
-    }
-    return true;
-}
-// デスクリプタを解放する。すでに解放済みの場合は何もしない。
-void FreeDescriptor(RenderResourceView view) {
-    if (view.descriptorIndex == UINT32_MAX) {
-        return;
-    }
-
-    DescriptorState& state = Descriptors();
-    const GFX::DescriptorSlot slot{view.descriptorIndex};
-    if (!state.initialized || !state.allocator.Owns(slot) || !state.allocator.IsAllocated(slot)) {
-        return;
-    }
-
-    state.allocator.Free(slot);
-}
 // テクスチャ 2D の SRV デスクリプタを作成する。リソースが nullptr または mipLevels が 0 の場合は無効な RenderResourceView を返す。
 RenderResourceView CreateTexture2DSrvDescriptor(ID3D12Resource* resource, DXGI_FORMAT format, UINT mostDetailedMip = 0,
                                                 UINT mipLevels = 1) {
     if (resource == nullptr || mipLevels == 0) {
         return {};
     }
-
-    RenderResourceView view = AllocateDepthPyramidTransientDescriptor();
+    RenderResourceView view = AllocateTexture2DSrvDescriptor(resource, format, mostDetailedMip, mipLevels);
     if (!view.IsValid() || view.cpu.ptr == 0 || view.gpu.ptr == 0) {
         return {};
     }
-
-    D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-    srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    srvDesc.Format = format;
-    srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    srvDesc.Texture2D.MostDetailedMip = mostDetailedMip;
-    srvDesc.Texture2D.MipLevels = mipLevels;
-    srvDesc.Texture2D.PlaneSlice = 0;
-    srvDesc.Texture2D.ResourceMinLODClamp = 0.0f;
-    Descriptors().device->CreateShaderResourceView(resource, &srvDesc, view.cpu);
     return view;
 }
 // テクスチャ 2D の UAV デスクリプタを作成する。リソースが nullptr の場合は無効な RenderResourceView を返す。
@@ -118,70 +72,20 @@ RenderResourceView CreateTexture2DUavDescriptor(ID3D12Resource* resource, DXGI_F
     if (resource == nullptr) {
         return {};
     }
-
-    RenderResourceView view = AllocateDepthPyramidTransientDescriptor();
+    RenderResourceView view = AllocateTexture2DUavDescriptor(resource, format, mipSlice);
     if (!view.IsValid() || view.cpu.ptr == 0 || view.gpu.ptr == 0) {
         return {};
     }
-
-    D3D12_UNORDERED_ACCESS_VIEW_DESC uavDesc{};
-    uavDesc.Format = format;
-    uavDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-    uavDesc.Texture2D.MipSlice = mipSlice;
-    uavDesc.Texture2D.PlaneSlice = 0;
-    Descriptors().device->CreateUnorderedAccessView(resource, nullptr, &uavDesc, view.cpu);
     return view;
+}
+// デスクリプタを退避キューに登録して、GPU が使用し終わった後に解放する。すでに無効な RenderResourceView の場合は何もしない。
+void RetireDescriptor(RenderResourceView& view, const char* debugName) {
+    RetireRenderResourceDescriptor(view, Descriptors().context, debugName);
 }
 } // namespace
 
 void UpdateDepthPyramidContext(const GFX::Context& graphics) {
-    DescriptorState& state = Descriptors();
-    if (state.device != graphics.device || state.srvHeap != graphics.srvHeap) {
-        state.allocator = {};
-        state.descriptorSize = 0;
-        state.initialized = false;
-    }
-    state.device = graphics.device;
-    state.srvHeap = graphics.srvHeap;
-    state.deferredReleaseQueue = graphics.deferredReleaseQueue;
-    state.retireFenceValue = graphics.currentFrameRetireFenceValue;
-}
-
-RenderResourceView AllocateDepthPyramidTransientDescriptor() {
-    RenderResourceView view{};
-    if (!EnsureDescriptorAllocator()) {
-        return view;
-    }
-
-    DescriptorState& state = Descriptors();
-    const GFX::DescriptorSlot slot = state.allocator.Allocate();
-    if (!slot.IsValid()) {
-        HIKARI_LOG_ERROR("[DepthPyramid][ERROR] transient descriptor pool exhausted.");
-        return view;
-    }
-
-    view.descriptorIndex = slot.index;
-    view.cpu = GFX::DESCRIPTOR::CpuAt(state.srvHeap, state.descriptorSize, slot.index);
-    view.gpu = GFX::DESCRIPTOR::GpuAt(state.srvHeap, state.descriptorSize, slot.index);
-    return view;
-}
-// デスクリプタを退避キューに登録して、GPU が使用し終わった後に解放する。すでに無効な RenderResourceView の場合は何もしない。
-void RetireDepthPyramidTransientDescriptor(RenderResourceView view, const char* debugName) {
-    if (!view.IsValid()) {
-        return;
-    }
-
-    DescriptorState& state = Descriptors();
-    GFX::GpuDeferredReleaseQueue* queue = state.deferredReleaseQueue;
-    const uint64_t retireFence = state.retireFenceValue;
-    if (queue != nullptr && retireFence != 0) {
-        queue->Enqueue(
-            retireFence, [view]() { FreeDescriptor(view); },
-            debugName != nullptr ? debugName : "DepthPyramid.Descriptor");
-        return;
-    }
-
-    FreeDescriptor(view);
+    Descriptors().context = graphics;
 }
 // フレームのリセット処理。PSO やリソースの状態を保持する。
 void DepthPyramidLayer::ResetFrame() {
@@ -217,7 +121,7 @@ bool DepthPyramidLayer::BuildFromDepthSrv(const DepthPyramidBuildDesc& desc) {
         return false;
     }
 
-    ID3D12DescriptorHeap* srvHeap = Descriptors().srvHeap;
+    ID3D12DescriptorHeap* srvHeap = Descriptors().context.srvHeap;
     if (srvHeap == nullptr || texture_ == nullptr || pyramidSrv_.gpu.ptr == 0 || mips_.empty()) {
         return false;
     }
@@ -268,7 +172,7 @@ bool DepthPyramidLayer::EnsurePipeline() {
         return true;
     }
 
-    ID3D12Device* device = Descriptors().device;
+    ID3D12Device* device = Descriptors().context.device;
     if (device == nullptr) {
         return false;
     }
@@ -354,7 +258,7 @@ bool DepthPyramidLayer::EnsureResources(uint32_t sourceWidth, uint32_t sourceHei
         return true;
     }
 
-    ID3D12Device* device = Descriptors().device;
+    ID3D12Device* device = Descriptors().context.device;
     if (device == nullptr) {
         return false;
     }
@@ -401,8 +305,8 @@ bool DepthPyramidLayer::EnsureResources(uint32_t sourceWidth, uint32_t sourceHei
         mip.srv = CreateTexture2DSrvDescriptor(texture_.Get(), kDepthPyramidFormat, mipIndex, 1);
         mip.uav = CreateTexture2DUavDescriptor(texture_.Get(), kDepthPyramidFormat, mipIndex);
         if (!mip.srv.IsValid() || !mip.uav.IsValid()) {
-            RetireDepthPyramidTransientDescriptor(mip.srv, "DepthPyramid.MipSRV.FailedCreate");
-            RetireDepthPyramidTransientDescriptor(mip.uav, "DepthPyramid.MipUAV.FailedCreate");
+            RetireDescriptor(mip.srv, "DepthPyramid.MipSRV.FailedCreate");
+            RetireDescriptor(mip.uav, "DepthPyramid.MipUAV.FailedCreate");
             ReleaseResources();
             return false;
         }
@@ -423,11 +327,11 @@ bool DepthPyramidLayer::EnsureResources(uint32_t sourceWidth, uint32_t sourceHei
 }
 // 深度ピラミッドのリソースを解放する。SRV と UAV のデスクリプタも解放する。
 void DepthPyramidLayer::ReleaseResources() {
-    RetireDepthPyramidTransientDescriptor(pyramidSrv_, "DepthPyramid.PyramidSRV");
+    RetireDescriptor(pyramidSrv_, "DepthPyramid.PyramidSRV");
     pyramidSrv_ = {};
     for (MipView& mip : mips_) {
-        RetireDepthPyramidTransientDescriptor(mip.srv, "DepthPyramid.MipSRV");
-        RetireDepthPyramidTransientDescriptor(mip.uav, "DepthPyramid.MipUAV");
+        RetireDescriptor(mip.srv, "DepthPyramid.MipSRV");
+        RetireDescriptor(mip.uav, "DepthPyramid.MipUAV");
         mip = {};
     }
     mips_.clear();

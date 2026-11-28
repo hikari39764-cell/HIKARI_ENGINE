@@ -145,8 +145,8 @@ constexpr std::array<AssetImporterSemantics, static_cast<size_t>(AssetImporterKi
         AssetImporterKind::VfxEffect,
         AssetType::VfxEffect,
         "VfxAssetImporter",
-        // 現在の描画形状へ適用する絶対値入力を含む HVFXC v17。
-        27u,
+        // HVFXC v38：網格出力は粒子 pass の Model 形状（模型は依存に入る）。kHvfxcFormatVersion と一緒に上げる。
+        28u,
         ".hvfx",
     },
     {

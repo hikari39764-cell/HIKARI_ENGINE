@@ -80,9 +80,8 @@ struct DepthPyramidStats {
     DepthPyramidView currentView{};
 };
 
-RenderResourceView AllocateDepthPyramidTransientDescriptor();
+// 深度ピラミッドの記述子（長期領域から取る）を退役させる時の文脈（退役 fence と遅延解放の列）を覚える。
 void UpdateDepthPyramidContext(const GFX::Context& graphics);
-void RetireDepthPyramidTransientDescriptor(RenderResourceView view, const char* debugName);
 
 class DepthPyramidLayer final {
 public:

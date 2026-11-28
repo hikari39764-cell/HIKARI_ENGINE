@@ -153,6 +153,14 @@ struct FluidVolumePassStats {
     uint64_t bytes = 0u;
     uint32_t resourceFailures = 0u;
     uint32_t renderedDomains = 0u;
+    // 消えた域の資源の預かり（同じ格子の形の次の域へ渡す）：預かっている数と密な部分の記憶、渡した・作った・退役した累計。
+    uint32_t poolIdleDomains = 0u;
+    uint64_t poolIdleBytes = 0u;
+    uint64_t poolReused = 0u;
+    uint64_t poolCreated = 0u;
+    uint64_t poolEvicted = 0u;
+    // 域の体積（預かり分を含む）が長期領域に持つ記述子の数。
+    uint32_t domainDescriptors = 0u;
     std::vector<FluidDomainStats> perDomain{};
 };
 

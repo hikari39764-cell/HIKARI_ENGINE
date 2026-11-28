@@ -13,6 +13,7 @@
 #include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
 #include "Gfx/HIKARI_ShaderDeviceCapabilities.h"
 #include "Gfx/HIKARI_VideoMemory.h"
+#include "RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.h"
 
 // 流体の描画の資源：根と PSO、視図ごとの半分辨率の描画先と履歴と相機体積、細部のノイズ、空の体積。
 namespace HIKARI::RENDER3D::FLUID::INTERNAL {
@@ -243,24 +244,30 @@ bool FluidRenderer::EnsureNoise(const GFX::Context& context, D3D12_GPU_VIRTUAL_A
                                                             kNoiseSize, noiseVolume_, kNoiseMips))
         return false;
     ID3D12Resource* noise = noiseVolume_.resource.Get();
-    // 段 1 以降を作る間だけ使う記述子：段 m - 1 だけを読む srv と、段 m へ書く uav。
-    std::array<RenderResourceView, kNoiseMips - 1u> sources{};
-    std::array<RenderResourceView, kNoiseMips - 1u> targets{};
-    bool allocated = true;
-    for (uint32_t mip = 1u; mip < kNoiseMips; ++mip) {
-        sources[mip - 1u] = AllocateTexture3DSrvDescriptor(noise, kNoiseFormat, mip - 1u, 1u);
-        targets[mip - 1u] = AllocateTexture3DUavDescriptor(noise, kNoiseFormat, mip, 0u, kNoiseSize >> mip);
-        allocated = allocated && sources[mip - 1u].IsValid() && targets[mip - 1u].IsValid();
-    }
-    const auto retire = [&] {
-        for (uint32_t index = 0u; index + 1u < kNoiseMips; ++index) {
-            RetireRenderResourceDescriptor(sources[index], context, "FluidRenderer.NoiseMipSrv");
-            RetireRenderResourceDescriptor(targets[index], context, "FluidRenderer.NoiseMipUav");
-        }
-    };
-    if (!allocated) {
-        retire();
+    // 段 1 以降を作る間だけ使う記述子（一フレームだけの区画）：段 m - 1 だけを読む srv（偶数番）と、段 m へ書く
+    // uav（奇数番）。
+    const FrameTransientDescriptorSpan mipViews =
+        AllocateFrameTransientDescriptors(context, 2u * (kNoiseMips - 1u), FrameTransientDescriptorUser::Fluid);
+    if (!mipViews) {
         return false;
+    }
+    const auto sourceAt = [&](uint32_t mip) { return mipViews.Gpu(2u * (mip - 1u)); };
+    const auto targetAt = [&](uint32_t mip) { return mipViews.Gpu(2u * (mip - 1u) + 1u); };
+    for (uint32_t mip = 1u; mip < kNoiseMips; ++mip) {
+        D3D12_SHADER_RESOURCE_VIEW_DESC source{};
+        source.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        source.Format = kNoiseFormat;
+        source.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+        source.Texture3D.MostDetailedMip = mip - 1u;
+        source.Texture3D.MipLevels = 1u;
+        context.device->CreateShaderResourceView(noise, &source, mipViews.Cpu(2u * (mip - 1u)));
+        D3D12_UNORDERED_ACCESS_VIEW_DESC target{};
+        target.Format = kNoiseFormat;
+        target.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE3D;
+        target.Texture3D.MipSlice = mip;
+        target.Texture3D.FirstWSlice = 0u;
+        target.Texture3D.WSize = kNoiseSize >> mip;
+        context.device->CreateUnorderedAccessView(noise, nullptr, &target, mipViews.Cpu(2u * (mip - 1u) + 1u));
     }
     ID3D12GraphicsCommandList* commands = context.cmdList;
     TransitionVolume(commands, noiseVolume_, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -280,8 +287,8 @@ bool FluidRenderer::EnsureNoise(const GFX::Context& context, D3D12_GPU_VIRTUAL_A
         commands->ResourceBarrier(1, &toRead);
         pass[0] = mip;
         commands->SetComputeRoot32BitConstants(kPassConstants, 4, pass, 0);
-        commands->SetComputeRootDescriptorTable(kFirstInput + kNoise, sources[mip - 1u].gpu);
-        commands->SetComputeRootDescriptorTable(kOutput, targets[mip - 1u].gpu);
+        commands->SetComputeRootDescriptorTable(kFirstInput + kNoise, sourceAt(mip));
+        commands->SetComputeRootDescriptorTable(kOutput, targetAt(mip));
         const uint32_t groups = ((kNoiseSize >> mip) + 3u) / 4u;
         commands->Dispatch(groups, groups, groups);
     }
@@ -289,7 +296,6 @@ bool FluidRenderer::EnsureNoise(const GFX::Context& context, D3D12_GPU_VIRTUAL_A
         CD3DX12_RESOURCE_BARRIER::Transition(noise, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, kRead, kNoiseMips - 1u);
     commands->ResourceBarrier(1, &lastToRead);
     noiseVolume_.state = kRead;
-    retire();
     noiseReady_ = true;
     return true;
 }

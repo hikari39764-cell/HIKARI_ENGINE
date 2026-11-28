@@ -14,6 +14,7 @@
 #include "Core/Text/HIKARI_AsciiCase.h"
 #include "RenderContracts/Model/HIKARI_ModelBounds.h"
 #include "Render3D/Core/HIKARI_Material.h"
+#include "Render3D/Resources/HIKARI_ClusterGeometryResourceSystem.h"
 #include "Render3D/Runtime/HIKARI_RenderModelCache.h"
 #include "Render3D/Runtime/HIKARI_SceneRenderCache.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
@@ -239,13 +240,7 @@ RENDER3D::RUNTIME::SceneRenderObjectDesc BuildRenderObjectDesc(
     if (asset != nullptr) {
         desc.renderModel = renderModelCache.GetOrCreate(*asset);
     }
-    if (!descriptor.clusteredGeometryPath.empty()) {
-        std::filesystem::path path = descriptor.clusteredGeometryPath;
-        if (!path.is_absolute() && !projectRoot.empty()) {
-            path = projectRoot / path;
-        }
-        desc.clusteredGeometryPath = path.lexically_normal().generic_string();
-    }
+    desc.clusteredGeometryPath = RENDER3D::ResolveModelClusteredGeometryPath(descriptor, projectRoot);
 
     MATH::Mat4 worldMatrix = MATH::Mat4::Identity();
     const bool transformResolved =

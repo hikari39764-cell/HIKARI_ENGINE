@@ -11,7 +11,12 @@
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include "Scene/Animation/HIKARI_AnimationClipSampler.h"
 #include "Core/Hashing/HIKARI_FnvHash.h"
+#include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
+#include "RenderContracts/Asset/HIKARI_AssetTypes.h"
+#include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
+#include "Scene/HIKARI_World.h"
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <string>
 #include <vector>
@@ -274,4 +279,48 @@ bool AnimationView::GetState(uint64_t objectHandle, GameProjectAnimationState& o
         return false;
     }
 }
+
+namespace PROJECT {
+
+// ゲーム層の AnimEvent / AnimDone 用：今の片の名前・位置と、模型の資産に書いた印。
+bool SampleGameAnimation(World& world, RuntimeObjectHandle object, GameAnimationSample& out) noexcept {
+    out = {};
+    try {
+        GameObject* found = world.FindObject(object);
+        const AnimatorComponent* animator = found != nullptr ? found->GetComponent<AnimatorComponent>() : nullptr;
+        if (animator == nullptr) {
+            return false;
+        }
+        const ModelComponent* model = found->GetComponent<ModelComponent>();
+        const ModelAsset* modelAsset = model != nullptr ? model->GetModelAsset() : nullptr;
+        const ANIMATION::AnimationClipReference& reference = animator->GetClipReference();
+        const AnimationClip* clip =
+            modelAsset != nullptr ? ANIMATION::ResolveAnimationClip(*modelAsset, reference) : nullptr;
+        out.clipId = ResolvePublicClipId(modelAsset, clip, reference);
+        out.clipName = clip != nullptr ? clip->name : reference.fallbackName;
+        out.durationSeconds = clip != nullptr && std::isfinite(clip->durationSec) ? clip->durationSec : 0.0f;
+        out.timeSeconds = std::isfinite(animator->GetTime()) ? animator->GetTime() : 0.0f;
+        out.loop = animator->GetLoop();
+        out.playing = animator->IsPlaying();
+        out.finished = animator->IsFinished(out.durationSeconds);
+        const RuntimeAssetContextService* assets = world.Services().Find<RuntimeAssetContextService>();
+        const ModelAssetDescriptor* descriptor =
+            model != nullptr && assets != nullptr && assets->assetRegistry != nullptr && !model->GetAssetId().empty()
+                ? assets->assetRegistry->FindAs<ModelAssetDescriptor>(AssetGuid{model->GetAssetId()})
+                : nullptr;
+        if (descriptor != nullptr) {
+            for (const AnimationMarkerDesc& marker : descriptor->animation.markers) {
+                if (marker.clip == out.clipName) {
+                    out.markers.emplace_back(marker.name, marker.timeSeconds);
+                }
+            }
+        }
+        return true;
+    } catch (...) {
+        out = {};
+        return false;
+    }
+}
+
+} // namespace PROJECT
 } // namespace HIKARI

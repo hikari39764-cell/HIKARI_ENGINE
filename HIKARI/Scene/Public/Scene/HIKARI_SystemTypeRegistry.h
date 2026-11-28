@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -51,6 +52,11 @@ struct SystemTypeInfo {
     GameProjectRenderObserverDesc renderObserver{};
     bool hasRenderPass = false;
     GameProjectRenderPassDesc renderPass{};
+    // ゲーム層の HIKARI_PERSIST：場面の予定表には入れず、Play の間 GameHost が一つだけ持つ（場面をまたぐ）。
+    // 位置引数の初期化が多いので、構造体の最後に置く。
+    bool sessionPersistent = false;
+    // ゲーム層のシステムの LateUpdate・PreRender の実行順（HIKARI_LATE_ORDER。ゲーム層のシステム以外は無し）。
+    std::optional<int> gameLateOrder{};
 };
 
 class SystemTypeRegistry {

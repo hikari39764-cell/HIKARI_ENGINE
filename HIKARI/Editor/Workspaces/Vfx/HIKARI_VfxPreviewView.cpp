@@ -89,7 +89,8 @@ nlohmann::json VfxPreviewSession::DescribeBackgroundPreview() const {
 bool VfxPreviewSession::FocusPreviewAsset(std::string_view emitterId) {
     if (!source_)
         return false;
-    const VfxPreviewBounds bounds = EstimateVfxPreviewBounds(*source_, emitterId, VfxPreviewBoundsPurpose::Framing);
+    const VfxPreviewBounds bounds =
+        EstimateVfxPreviewBounds(*source_, emitterId, VfxPreviewBoundsPurpose::Framing, &modelBounds_);
     if (!bounds.valid)
         return false;
 
@@ -124,7 +125,7 @@ bool VfxPreviewSession::FocusPreviewAsset(std::string_view emitterId) {
 VfxPreviewBounds VfxPreviewSession::EstimateFramingBounds() const {
     if (!source_)
         return {};
-    return EstimateVfxPreviewBounds(*source_, {}, VfxPreviewBoundsPurpose::Framing);
+    return EstimateVfxPreviewBounds(*source_, {}, VfxPreviewBoundsPurpose::Framing, &modelBounds_);
 }
 
 void VfxPreviewSession::SetPreviewCamera(const Camera3D& camera) {

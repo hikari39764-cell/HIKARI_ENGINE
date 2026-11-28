@@ -13,6 +13,9 @@ namespace HIKARI {
 
 namespace {
 bool SceneUsesComponent(const SceneDocument& document, std::string_view componentType) {
+    if (componentType == ComponentSystemRule::kAnyScene) {
+        return true; // 部品を問わず、どの場面にも入れるシステム
+    }
     return std::any_of(
         document.objects.begin(), document.objects.end(),
         [componentType](const SceneObjectData& object) { return object.FindComponent(componentType) != nullptr; });

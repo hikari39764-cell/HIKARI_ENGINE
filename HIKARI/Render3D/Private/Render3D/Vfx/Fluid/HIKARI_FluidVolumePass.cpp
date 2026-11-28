@@ -18,6 +18,7 @@
 #include "Render3D/Lighting/Atmosphere/HIKARI_AtmosphereParameters.h"
 #include "Render3D/Vfx/Fluid/HIKARI_FluidDomainState.h"
 #include "Render3D/Vfx/Fluid/HIKARI_FluidRender.h"
+#include "Render3D/Vfx/Fluid/HIKARI_FluidResourcePool.h"
 #include "Render3D/Vfx/Fluid/HIKARI_FluidSolver.h"
 
 namespace HIKARI::RENDER3D::FLUID {
@@ -96,6 +97,12 @@ void WarnDomainLimit(const FluidDomainSubmission& submission, uint32_t limit, fl
 float DomainDistance(const FluidDomainSubmission& submission, const MATH::Vec3& viewer) noexcept {
     return (std::max)(0.0f, MATH::Length(submission.worldPosition - viewer) -
                                 0.5f * MATH::Length(submission.settings.domainSize));
+}
+
+// 注入のこの子步の終わり（域の局所）：残りの時間のうちこの子步が受け持つ割合だけ、始点から提交した位置へ進んだ所。
+MATH::Vec3 EmitSubstepEnd(const CarriedInteraction& event, double step) {
+    const float portion = static_cast<float>((std::min)(event.remainingSeconds, step) / event.remainingSeconds);
+    return MATH::Lerp(event.start, event.position, portion);
 }
 
 // このフレームの圧力を解く窓：烟があり得る砖块（domain.needed）と、向きの無い押し（湧き出し・汇。烟の無い所からも圧力で
@@ -208,6 +215,9 @@ struct FluidVolumePass::Impl {
     INTERNAL::FluidTilePool tilePool{};
     ID3D12Device* sparseDevice = nullptr;
     bool sparseSupported = false;
+    // 消えた域の資源を格子の形ごとに預かり、同じ形の次の域へ渡す。poolFrame はフレーム（GPU の退役 fence）の通し番号。
+    INTERNAL::FluidDomainResourcePool resourcePool{};
+    uint64_t poolFrame = 0u;
 
     // shape（空なら「どこも外」の 1 格）の GPU の貼図。まだ無ければ作って送る。作れなければ nullptr。
     INTERNAL::FluidVolume* EnsureShapeVolume(std::shared_ptr<const FluidShapeVolume> shape) {
@@ -256,8 +266,7 @@ struct FluidVolumePass::Impl {
     }
 
     void Retire(size_t index) {
-        INTERNAL::ReleaseFluidResidency(tilePool, domains[index]->resources);
-        INTERNAL::RetireFluidDomainResources(context, domains[index]->resources);
+        resourcePool.Release(context, tilePool, domains[index]->resources, poolFrame);
         domains.erase(domains.begin() + static_cast<std::ptrdiff_t>(index));
     }
 
@@ -384,13 +393,13 @@ bool FluidVolumePass::Impl::PrepareDomain(DomainState& domain, const FluidDomain
         std::abs(domain.layoutSize.x - size.x) > 1.0e-4f || std::abs(domain.layoutSize.y - size.y) > 1.0e-4f ||
         std::abs(domain.layoutSize.z - size.z) > 1.0e-4f;
     if (relayout) {
-        INTERNAL::ReleaseFluidResidency(tilePool, domain.resources);
-        INTERNAL::RetireFluidDomainResources(context, domain.resources);
+        resourcePool.Release(context, tilePool, domain.resources, poolFrame);
         FluidGridLayout layout = ResolveFluidGridLayout(size, resolution);
         layout.cellColor = cellColor;
         layout.combustion = combustion;
         const bool sparse = sparseSupported && EstimateFluidStateBytes(layout) >= kSparseStateBytes;
-        if (!INTERNAL::CreateFluidDomainResources(context.device, layout, domain.resources, sparse)) {
+        bool reused = false;
+        if (!resourcePool.Acquire(context.device, layout, sparse, domain.resources, reused)) {
             INTERNAL::ReleaseFluidResidency(tilePool, domain.resources);
             INTERNAL::RetireFluidDomainResources(context, domain.resources);
             ++stats.resourceFailures;
@@ -554,7 +563,8 @@ void FluidVolumePass::Impl::Solve(DomainState& domain, const FluidDomainSubmissi
     // 相対風の割合：速度場はその分だけ空気の世界での速さを持つので、押すものの速さ（域に対する）・挂点の加速度の押し・
     // 粒子が読む域の速さは (1 - wind) 倍、平流には -wind × 域の速さを足す。
     const float wind = submission.localSpace ? std::clamp(authored.relativeWind, 0.0f, 1.0f) : 0.0f;
-    const MATH::Vec3 domainVelocity = submission.localSpace ? domain.smoothedVelocity * (1.0f - wind) : MATH::Vec3{};
+    const MATH::Vec3 domainMotion = submission.localSpace ? domain.smoothedVelocity : MATH::Vec3{};
+    const MATH::Vec3 domainVelocity = domainMotion * (1.0f - wind);
     const MATH::Vec3 frameWind = INTERNAL::RotateToFluidLocal(domain.frameRotation, domain.smoothedVelocity) * -wind;
     const float domainRadius = 0.5f * MATH::Length(domain.layoutSize);
     const bool newInteractions = settings.interactionFrame != domain.lastInteractionFrame;
@@ -582,20 +592,28 @@ void FluidVolumePass::Impl::Solve(DomainState& domain, const FluidDomainSubmissi
             }
         } else if (emit) {
             if (newInteractions && advance && submission.deltaSeconds > 0.0f) {
+                const MATH::Vec3 position = INTERNAL::RotateToFluidLocal(
+                    domain.frameRotation, interaction.worldPosition - domain.framePosition);
                 // 同じ注入（鍵）がまだ子步に入り切っていなければ同じ行へまとめる（子步の無いフレームが続いても 1 行）：
-                // 残りの時間と動いた量を足し、位置と強さは今のフレームのもの。
+                // 残りの時間を足し、位置と強さは今のフレームのもの。掃く始点（最後に走った子步の終わり）は動かさない
+                // （刻みがずれて行が残り続けても、掃く線分は前の子步の終わりから今の位置までに収まる）。
                 const auto same = std::find_if(domain.carried.begin(), domain.carried.end(), [&](const auto& event) {
                     return interaction.key != 0u && event.interaction.kind == FluidInteractionKind::Emit &&
                            event.interaction.key == interaction.key;
                 });
                 if (same != domain.carried.end()) {
-                    const MATH::Vec3 moved = same->interaction.displacement + interaction.displacement;
                     same->interaction = interaction;
-                    same->interaction.displacement = moved;
                     same->remainingSeconds += submission.deltaSeconds;
-                    same->frameSeconds += submission.deltaSeconds;
+                    same->position = position;
+                    // 瞬間移動（生まれ直し・大きく飛んだ）は掃かず今の位置から（流体源の GatherSources と同じ）。
+                    if (MATH::Length(position - same->start) >
+                        kFluidTeleportSpeed * (std::max)(same->remainingSeconds, step))
+                        same->start = position;
                 } else if (domain.carried.size() < kMaximumFluidInteractionsPerDomain) {
-                    domain.carried.push_back({interaction, submission.deltaSeconds, submission.deltaSeconds});
+                    // 新しい行の始点は、このフレームに域に対して動いた分だけ手前（服务が記した移動。瞬間移動は 0）。
+                    const MATH::Vec3 moved = INTERNAL::RotateToFluidLocal(
+                        domain.frameRotation, interaction.displacement - domainMotion * submission.deltaSeconds);
+                    domain.carried.push_back({interaction, submission.deltaSeconds, position - moved, position});
                 }
             }
         } else if (steadyInteractions.size() < kMaximumFluidInteractionsPerDomain) {
@@ -730,15 +748,23 @@ void FluidVolumePass::Impl::Solve(DomainState& domain, const FluidDomainSubmissi
         for (size_t index = 0; index < count; ++index) {
             if (index < steady) {
                 table[index] = INTERNAL::PackFluidInteraction(steadyInteractions[index], domain.framePosition,
-                                                              domain.frameRotation, domainVelocity, 0.0f, 1.0f);
+                                                              domain.frameRotation, domainVelocity, MATH::Vec3{}, 1.0f);
                 continue;
             }
             const CarriedInteraction& event = domain.carried[index - steady];
-            const float share = event.interaction.kind == FluidInteractionKind::Emit
-                                    ? static_cast<float>((std::min)(event.remainingSeconds, step) / step)
-                                    : 1.0f;
-            table[index] = INTERNAL::PackFluidInteraction(event.interaction, domain.framePosition, domain.frameRotation,
-                                                          domainVelocity, event.frameSeconds, share);
+            if (event.interaction.kind != FluidInteractionKind::Emit) {
+                table[index] = INTERNAL::PackFluidInteraction(event.interaction, domain.framePosition,
+                                                              domain.frameRotation, domainVelocity, MATH::Vec3{}, 1.0f);
+                continue;
+            }
+            // 注入：この子步は始点からその終わりまでを掃く。相対風の域では、空気が域に対して流れた分も線分に足す。
+            const MATH::Vec3 end = EmitSubstepEnd(event, step);
+            FluidInteraction placed = event.interaction;
+            placed.worldPosition = domain.framePosition + MATH::RotateVector(domain.frameRotation, end);
+            table[index] =
+                INTERNAL::PackFluidInteraction(placed, domain.framePosition, domain.frameRotation, domainVelocity,
+                                               event.start - end + frameWind * static_cast<float>(step),
+                                               static_cast<float>((std::min)(event.remainingSeconds, step) / step));
         }
         return allocation.gpuAddress;
     };
@@ -788,8 +814,12 @@ void FluidVolumePass::Impl::Solve(DomainState& domain, const FluidDomainSubmissi
         stepRecorder.Substep(domain.velocityIndex, domain.densityIndex, sources, interactions, vCycles, window);
         if (index == 0u)
             domain.pendingInertia = {};
-        for (CarriedInteraction& event : domain.carried)
+        // 注入の始点を、この子步が掃いた終わりへ進める。
+        for (CarriedInteraction& event : domain.carried) {
+            if (event.interaction.kind == FluidInteractionKind::Emit)
+                event.start = EmitSubstepEnd(event, step);
             event.remainingSeconds -= step;
+        }
         std::erase_if(domain.carried, [](const CarriedInteraction& event) { return event.remainingSeconds <= 1.0e-9; });
     }
     stats.stepsThisFrame += steps;
@@ -880,6 +910,7 @@ bool FluidVolumePass::PrepareFrame(const GFX::Context& context, const PARTICLES:
         impl.stats.renderedDomains = 0u;
         impl.admitted.clear();
         impl.sliceView.valid = false;
+        ++impl.poolFrame;
     }
     impl.stats.perDomain.clear();
     impl.renderList.clear();
@@ -890,6 +921,19 @@ bool FluidVolumePass::PrepareFrame(const GFX::Context& context, const PARTICLES:
         Shutdown();
     }
     impl.context = context;
+    impl.resourcePool.Trim(context, impl.poolFrame);
+    {
+        const INTERNAL::FluidDomainPoolStats pool = impl.resourcePool.GetStats();
+        impl.stats.poolIdleDomains = pool.idleDomains;
+        impl.stats.poolIdleBytes = pool.idleBytes;
+        impl.stats.poolReused = pool.reused;
+        impl.stats.poolCreated = pool.created;
+        impl.stats.poolEvicted = pool.evicted;
+        uint32_t descriptors = pool.idleDescriptors;
+        for (const auto& domain : impl.domains)
+            descriptors += INTERNAL::CountFluidDomainDescriptors(domain->resources);
+        impl.stats.domainDescriptors = descriptors;
+    }
     if (impl.sparseDevice != context.device) {
         impl.sparseDevice = context.device;
         impl.sparseSupported = INTERNAL::QueryFluidSparseSupport(context.device);
@@ -1202,6 +1246,7 @@ void FluidVolumePass::Shutdown() {
     impl.renderer.Shutdown(impl.context);
     while (!impl.domains.empty())
         impl.Retire(impl.domains.size() - 1u);
+    impl.resourcePool.Clear(impl.context);
     INTERNAL::RetireVolume(impl.context, impl.slice);
     for (auto& entry : impl.shapeVolumes)
         INTERNAL::RetireVolume(impl.context, entry->volume);

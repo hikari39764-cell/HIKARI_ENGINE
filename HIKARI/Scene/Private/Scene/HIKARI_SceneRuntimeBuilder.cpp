@@ -146,13 +146,12 @@ void CollectMaterialTextureRequests(RuntimeAssetLoadPlan& plan, const AssetRegis
 
 void AddClusterGeometryRequest(RuntimeAssetLoadPlan& plan, const std::filesystem::path& projectRoot,
                                const ModelAssetDescriptor& descriptor) {
-    if (descriptor.clusteredGeometryPath.empty()) {
+    const std::string renderPath = RENDER3D::ResolveModelClusteredGeometryPath(descriptor, projectRoot);
+    if (renderPath.empty()) {
         return;
     }
 
-    const std::filesystem::path resolvedPath =
-        PROJECT_PATHS::ResolveProjectPath(projectRoot, descriptor.clusteredGeometryPath);
-    const std::string renderPath = resolvedPath.generic_string();
+    const std::filesystem::path resolvedPath = renderPath;
     const std::string sourceKey = RENDER3D::BuildClusterGeometryResourceSourceKey(resolvedPath);
     if (sourceKey.empty()) {
         return;
@@ -741,6 +740,11 @@ bool SceneRuntimeBuilder::PreloadDependencies(const SceneDependencySet& dependen
                 CollectMaterialTextureRequests(loadPlan, assetRegistry, *material);
                 continue;
             }
+            // 網格出力・流体源の模型：粒子 pass は描画中に読まないので、簇の幾何をここで先に読み込む。
+            if (const auto* model = assetRegistry.FindAs<ModelAssetDescriptor>(materialGuid)) {
+                AddClusterGeometryRequest(loadPlan, projectRoot, *model);
+                continue;
+            }
             const auto* texture = assetRegistry.FindAs<TextureAssetDescriptor>(materialGuid);
             if (texture != nullptr && !texture->sourcePath.empty()) {
                 AddTextureRequest(loadPlan, "runtime_vfx/" + vfxId + "/" + materialGuid.value, texture->sourcePath,
@@ -853,6 +857,9 @@ bool SceneRuntimeBuilder::AddObjectsFromDocument(std::span<const SceneObjectData
                 return fail();
             }
             (void)object->SetLocalTransform(ToLocalTransform(objectData->transform));
+            if (!objectData->tags.empty()) {
+                (void)world.SetObjectTags(object->GetRuntimeHandle(), objectData->tags);
+            }
         }
 
         for (size_t index = 0u; index < objects.size(); ++index) {

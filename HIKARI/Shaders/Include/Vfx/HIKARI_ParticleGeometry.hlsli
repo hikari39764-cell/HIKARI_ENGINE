@@ -45,6 +45,82 @@ void ParticleLoadShapeState()
     gShapeState = gShapeStates[gParticleReserved];
 }
 
+// 頂点の収尾（翻頁・UV 契約・空間変形・投影・Contact 深度・色・年齢）。手続き形状（BuildParticleVertex）と
+// 模型（BuildParticleModelVertex）が共有する。uv は形状 UV、uvWorldExtent はその U/V に当たる実寸。
+ParticleVertex ParticleFinishVertex(
+    Particle particle,
+    uint vertexIndex,
+    float3 worldPosition,
+    float3 normal,
+    float3 right,
+    float2 uv,
+    float2 uvWorldExtent)
+{
+    ParticleVertex output = (ParticleVertex)0;
+    const uint flipbookGrid = asuint(gRenderShapeParamsB.z);
+    const uint flipbookPlayback = asuint(gRenderShapeParamsB.w);
+    const uint columns = max(flipbookGrid & 0xffu, 1u);
+    const uint rows = max((flipbookGrid >> 8u) & 0xffu, 1u);
+    const uint frameCount = clamp(
+        flipbookPlayback & 0xffffu,
+        1u,
+        columns * rows);
+    const uint flags = flipbookPlayback >> 16u;
+    uint frame = (uint)floor(
+        max(gRenderShapeParamsB.y, 0.0f) *
+        max(particle.positionAge.w, 0.0f));
+    if ((flags & 2u) != 0u)
+    {
+        frame += asuint(particle.physicsPositionSeed.w) % frameCount;
+    }
+    if ((flags & 1u) != 0u)
+    {
+        frame %= frameCount;
+    }
+    else
+    {
+        frame = min(frame, frameCount - 1u);
+    }
+    // フリップブックはセル内UV、それ以外は契約適用後のUVを使う。材質へは
+    // 契約適用後の materialUv を渡し、アトラスセル解決と独立させる。
+    const float2 materialUv = ParticleApplyUvContract(uv, uvWorldExtent);
+    output.uv = columns > 1u || rows > 1u
+        ? (float2(frame % columns, frame / columns) + uv) /
+            float2(columns, rows)
+        : materialUv;
+    output.localUv = uv;
+    output.materialUv = materialUv;
+    output.flipbookFrame = frame;
+    ParticleSpatialVertex(worldPosition,normal,right);
+    output.position = mul(gViewProjection, float4(worldPosition, 1.0f));
+    if (gDepthMode == HIKARI_PARTICLE_DEPTH_CONTACT_SURFACE)
+    {
+        output.position.z = max(
+            0.0f,
+            output.position.z -
+                max(gDepthParams.y, 0.0f) * output.position.w);
+    }
+    output.color = particle.color;
+    if (gRenderShapeMode == 9u) {
+        const uint grid=ParticleSpatialGrid(gRenderShapeMode);
+        const float t=grid>0u?ParticleSpatialGridUv(vertexIndex,grid).x:(vertexIndex<2u?0:1);
+        output.color.rgb = lerp(particle.orientation.xyz,particle.color.rgb,t);
+        output.color.a *= lerp(particle.physicsPositionSeed.w,particle.birthScale.w,t);
+    }
+    output.worldPosition = worldPosition;
+    output.worldNormal = normal;
+    output.worldTangent = right;
+    output.normalizedAge = saturate(
+        max(particle.positionAge.w, 0.0f) /
+        max(particle.velocityLifetime.w, 1.0e-5f));
+    output.randomValue = frac(
+        float(asuint(particle.physicsPositionSeed.w)) *
+        0.00000011920928955078125f);
+    output.ageAndSpeed = float2(max(particle.positionAge.w, 0.0f), length(particle.velocityLifetime.xyz));
+    if (gRenderShapeMode == 9u) { output.randomValue = 0; output.ageAndSpeed.y = 0; }
+    return output;
+}
+
 ParticleVertex BuildParticleVertex(
     Particle particle,
     uint vertexIndex,
@@ -53,7 +129,6 @@ ParticleVertex BuildParticleVertex(
     float3 baseUp,
     float3 baseNormal)
 {
-    ParticleVertex output = (ParticleVertex)0;
     float3 right = baseRight;
     float3 up = baseUp;
     float3 normal = baseNormal;
@@ -222,68 +297,7 @@ ParticleVertex BuildParticleVertex(
                 normal * (gRenderAnchor.z * anchorScale.z);
     }
 
-    const uint flipbookGrid = asuint(gRenderShapeParamsB.z);
-    const uint flipbookPlayback = asuint(gRenderShapeParamsB.w);
-    const uint columns = max(flipbookGrid & 0xffu, 1u);
-    const uint rows = max((flipbookGrid >> 8u) & 0xffu, 1u);
-    const uint frameCount = clamp(
-        flipbookPlayback & 0xffffu,
-        1u,
-        columns * rows);
-    const uint flags = flipbookPlayback >> 16u;
-    uint frame = (uint)floor(
-        max(gRenderShapeParamsB.y, 0.0f) *
-        max(particle.positionAge.w, 0.0f));
-    if ((flags & 2u) != 0u)
-    {
-        frame += asuint(particle.physicsPositionSeed.w) % frameCount;
-    }
-    if ((flags & 1u) != 0u)
-    {
-        frame %= frameCount;
-    }
-    else
-    {
-        frame = min(frame, frameCount - 1u);
-    }
-    // フリップブックはセル内UV、それ以外は契約適用後のUVを使う。材質へは
-    // 契約適用後の materialUv を渡し、アトラスセル解決と独立させる。
-    const float2 materialUv = ParticleApplyUvContract(uv, uvWorldExtent);
-    output.uv = columns > 1u || rows > 1u
-        ? (float2(frame % columns, frame / columns) + uv) /
-            float2(columns, rows)
-        : materialUv;
-    output.localUv = uv;
-    output.materialUv = materialUv;
-    output.flipbookFrame = frame;
-    ParticleSpatialVertex(worldPosition,normal,right);
-    output.position = mul(gViewProjection, float4(worldPosition, 1.0f));
-    if (gDepthMode == HIKARI_PARTICLE_DEPTH_CONTACT_SURFACE)
-    {
-        output.position.z = max(
-            0.0f,
-            output.position.z -
-                max(gDepthParams.y, 0.0f) * output.position.w);
-    }
-    output.color = particle.color;
-    if (gRenderShapeMode == 9u) {
-        const uint grid=ParticleSpatialGrid(gRenderShapeMode);
-        const float t=grid>0u?ParticleSpatialGridUv(vertexIndex,grid).x:(vertexIndex<2u?0:1);
-        output.color.rgb = lerp(particle.orientation.xyz,particle.color.rgb,t);
-        output.color.a *= lerp(particle.physicsPositionSeed.w,particle.birthScale.w,t);
-    }
-    output.worldPosition = worldPosition;
-    output.worldNormal = normal;
-    output.worldTangent = right;
-    output.normalizedAge = saturate(
-        max(particle.positionAge.w, 0.0f) /
-        max(particle.velocityLifetime.w, 1.0e-5f));
-    output.randomValue = frac(
-        float(asuint(particle.physicsPositionSeed.w)) *
-        0.00000011920928955078125f);
-    output.ageAndSpeed = float2(max(particle.positionAge.w, 0.0f), length(particle.velocityLifetime.xyz));
-    if (gRenderShapeMode == 9u) { output.randomValue = 0; output.ageAndSpeed.y = 0; }
-    return output;
+    return ParticleFinishVertex(particle, vertexIndex, worldPosition, normal, right, uv, uvWorldExtent);
 }
 
 // AS owns view fine culling; CS only compacts live simulation slots.

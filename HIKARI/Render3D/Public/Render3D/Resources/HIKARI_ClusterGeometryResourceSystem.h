@@ -14,6 +14,10 @@
 #include "Core/Math/HIKARI_Math3D.h"
 #include "RenderCore/Resources/HIKARI_RenderResourcePool.h"
 
+namespace HIKARI {
+struct ModelAssetDescriptor;
+} // namespace HIKARI
+
 namespace HIKARI::RENDER3D {
 
 using ClusterGeometryGpuLayout = CLUSTER::ClusterGeometryPackedLayout;
@@ -95,6 +99,15 @@ void UnregisterClusterGeometryPackedSource(const std::string& path);
 std::string BuildClusterGeometryResourceSourceKey(const std::filesystem::path& hcmeshPath);
 
 ClusterGeometryResourceHandle LoadClusterGeometryResource(const std::filesystem::path& hcmeshPath);
+
+// 模型資産の簇幾何（HCMESH）の描画パス。場面の物体・大量配置・粒子の網格出力・予載計画はみなこれで GUID から
+// パスを得る（相対パスは projectRoot から、空なら作業ディレクトリから解決される）。導入の成品が無ければ空。
+std::string ResolveModelClusteredGeometryPath(const ModelAssetDescriptor& descriptor,
+                                              const std::filesystem::path& projectRoot);
+
+// 読み込み済みで使える簇幾何を源の鍵（BuildClusterGeometryResourceSourceKey）で引く。ファイルは読まず、更新も
+// 確かめない（描画の途中で使う。読み込みは予載・予熱の LoadClusterGeometryResource が行う）。無ければ nullptr。
+const ClusterGeometryResourceRecord* FindReadyClusterGeometryResource(const std::string& sourceKey);
 
 const ClusterGeometryResourceRecord* GetClusterGeometryResource(ClusterGeometryResourceHandle handle);
 

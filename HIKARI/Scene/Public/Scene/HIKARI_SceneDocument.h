@@ -52,6 +52,8 @@ struct SceneObjectData {
     std::string editorFolder{};
     // 分区場景でも格子へ分けず主ファイルに残し、常に読み込む（根の物体だけが意味を持つ。子は根に従う）。
     bool alwaysLoaded = false;
+    // ゲームが物体を探す札（FindByTag）。空の札・重複は保存の前に除く。予制体の物体も持てる。
+    std::vector<std::string> tags{};
 
     bool operator==(const SceneObjectData&) const = default;
 

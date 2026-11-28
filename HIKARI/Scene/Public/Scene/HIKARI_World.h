@@ -124,6 +124,9 @@ public:
     WorldCommandSubmission SubmitSetParent(RuntimeObjectHandle object, RuntimeObjectHandle parent,
                                            WorldParentMode mode);
     uint32_t FlushQueuedCommands(WorldCommandPhase phase);
+    // 予制体の生成の要求を、命令の列で待たせずに今ここで世界へ入れる（ゲーム層の Scene::Spawn。部品をすぐ読めるように）。
+    // 列にその要求しか無く、世界の構造を今変えられる時だけ。入れたら true（入れられなければ列に残り、次に流れる時に入る）。
+    bool ApplyQueuedPrefabRequestNow(uint64_t requestId) noexcept;
     uint32_t GetCommandFailureCount() const noexcept;
     bool ReadCommandFailure(uint32_t index, WorldCommandFailure& outFailure) const noexcept;
     uint32_t GetCommandFailureOverflowCount() const noexcept;
@@ -140,6 +143,12 @@ public:
     size_t GetTotalObjectCount() const noexcept;
     GameObject* FindObject(SceneObjectId id) noexcept;
     const GameObject* FindObject(SceneObjectId id) const noexcept;
+    // 物体の札（場面の文書・予制体の物体が持つ）。札から物体を O(1) で引ける。物体を消すと外れる。
+    // 同じ札の物体は札を付けた順に並ぶ。生きている物体の手綱だけを受け付ける。
+    bool SetObjectTags(RuntimeObjectHandle object, std::span<const std::string> tags);
+    std::span<const std::string> GetObjectTags(RuntimeObjectHandle object) const noexcept;
+    bool ObjectHasTag(RuntimeObjectHandle object, std::string_view tag) const noexcept;
+    std::span<const RuntimeObjectHandle> FindObjectsByTag(std::string_view tag) const;
 
     void Update(float dt);
     void Render();
@@ -439,6 +448,7 @@ private:
     WorldMutationResult ApplyQueuedMassDestroyBatch(const PendingWorldCommand& command);
     void UnregisterRuntimeIdentity() noexcept;
     bool OnDocumentIdChanged(GameObject* object, SceneObjectId previousId, SceneObjectId nextId);
+    void RemoveObjectTags(RuntimeObjectHandle object) noexcept;
 
     std::vector<std::unique_ptr<GameObject>> objects_;
     WorldMassStore massStore_{};
@@ -450,6 +460,8 @@ private:
     uint32_t lastLiveObjectSlot_ = kInvalidLiveObjectSlot;
     size_t liveObjectCount_ = 0u;
     std::unordered_map<uint64_t, GameObject*> objectsByDocumentId_{};
+    std::unordered_map<uint64_t, std::vector<std::string>> objectTags_{};
+    std::unordered_map<std::string, std::vector<RuntimeObjectHandle>> objectsByTag_{};
     std::unordered_map<uint64_t, RuntimeObjectHandle> reservedDynamicSceneObjectIds_{};
     std::unordered_map<uint64_t, PrefabRequestRecord> prefabRequests_{};
     std::unordered_map<uint64_t, PrefabInstanceRecord> prefabInstances_{};

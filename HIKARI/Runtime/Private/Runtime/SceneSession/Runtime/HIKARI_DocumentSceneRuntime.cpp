@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
+#include "Runtime/Game/HIKARI_GameLayer.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Scene/Binding/HIKARI_RuntimeBindingCatalogJson.h"
 #include "Core/HIKARI_Logger.h"
@@ -82,6 +83,8 @@ void DetachAndStopGameProjectSession(DocumentSceneRuntimeState& runtime) {
     runtime.systemScheduler.DetachWorld(world);
     runtime.systemScheduler.Clear();
     world.Clear();
+    // ゲーム層の購読・時間の予約・届く前のイベント・イベントの型は DLL の関数を持つ。世界と一緒に空にする。
+    GAME::ResetGame(*runtime.gameHost);
     runtime.worldBuilt = false;
     if (RUNTIME::GameProjectSessionRuntimeExtension* sessionOwner =
             world.Services().Find<RUNTIME::GameProjectSessionRuntimeExtension>()) {
@@ -309,6 +312,27 @@ bool DocumentSceneBase::EndRuntimePlay() {
     HIKARI_LOG_INFO("Document scene restored after runtime Play in " + ElapsedMilliseconds(started) + " ms.");
     return true;
 }
+bool DocumentSceneBase::ReleaseRuntimeForModuleReload() {
+    if (state_->runtime.playActive) {
+        HIKARI_LOG_WARN("[GameProjectReload] the project module cannot be replaced during Play");
+        return false;
+    }
+    // 会話の OnSceneExiting・システムの OnWorldDetached・部品の OnDetach はまだ古い DLL で走る。
+    DetachAndStopGameProjectSession(state_->runtime);
+    state_->runtime.presentationModelService.Clear();
+    state_->runtime.localFogService.Clear();
+    state_->runtime.fluidInteractionService.Clear();
+    // 登記表は部品の作り方・システムの作り方・Mass の型・描画代理を DLL の関数として持つ。Feature は DLL が作り、
+    // DLL の関数で壊す。どれも FreeLibrary より前に空にする。
+    state_->runtime.componentRegistry.Clear();
+    state_->runtime.massSchemaRegistry.Clear();
+    state_->runtime.systemTypeRegistry.Clear();
+    state_->runtime.componentSystemPolicy.Clear();
+    state_->runtime.featureCatalog.Clear();
+    state_->runtime.featureInstallReport = {};
+    return true;
+}
+
 bool DocumentSceneBase::RegisterRuntimeFeatures() {
     state_->runtime.componentRegistry.Clear();
     state_->runtime.massSchemaRegistry.Clear();
@@ -500,6 +524,10 @@ bool DocumentSceneBase::ConfigureRuntimeWorldServices() {
     success = services.Register(state_->camera.sequencePlayback) && success;
     success = services.Register(state_->runtime.sceneCaptureService) && success;
     success = services.Register(state_->runtime.playStateService) && success;
+    // ゲーム層の部品・システムは世界に付く時にここから GameHost を引く。
+    success = GAME::RegisterGameHostService(*state_->runtime.gameHost, state_->runtime.world, services) && success;
+    GAME::BindGameAssetDatabase(*state_->runtime.gameHost, &state_->assets.Database());
+    GAME::BindGameSystemTypes(*state_->runtime.gameHost, &state_->runtime.systemTypeRegistry);
     success = services.Register(state_->runtime.gameplayCameraService) && success;
     success = services.Register(state_->runtime.runtimeAssetContextService) && success;
     success = services.Register(state_->camera.director) && success;
@@ -581,6 +609,14 @@ bool DocumentSceneBase::BuildSystemScheduleFromDocument() {
             continue;
         }
 
+        if (const SystemTypeInfo* typeInfo = state_->runtime.systemTypeRegistry.Find(entry.systemId);
+            typeInfo != nullptr && typeInfo->sessionPersistent) {
+            // HIKARI_PERSIST のシステムは場面ごとの予定表ではなく、Play の始まりに GameHost が一つだけ作る。
+            HIKARI_LOG_WARN("[SceneSystem] a HIKARI_PERSIST system is created by the game session, not listed in "
+                            "a scene: " +
+                            entry.systemId);
+            continue;
+        }
         std::unique_ptr<ISystem> system = state_->runtime.systemTypeRegistry.Create(entry.systemId, entry.settings);
         if (!system) {
             HIKARI_LOG_ERROR("[SceneSystem] factory failed: " + entry.systemId);
@@ -601,6 +637,14 @@ bool DocumentSceneBase::BuildSystemScheduleFromDocument() {
         for (const std::string& systemId : componentSystems.unavailableSystems) {
             HIKARI_LOG_ERROR("[SceneSystem] component companion unavailable: " + systemId);
         }
+    }
+
+    // 新しい層のシステムの LateUpdate・PreRender の入口（HIKARI_LATE_ORDER の実行順ごと）。同じ実行順の引擎のシステムより
+    // 後になるよう、最後に足す。
+    if (!GAME::InstallGameLayerPhaseSystems(state_->runtime.systemScheduler, *state_->runtime.gameHost,
+                                            state_->runtime.systemTypeRegistry)) {
+        HIKARI_LOG_ERROR("[SceneSystem] the game layer phase systems could not be scheduled");
+        fullyConfigured = false;
     }
 
     std::ostringstream schedule;
@@ -729,6 +773,9 @@ bool DocumentSceneBase::RebuildRuntimeWorld(bool reconfigureWorldServices, bool 
     // Service-owned snapshots are cleared only after every old object
     // has released its borrowed service references.
     state_->runtime.world.Clear();
+    // Play の途中の場面の切り替えでは、HIKARI_PERSIST のシステム（と持ち物）を残す。Play を終える再構築・編集の再構築では壊す。
+    GAME::ResetGame(*state_->runtime.gameHost,
+                    state_->runtime.playActive && !state_->runtime.stopGameProjectSessionAfterWorldDetach);
     state_->runtime.world.BindInstanceStore(&state_->identity.instances);
     state_->runtime.worldBuilt = false;
     if (state_->runtime.stopGameProjectSessionAfterWorldDetach) {

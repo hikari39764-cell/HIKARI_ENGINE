@@ -53,6 +53,7 @@ function(hikari_add_game_project)
                 "${HIKARI_PROJECT_RUNTIME_ROOT}")
     endif()
     hikari_configure_module_target(HIKARI_GameProjectModule)
+    _hikari_enable_editor_symbols(HIKARI_GameProjectModule)
     # 項目が使うモジュールの公開ヘッダー。項目の構築（Build-HikariProject.ps1）が、項目で有効なモジュールとその
     # 依存の清単（publicIncludeDirectories）から決めて渡す。モジュールが項目の Plugins にあっても（ソースでも
     # 挿件包でも）、引擎に同梱でも、項目のコードは同じ #include で読める。
@@ -95,6 +96,7 @@ function(hikari_add_game_project)
                     "${HIKARI_PROJECT_EDITOR_ROOT}")
         endif()
         hikari_configure_module_target(HIKARI_GameProjectEditorModule)
+        _hikari_enable_editor_symbols(HIKARI_GameProjectEditorModule)
         if(HIKARI_PROJECT_MODULE_INCLUDE_DIRECTORIES)
             target_include_directories(
                 HIKARI_GameProjectEditorModule PRIVATE ${HIKARI_PROJECT_MODULE_INCLUDE_DIRECTORIES})

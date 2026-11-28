@@ -36,6 +36,10 @@ inline constexpr uint32_t kMaximumVfxSeekSubsteps = 4096u;
 inline constexpr uint32_t kMaximumParticleEmitterSubmissionsPerFrame = 4096u;
 // 形を直接描く層（directShape）が 1 層で持てる姿勢の数（残像の数）。GPU へは姿勢ごとに打包する
 inline constexpr uint32_t kMaximumParticleShapePoses = 16u;
+// 網格出力（Model 形状）が 1 層で描ける模型の簇の数（最も細かい LOD の合計）。超える模型は描かずに一度だけ報告する。
+inline constexpr uint32_t kMaximumParticleModelClusters = 1024u;
+// 最も細かい LOD の簇の区間（面・節ごとに分かれる）を何個まで持てるか。超える模型も描かずに報告する。
+inline constexpr uint32_t kMaximumParticleModelClusterSpans = 4u;
 // 履歴の帯（HistoryRibbon）が 1 層で持てる区間の数。GPU へは隣の区間と共有する辺の点で打包する
 inline constexpr uint32_t kMaximumParticleHistoryRibbonSegments = 64u;
 inline constexpr uint32_t kDefaultParticleEmitterUploadPageCapacity = 256u;
@@ -91,6 +95,8 @@ enum class ParticleRenderShape : uint32_t {
     // アセット形状の追加は履歴形状の後ろへ。番号を詰めると衝突する。
     MeshTorus = 10u,
     MeshCapsule = 11u,
+    // 層の網格出力：模型資産（meshAssetGuid）の簇を網格着色器で描く。形状欄は読まない。
+    Model = 12u,
 };
 
 enum class ParticleBlendMode : uint32_t {
@@ -355,9 +361,8 @@ struct ParticleEmitterRenderParameters {
     float connectStartOffset = 0.0f;
     float connectEndOffset = 0.0f;
     uint32_t connectFlags = 0u;
-    // Mesh 出力: 有効ならこのレイヤーは粒子 pass ではなくモデル描画へ回す。
+    // Mesh 出力の模型資産。shape == Model の時だけ空でない（粒子 pass がこの模型の簇を描く）。
     std::string meshAssetGuid{};
-    uint32_t meshOutputFlags = 0u;
     // 形状パラメータ 0..1 に沿った幅の倍率。1,1 で形状を変えない。
     float taperStart = 1.0f;
     float taperEnd = 1.0f;

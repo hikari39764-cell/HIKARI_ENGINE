@@ -362,8 +362,9 @@ void ComputeFluidNeededBricks(FluidDomainState& domain, std::span<const FluidSou
     }
     for (const CarriedInteraction& event : domain.carried)
         if (event.interaction.kind == FluidInteractionKind::Emit)
-            add(RotateToFluidLocal(domain.frameRotation, event.interaction.worldPosition - domain.framePosition),
-                event.interaction.extents.x + MATH::Length(event.interaction.displacement) + 2.0f * layout.cellSize);
+            add((event.start + event.position) * 0.5f, event.interaction.extents.x +
+                                                           0.5f * MATH::Length(event.position - event.start) +
+                                                           2.0f * layout.cellSize);
     FluidNeededBricks& needed = domain.needed;
     needed.everything = everything;
     needed.fed = everything || !spheres.empty();

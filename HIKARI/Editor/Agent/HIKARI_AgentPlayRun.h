@@ -56,6 +56,8 @@ struct AgentPlayRun {
     // contactSheet を頼まれた時の並べ方と、書いた結果（{path, width, ...} か {error}）。
     std::optional<ContactSheetLayout> contactSheet{};
     nlohmann::json contactSheetResult = nullptr;
+    // 終わった時のゲーム層の診断（止まった部品・システム、型ごとの時間）。GameHost が無ければ null。
+    nlohmann::json gameRuntime = nullptr;
     // actions：到 tick（開始からの tick）で実行する编辑器操作。tick の昇順（同じ tick は依頼の順）。
     struct Action {
         size_t index = 0; // 依頼の actions の何番目か（結果と problems で示す）
