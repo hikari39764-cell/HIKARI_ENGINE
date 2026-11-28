@@ -1007,20 +1007,18 @@ bool RenderPending(const SceneEnvironment& environment, const LIGHTING::SceneLig
     // トーンマッピングしか持たないため、HDR のままここで後処理段を通し、
     // その結果をトーンマッピングへ渡す (本編と同じ順序)。演出の画面効果も本編と同じ順序
     // （画面効果 → bloom → トーンマッピング）で通す。
-    if (displaySource != nullptr && (effectiveEnvironment.bloom.enabled || !sequencePostEffects.empty()) &&
+    if (displaySource != nullptr &&
+        (effectiveEnvironment.bloom.enabled || effectiveEnvironment.diffusion.enabled ||
+         !sequencePostEffects.empty()) &&
         // QuadDrawer は display パイプラインが作る。先に用意しないと
         // 初回フレームで未初期化のまま参照してしまう。
         EnsureDisplayPipeline() && EnsurePreviewPostStage()) {
         g_previewPostStage->UpdateCommonParams(0.0f, static_cast<int>(width), static_cast<int>(height));
         g_previewPostStage->SetExposureFrame(viewExposure);
         // HDR lighting と display が参照する同じ view 環境を使う。
-        BloomSettings previewBloom{};
-        previewBloom.enabled = effectiveEnvironment.bloom.enabled;
-        previewBloom.threshold = effectiveEnvironment.bloom.threshold;
-        previewBloom.intensity = effectiveEnvironment.bloom.intensity;
-        previewBloom.radius = effectiveEnvironment.bloom.radius;
-        previewBloom.downsampleCount = effectiveEnvironment.bloom.downsampleCount;
-        g_previewPostStage->SetBloomSettings(previewBloom);
+        // 屏幕深度层はツールの視点に無いので、層の割合は使われない。
+        g_previewPostStage->SetBloomSettings(effectiveEnvironment.bloom);
+        g_previewPostStage->SetDiffusionSettings(effectiveEnvironment.diffusion);
         g_previewPostStage->SetSequenceEffects(sequencePostEffects);
         // ツールプレビューは専用の入口を使う。ResolveHdr は画面衝撃・
         // 自動露出計測・サングレア・遷移などゲーム状態に紐づく段を含み、

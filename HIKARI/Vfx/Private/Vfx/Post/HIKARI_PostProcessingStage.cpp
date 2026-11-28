@@ -623,11 +623,52 @@ bool PostProcessingStage::EnsureBloomEffects(uint32_t levelCount, BloomPassEffec
     return true;
 }
 
+RenderTarget2D* PostProcessingStage::ApplyGlow(RenderTarget2D& scene, QuadDrawer& quad,
+                                               const RENDER3D::RenderTextureView* screenLayers, bool& bloomApplied,
+                                               bool& diffusionApplied) {
+    bloomApplied = false;
+    diffusionApplied = false;
+    float curvature = 0.0f;
+    float strength = 0.0f;
+    GetRadialScreenWarp(curvature, strength);
+    // 泛光も柔光も、合成する前の同じ場面色から作る。段の目標は共用なので、柔光を先に作って別の目標へ
+    // c + d / (1 + c) で合成し、泛光はその後に元の場面色から作って加算する。
+    RenderTarget2D* output = &scene;
+    RenderTarget2D* diffusion =
+        ApplyBloom(scene, quad, diffusionSettings_, diffusionDebugStats_, diffusionEffects_, screenLayers);
+    if (diffusion && diffusion->GetResource()) {
+        if (RenderTarget2D* combined = CompositeDiffusion(scene, *diffusion, quad, curvature * strength)) {
+            output = combined;
+            diffusionApplied = true;
+        } else {
+            diffusionDebugStats_.failed = true;
+        }
+    } else if (!diffusionSettings_.enabled && diffusionComposite_.GetResource() && &scene != &diffusionComposite_) {
+        // 柔光を切ったら合成の目標を返す（解放はフレームの退役を待つ）。
+        diffusionComposite_.Finalize();
+    }
+    RenderTarget2D* bloom = ApplyBloom(scene, quad, bloomSettings_, bloomDebugStats_, bloomEffects_, screenLayers);
+    if (bloom && bloom->GetResource()) {
+        output->Rebind();
+        if (quad.SetOutputFormat(output->GetFormat())) {
+            quad.DrawBlended(bloom->GetSrvHeap(), bloom->GetSrvGpu(), BlendOption::Additive, curvature * strength);
+            bloomApplied = true;
+        }
+        output->EndCapture();
+    }
+    return output;
+}
+
 RenderTarget2D* PostProcessingStage::CompositeDiffusion(RenderTarget2D& scene, RenderTarget2D& diffusion,
                                                         QuadDrawer& quad, float readabilityCurvature) {
     if (!scene.GetResource() || !diffusion.GetResource() || !context_.device || !context_.srvHeap ||
         !context_.deferredReleaseQueue || context_.currentFrameRetireFenceValue == 0u) {
         ReportSkippedGlow("diffusion", "graphics context or inputs unavailable");
+        return nullptr;
+    }
+    if (&scene == &diffusionComposite_) {
+        // 合成の目標を入力にすると、同じ貼り図を読みながら書くことになる。
+        ReportSkippedGlow("diffusion", "input is the composite target");
         return nullptr;
     }
     if (!diffusionCompositeEffect_) {
@@ -1057,36 +1098,10 @@ RenderTarget2D* PostProcessingStage::ResolveHdr(RenderTarget2D& source, QuadDraw
         actionDebug.bypassed = actionDebug.requested;
     }
     GFX::GPU_PROFILE::ScopedGpuTimer bloomTimer(context_.cmdList, GFX::GPU_PROFILE::Pass::PostBloom);
-    float bloomCurvature = 0.0f;
-    float bloomStrength = 0.0f;
-    GetRadialScreenWarp(bloomCurvature, bloomStrength);
-    // 泛光も柔光も、合成する前の同じ場面色から作る。段の目標は共用なので、柔光を先に作って別の目標へ
-    // c + d / (1 + c) で合成し、泛光はその後に元の場面色から作って加算する。
-    RenderTarget2D* const scene = output;
+    bool bloomApplied = false;
     bool diffusionApplied = false;
-    RenderTarget2D* diffusion = debugOutput ? nullptr
-                                            : ApplyBloom(*scene, quad, diffusionSettings_, diffusionDebugStats_,
-                                                         diffusionEffects_, screenLayers);
-    if (diffusion && diffusion->GetResource()) {
-        if (RenderTarget2D* combined = CompositeDiffusion(*scene, *diffusion, quad, bloomCurvature * bloomStrength)) {
-            output = combined;
-            diffusionApplied = true;
-        } else {
-            diffusionDebugStats_.failed = true;
-        }
-    } else if (!diffusionSettings_.enabled && diffusionComposite_.GetResource()) {
-        // 柔光を切ったら合成の目標を返す（解放はフレームの退役を待つ）。
-        diffusionComposite_.Finalize();
-    }
-    RenderTarget2D* bloom =
-        debugOutput ? nullptr : ApplyBloom(*scene, quad, bloomSettings_, bloomDebugStats_, bloomEffects_, screenLayers);
-    if (bloom && bloom->GetResource()) {
-        output->Rebind();
-        if (quad.SetOutputFormat(output->GetFormat())) {
-            quad.DrawBlended(bloom->GetSrvHeap(), bloom->GetSrvGpu(), BlendOption::Additive,
-                             bloomCurvature * bloomStrength);
-        }
-        output->EndCapture();
+    if (!debugOutput) {
+        output = ApplyGlow(*output, quad, screenLayers, bloomApplied, diffusionApplied);
     }
     // Scene transitions operate in scene-linear HDR. The single LDR resolve below
     // remains the owner of exposure, tone curve, and display transfer.
@@ -1098,8 +1113,8 @@ RenderTarget2D* PostProcessingStage::ResolveHdr(RenderTarget2D& source, QuadDraw
     if (dumpNextFrame_ || GFX::GetGfxDebugConfig().verbosePostLog) {
         const auto& quality = RENDER3D::GetRenderQualitySettings();
         HIKARI_LOG_INFO(std::string("[PostProcessing][HDR] global=") + std::to_string(activeGlobalLayers_.size()) +
-                        " bloom=" + (bloom && bloom->GetResource() ? "on" : "off") + " diffusion=" +
-                        (diffusionApplied ? "on" : "off") + " temporal=" + (temporalBackend ? temporalBackend : "off") +
+                        " bloom=" + (bloomApplied ? "on" : "off") + " diffusion=" + (diffusionApplied ? "on" : "off") +
+                        " temporal=" + (temporalBackend ? temporalBackend : "off") +
                         " sunGlare=" + (sunGlareDebugStats_.active ? "on" : "off") +
                         " fxaa=" + (RENDER3D::IsFxaaAntiAliasingMode(quality.antiAliasingMode) ? "on" : "off") +
                         " lighting=" + (lightingEnabled ? "on" : "off"));
@@ -1126,19 +1141,9 @@ RenderTarget2D* PostProcessingStage::ResolveHdrPreview(RenderTarget2D& source, Q
     commonParams_.resolutionX = static_cast<float>((std::max)(1, source.GetWidth()));
     commonParams_.resolutionY = static_cast<float>((std::max)(1, source.GetHeight()));
     RenderTarget2D* output = ApplySequenceEffects(source, quad);
-    RenderTarget2D* bloom = ApplyBloom(*output, quad, bloomSettings_, bloomDebugStats_, bloomEffects_);
-    if (bloom != nullptr && bloom->GetResource() != nullptr) {
-        output->Rebind();
-        if (quad.SetOutputFormat(output->GetFormat())) {
-            float bloomCurvature = 0.0f;
-            float bloomStrength = 0.0f;
-            GetRadialScreenWarp(bloomCurvature, bloomStrength);
-            quad.DrawBlended(bloom->GetSrvHeap(), bloom->GetSrvGpu(), BlendOption::Additive,
-                             bloomCurvature * bloomStrength);
-        }
-        output->EndCapture();
-    }
-    return output;
+    bool bloomApplied = false;
+    bool diffusionApplied = false;
+    return ApplyGlow(*output, quad, nullptr, bloomApplied, diffusionApplied);
 }
 
 RenderTarget2D* PostProcessingStage::ResolveLdr(RenderTarget2D& source, DXGI_FORMAT outputFormat, QuadDrawer& quad,

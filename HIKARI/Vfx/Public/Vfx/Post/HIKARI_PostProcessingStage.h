@@ -117,7 +117,7 @@ public:
                                const RENDER3D::RenderTextureView* surfaceFeatureMask = nullptr,
                                RenderTarget2D* preservedVfx = nullptr, ID3D12Resource* stableSceneDepth = nullptr,
                                const RENDER3D::RenderTextureView* screenLayers = nullptr);
-    // ツールプレビュー用の HDR 解決：この段に渡された演出の画面効果（SetSequenceEffects）を掛け、bloom を加算合成する。
+    // ツールプレビュー用の HDR 解決：この段に渡された演出の画面効果（SetSequenceEffects）を掛け、柔光と bloom を合成する。
     // 本編と同じ pass を同じ順序で使い、ゲーム状態に紐づく後処理（画面衝撃・自動露出計測・サングレア・遷移・全体後処理の層）
     // は引き込まない。同じ入力なら同じ結果になる。戻り値は結果の入った目標（source か、この段の一時目標）。
     RenderTarget2D* ResolveHdrPreview(RenderTarget2D& source, QuadDrawer& quad);
@@ -173,6 +173,10 @@ private:
                                BloomDebugStats& stats, BloomPassEffects& effects,
                                const RENDER3D::RenderTextureView* screenLayers = nullptr);
     BloomSettings SanitizeBloomSettings(const BloomSettings& settings) const;
+    // 柔光と泛光を scene から作って合成し、結果の目標を返す（柔光を合成したら diffusionComposite_、無ければ scene に
+    // 泛光を加算）。主の視点の HDR 解決とツールの預覧が同じ手順を使う。screenLayers は主の視点だけ。
+    RenderTarget2D* ApplyGlow(RenderTarget2D& scene, QuadDrawer& quad, const RENDER3D::RenderTextureView* screenLayers,
+                              bool& bloomApplied, bool& diffusionApplied);
     // 柔光を場面色へ合成した色を diffusionComposite_ に書いて返す（場面色は読むだけ）。失敗したら nullptr。
     RenderTarget2D* CompositeDiffusion(RenderTarget2D& scene, RenderTarget2D& diffusion, QuadDrawer& quad,
                                        float readabilityCurvature);
