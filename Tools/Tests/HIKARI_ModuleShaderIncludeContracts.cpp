@@ -213,7 +213,17 @@ HikariShadingResponse HikariShadeClass(HikariShadingSurface surface)
         HikariShadingOcclusionTexture() * 1.0e-3f;
     response.additive += frac(HikariShadingTime() + HikariShadingTimeStep() + HikariShadingRealTime() +
         HikariShadingRealDeltaTime()) * (surface.isFrontFace ? 1.0e-3f : 2.0e-3f) + surface.uv1.xyx * 1.0e-3f;
+    // 屏幕深度层（偏移した所の角色の層の深度と比べる）。
+    const float layerDepth = HikariShadingScreenLayerDepth(0u, HikariShadingScreenUv() + HikariShadingTexelSize() * 3.5f);
+    response.additive += (layerDepth > 0.0f ? saturate(layerDepth - HikariShadingViewDepth()) : 1.0f) *
+        HikariShadingScreenLayers(HikariShadingScreenUv()).yzw * 1.0e-3f;
     return response;
+}
+// 層を描く変体で呼ばれる（面・材質・相机・物体・時間は読める）。
+uint HikariShadeClassScreenLayers(HikariShadingSurface surface)
+{
+    const uint face = HikariShadingParameter(29u, 0.0f.xxxx).x > 0.5f ? 4u : 0u;
+    return 1u | face | (surface.isFrontFace ? 0u : 8u) | (HikariShadingHasBaseColorTexture() ? 2u : 0u);
 }
 #include "HIKARI/ShadingClassForward.hlsli"
 )hlsl";

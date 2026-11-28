@@ -12,6 +12,7 @@
 #include "RenderCore/Resources/HIKARI_RenderTextureView.h"
 #include "Render3D/Surface/HIKARI_SceneSurfaceBuffer.h"
 #include "Render3D/Surface/HIKARI_SceneReflectionBuffer.h"
+#include "Render3D/Surface/HIKARI_SceneScreenLayerBuffer.h"
 #include "Render3D/ScreenSpace/HIKARI_RayTracedShadowRenderer.h"
 #include "Render3D/ScreenSpace/HIKARI_SsaoRenderer.h"
 
@@ -48,6 +49,8 @@ struct DepthVisibilityDebugState {
 struct ScreenSpaceRuntimeState {
     SURFACE::SceneSurfaceBuffer surfaceBuffer{};
     SURFACE::SceneReflectionBuffer reflectionBuffer{};
+    // 着色の類の屏幕深度层（主の視点だけ）。
+    SURFACE::SceneScreenLayerBuffer screenLayerBuffer{};
     SsaoRenderer ssaoRenderer{};
     RayTracedShadowRenderer rayTracedShadowRenderer{};
     RENDER3D::GPUDRIVEN::GpuDepthVisibilityLayer depthVisibility{};

@@ -435,6 +435,19 @@ void BindSsao(const MeshBindingContext& ctx) {
     SetPassDescriptor(ctx, &MeshPassResourceTable::ssao, aoSrv);
 }
 
+// 着色の類の屏幕深度层。書けた帧だけ有効にし、無効なら着色器は読まずに空の層とみなす（代わりの貼り図は要らない）。
+void BindScreenLayers(const MeshBindingContext& ctx) {
+    if (ctx.cmd == nullptr) {
+        return;
+    }
+    const RENDER3D::RenderTextureView& layers = ctx.passResources.screenLayers;
+    const bool valid = layers.IsSampleable() && layers.srv.ptr != 0;
+    if (valid) {
+        SetPassDescriptor(ctx, &MeshPassResourceTable::screenLayers, layers.srv);
+    }
+    SetPassResource(ctx, &MeshPassResourceTable::screenLayersValid, valid ? 1u : 0u);
+}
+
 void BindLightProbeResources(const MeshBindingContext& ctx) {
     if (ctx.cmd == nullptr) {
         return;

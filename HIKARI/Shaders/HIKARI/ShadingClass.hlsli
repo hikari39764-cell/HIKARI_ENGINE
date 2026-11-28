@@ -258,6 +258,26 @@ float HikariShadingViewDepth()
     return HikariCameraViewDepth(gHikariShadingClassFrame.worldPosition);
 }
 
+// ---- 屏幕深度层 ----
+// 類が層を書くと登記した時（GameProjectShadingClassDesc::screenLayers）、引擎は前向き不透明の前に類の面だけを描き、
+// 層ごとに最も近い面の深度を残す。類は次の関数を定義する（第 i 位 = 第 i 層に入れる、層は 0〜3）：
+//   uint HikariShadeClassScreenLayers(HikariShadingSurface surface)
+// この関数は層を描く変体で呼ばれ、光・影・環境・層そのものは読めない（面・材質・相机・物体・時間は読める）。
+// 画面の uv（左上 0、右下 1。範囲外は端の画素）で 4 層の視深度を読む（0 = その画素にその層の面が無い。層を
+// 書かない類・層の無い視点〔編集器の副視点など〕では全部 0）。点で読む（補間しない）。
+float4 HikariShadingScreenLayers(float2 uv)
+{
+    const float4 inverseDepth = HikariLoadScreenLayers(int2(floor(uv * gScreenParams.xy)));
+    return float4(inverseDepth.x > 0.0f ? 1.0f / inverseDepth.x : 0.0f,
+        inverseDepth.y > 0.0f ? 1.0f / inverseDepth.y : 0.0f, inverseDepth.z > 0.0f ? 1.0f / inverseDepth.z : 0.0f,
+        inverseDepth.w > 0.0f ? 1.0f / inverseDepth.w : 0.0f);
+}
+float HikariShadingScreenLayerDepth(uint layer, float2 uv)
+{
+    const float4 depths = HikariShadingScreenLayers(uv);
+    return layer == 0u ? depths.x : layer == 1u ? depths.y : layer == 2u ? depths.z : depths.w;
+}
+
 // ---- 相机 ----
 // 位置と向き（世界の単位ベクトル。右・上・前。TAA の揺らしに依らない）。
 float3 HikariShadingCameraPosition()

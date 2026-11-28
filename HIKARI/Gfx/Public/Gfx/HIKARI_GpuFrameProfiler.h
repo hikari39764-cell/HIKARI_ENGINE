@@ -81,6 +81,8 @@ enum class Pass : uint32_t {
     MeshletForwardStandard,
     MeshletForwardMaterialProgram,
     MeshletForwardShadingClass,
+    // 着色の類の屏幕深度层（前向き不透明の前）。
+    MeshletScreenLayers,
     GameUi,
     // 流体の解算（Fluid Simulation）と描画（Fluid Render）の中を工程で分けた入れ子の区間。解算は子步ごとに計る。
     FluidSolveActivity,

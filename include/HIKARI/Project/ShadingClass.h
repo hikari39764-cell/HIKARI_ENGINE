@@ -88,6 +88,11 @@ struct GameProjectShadingClassDesc {
     // 1：槽 36 の xyz を錨点（頭の中心など、束縛姿勢の位置）にする。網格着色器が頂点の関節で蒙皮し、類の HLSL は
     // HikariShadingAnchor で読む（槽 36 の x に Float3 の引数が要る）。
     uint32_t anchor = 0u;
+    // 1：類が屏幕深度层（4 層。角色・頭髪・顔など、層の意味は類が決める）を書く。類の HLSL は
+    //   uint HikariShadeClassScreenLayers(HikariShadingSurface surface)  // 第 i 位 = 第 i 層に入れる
+    // を定義する。引擎は前向き不透明の前に類の面だけを描いて各層の最も近い面の深度を残し、前向きの類の HLSL は
+    // HikariShadingScreenLayerDepth(層, uv) で読める（偏移した所の深度で縁の光・投影・内線を作る）。
+    uint32_t screenLayers = 0u;
 };
 
 // IGameProjectModule::RegisterImportExtensions の中で呼ぶ（模块を読むたびに、編集器・遊戯・無頭のどれでも呼ばれる）。

@@ -199,6 +199,7 @@ const char* ToString(DepthVisibilitySource source) {
 void ReleaseScreenSpaceRuntimeState() {
     gScreenSpaceState.surfaceBuffer.Release();
     gScreenSpaceState.reflectionBuffer.Release();
+    gScreenSpaceState.screenLayerBuffer.Release();
     gScreenSpaceState.ssaoRenderer.Release();
     gScreenSpaceState.rayTracedShadowRenderer.Release();
     gScreenSpaceState.depthVisibility.Release();

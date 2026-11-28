@@ -36,6 +36,7 @@
 #include "Render3D/GpuDriven/HIKARI_GpuDrivenDrawCommandStream.h"
 #include "Render3D/Runtime/HIKARI_SurfaceGpuScene.h"
 #include "Render3D/Settings/HIKARI_RenderQualitySettings.h"
+#include "Render3D/Surface/HIKARI_SceneScreenLayerBuffer.h"
 namespace HIKARI::RENDER3D::MESHLET {
 
 namespace {
@@ -155,6 +156,7 @@ uint32_t PipelineMaskForKind(MeshletPipelineKind kind) {
     case MeshletPipelineKind::VisibilityOverlay: return MeshletPipelineMask::VisibilityOverlay;
     case MeshletPipelineKind::DepthPrepass: return MeshletPipelineMask::DepthPrepass;
     case MeshletPipelineKind::WaterVisibility: return MeshletPipelineMask::WaterVisibility;
+    case MeshletPipelineKind::ScreenLayers: return MeshletPipelineMask::ScreenLayers;
     case MeshletPipelineKind::ForwardOpaque:
     default: return MeshletPipelineMask::ForwardOpaque;
     }
@@ -337,6 +339,9 @@ const char* PipelineEventName(MeshletPipelineKind kind, GPUDRIVEN::GpuDrivenComm
     case MeshletPipelineKind::WaterVisibility:
         return bucket == GPUDRIVEN::GpuDrivenCommandBucket::DoubleSided ? "MeshletDraw.WaterVisibility.DoubleSided"
                                                                         : "MeshletDraw.WaterVisibility.BackFace";
+    case MeshletPipelineKind::ScreenLayers:
+        return bucket == GPUDRIVEN::GpuDrivenCommandBucket::DoubleSided ? "MeshletDraw.ScreenLayers.DoubleSided"
+                                                                        : "MeshletDraw.ScreenLayers.BackFace";
     case MeshletPipelineKind::GeometryAux:
         return bucket == GPUDRIVEN::GpuDrivenCommandBucket::DoubleSided ? "MeshletDraw.GeometryAux.DoubleSided"
                                                                         : "MeshletDraw.GeometryAux.BackFace";
@@ -373,6 +378,7 @@ GFX::GPU_PROFILE::Pass ProfilePassForPipelineKind(MeshletPipelineKind kind) {
     case MeshletPipelineKind::VisibilityOverlay: return GFX::GPU_PROFILE::Pass::MeshletDrawVisibilityOverlay;
     case MeshletPipelineKind::DepthPrepass: return GFX::GPU_PROFILE::Pass::MeshletDrawDepthPrepass;
     case MeshletPipelineKind::WaterVisibility: return GFX::GPU_PROFILE::Pass::MeshletDrawDepthPrepass;
+    case MeshletPipelineKind::ScreenLayers: return GFX::GPU_PROFILE::Pass::MeshletScreenLayers;
     case MeshletPipelineKind::ForwardDepthAware: return GFX::GPU_PROFILE::Pass::MeshletDrawDepthAware;
     case MeshletPipelineKind::ForwardTransparent: return GFX::GPU_PROFILE::Pass::MeshletDrawTransparent;
     case MeshletPipelineKind::Shadow: return GFX::GPU_PROFILE::Pass::MeshletDrawShadow;
@@ -521,6 +527,64 @@ bool CreateMeshletPipelineState(ID3D12Device* device, ID3D12RootSignature* rootS
     GFX::SetD3D12Name(*outPipelineState, debugName);
     return true;
 }
+
+// 屏幕深度层の PSO：深度を使わず（DSV なし）、1 枚の RGBA32F へ各通道 MAX で混ぜる（通道 = 層の 1/視深度）。
+bool CreateScreenLayerPipelineState(ID3D12Device* device, ID3D12RootSignature* rootSignature,
+                                    D3D12_SHADER_BYTECODE amplificationShader, D3D12_SHADER_BYTECODE meshShader,
+                                    D3D12_SHADER_BYTECODE pixelShader, D3D12_CULL_MODE cullMode,
+                                    ID3D12PipelineState** outPipelineState) {
+    if (device == nullptr || rootSignature == nullptr || amplificationShader.pShaderBytecode == nullptr ||
+        meshShader.pShaderBytecode == nullptr || pixelShader.pShaderBytecode == nullptr || outPipelineState == nullptr)
+        return false;
+    D3D12_RT_FORMAT_ARRAY renderTargets{};
+    renderTargets.NumRenderTargets = 1u;
+    renderTargets.RTFormats[0] = SURFACE::SceneScreenLayerBuffer::kFormat;
+    CD3DX12_RASTERIZER_DESC rasterizer(D3D12_DEFAULT);
+    rasterizer.FrontCounterClockwise = MATH::kFrontFaceCounterClockwise ? TRUE : FALSE;
+    rasterizer.CullMode = cullMode;
+    CD3DX12_DEPTH_STENCIL_DESC depthStencil(D3D12_DEFAULT);
+    depthStencil.DepthEnable = FALSE;
+    depthStencil.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+    CD3DX12_BLEND_DESC blend(D3D12_DEFAULT);
+    D3D12_RENDER_TARGET_BLEND_DESC& rt0 = blend.RenderTarget[0];
+    rt0.BlendEnable = TRUE;
+    rt0.SrcBlend = D3D12_BLEND_ONE;
+    rt0.DestBlend = D3D12_BLEND_ONE;
+    rt0.BlendOp = D3D12_BLEND_OP_MAX;
+    rt0.SrcBlendAlpha = D3D12_BLEND_ONE;
+    rt0.DestBlendAlpha = D3D12_BLEND_ONE;
+    rt0.BlendOpAlpha = D3D12_BLEND_OP_MAX;
+    rt0.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+
+    MeshletPipelineStateStream stream{};
+    stream.RootSignature = rootSignature;
+    stream.AS = amplificationShader;
+    stream.MS = meshShader;
+    stream.PS = pixelShader;
+    stream.BlendState = blend;
+    stream.DepthStencilState = depthStencil;
+    stream.DSVFormat = DXGI_FORMAT_UNKNOWN;
+    stream.RasterizerState = rasterizer;
+    stream.RTVFormats = renderTargets;
+    stream.SampleDesc = DXGI_SAMPLE_DESC{1, 0};
+    stream.SampleMask = (std::numeric_limits<UINT>::max)();
+    D3D12_PIPELINE_STATE_STREAM_DESC desc{};
+    desc.SizeInBytes = sizeof(stream);
+    desc.pPipelineStateSubobjectStream = &stream;
+    Microsoft::WRL::ComPtr<ID3D12Device2> device2;
+    if (!HIKARI_DX_CHECK(device->QueryInterface(IID_PPV_ARGS(device2.GetAddressOf())),
+                         "MeshletRenderBackend::QueryDevice2"))
+        return false;
+    GFX::ClearD3D12InfoQueue(device);
+    CORE::StartupTimer pipelineTimer("PSO.Meshlet ScreenLayers");
+    const HRESULT hr = device2->CreatePipelineState(&desc, IID_PPV_ARGS(outPipelineState));
+    if (!HIKARI_DX_CHECK(hr, "MeshletRenderBackend::CreatePipelineState")) {
+        GFX::DumpD3D12InfoQueue(device, "MeshletRenderBackend::CreatePipelineState name=Meshlet ScreenLayers PSO");
+        return false;
+    }
+    GFX::SetD3D12Name(*outPipelineState, L"Meshlet ScreenLayers PSO");
+    return true;
+}
 bool CreateForwardVariantPipelines(ID3D12Device* device, ID3D12RootSignature* root,
                                    const ASSETS::SHADER::ShaderAssetEntryLease& amplification,
                                    const ASSETS::SHADER::ShaderAssetEntryLease& mesh,
@@ -554,6 +618,8 @@ struct MeshletRenderBackend::ModuleClassState {
         std::array<PipelineBucketArray, kCaptureVariantCount> capture{};
         // 深度を読む capture の光の分割（[次表面散乱の拡散光を持つか]）。
         std::array<ShadedLightingPipelines, 2> captureLighting{};
+        // 屏幕深度层（類が層を書く時だけ。深度を使わず MAX で混ぜる）。
+        PipelineBucketArray screenLayers{};
         bool compiled = false; // 類の HLSL が編めた
     };
     // 類の PS 以外の段（引擎の烹饪済み）。光の分割の段が揃わなければ分割の PSO は作らない。
@@ -561,6 +627,7 @@ struct MeshletRenderBackend::ModuleClassState {
         ASSETS::SHADER::ShaderAssetEntryLease amplification{}, mesh{};
         ASSETS::SHADER::ShaderAssetEntryLease probeAs{}, lightmapAs{}, vertexGiAs{}, vertexGiMesh{};
         bool capture = false;
+        bool screenLayers = false; // 屏幕深度层の段が求められている
     };
     // 編訳は二段：主の画面が使う前向き（光の分割 3 つ）を先に編んで使い始め、その後で反射の捕获の変体を編む
     // （編訳器は進程で一つずつしか動かないので、編み始めの遅い起動で画面が回退で描かれる時間を半分にする）。
@@ -595,9 +662,15 @@ MeshletRenderBackend::ModuleClassState::Pipelines MeshletRenderBackend::ModuleCl
     std::array<Microsoft::WRL::ComPtr<ID3DBlob>, ASSETS::SHADER::kShadingClassPixelVariantCount> pixels{};
     for (size_t variant = 0; variant < pixels.size(); ++variant) {
         const auto kind = static_cast<ShadingClassPixelVariant>(variant);
-        const bool capture = kind >= ShadingClassPixelVariant::Capture;
-        const bool split = kind != ShadingClassPixelVariant::Forward && kind != ShadingClassPixelVariant::Capture;
-        if (capture != capturePhase || (split && !lightingSplit))
+        const bool capture = kind == ShadingClassPixelVariant::Capture ||
+                             kind == ShadingClassPixelVariant::CaptureLightmap ||
+                             kind == ShadingClassPixelVariant::CaptureVertexGi;
+        const bool split = kind == ShadingClassPixelVariant::Lightmap || kind == ShadingClassPixelVariant::VertexGi ||
+                           kind == ShadingClassPixelVariant::CaptureLightmap ||
+                           kind == ShadingClassPixelVariant::CaptureVertexGi;
+        const bool layers = kind == ShadingClassPixelVariant::ScreenLayers;
+        if (capture != capturePhase || (split && !lightingSplit) ||
+            (layers && !(sources.screenLayers && shadingClass.screenLayers)))
             continue;
         if (cancel.load(std::memory_order_relaxed))
             return {};
@@ -605,7 +678,7 @@ MeshletRenderBackend::ModuleClassState::Pipelines MeshletRenderBackend::ModuleCl
                                             ASSETS::SHADER::kShadingClassBaseDefines.end());
         const ASSETS::SHADER::ShadingClassPixelVariantDefines& extra =
             ASSETS::SHADER::kShadingClassVariantDefines[variant];
-        for (const wchar_t* define : {extra.lighting, extra.capture}) {
+        for (const wchar_t* define : {extra.lighting, extra.capture, extra.pass}) {
             if (define != nullptr)
                 defines.push_back(define);
         }
@@ -662,6 +735,18 @@ MeshletRenderBackend::ModuleClassState::Pipelines MeshletRenderBackend::ModuleCl
             create(sources.vertexGiAs, sources.vertexGiMesh, pixel(ShadingClassPixelVariant::VertexGi), false,
                    std::nullopt, names.vertexGiReadDepthName, result.lighting.vertexGi);
         }
+        if (pixels[static_cast<size_t>(ShadingClassPixelVariant::ScreenLayers)]) {
+            const D3D12_SHADER_BYTECODE layerPs = pixel(ShadingClassPixelVariant::ScreenLayers);
+            for (size_t i = 0; i < result.screenLayers.size(); ++i) {
+                if (!CreateScreenLayerPipelineState(
+                        device, rootSignature, ShaderBytecode(sources.amplification), ShaderBytecode(sources.mesh),
+                        layerPs, CullModeForBucket(static_cast<GPUDRIVEN::GpuDrivenCommandBucket>(i)),
+                        result.screenLayers[i].GetAddressOf())) {
+                    result.screenLayers = {};
+                    break;
+                }
+            }
+        }
         return result;
     }
     const D3D12_SHADER_BYTECODE capturePs = pixel(ShadingClassPixelVariant::Capture);
@@ -695,6 +780,7 @@ void MeshletRenderBackend::ModuleClassState::RetirePipelines(Pipelines& pipeline
     };
     retire(pipelines.forward);
     retire(pipelines.readDepth);
+    retire(pipelines.screenLayers);
     retireLighting(pipelines.lighting);
     for (PipelineBucketArray& capture : pipelines.capture)
         retire(capture);
@@ -764,6 +850,7 @@ void MeshletRenderBackend::UpdateModuleClassPipelines() {
             state.pipelines.forward = std::move(built.forward);
             state.pipelines.readDepth = std::move(built.readDepth);
             state.pipelines.lighting = std::move(built.lighting);
+            state.pipelines.screenLayers = std::move(built.screenLayers);
             state.pipelines.compiled = built.compiled;
             state.built = built.compiled ? current : nullptr;
             stage = "forward pipelines";
@@ -793,6 +880,16 @@ void MeshletRenderBackend::UpdateModuleClassPipelines() {
     start(ModuleClassState::Phase::Main);
     if (HIKARI::TIME::GetLockstepFramesRemaining() != 0u)
         UpdateModuleClassPipelines();
+}
+
+bool MeshletRenderBackend::HasScreenLayerPipelines() const {
+    if (!moduleClass_)
+        return false;
+    for (const auto& pipeline : moduleClass_->pipelines.screenLayers) {
+        if (pipeline)
+            return true;
+    }
+    return false;
 }
 
 void MeshletRenderBackend::FinishBackgroundWork() noexcept {
@@ -1086,6 +1183,7 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
         sources.vertexGiAs = lightingShaders.shaded[kModuleClass].vertexGiAs;
         sources.vertexGiMesh = lightingShaders.vertexGiMs;
         sources.capture = static_cast<bool>(reflectionPixelShader);
+        sources.screenLayers = IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ScreenLayers);
     }
     stats_.shaderCompileReady = true;
 
@@ -1676,6 +1774,7 @@ bool MeshletRenderBackend::Execute(const MeshletRenderExecutionContext& ctx) {
         : ctx.pipelineKind == MeshletPipelineKind::ForwardDepthAware    ? stats_.depthAwarePipelineReady
         : ctx.pipelineKind == MeshletPipelineKind::ForwardTransparent   ? stats_.transparentPipelineReady
         : ctx.pipelineKind == MeshletPipelineKind::Shadow               ? stats_.shadowPipelineReady
+        : ctx.pipelineKind == MeshletPipelineKind::ScreenLayers         ? HasScreenLayerPipelines()
                                                                         : stats_.forwardPipelineReady;
 
     if (requestedDispatchCount == 0) {
@@ -1866,6 +1965,8 @@ bool MeshletRenderBackend::Execute(const MeshletRenderExecutionContext& ctx) {
         stats_.depthPrepassSubmittedDispatchCount += requestedDispatchCount;
     } else if (ctx.pipelineKind == MeshletPipelineKind::Shadow) {
         stats_.shadowSubmittedDispatchCount += requestedDispatchCount;
+    } else if (ctx.pipelineKind == MeshletPipelineKind::ScreenLayers) {
+        stats_.screenLayersSubmittedDispatchCount += requestedDispatchCount;
     } else {
         stats_.forwardSubmittedDispatchCount += requestedDispatchCount;
     }
@@ -1891,6 +1992,8 @@ ID3D12PipelineState* MeshletRenderBackend::GetPipelineState(MeshletPipelineKind 
     case MeshletPipelineKind::ForwardDepthAware: return depthAwarePipelineStates_[index].Get();
     case MeshletPipelineKind::ForwardTransparent: return transparentPipelineStates_[index].Get();
     case MeshletPipelineKind::Shadow: return shadowPipelineStates_[index].Get();
+    case MeshletPipelineKind::ScreenLayers:
+        return moduleClass_ ? moduleClass_->pipelines.screenLayers[index].Get() : nullptr;
     case MeshletPipelineKind::ForwardOpaque:
     default: return forwardPipelineStates_[ForwardPipelineVariantIndex(costMode)][index].Get();
     }

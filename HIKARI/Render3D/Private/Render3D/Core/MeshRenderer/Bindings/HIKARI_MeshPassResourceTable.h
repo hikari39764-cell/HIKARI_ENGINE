@@ -42,8 +42,11 @@ struct MeshPassResourceTable {
     uint32_t surfaceFeatureFloats = 0u;
     // 変形の調色板（ByteAddressBuffer）。
     uint32_t deformationPalettes = 0u;
+    // 着色の類の屏幕深度层（RGBA32F、各通道 = 層の最も近い面の 1/視深度）。screenLayersValid = 0 の時は読まない。
+    uint32_t screenLayers = 0u;
+    uint32_t screenLayersValid = 0u;
 };
 
-static_assert(sizeof(MeshPassResourceTable) == 30u * sizeof(uint32_t));
+static_assert(sizeof(MeshPassResourceTable) == 32u * sizeof(uint32_t));
 
 } // namespace HIKARI::MESHRENDERER

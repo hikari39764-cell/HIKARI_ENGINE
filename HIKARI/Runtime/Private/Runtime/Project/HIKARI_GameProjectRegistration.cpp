@@ -752,6 +752,7 @@ bool RegisterShadingClass(ImportExtensionCatalog& catalog, const GameProjectShad
         description.version = std::string(desc.classVersion);
         description.vertexAmbient = desc.vertexAmbient != 0u;
         description.anchor = desc.anchor != 0u;
+        description.screenLayers = desc.screenLayers != 0u;
         for (uint32_t i = 0u; i < desc.parameterCount; ++i) {
             const GameProjectShadingClassParameter& source = desc.parameters[i];
             ShadingClassParameter parameter{};
