@@ -12,6 +12,10 @@
 //   Playground.hlsli  着色器の試験場
 //   Surface.hlsli     模块の面（RenderSurface）。Lighting / Sky / RayScene / Water.hlsli はこの文脈の上に乗る
 // 文脈を持たない头（ShaderLib.hlsli：引数だけで計算する関数）はどの文脈とも一緒に使える。
+//
+// 引擎の外の原文が使ってよい名前は、この目录の头で宣言された名前と、この目录の头が行末に「// HIKARI_PUBLIC」を
+// 付けて include した内部の头（転出）で宣言された名前だけ。それ以外の内部の名前（公开の头が実装のために読み込んだ
+// 头の大域・関数・型・宏）を直接使うと、編訳の前の核对で断られる（Gfx の HIKARI_ShaderIncludePlan）。
 #define HIKARI_SHADER_CONTEXT_POST_EFFECT 1
 #define HIKARI_SHADER_CONTEXT_FULLSCREEN 2
 #define HIKARI_SHADER_CONTEXT_DISPATCH 3

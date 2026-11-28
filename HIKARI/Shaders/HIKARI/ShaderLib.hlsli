@@ -20,14 +20,14 @@
 // 後処理の風格化（HikariStylizeValueNoise）、後処理の彩度（Rec.601 の HikariPostLuma / HikariApplySaturation）、
 // 雲（範囲 0 を避ける HikariCloudRemap）にある似た関数は計算が少しずつ違い、合わせると既存の見た目が変わるので、
 // それぞれの場所に残している。
-#include "Include/Math/HIKARI_Noise.hlsli"
-#include "Include/Math/HIKARI_FiniteMath.hlsli"
-#include "Include/Post/HIKARI_PostHash.hlsli"
-#include "Include/Lib/HIKARI_LibCurves.hlsli"
-#include "Include/Lib/HIKARI_LibUv.hlsli"
-#include "Include/Lib/HIKARI_LibShapes.hlsli"
-#include "Include/Lib/HIKARI_LibColor.hlsli"
-#include "Include/Lib/HIKARI_LibLighting.hlsli"
-#include "Include/Lib/HIKARI_LibDither.hlsli"
+#include "Include/Math/HIKARI_Noise.hlsli" // HIKARI_PUBLIC
+#include "Include/Math/HIKARI_FiniteMath.hlsli" // HIKARI_PUBLIC
+#include "Include/Post/HIKARI_PostHash.hlsli" // HIKARI_PUBLIC
+#include "Include/Lib/HIKARI_LibCurves.hlsli" // HIKARI_PUBLIC
+#include "Include/Lib/HIKARI_LibUv.hlsli" // HIKARI_PUBLIC
+#include "Include/Lib/HIKARI_LibShapes.hlsli" // HIKARI_PUBLIC
+#include "Include/Lib/HIKARI_LibColor.hlsli" // HIKARI_PUBLIC
+#include "Include/Lib/HIKARI_LibLighting.hlsli" // HIKARI_PUBLIC
+#include "Include/Lib/HIKARI_LibDither.hlsli" // HIKARI_PUBLIC
 
 #endif

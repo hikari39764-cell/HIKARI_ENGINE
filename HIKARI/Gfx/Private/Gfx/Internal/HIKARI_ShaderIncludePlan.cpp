@@ -4,16 +4,20 @@
 #include <climits>
 #include <exception>
 #include <iterator>
+#include <unordered_map>
 #include <unordered_set>
 #include "Core/IO/HIKARI_PathNormalization.h"
 #include "Core/Text/HIKARI_AsciiCase.h"
 #include "Core/Text/HIKARI_Trim.h"
+#include "Gfx/Internal/HIKARI_ShaderSymbolScan.h"
 namespace HIKARI::GFX::INTERNAL {
 namespace {
 using Microsoft::WRL::ComPtr;
 struct IncludeDirective {
     std::filesystem::path path{};
     bool quoted = true;
+    // 公开层の头が行末に「// HIKARI_PUBLIC」を付けて include した内部の头は転出：その宣言も公开の名前になる。
+    bool publicExport = false;
 };
 std::string MakeAliasKey(const std::filesystem::path& path) {
     std::error_code ec{};
@@ -102,7 +106,7 @@ bool ExtractIncludeDirectives(const std::vector<uint8_t>& bytes, std::vector<Inc
                     outError = "shader include directive path is invalid";
                     return false;
                 }
-                directives.push_back({path, quoted});
+                directives.push_back({path, quoted, line.find("HIKARI_PUBLIC") != std::string_view::npos});
             }
         }
         if (lineEnd == std::string_view::npos) {
@@ -133,10 +137,77 @@ public:
           plan_(std::move(plan)) {}
     bool Build(const ShaderCookFile& source, std::string& outError) {
         totalBytes_ = source.dependency.byteSize;
-        return Walk(sourceRoot_, source, outError);
+        return Walk(sourceRoot_, source, outError) && CheckExternalNames(source, outError);
     }
 
 private:
+    const ShaderCookRoot* EngineRoot() const noexcept {
+        const auto engine = std::find_if(includeRoots_.begin(), includeRoots_.end(), [](const ShaderCookRoot& root) {
+            return root.kind == ShaderCookIncludeRoot::EngineSdk;
+        });
+        return engine == includeRoots_.end() ? nullptr : &*engine;
+    }
+    bool IsPublicEngineFile(const ShaderCookFile& file) const {
+        const ShaderCookRoot* engine = EngineRoot();
+        return engine != nullptr && PATHS::IsCanonicalDescendant(engine->physicalRoot, file.physicalPath) &&
+               IsPublicShaderInclude(file.physicalPath.lexically_relative(engine->physicalRoot));
+    }
+    // 引擎の外の原文が、引擎の内部の名前（公开层の头とその転出の头で宣言されていない名前）を使っていないか。
+    // include の規則は头の単位でしか見ないので、公开层の头が内部で読み込んだ头の名前（大域の資源、関数、型、宏）を
+    // 直接使う抜け道をここで塞ぐ。名前は字句で拾う（宏は展開しない）。引擎の外の原文が自分で宣言した名前は除く。
+    bool CheckExternalNames(const ShaderCookFile& source, std::string& outError) const {
+        const ShaderCookRoot* engine = EngineRoot();
+        if (!externalSource_ || engine == nullptr) {
+            return true;
+        }
+        std::unordered_map<std::string, const ShaderCookFile*> files{{MakeAliasKey(source.physicalPath), &source}};
+        for (const auto& alias : plan_->aliases) {
+            files.emplace(MakeAliasKey(alias.second->physicalPath), alias.second.get());
+        }
+        std::unordered_set<std::string> publicNames{};
+        std::unordered_set<std::string> internalNames{};
+        std::unordered_set<std::string> externalDeclared{};
+        std::vector<std::pair<const ShaderCookFile*, ShaderNameUse>> externalFiles{};
+        for (const auto& [key, file] : files) {
+            if (!PATHS::IsCanonicalDescendant(engine->physicalRoot, file->physicalPath)) {
+                ShaderNameUse use{};
+                CollectShaderNameUse(file->bytes, use);
+                externalDeclared.insert(use.declared.begin(), use.declared.end());
+                externalFiles.emplace_back(file, std::move(use));
+                continue;
+            }
+            CollectDeclaredShaderNames(file->bytes, IsPublicEngineFile(*file) || exported_.contains(key) ? publicNames
+                                                                                                           : internalNames);
+        }
+        std::vector<std::string> violations{};
+        for (const auto& [file, use] : externalFiles) {
+            std::vector<std::string> names{};
+            for (const std::string& name : use.used) {
+                if (internalNames.contains(name) && !publicNames.contains(name) && !externalDeclared.contains(name)) {
+                    names.push_back(name);
+                }
+            }
+            if (names.empty()) {
+                continue;
+            }
+            std::sort(names.begin(), names.end());
+            std::string line = file->dependency.logicalPath + ":";
+            for (const std::string& name : names) {
+                line += " " + name;
+            }
+            violations.push_back(std::move(line));
+        }
+        if (violations.empty()) {
+            return true;
+        }
+        std::sort(violations.begin(), violations.end());
+        outError = "shaders outside the engine use engine-internal names; use the public layer " +
+                   std::string(kEngineSdkPublicShaderDirectory) + "/ instead:";
+        for (const std::string& violation : violations) {
+            outError += " [" + violation + "]";
+        }
+        return false;
+    }
     bool IsRootEnabled(ShaderCookIncludeRoot kind) const noexcept {
         return std::any_of(includeRoots_.begin(), includeRoots_.end(),
                            [kind](const ShaderCookRoot& root) { return root.kind == kind; });
@@ -271,6 +342,9 @@ private:
             if (!AddFileAliases(file, directive, childRoot, shared, outError)) {
                 return false;
             }
+            if (directive.publicExport && IsPublicEngineFile(file)) {
+                exported_.insert(MakeAliasKey(shared->physicalPath));
+            }
             if (!ownedFiles_.contains(MakeAliasKey(shared->physicalPath))) {
                 if (shared->dependency.byteSize > kMaximumShaderCookClosureBytes - totalBytes_) {
                     outError = "shader include plan exceeds its byte limit";
@@ -294,6 +368,7 @@ private:
     std::unordered_set<std::string> visiting_{};
     std::unordered_set<std::string> visited_{};
     std::unordered_set<std::string> ownedFiles_{};
+    std::unordered_set<std::string> exported_{};
     uint64_t totalBytes_ = 0u;
 };
 bool SameDependency(const ShaderCookDependency& lhs, const ShaderCookDependency& rhs) noexcept {

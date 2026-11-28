@@ -44,6 +44,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Gfx/Private/Gfx/Internal/HIKARI_ShaderCookDxil.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Gfx/Private/Gfx/Internal/HIKARI_ShaderCookFileSystem.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Gfx/Private/Gfx/Internal/HIKARI_ShaderIncludePlan.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Gfx/Private/Gfx/Internal/HIKARI_ShaderSymbolScan.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Input/Private/Input/Assets/HIKARI_InputActionMap.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Input/Private/Input/Assets/HIKARI_InputActionMapJson.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Input/Private/Input/Assets/HIKARI_InputTrack.cpp"

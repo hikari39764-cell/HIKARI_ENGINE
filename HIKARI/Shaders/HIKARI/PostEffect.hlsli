@@ -12,8 +12,8 @@
 #endif
 #define HIKARI_SHADER_CONTEXT HIKARI_SHADER_CONTEXT_POST_EFFECT
 
-#include "../Include/Post/HIKARI_PostEffectInterface.hlsli"
-#include "../Include/Post/HIKARI_PostHash.hlsli"
-#include "../Include/Post/HIKARI_PostSurfaceMask.hlsli"
+#include "../Include/Post/HIKARI_PostEffectInterface.hlsli" // HIKARI_PUBLIC
+#include "../Include/Post/HIKARI_PostHash.hlsli" // HIKARI_PUBLIC
+#include "../Include/Post/HIKARI_PostSurfaceMask.hlsli" // HIKARI_PUBLIC
 
 #endif

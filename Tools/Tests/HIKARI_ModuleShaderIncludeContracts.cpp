@@ -41,6 +41,11 @@ float4 SurfaceForwardPS(float4 position : SV_POSITION) : SV_TARGET
 #include "Include/Forward/HIKARI_ForwardCommon.hlsli"
 float4 SurfaceForwardPS(float4 position : SV_POSITION) : SV_TARGET { return gAmbientColor; }
 )hlsl";
+    // 公开层の头だけを include しても、それが内部で読み込んだ头の名前（ここでは方向光の大域）は使えない。
+    std::ofstream(shaders / "InternalName.hlsl") << R"hlsl(
+#include "HIKARI/Surface.hlsli"
+float4 SurfaceForwardPS(float4 position : SV_POSITION) : SV_TARGET { return gDirectionalColor; }
+)hlsl";
     constexpr const wchar_t* defines[] = {L"HIKARI_BINDLESS_MESH_PASS=1"};
     std::string error;
     ComPtr<ID3DBlob> blob;
@@ -56,11 +61,39 @@ float4 SurfaceForwardPS(float4 position : SV_POSITION) : SV_TARGET { return gAmb
                                             blob.GetAddressOf(), error));
     assert(error.find("public layer HIKARI/") != std::string::npos);
 
+    blob.Reset();
+    assert(!GFX::CompileModuleShaderFileSm6(shaders / "InternalName.hlsl", "SurfaceForwardPS", L"ps_6_6", defines,
+                                            blob.GetAddressOf(), error));
+    assert(error.find("engine-internal names") != std::string::npos &&
+           error.find("gDirectionalColor") != std::string::npos);
+
     const std::string compute = "#include \"HIKARI/ShaderLib.hlsli\"\n[numthreads(1, 1, 1)] void main() {}\n";
     blob.Reset();
     assert(!GFX::CompileModuleShaderSourceSm6(compute.data(), compute.size(), L"ModuleComputeContract", "main",
                                               L"cs_6_6", blob.GetAddressOf(), error));
     assert(error.find("module compute shaders cannot #include") != std::string::npos);
+
+    // 公开层の头は一つずつ単独で編めること（DXC は呼ばれない関数の本体も検査するので、内部の头の変更で公开の包装が
+    // 壊れたら引擎の試験でここが先に落ちる。模块が編む時まで気付かないことが無いように）。
+    const fs::path publicLayer =
+        fs::path(HIKARI_CONTRACT_ENGINE_CONTENT_ROOT) / "Shaders" / "HIKARI";
+    size_t publicHeaders = 0u;
+    for (const fs::directory_entry& entry : fs::directory_iterator(publicLayer)) {
+        if (entry.path().extension() != ".hlsli") {
+            continue;
+        }
+        const fs::path stub = shaders / ("Public_" + entry.path().stem().string() + ".hlsl");
+        std::ofstream(stub) << "#include \"HIKARI/" << entry.path().filename().string()
+                            << "\"\nfloat4 PublicHeaderPS() : SV_TARGET { return 0.0f.xxxx; }\n";
+        blob.Reset();
+        if (!GFX::CompileModuleShaderFileSm6(stub, "PublicHeaderPS", L"ps_6_6", defines, blob.GetAddressOf(), error)) {
+            std::fprintf(stderr, "public shader header %s does not compile on its own: %s\n",
+                         entry.path().filename().string().c_str(), error.c_str());
+            assert(false);
+        }
+        ++publicHeaders;
+    }
+    assert(publicHeaders >= 12u);
 
     const std::string plainCompute = "RWStructuredBuffer<uint> o : register(u0);\n"
                                      "[numthreads(1, 1, 1)] void main() { o[0] = 1u; }\n";
