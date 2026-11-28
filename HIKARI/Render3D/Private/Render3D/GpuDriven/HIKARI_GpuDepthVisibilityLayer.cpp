@@ -12,6 +12,7 @@
 #include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
 #include "Gfx/HIKARI_PixProfiler.h"
 #include "Gfx/HIKARI_VideoMemory.h"
+#include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorPool.h"
 
 namespace HIKARI::RENDER3D::GPUDRIVEN {
 
@@ -23,20 +24,12 @@ RenderResourceView CreateVisibilityDepthSrvDescriptor(const GFX::Context& graphi
         return {};
     }
 
-    RenderResourceView view = DEPTH::AllocateDepthPyramidTransientDescriptor();
+    (void)graphics;
+    // 深度の大きさが変わるまで持つので長期領域から取る。
+    RenderResourceView view = AllocateTexture2DSrvDescriptor(resource, format, 0u, 1u);
     if (!view.IsValid() || view.cpu.ptr == 0 || view.gpu.ptr == 0) {
         return {};
     }
-
-    D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-    srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    srvDesc.Format = format;
-    srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    srvDesc.Texture2D.MostDetailedMip = 0;
-    srvDesc.Texture2D.MipLevels = 1;
-    srvDesc.Texture2D.PlaneSlice = 0;
-    srvDesc.Texture2D.ResourceMinLODClamp = 0.0f;
-    graphics.device->CreateShaderResourceView(resource, &srvDesc, view.cpu);
     return view;
 }
 } // namespace
@@ -284,7 +277,7 @@ void GpuDepthVisibilityLayer::ReleaseDepthResource(const GFX::Context* graphics)
         // current-context singleton during a resize or shutdown.
         DEPTH::UpdateDepthPyramidContext(context);
     }
-    DEPTH::RetireDepthPyramidTransientDescriptor(visibilityDepthSrv_, "GpuDepthVisibility.VisibilityDepth.SRV");
+    RetireRenderResourceDescriptor(visibilityDepthSrv_, context, "GpuDepthVisibility.VisibilityDepth.SRV");
     visibilityDepthSrv_ = {};
     visibilityDsv_ = {};
     GFX::RetireD3D12ObjectForFrame(visibilityDsvHeap_, context, "GpuDepthVisibility.VisibilityDepth.DSVHeap");

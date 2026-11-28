@@ -9,6 +9,7 @@
 
 #include "Core/HIKARI_TimeService.h"
 #include "Core/HIKARI_Logger.h"
+#include "Core/HIKARI_RateLimitedReport.h"
 #include "Diagnostics/HIKARI_DebugLogBuffer.h"
 #include "Gfx/HIKARI_GfxDebugConfig.h"
 #include "Gfx/HIKARI_GpuFrameProfiler.h"
@@ -16,6 +17,7 @@
 #include "Render3D/Color/HIKARI_ViewExposure.h"
 #include "Render3D/Lighting/HIKARI_VolumetricCloudStage.h"
 #include "Render3D/Settings/HIKARI_RenderQualitySettings.h"
+#include "RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.h"
 #include "Vfx/Post/HIKARI_CombatScreenDistortionComposite.h"
 #include "Vfx/Post/HIKARI_PostEffect.h"
 #include "Vfx/Post/HIKARI_PostQuadDrawer.h"
@@ -25,6 +27,26 @@ namespace {
 void LogCombatVfx(CORE::LogLevel level, const std::string& message) noexcept {
     try {
         CORE::Log(level, message);
+    } catch (...) {
+    }
+}
+
+// 色調整の LUT があるのに、トーンマッピングの入力の記述子が取れずこのフレームは調整なしで描いた時の警告
+// （最初はすぐ、その後は 2 秒に 1 回、抑えた回数を添える）。
+void ReportSkippedColorGrading() noexcept {
+    static CORE::RateLimitedReport report{};
+    uint32_t suppressed = 0u;
+    if (!report.Allow(suppressed)) {
+        return;
+    }
+    try {
+        const RENDER3D::FrameTransientDescriptorStats frame = RENDER3D::GetFrameTransientDescriptorStats();
+        LogCombatVfx(CORE::LogLevel::Warn,
+                     "[PostProcessing] color grading skipped this frame: tone mapping descriptors unavailable "
+                     "(frame transient used " +
+                         std::to_string(frame.used) + "/" + std::to_string(frame.capacityPerFrame) + " failedTotal " +
+                         std::to_string(frame.failedTotal) + " blockedResets " +
+                         std::to_string(frame.blockedResets) + ", suppressed " + std::to_string(suppressed) + ")");
     } catch (...) {
     }
 }
@@ -1002,6 +1024,9 @@ RenderTarget2D* PostProcessingStage::ResolveLdr(RenderTarget2D& source, DXGI_FOR
     const ToneMappingInputs inputs(context_, quad, source, gradingLut, sceneDepth);
     if (!inputs) {
         quad.SetInputTexture(source.GetSrvHeap(), source.GetSrvGpu());
+        if (gradingLut != nullptr) {
+            ReportSkippedColorGrading();
+        }
     }
     CommonParams parameters = commonParams_;
     float radialCurvature = 0.0f;

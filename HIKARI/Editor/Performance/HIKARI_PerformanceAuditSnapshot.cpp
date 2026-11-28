@@ -150,6 +150,14 @@ RuntimePerformanceSnapshot BuildSnapshot() {
     out.rayScene = RENDER3D::PIPELINE::GetRuntimeRayTracingStats();
     out.clusterResources = RENDER3D::GetClusterGeometryResourceSystemStats();
     out.descriptorPool = RENDER3D::GetRenderResourceDescriptorPoolStats();
+    out.frameTransientDescriptors = RENDER3D::GetFrameTransientDescriptorStats();
+    {
+        const RENDER3D::FLUID::FluidVolumePassStats& fluid = MESHRENDERER::GetFluidVolumePassStats();
+        out.fluidPoolIdleDomains = fluid.poolIdleDomains;
+        out.fluidPoolReused = fluid.poolReused;
+        out.fluidPoolCreated = fluid.poolCreated;
+        out.fluidDomainDescriptors = fluid.domainDescriptors;
+    }
     out.ssao = RENDER3D::SCREENSPACE::GetSsaoDebugState();
     out.depthVisibility = RENDER3D::SCREENSPACE::GetDepthVisibilityDebugState();
     out.volumetric = RENDER3D::VOLUMETRIC::GetVolumetricLightingStats();

@@ -16,6 +16,9 @@
 #include "Render3D/Vfx/HIKARI_FluidVolumePass.h"
 #include "Internal/HIKARI_GpuContractDevice.h"
 
+// 流体の資源の預かりが使われない物を退役させるまでのフレーム数（HIKARI_FluidResourcePool.h と同じ）。
+constexpr uint32_t kFluidPoolIdleFramesForTest = 180u;
+
 // 体積流体の解算（流体烟雾第 3 步の完了条件）：投影後の散度、消散なしの閉じた箱での密度の総量、30/60/144 fps で
 // 同じゲーム時間なら同じ結果、一時停止と顿帧で解算が止まる。WARP で 16³ の小さな域を解く。
 namespace {
@@ -698,6 +701,54 @@ void ModelShape(FluidGpu& fluid) {
 
 // 域の数の上限（画質の maxDomains）：上限 + 2 個の域のうち、遠くても優先度の高い域は必ず解き、同じ優先度では相機から
 // 遠い 2 つが外れて統計に印が付く。
+// 消えた域の資源は同じ格子の形の次の域へ渡す（作り直さず、長期領域の記述子も増えない）。使われないまま 180 フレーム
+// 経つと退役する。
+void DomainResourcePool(FluidGpu& fluid) {
+    FluidVolumePass pass;
+    RENDER3D::PARTICLES::ParticleRenderInput input{};
+    const auto run = [&](uint32_t frames) {
+        for (uint32_t frame = 0u; frame < frames; ++frame) {
+            fluid.Frame(pass, input, {});
+            input.retiredEmitters.clear();
+            for (FluidDomainSubmission& domain : input.fluids)
+                domain.resetSimulation = false;
+        }
+    };
+    FluidDomainSubmission first = MakeDomain(300u, FluidBoundary::Open, 0.1f);
+    first.deltaSeconds = 1.0f / 60.0f;
+    input.fluids.push_back(first);
+    run(2u);
+    // 16³ の域は段 2：速度 3・密度 3・燃料 2・圧力 2・右辺 2・光照 1 の体積に SRV と UAV。
+    assert(pass.GetStats().poolCreated == 1u && pass.GetStats().poolReused == 0u);
+    assert(pass.GetStats().domainDescriptors == 18u + 4u * 2u);
+    const uint32_t usedWithDomain = RENDER3D::GetRenderResourceDescriptorPoolStats().used;
+
+    // 域を消すと預かる（記述子はそのまま）。
+    input.retiredEmitters.push_back(first.key);
+    input.fluids.clear();
+    run(2u);
+    assert(pass.GetStats().poolIdleDomains == 1u);
+    assert(RENDER3D::GetRenderResourceDescriptorPoolStats().used == usedWithDomain);
+
+    // 同じ形の別の域は預かり物を使う。
+    FluidDomainSubmission second = MakeDomain(301u, FluidBoundary::Open, 0.1f);
+    second.deltaSeconds = 1.0f / 60.0f;
+    input.fluids.push_back(second);
+    run(2u);
+    assert(pass.GetStats().poolReused == 1u && pass.GetStats().poolCreated == 1u);
+    assert(pass.GetStats().poolIdleDomains == 0u);
+    assert(RENDER3D::GetRenderResourceDescriptorPoolStats().used == usedWithDomain);
+
+    // 消して 180 フレーム使われなければ退役し、記述子が長期領域へ戻る。
+    input.retiredEmitters.push_back(second.key);
+    input.fluids.clear();
+    run(kFluidPoolIdleFramesForTest + 2u);
+    assert(pass.GetStats().poolIdleDomains == 0u && pass.GetStats().poolEvicted == 1u);
+    assert(RENDER3D::GetRenderResourceDescriptorPoolStats().used + 18u + 4u * 2u == usedWithDomain);
+    pass.Shutdown();
+    std::puts("Fluid domain resource pool GPU: reuse by grid shape, kept descriptors and idle eviction passed.");
+}
+
 void DomainLimit(FluidGpu& fluid) {
     FluidVolumePass pass;
     RENDER3D::PARTICLES::ParticleRenderInput input{};
@@ -873,6 +924,7 @@ void CheckFluidSolver() {
     FuelAndChannels(fluid);
     ModelShape(fluid);
     DomainLimit(fluid);
+    DomainResourcePool(fluid);
     closedBox(0, 1.0e-4f);
     closedBox(1, 0.06f);
     closedBox(2, 0.12f);

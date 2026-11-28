@@ -18,6 +18,7 @@
 #include "Render3D/Lighting/Atmosphere/HIKARI_AtmosphereParameters.h"
 #include "Render3D/Vfx/Fluid/HIKARI_FluidDomainState.h"
 #include "Render3D/Vfx/Fluid/HIKARI_FluidRender.h"
+#include "Render3D/Vfx/Fluid/HIKARI_FluidResourcePool.h"
 #include "Render3D/Vfx/Fluid/HIKARI_FluidSolver.h"
 
 namespace HIKARI::RENDER3D::FLUID {
@@ -214,6 +215,9 @@ struct FluidVolumePass::Impl {
     INTERNAL::FluidTilePool tilePool{};
     ID3D12Device* sparseDevice = nullptr;
     bool sparseSupported = false;
+    // 消えた域の資源を格子の形ごとに預かり、同じ形の次の域へ渡す。poolFrame はフレーム（GPU の退役 fence）の通し番号。
+    INTERNAL::FluidDomainResourcePool resourcePool{};
+    uint64_t poolFrame = 0u;
 
     // shape（空なら「どこも外」の 1 格）の GPU の貼図。まだ無ければ作って送る。作れなければ nullptr。
     INTERNAL::FluidVolume* EnsureShapeVolume(std::shared_ptr<const FluidShapeVolume> shape) {
@@ -262,8 +266,7 @@ struct FluidVolumePass::Impl {
     }
 
     void Retire(size_t index) {
-        INTERNAL::ReleaseFluidResidency(tilePool, domains[index]->resources);
-        INTERNAL::RetireFluidDomainResources(context, domains[index]->resources);
+        resourcePool.Release(context, tilePool, domains[index]->resources, poolFrame);
         domains.erase(domains.begin() + static_cast<std::ptrdiff_t>(index));
     }
 
@@ -390,13 +393,13 @@ bool FluidVolumePass::Impl::PrepareDomain(DomainState& domain, const FluidDomain
         std::abs(domain.layoutSize.x - size.x) > 1.0e-4f || std::abs(domain.layoutSize.y - size.y) > 1.0e-4f ||
         std::abs(domain.layoutSize.z - size.z) > 1.0e-4f;
     if (relayout) {
-        INTERNAL::ReleaseFluidResidency(tilePool, domain.resources);
-        INTERNAL::RetireFluidDomainResources(context, domain.resources);
+        resourcePool.Release(context, tilePool, domain.resources, poolFrame);
         FluidGridLayout layout = ResolveFluidGridLayout(size, resolution);
         layout.cellColor = cellColor;
         layout.combustion = combustion;
         const bool sparse = sparseSupported && EstimateFluidStateBytes(layout) >= kSparseStateBytes;
-        if (!INTERNAL::CreateFluidDomainResources(context.device, layout, domain.resources, sparse)) {
+        bool reused = false;
+        if (!resourcePool.Acquire(context.device, layout, sparse, domain.resources, reused)) {
             INTERNAL::ReleaseFluidResidency(tilePool, domain.resources);
             INTERNAL::RetireFluidDomainResources(context, domain.resources);
             ++stats.resourceFailures;
@@ -907,6 +910,7 @@ bool FluidVolumePass::PrepareFrame(const GFX::Context& context, const PARTICLES:
         impl.stats.renderedDomains = 0u;
         impl.admitted.clear();
         impl.sliceView.valid = false;
+        ++impl.poolFrame;
     }
     impl.stats.perDomain.clear();
     impl.renderList.clear();
@@ -917,6 +921,19 @@ bool FluidVolumePass::PrepareFrame(const GFX::Context& context, const PARTICLES:
         Shutdown();
     }
     impl.context = context;
+    impl.resourcePool.Trim(context, impl.poolFrame);
+    {
+        const INTERNAL::FluidDomainPoolStats pool = impl.resourcePool.GetStats();
+        impl.stats.poolIdleDomains = pool.idleDomains;
+        impl.stats.poolIdleBytes = pool.idleBytes;
+        impl.stats.poolReused = pool.reused;
+        impl.stats.poolCreated = pool.created;
+        impl.stats.poolEvicted = pool.evicted;
+        uint32_t descriptors = pool.idleDescriptors;
+        for (const auto& domain : impl.domains)
+            descriptors += INTERNAL::CountFluidDomainDescriptors(domain->resources);
+        impl.stats.domainDescriptors = descriptors;
+    }
     if (impl.sparseDevice != context.device) {
         impl.sparseDevice = context.device;
         impl.sparseSupported = INTERNAL::QueryFluidSparseSupport(context.device);
@@ -1229,6 +1246,7 @@ void FluidVolumePass::Shutdown() {
     impl.renderer.Shutdown(impl.context);
     while (!impl.domains.empty())
         impl.Retire(impl.domains.size() - 1u);
+    impl.resourcePool.Clear(impl.context);
     INTERNAL::RetireVolume(impl.context, impl.slice);
     for (auto& entry : impl.shapeVolumes)
         INTERNAL::RetireVolume(impl.context, entry->volume);

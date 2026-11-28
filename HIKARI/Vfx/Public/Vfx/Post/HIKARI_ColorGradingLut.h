@@ -9,6 +9,7 @@
 
 #include "Gfx/HIKARI_GfxContext.h"
 #include "Render3D/Lighting/HIKARI_SceneEnvironment.h"
+#include "RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.h"
 #include "RenderCore/Resources/HIKARI_RenderResourcePool.h"
 
 namespace HIKARI {
@@ -46,22 +47,21 @@ private:
     bool active_ = false;
 };
 
-// トーンマッピングの入力（t0 = 場面の HDR、t1 = 色調整の LUT か空、t2 = 空）を描画へ束ね、記述子はフレームの
-// 終わりに返す。LUT が無くても補助表を必ず束ね、shader が宣言する全レジスターを有効にしておく。
+// トーンマッピングの入力（t0 = 場面の HDR、t1 = 色調整の LUT か空、t2 = 空）を描画へ束ねる。記述子は一フレームだけの
+// 区画（RENDER3D::AllocateFrameTransientDescriptors）から取り、返さない。LUT が無くても補助表を必ず束ね、shader が
+// 宣言する全レジスターを有効にしておく。
 class ToneMappingInputs {
 public:
     // sceneDepth は画面の保護を前の物の上へ透けさせないための場景の深度（t2）。無ければ nullptr。
     ToneMappingInputs(const GFX::Context& context, QuadDrawer& quad, RenderTarget2D& source, ID3D12Resource* gradingLut,
                       ID3D12Resource* sceneDepth);
-    ~ToneMappingInputs();
     ToneMappingInputs(const ToneMappingInputs&) = delete;
     ToneMappingInputs& operator=(const ToneMappingInputs&) = delete;
 
-    explicit operator bool() const noexcept { return views_.size() == 3u; }
+    explicit operator bool() const noexcept { return static_cast<bool>(views_); }
 
 private:
-    GFX::Context context_{};
-    std::vector<RENDER3D::RenderResourceView> views_{};
+    RENDER3D::FrameTransientDescriptorSpan views_{};
 };
 
 } // namespace HIKARI::POST

@@ -30,6 +30,11 @@ struct RenderResourceDescriptorPoolStats {
     uint32_t failedAllocationCount = 0;
     uint32_t clusterFailedAllocationCount = 0;
     uint32_t rejectedContextUpdateCount = 0;
+    // 動的領域で今連続して取れる最長の空き（細切れになると連続の要求から失敗する）。
+    uint32_t largestFreeRange = 0;
+    // 動的領域の直前のフレーム（退役 fence の序号が進んだ時に締める）の確保数と返却数（記述子の個数）。
+    uint32_t lastFrameAllocationCount = 0;
+    uint32_t lastFrameFreeCount = 0;
 };
 
 void UpdateRenderResourceDescriptorPoolContext(const GFX::Context& ctx);

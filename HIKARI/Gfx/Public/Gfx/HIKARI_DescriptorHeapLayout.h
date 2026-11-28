@@ -19,10 +19,12 @@ constexpr UINT kLightProbeVolumeResidentSetCount = 8;
 constexpr UINT kSystemSrvFixedFrameRingExtraCount = 10u;
 constexpr UINT kSystemSrvFixedCount =
     33 + kLightProbeVolumeResidentSetCount * kLightProbeShVolumeTextureCount + kSystemSrvFixedFrameRingExtraCount;
-constexpr UINT kSystemSrvDynamicCount = 512;
-constexpr UINT kDepthPyramidTransientDescriptorCount = 384;
-constexpr UINT kSystemSrvAuxUsedCount = kDepthPyramidTransientDescriptorCount + 1;
-constexpr UINT kSystemSrvReservedCount = kSystemSrvFixedCount + kSystemSrvDynamicCount + kSystemSrvAuxUsedCount;
+// 固定 SRV の後ろの 896 は退役済み（旧い動的領域 512 と深度ピラミッドの領域 384）。後ろの固定番号
+// （cluster cull の代わりの HZB、網格の GPU 場景表、着色器が番号を持つ cluster geometry）を動かさないため空けておく。
+constexpr UINT kRetiredSystemSrvCount = 896u;
+constexpr UINT kRetiredSystemSrvBegin = kSystemSrvBegin + kSystemSrvFixedCount;
+constexpr UINT kClusterCullFallbackHzbSrv = kRetiredSystemSrvBegin + kRetiredSystemSrvCount;
+constexpr UINT kSystemSrvReservedCount = kSystemSrvFixedCount + kRetiredSystemSrvCount + 1u;
 constexpr UINT kMeshGpuSceneTableDescriptorCount = GFX::kFrameResourceCount * 2u;
 // Cluster geometry owns a descriptor arena separate from the general
 // dynamic system range. Each HCMESH consumes one geometry SRV and one
@@ -36,12 +38,17 @@ constexpr UINT kClusterGeometryDescriptorArenaBegin =
     kSystemSrvBegin + kSystemSrvReservedCount + kMeshGpuSceneTableDescriptorCount;
 constexpr UINT kClusterGeometryDescriptorArenaEnd =
     kClusterGeometryDescriptorArenaBegin + kClusterGeometryDescriptorArenaCapacity;
-// 網格の通路が一フレームで作る記述子（MESHRENDERER::MeshFrameDescriptorRing）。フレームの枠ごとに一区画。
-constexpr UINT kMeshFrameDescriptorCount = 256u;
-constexpr UINT kMeshFrameDescriptorBegin = kClusterGeometryDescriptorArenaEnd;
-constexpr UINT kMeshFrameDescriptorEnd =
-    kMeshFrameDescriptorBegin + kMeshFrameDescriptorCount * GFX::kFrameResourceCount;
-constexpr UINT kSrvHeapCapacity = kMeshFrameDescriptorEnd;
+// 一フレームだけ使う記述子（RENDER3D::AllocateFrameTransientDescriptors）。フレームの枠ごとに一区画で、
+// 枠を使い直す時（GPU が前の使用を終えた後）に先頭から書き直す。
+constexpr UINT kFrameTransientDescriptorCountPerFrame = 2048u;
+constexpr UINT kFrameTransientDescriptorBegin = kClusterGeometryDescriptorArenaEnd;
+constexpr UINT kFrameTransientDescriptorEnd =
+    kFrameTransientDescriptorBegin + kFrameTransientDescriptorCountPerFrame * GFX::kFrameResourceCount;
+// 長く持つ資源の記述子（RENDER3D::AllocateRenderResourceDescriptor など）。
+constexpr UINT kPersistentDescriptorCount = 3072u;
+constexpr UINT kPersistentDescriptorBegin = kFrameTransientDescriptorEnd;
+constexpr UINT kPersistentDescriptorEnd = kPersistentDescriptorBegin + kPersistentDescriptorCount;
+constexpr UINT kSrvHeapCapacity = kPersistentDescriptorEnd;
 
 enum class SystemSrv : UINT {
     SceneColorFrame0 = kSystemSrvBegin + 0,
@@ -125,17 +132,6 @@ enum class SystemSrv : UINT {
     MeshSurfaceGpuSceneFrame2 = kSystemSrvBegin + kSystemSrvReservedCount + 4,
     MeshMassRenderProxyFrame2 = kSystemSrvBegin + kSystemSrvReservedCount + 5,
 };
-
-constexpr UINT kSystemSrvUsedCount = kSystemSrvFixedCount;
-constexpr UINT kSystemSrvDynamicBegin = kSystemSrvBegin + kSystemSrvUsedCount;
-constexpr UINT kSystemSrvAuxBegin = kSystemSrvDynamicBegin + kSystemSrvDynamicCount;
-constexpr UINT kDepthPyramidTransientDescriptorBegin = kSystemSrvAuxBegin;
-constexpr UINT kDepthPyramidTransientDescriptorEnd =
-    kDepthPyramidTransientDescriptorBegin + kDepthPyramidTransientDescriptorCount;
-constexpr UINT kGpuDepthVisibilityTransientDescriptorCount = kDepthPyramidTransientDescriptorCount;
-constexpr UINT kGpuDepthVisibilityTransientDescriptorBegin = kDepthPyramidTransientDescriptorBegin;
-constexpr UINT kGpuDepthVisibilityTransientDescriptorEnd = kDepthPyramidTransientDescriptorEnd;
-constexpr UINT kClusterCullFallbackHzbSrv = kDepthPyramidTransientDescriptorEnd;
 
 constexpr UINT ToIndex(SystemSrv slot) { return static_cast<UINT>(slot); }
 
@@ -241,29 +237,25 @@ inline UINT IndexOf(ID3D12DescriptorHeap* heap, UINT descriptorSize, D3D12_GPU_D
     return static_cast<UINT>((handle.ptr - heap->GetGPUDescriptorHandleForHeapStart().ptr) / descriptorSize);
 }
 
-static_assert(kSystemSrvReservedCount >= kSystemSrvUsedCount + kSystemSrvDynamicCount + kSystemSrvAuxUsedCount);
 static_assert(kUserSrvCount == 3968);
 // Shader-visible absolute indices are mirrored by the HLSL contract.
-// Generic dynamic descriptors are allocator-only; cluster bindings use
-// the dedicated shader-visible arena below.
+// Generic persistent and frame-transient descriptors are allocator-only;
+// cluster bindings use the dedicated shader-visible arena below.
 static_assert(kSystemSrvFixedCount == 115);
 static_assert(kSystemSrvFixedFrameRingExtraCount == 10u);
-static_assert(kSystemSrvDynamicBegin == 4083);
-static_assert(kSystemSrvDynamicCount == 512);
-static_assert(kSystemSrvAuxBegin == 4595);
+static_assert(kRetiredSystemSrvBegin == 4083u);
+static_assert(kClusterCullFallbackHzbSrv == 4979u);
+static_assert(kSystemSrvReservedCount == 1012u, "退役の空きは後ろの固定番号を動かさない幅にする");
+// HIKARI_ShaderResourceBindings.hlsli の HIKARI_SHADER_CLUSTER_GEOMETRY_SRV_BEGIN と着色器の契約の文字列に同じ番号がある。
+static_assert(kClusterGeometryDescriptorArenaBegin == 4986u);
 static_assert(kClusterGeometryDescriptorArenaCapacity == 1024u);
 static_assert(kClusterGeometryDescriptorArenaCapacity % kClusterGeometryDescriptorCountPerResource == 0u);
 static_assert(kClusterGeometryDescriptorArenaBegin ==
               kSystemSrvBegin + kSystemSrvReservedCount + kMeshGpuSceneTableDescriptorCount);
-static_assert(kClusterGeometryDescriptorArenaEnd == kMeshFrameDescriptorBegin);
-static_assert(kMeshFrameDescriptorEnd == kSrvHeapCapacity);
+static_assert(kClusterGeometryDescriptorArenaEnd == kFrameTransientDescriptorBegin);
+static_assert(kFrameTransientDescriptorEnd == kPersistentDescriptorBegin);
+static_assert(kPersistentDescriptorEnd == kSrvHeapCapacity);
 static_assert(kSystemSrvBegin < kSrvHeapCapacity);
-static_assert(kSystemSrvDynamicBegin < kSrvHeapCapacity);
-static_assert(kSystemSrvDynamicBegin + kSystemSrvDynamicCount <= kSrvHeapCapacity);
-static_assert(kDepthPyramidTransientDescriptorBegin < kSrvHeapCapacity);
-static_assert(kDepthPyramidTransientDescriptorEnd <= kSrvHeapCapacity);
-static_assert(kGpuDepthVisibilityTransientDescriptorBegin == kDepthPyramidTransientDescriptorBegin);
-static_assert(kGpuDepthVisibilityTransientDescriptorEnd == kDepthPyramidTransientDescriptorEnd);
 static_assert(kClusterCullFallbackHzbSrv < kSrvHeapCapacity);
 static_assert(ToIndex(SystemSrv::SceneColorFrame0) < kSrvHeapCapacity);
 static_assert(ToIndex(SystemSrv::SceneColorFrame2) < kSrvHeapCapacity);

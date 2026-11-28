@@ -2,11 +2,34 @@
 #include "Vfx/Post/HIKARI_PostQuadDrawer.h"
 #include "Vfx/Post/HIKARI_PostEffect.h"
 #include <sstream>
+#include <string>
+#include "Core/HIKARI_Logger.h"
+#include "Core/HIKARI_RateLimitedReport.h"
 #include "Diagnostics/HIKARI_DebugLogBuffer.h"
-#include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorPool.h"
+#include "RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.h"
 
 namespace HIKARI {
 namespace POST {
+
+namespace {
+// 入力の記述子が取れず効果を飛ばした時の警告（最初はすぐ、その後は 2 秒に 1 回、抑えた回数を添える）。
+void ReportSkippedEffect(const std::string& chainName) noexcept {
+    static CORE::RateLimitedReport report{};
+    uint32_t suppressed = 0u;
+    if (!report.Allow(suppressed)) {
+        return;
+    }
+    try {
+        const RENDER3D::FrameTransientDescriptorStats frame = RENDER3D::GetFrameTransientDescriptorStats();
+        CORE::Log(CORE::LogLevel::Warn, "[PostChain] effect skipped in '" + chainName +
+                                            "': frame transient descriptors unavailable (used " +
+                                            std::to_string(frame.used) + "/" +
+                                            std::to_string(frame.capacityPerFrame) + ", suppressed " +
+                                            std::to_string(suppressed) + ")");
+    } catch (...) {
+    }
+}
+} // namespace
 
 void PostChain::Clear() { effects_.clear(); }
 
@@ -117,10 +140,12 @@ RenderTarget2D* PostChain::Execute(RenderTarget2D& src, QuadDrawer& quad, const 
 
         dst->BeginCapture(0, 0, 0, 0);
 
-        std::vector<RENDER3D::RenderResourceView> inputDescriptors;
         if (surfaceFeatureMask || sceneDepth) {
-            inputDescriptors = RENDER3D::AllocateRenderResourceDescriptorRange(3u);
-            if (inputDescriptors.size() != 3u) {
+            // 入力の記述子は一フレームだけの区画から取る（返さない）。
+            const RENDER3D::FrameTransientDescriptorSpan inputs = RENDER3D::AllocateFrameTransientDescriptors(
+                context_, 3u, RENDER3D::FrameTransientDescriptorUser::PostChain);
+            if (!inputs) {
+                ReportSkippedEffect(debugName_);
                 dst->EndCapture();
                 return &src;
             }
@@ -129,26 +154,20 @@ RenderTarget2D* PostChain::Execute(RenderTarget2D& src, QuadDrawer& quad, const 
             view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
             view.Texture2D.MipLevels = 1u;
             view.Format = cur->GetFormat();
-            context_.device->CreateShaderResourceView(cur->GetResource(), &view, inputDescriptors[0].cpu);
+            context_.device->CreateShaderResourceView(cur->GetResource(), &view, inputs.Cpu(0u));
             view.Format = DXGI_FORMAT_R32_FLOAT;
-            context_.device->CreateShaderResourceView(sceneDepth, &view, inputDescriptors[1].cpu);
+            context_.device->CreateShaderResourceView(sceneDepth, &view, inputs.Cpu(1u));
             view.Format = surfaceFeatureMask ? surfaceFeatureMask->format : DXGI_FORMAT_R32G32_UINT;
             context_.device->CreateShaderResourceView(surfaceFeatureMask ? surfaceFeatureMask->resource : nullptr,
-                                                      &view, inputDescriptors[2].cpu);
-            quad.SetInputTexture(context_.srvHeap, inputDescriptors[0].gpu, inputDescriptors[1].gpu);
+                                                      &view, inputs.Cpu(2u));
+            quad.SetInputTexture(context_.srvHeap, inputs.Gpu(0u), inputs.Gpu(1u));
         } else {
             quad.SetInputTexture(cur->GetSrvHeap(), cur->GetSrvGpu());
         }
-        // Descriptor retirement is deferred to this frame's fence on every exit.
-        const auto retireInputs = [&]() {
-            for (auto& view : inputDescriptors)
-                RENDER3D::RetireRenderResourceDescriptor(view, context_, "PostChain.SurfaceInputs");
-        };
         if (!quad.SetOutputFormat(dst->GetFormat())) {
             DEBUGLOG::PushRenderError(std::string("[PostChain][ERROR] Execute SetOutputFormat failed.\n") +
                                       DumpState());
             dst->EndCapture();
-            retireInputs();
             return &src;
         }
 
@@ -156,12 +175,10 @@ RenderTarget2D* PostChain::Execute(RenderTarget2D& src, QuadDrawer& quad, const 
         if (!effects_[i]->BindAndDraw(quad)) {
             DEBUGLOG::PushRenderError(std::string("[PostChain][ERROR] Effect BindAndDraw failed.\n") + DumpState());
             dst->EndCapture();
-            retireInputs();
             return &src;
         }
 
         dst->EndCapture();
-        retireInputs();
 
         cur = dst;
     }

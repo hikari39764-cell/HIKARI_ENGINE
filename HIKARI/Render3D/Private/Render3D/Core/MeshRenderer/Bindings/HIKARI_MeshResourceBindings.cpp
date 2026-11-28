@@ -9,6 +9,7 @@
 #include "Gfx/HIKARI_PixProfiler.h"
 #include "Render3D/Core/MeshRenderer/Pipeline/HIKARI_MeshRootParameters.h"
 #include "Render3D/Core/HIKARI_MeshRendererTypes.h"
+#include "RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.h"
 #include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorAccess.h"
 #include "RenderCore/Resources/HIKARI_TextureResourceSystem.h"
 #include "Render3D/Shadow/HIKARI_ShadowMapRenderer.h"
@@ -111,13 +112,14 @@ void SetPassDescriptor(const MeshBindingContext& ctx, uint32_t MeshPassResourceT
     SetPassResource(ctx, field, GFX::DESCRIPTOR::IndexOf(ctx.graphics->srvHeap, descriptorSize, handle));
 }
 
-// buffer の範囲の SRV をフレームの記述子の環に作り、その番号を表の欄に書く。
+// buffer の範囲の SRV を一フレームだけの記述子の区画に作り、その番号を表の欄に書く。
 void SetPassBuffer(const MeshBindingContext& ctx, uint32_t MeshPassResourceTable::* field,
                    const GFX::GpuBufferRange& range) {
-    if (ctx.descriptorRing == nullptr || ctx.graphics == nullptr || !range.IsValid()) {
+    if (ctx.graphics == nullptr || !range.IsValid()) {
         return;
     }
-    const uint32_t index = ctx.descriptorRing->Srv(*ctx.graphics, range);
+    const uint32_t index =
+        RENDER3D::AcquireFrameTransientBufferSrv(*ctx.graphics, range, RENDER3D::FrameTransientDescriptorUser::Mesh);
     if (index != UINT32_MAX) {
         SetPassResource(ctx, field, index);
     }
