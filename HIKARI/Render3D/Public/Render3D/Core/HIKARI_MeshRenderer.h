@@ -87,6 +87,8 @@ void ShutdownParticleGpuDrivenPass();
 void ShutdownWorldSpritePass();
 void ShutdownWorldTextPass();
 void ShutdownOceanSpectrumRuntime();
+// 終了の最初に：描画の後端が別スレッドで進めている仕事（模块の着色の類の編訳）をやめさせて待つ。
+void FinishBackgroundRenderWork() noexcept;
 const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource& GetActiveGpuDrivenSceneSource();
 bool HasSubmittedItems();
 bool BeginFrame(const GFX::Context& graphics, const Camera3D& camera, const SceneEnvironment& environment,

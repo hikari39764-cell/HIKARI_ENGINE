@@ -278,6 +278,10 @@ public:
                 HIKARI_LOG_WARN("[MaterialRuntime][ImportedResponse] " + source.name + " (" + source.response.node +
                                 ") could not be compiled; drawing the imported material." + reason);
             }
+        } else if (!source.response.Empty()) {
+            // 応答の節点が無い（例：その節点を登記する模块が入っていない）。
+            HIKARI_LOG_WARN("[MaterialRuntime][ImportedResponse] " + source.name + ": response node " +
+                            source.response.node + " is not available; drawing the imported material.");
         }
         responses_.emplace(key, material != nullptr ? std::make_unique<Material>(*material) : nullptr);
         return material;

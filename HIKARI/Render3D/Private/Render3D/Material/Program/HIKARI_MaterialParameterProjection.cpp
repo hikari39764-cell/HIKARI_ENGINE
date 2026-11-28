@@ -6,11 +6,12 @@
 #include "Render3D/Material/HIKARI_GpuMaterialTypes.h"
 #include "Render3D/Material/Program/HIKARI_MaterialExpressionProgram.h"
 #include "Render3D/Material/Program/HIKARI_MaterialProgramStaticEvaluator.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 
 namespace HIKARI::RENDER3D::MATERIAL {
 namespace {
 
-std::vector<MATH::Vec4> BuildDefaultResponseParameters() {
+std::vector<MATH::Vec4> BuildDefaultResponseParameters(const MaterialProgramIR& program) {
     std::vector<MATH::Vec4> values(kGpuMaterialProgramResponseSlotCount, MATH::Vec4{0.0f, 0.0f, 0.0f, 0.0f});
     values[0] = {0.50f, 0.08f, 0.72f, 1.0f};
     values[1] = {0.56f, 0.62f, 0.78f, 1.0f};
@@ -52,17 +53,19 @@ std::vector<MATH::Vec4> BuildDefaultResponseParameters() {
     values[28] = {0.75f, 0.45f, 0.65f, 0.0f};
     // Cornea highlight sharpness and light-color influence.
     values[29] = {12.0f, 0.25f, 0.0f, 0.0f};
-    // Character toon: shadow color + threshold, lit color + softness, fill color + strength, rim color + strength,
-    // rim direction (world) + facing width, rim softness, facing blend, receive shadow and face sphere; face center +
-    // fill flatness; face SDF weight, softness, offset and flip U.
-    values[30] = {0.50f, 0.47f, 0.74f, 0.30f};
-    values[31] = {1.0f, 0.97f, 0.98f, 0.025f};
-    values[32] = {1.0f, 1.0f, 1.0f, 1.0f};
-    values[33] = {1.0f, 0.45f, 0.82f, 0.9f};
-    values[34] = {0.8f, 0.4f, -0.45f, 0.55f};
-    values[35] = {0.04f, 0.35f, 1.0f, 0.0f};
-    values[36] = {0.0f, 0.0f, 0.0f, 1.0f};
-    values[37] = {0.0f, 0.02f, 0.0f, 0.0f};
+    // 模块の着色の類の材質だけ、類の引数の既定値（登記した槽と成分）を置く（他の材質は同じ槽を引擎の応答で使う）。
+    const bool moduleShading =
+        (program.capabilities & MaterialCapabilityBit(MaterialProgramCapability::ModuleShading)) != 0u;
+    if (const auto shadingClass = moduleShading ? FindShadingClass() : nullptr) {
+        for (const ShadingClassParameter& parameter : shadingClass->parameters) {
+            MATH::Vec4& slot = values[parameter.slot];
+            const float defaults[]{parameter.defaultValue.x, parameter.defaultValue.y, parameter.defaultValue.z,
+                                   parameter.defaultValue.w};
+            float* components[]{&slot.x, &slot.y, &slot.z, &slot.w};
+            for (uint32_t component = 0u; component < GetMaterialValueComponentCount(parameter.type); ++component)
+                *components[parameter.component + component] = defaults[component];
+        }
+    }
     return values;
 }
 
@@ -88,7 +91,7 @@ bool BuildMaterialProgramParameterBlock(const MaterialProgramIR& program,
                                         std::span<const MaterialProgramParameterValueOverride> overrides,
                                         std::vector<MATH::Vec4>& outParameters, std::string& outError) {
     outError.clear();
-    std::vector<MATH::Vec4> responseParameters = BuildDefaultResponseParameters();
+    std::vector<MATH::Vec4> responseParameters = BuildDefaultResponseParameters(program);
     ApplyConnectedMaterialResponseParameters(program, responseParameters, overrides);
 
     MaterialExpressionRuntimeProgram expression{};

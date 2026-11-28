@@ -193,7 +193,8 @@ enum class MaterialNodeKind : uint8_t {
     ShellLayer,
     NormalBlend,
     NormalUvTransform,
-    CharacterToon,
+    // 模块の着色の類の節点。名前・入力の針脚・引数は登記した類が決める（HIKARI_ShadingClassRegistry）。
+    ModuleShading,
 };
 
 enum class MaterialFeatureRequest : uint8_t {
@@ -258,7 +259,7 @@ enum class MaterialProgramCapability : uint64_t {
     CorneaHighlight = 1ull << 23u,
     ParticleExpression = 1ull << 24u,
     Shell = 1ull << 25u,
-    CharacterToon = 1ull << 26u,
+    ModuleShading = 1ull << 26u,
 };
 
 constexpr uint64_t MaterialCapabilityBit(MaterialProgramCapability capability) noexcept {

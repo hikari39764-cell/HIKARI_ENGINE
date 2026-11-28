@@ -187,7 +187,11 @@ void ModelMaterialWorkspaceController::DrawMaterialGraphNodePalette(DocumentScen
     if (searching) {
         ImGui::SeparatorText(TEXT::Localize("editor.searchResults").c_str());
         size_t shown = 0u;
-        for (const MaterialNodeDefinition& definition : GetMaterialNodeDefinitions()) {
+        for (const MaterialNodeDefinition& listed : GetMaterialNodeDefinitions()) {
+            const MaterialNodeDefinition* resolved = ResolveListedMaterialNodeDefinition(listed);
+            if (resolved == nullptr)
+                continue;
+            const MaterialNodeDefinition& definition = *resolved;
             if (!definition.paletteVisible || !acceptsDraggedInput(definition) ||
                 !IsMaterialNodeAvailableForDomain(definition.kind, source.domain)) {
                 continue;
@@ -314,7 +318,11 @@ void ModelMaterialWorkspaceController::DrawMaterialGraphNodePalette(DocumentScen
         }
         if (category == "Advanced / Math & Masks") {
             std::map<std::string_view, std::vector<const MaterialNodeDefinition*>> groups;
-            for (const MaterialNodeDefinition& definition : GetMaterialNodeDefinitions()) {
+            for (const MaterialNodeDefinition& listed : GetMaterialNodeDefinitions()) {
+                const MaterialNodeDefinition* resolved = ResolveListedMaterialNodeDefinition(listed);
+                if (resolved == nullptr)
+                    continue;
+                const MaterialNodeDefinition& definition = *resolved;
                 if (!definition.paletteVisible || !IsMaterialNodeAvailableForDomain(definition.kind, source.domain) ||
                     MATERIAL_GRAPH_UI::NodeCategory(definition.kind) != category) {
                     continue;
@@ -334,7 +342,11 @@ void ModelMaterialWorkspaceController::DrawMaterialGraphNodePalette(DocumentScen
                 }
             }
         } else {
-            for (const MaterialNodeDefinition& definition : GetMaterialNodeDefinitions()) {
+            for (const MaterialNodeDefinition& listed : GetMaterialNodeDefinitions()) {
+                const MaterialNodeDefinition* resolved = ResolveListedMaterialNodeDefinition(listed);
+                if (resolved == nullptr)
+                    continue;
+                const MaterialNodeDefinition& definition = *resolved;
                 if (!definition.paletteVisible || !IsMaterialNodeAvailableForDomain(definition.kind, source.domain) ||
                     MATERIAL_GRAPH_UI::NodeCategory(definition.kind) != category) {
                     continue;

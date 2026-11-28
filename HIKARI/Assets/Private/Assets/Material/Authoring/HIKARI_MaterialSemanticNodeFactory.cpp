@@ -1,4 +1,5 @@
 #include "Assets/Material/Authoring/HIKARI_MaterialSemanticNodeFactory.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 
 #include <algorithm>
 #include <array>
@@ -94,16 +95,6 @@ constexpr std::array kCorneaHighlightParameters{"parameter.irisDepth"sv,
                                                 "parameter.corneaHighlightSharpness"sv,
                                                 "parameter.corneaHighlightLightColor"sv};
 constexpr std::array kSkinParameters{"parameter.skinWrap"sv, "parameter.skinSubsurface"sv, "parameter.skinTint"sv};
-constexpr std::array kCharacterToonParameters{
-    "parameter.toonThreshold"sv,     "parameter.toonSoftness"sv,     "parameter.toonLitColor"sv,
-    "parameter.toonShadowColor"sv,   "parameter.toonFillColor"sv,    "parameter.toonFillStrength"sv,
-    "parameter.toonRimColor"sv,      "parameter.toonRimStrength"sv,  "parameter.toonRimWidth"sv,
-    "parameter.toonRimSoftness"sv,   "parameter.toonRimDirection"sv, "parameter.toonRimFacingBlend"sv,
-    "parameter.toonReceiveShadow"sv, "parameter.toonFaceSphere"sv,   "parameter.toonFaceCenter"sv,
-    "parameter.toonFillFlatness"sv,  "parameter.toonFaceSdf"sv,      "parameter.toonFaceSdfSoftness"sv,
-    "parameter.toonFaceSdfOffset"sv, "parameter.toonFaceSdfFlipU"sv};
-// 顔の SDF の貼り図（任意。無ければ法線と球の受光のまま）。実行時に ModelView::SetMaterialTexture で差し替えられる。
-constexpr std::array kCharacterToonResources{"resource.faceSdf"sv};
 constexpr std::array kFabricParameters{"parameter.fabricSheen"sv, "parameter.fiberRoughness"sv,
                                        "parameter.fabricSheenPower"sv, "parameter.fabricSheenIntensity"sv};
 constexpr std::array kHybridParameters{"parameter.directDiffusePbrBlend"sv, "parameter.directSpecularPbrBlend"sv,
@@ -285,17 +276,14 @@ const MaterialNodeSemanticContract& GetMaterialNodeSemanticContract(MaterialNode
         "Non-additive destinations fail compilation",
         MaterialNodeResourcePolicy::OptionalAuthoredOverride,
         "resource.fabricMask"};
-    static constexpr MaterialNodeSemanticContract kCharacterToon{
+    static constexpr MaterialNodeSemanticContract kModuleShading{
         "PBR Surface / Diffuse Response",
-        "Key-light N.L with cast shadow, scene ambient diffuse, view direction and the displayed colors",
-        "A cel diffuse response (shadow color below the threshold, lit color above), tinted ambient fill and a "
-        "screen-blended directional rim; specular and IBL specular are off; faces may light from a sphere around "
-        "the skinned head center and ignore cast shadows, or take the key-light lit area from a face SDF texture",
-        "Uses the displayed threshold, colors and rim settings; without a face SDF texture the SDF settings do "
-        "nothing",
-        "Unsupported destinations fail compilation",
+        "The parameters and textures declared by the module that registered the shading class",
+        "The whole forward lighting response of the registered module shading class (see the node summary)",
+        "Uses the displayed parameter values; missing textures use the shading class fallbacks",
+        "Without the module that registers the shading class the material fails compilation",
         MaterialNodeResourcePolicy::OptionalAuthoredOverride,
-        "resource.faceSdf"};
+        ""};
     static constexpr MaterialNodeSemanticContract kHybrid{
         "PBR Surface / Diffuse Response",
         "Upstream NPR diffuse plus direct diffuse/specular and indirect PBR blend weights",
@@ -410,7 +398,7 @@ const MaterialNodeSemanticContract& GetMaterialNodeSemanticContract(MaterialNode
     case MaterialNodeKind::SkinLighting: return kSkin;
     case MaterialNodeKind::FabricSheen: return kFabric;
     case MaterialNodeKind::HybridLighting: return kHybrid;
-    case MaterialNodeKind::CharacterToon: return kCharacterToon;
+    case MaterialNodeKind::ModuleShading: return kModuleShading;
     case MaterialNodeKind::Outline: return kOutline;
     case MaterialNodeKind::HairShadow: return kHairShadow;
     case MaterialNodeKind::SurfaceOutput: return kOutput;
@@ -442,7 +430,7 @@ std::span<const std::string_view> GetMaterialNodeOwnedParameterIds(MaterialNodeK
     case MaterialNodeKind::SkinLighting: return AsSpan(kSkinParameters);
     case MaterialNodeKind::FabricSheen: return AsSpan(kFabricParameters);
     case MaterialNodeKind::HybridLighting: return AsSpan(kHybridParameters);
-    case MaterialNodeKind::CharacterToon: return AsSpan(kCharacterToonParameters);
+    case MaterialNodeKind::ModuleShading: return GetShadingClassParameterIds();
     case MaterialNodeKind::Outline: return AsSpan(kOutlineParameters);
     case MaterialNodeKind::HairShadow: return AsSpan(kHairShadowParameters);
     default: return EmptyBindings();
@@ -463,7 +451,7 @@ std::span<const std::string_view> GetMaterialNodeOwnedResourceIds(MaterialNodeKi
     case MaterialNodeKind::MatCap: return EmptyBindings();
     case MaterialNodeKind::AnisotropicHair: return EmptyBindings();
     case MaterialNodeKind::FaceSdf: return AsSpan(kFaceResources);
-    case MaterialNodeKind::CharacterToon: return AsSpan(kCharacterToonResources);
+    case MaterialNodeKind::ModuleShading: return GetShadingClassResourceIds();
     case MaterialNodeKind::EyeLighting: return EmptyBindings();
     case MaterialNodeKind::CorneaHighlight: return EmptyBindings();
     case MaterialNodeKind::SkinLighting: return EmptyBindings();
@@ -495,7 +483,7 @@ bool IsReadyMadeMaterialNode(MaterialNodeKind kind) noexcept {
     case MaterialNodeKind::SkinLighting:
     case MaterialNodeKind::FabricSheen:
     case MaterialNodeKind::HybridLighting:
-    case MaterialNodeKind::CharacterToon:
+    case MaterialNodeKind::ModuleShading:
     case MaterialNodeKind::Outline:
     case MaterialNodeKind::HairShadow: return true;
     default: return false;
@@ -532,7 +520,11 @@ std::string_view ReadyMadeMaterialNodeDisplayName(MaterialNodeKind kind) noexcep
     case MaterialNodeKind::SkinLighting: return "Skin Lighting";
     case MaterialNodeKind::FabricSheen: return "Fabric Sheen";
     case MaterialNodeKind::HybridLighting: return "PBR + NPR Hybrid";
-    case MaterialNodeKind::CharacterToon: return "Character Toon";
+    case MaterialNodeKind::ModuleShading: {
+        // 類の記述は進程の間残るので、名前の文字列を指したままでよい。
+        const auto shadingClass = FindShadingClass();
+        return shadingClass ? std::string_view{shadingClass->displayName} : std::string_view{"Module Shading"};
+    }
     case MaterialNodeKind::Outline: return "Outline";
     case MaterialNodeKind::HairShadow: return "Hair Shadow Mask";
     default: return ToString(kind);
@@ -755,50 +747,19 @@ void InitializeReadyMadeMaterialNode(MaterialAssetData& material, MaterialGraphN
         EnsureParameter(graph, "parameter.corneaHighlightLightColor", "Follow Light Color",
                         MakeMaterialValue(MaterialValueType::Float1, 0.25f));
         break;
-    case MaterialNodeKind::CharacterToon:
+    case MaterialNodeKind::ModuleShading:
         node.displayName = ReadyMadeMaterialNodeDisplayName(node.kind);
         node.valueType = MaterialValueType::DiffuseResponse;
-        EnsureParameter(graph, "parameter.toonThreshold", "Threshold",
-                        MakeMaterialValue(MaterialValueType::Float1, 0.30f));
-        EnsureParameter(graph, "parameter.toonSoftness", "Softness",
-                        MakeMaterialValue(MaterialValueType::Float1, 0.025f));
-        EnsureParameter(graph, "parameter.toonLitColor", "Lit Color",
-                        MakeMaterialValue(MaterialValueType::Float3, 1.0f, 0.97f, 0.98f));
-        EnsureParameter(graph, "parameter.toonShadowColor", "Shadow Color",
-                        MakeMaterialValue(MaterialValueType::Float3, 0.50f, 0.47f, 0.74f));
-        EnsureParameter(graph, "parameter.toonFillColor", "Fill Color",
-                        MakeMaterialValue(MaterialValueType::Float3, 1.0f, 1.0f, 1.0f));
-        EnsureParameter(graph, "parameter.toonFillStrength", "Fill Strength",
-                        MakeMaterialValue(MaterialValueType::Float1, 1.0f));
-        EnsureParameter(graph, "parameter.toonFillFlatness", "Fill Flatness",
-                        MakeMaterialValue(MaterialValueType::Float1, 1.0f));
-        EnsureParameter(graph, "parameter.toonRimColor", "Rim Color",
-                        MakeMaterialValue(MaterialValueType::Float3, 1.0f, 0.45f, 0.82f));
-        EnsureParameter(graph, "parameter.toonRimStrength", "Rim Strength",
-                        MakeMaterialValue(MaterialValueType::Float1, 0.9f));
-        EnsureParameter(graph, "parameter.toonRimWidth", "Rim Width",
-                        MakeMaterialValue(MaterialValueType::Float1, 0.55f));
-        EnsureParameter(graph, "parameter.toonRimSoftness", "Rim Softness",
-                        MakeMaterialValue(MaterialValueType::Float1, 0.04f));
-        EnsureParameter(graph, "parameter.toonRimDirection", "Rim Direction",
-                        MakeMaterialValue(MaterialValueType::Float3, 0.8f, 0.4f, -0.45f));
-        EnsureParameter(graph, "parameter.toonRimFacingBlend", "Rim Facing Blend",
-                        MakeMaterialValue(MaterialValueType::Float1, 0.35f));
-        EnsureParameter(graph, "parameter.toonReceiveShadow", "Receive Shadow",
-                        MakeMaterialValue(MaterialValueType::Float1, 1.0f));
-        EnsureParameter(graph, "parameter.toonFaceSphere", "Face Sphere Normal",
-                        MakeMaterialValue(MaterialValueType::Float1, 0.0f));
-        EnsureParameter(graph, "parameter.toonFaceCenter", "Face Center (bind pose)",
-                        MakeMaterialValue(MaterialValueType::Float3, 0.0f, 0.0f, 0.0f));
-        EnsureParameter(graph, "parameter.toonFaceSdf", "Face SDF", MakeMaterialValue(MaterialValueType::Float1, 0.0f));
-        EnsureParameter(graph, "parameter.toonFaceSdfSoftness", "Face SDF Softness",
-                        MakeMaterialValue(MaterialValueType::Float1, 0.02f));
-        EnsureParameter(graph, "parameter.toonFaceSdfOffset", "Face SDF Offset",
-                        MakeMaterialValue(MaterialValueType::Float1, 0.0f));
-        EnsureParameter(graph, "parameter.toonFaceSdfFlipU", "Face SDF Flip U",
-                        MakeMaterialValue(MaterialValueType::Float1, 0.0f));
-        EnsureResource(graph, "resource.faceSdf", "Face SDF", MaterialResourceType::Texture2D,
-                       MaterialResourceSemantic::FaceSdf);
+        if (const auto shadingClass = FindShadingClass()) {
+            for (const ShadingClassParameter& parameter : shadingClass->parameters) {
+                MaterialValueData value{};
+                value.type = parameter.type;
+                value.numeric = parameter.defaultValue;
+                EnsureParameter(graph, parameter.parameterId, parameter.displayName, value);
+            }
+            for (const ShadingClassResource& resource : shadingClass->resources)
+                EnsureResource(graph, resource.resourceId, resource.displayName, resource.type, resource.semantic);
+        }
         break;
     case MaterialNodeKind::SkinLighting:
         node.displayName = ReadyMadeMaterialNodeDisplayName(node.kind);

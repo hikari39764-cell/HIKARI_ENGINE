@@ -59,6 +59,9 @@ struct MaterialNodeDefinition {
 };
 
 std::span<const MaterialNodeDefinition> GetMaterialNodeDefinitions() noexcept;
+// 一覧（GetMaterialNodeDefinitions）の項目を、節点の一覧（編集器の節点面板・AI の節点一覧）に出す定義にする。模块の
+// 着色の類の占位は登記した類の節点になり、類が無ければ nullptr（一覧に出さない）。
+const MaterialNodeDefinition* ResolveListedMaterialNodeDefinition(const MaterialNodeDefinition& listed) noexcept;
 
 const MaterialNodeDefinition* FindMaterialNodeDefinition(MaterialNodeKind kind) noexcept;
 const MaterialNodeDefinition* FindMaterialNodeDefinition(const MaterialNodeTypeId& typeId) noexcept;

@@ -55,8 +55,8 @@ namespace GPU_MATERIAL_SHADING_CLASS {
 inline constexpr uint32_t Standard = 0u;
 // 引擎の風格化の応答（Ramp・SDF・目・髪など）。
 inline constexpr uint32_t Stylized = 1u;
-// 模块の着色の類（HIKARI/ShadingClass.hlsli で書いた応答。前向きは MODULE の分割の PSO が描く）。今は角色卡通で、
-// 引擎が烹饪した替身（Render3D_CharacterToonShadingClass.hlsl）を使う。
+// 模块の着色の類（HIKARI/ShadingClass.hlsli で書いた応答。前向きは MODULE の分割の PSO が描く。登記は
+// RenderContracts の HIKARI_ShadingClassRegistry）。shadingFeatures の意味は類が決める。
 inline constexpr uint32_t Module = 2u;
 } // namespace GPU_MATERIAL_SHADING_CLASS
 
@@ -83,11 +83,6 @@ inline constexpr uint32_t Response = CorneaHighlight | RampDiffuse | MultiRampDi
                                      HairShadow;
 } // namespace STYLIZED_SHADING_FEATURES
 
-// 角色卡通の類（GPU_MATERIAL_SHADING_CLASS::Module）の shadingFeatures。類の原文の TOON_FEATURE_* と揃える。
-namespace CHARACTER_TOON_SHADING_FEATURES {
-// 材質の FresnelRim 節点（槽 6・7 と遮罩の b の縁の光）。
-inline constexpr uint32_t FresnelRim = 1u << 0u;
-} // namespace CHARACTER_TOON_SHADING_FEATURES
 
 // 材質 program が GPU の材質データへ書く印の組。
 struct GpuMaterialProgramFlags {

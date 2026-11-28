@@ -15,6 +15,7 @@
 #include "RenderContracts/Material/HIKARI_MaterialRampRasterizer.h"
 #include "Core/HIKARI_Logger.h"
 #include "Render3D/Material/HIKARI_GpuMaterialTypes.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 #include "Render3D/Material/Program/HIKARI_MaterialExpressionProgram.h"
 #include "Render3D/Material/Program/HIKARI_MaterialProgramStaticEvaluator.h"
 #include "Render3D/Material/Program/HIKARI_MaterialProgramRegistry.h"
@@ -110,8 +111,28 @@ RuntimeTextureSlot BuildRampResourceSlot(const MaterialProgramResourceBinding& b
     return slot;
 }
 
+// 模块の着色の類の材質なら今の類（でなければ空）。
+std::shared_ptr<const ShadingClassDescription> FindProgramShadingClass(const MaterialProgramIR& program) {
+    return (program.capabilities & MaterialCapabilityBit(MaterialProgramCapability::ModuleShading)) != 0u
+               ? FindShadingClass()
+               : nullptr;
+}
+
+// 類の資源は類が登記した読み方で読む（材質に残った資源の意味は問わない）。類の資源でなければ空。
+std::optional<TextureResourceColorSpace> ResolveClassColorSpace(const ShadingClassDescription* shadingClass,
+                                                                std::string_view resourceId) {
+    if (shadingClass == nullptr)
+        return std::nullopt;
+    for (const ShadingClassResource& resource : shadingClass->resources) {
+        if (resource.resourceId == resourceId)
+            return resource.srgb ? TextureResourceColorSpace::Srgb : TextureResourceColorSpace::Linear;
+    }
+    return std::nullopt;
+}
+
 RuntimeTextureSlot BuildResourceSlot(const MaterialProgramResourceBinding& binding, const AssetRegistry& assetRegistry,
-                                     std::string_view debugName) {
+                                     std::string_view debugName,
+                                     std::optional<TextureResourceColorSpace> colorSpace = std::nullopt) {
     RuntimeTextureSlot slot{};
     slot.texCoord = static_cast<int>(binding.texCoord);
     slot.uvScale = binding.uvScale;
@@ -131,10 +152,10 @@ RuntimeTextureSlot BuildResourceSlot(const MaterialProgramResourceBinding& bindi
     slot.sourcePath = texture->sourcePath;
     slot.resolvedPath = texture->sourcePath;
     const std::string name = "material_program/" + std::string{debugName} + "/" + binding.resourceId;
-    slot.resource =
-        binding.type == MaterialResourceType::TextureCube
-            ? LoadCubemapResource(name, slot.resolvedPath, ResolveColorSpace(binding.semantic))
-            : LoadTextureResourceWithColorSpace(name, slot.resolvedPath, ResolveColorSpace(binding.semantic));
+    const TextureResourceColorSpace space = colorSpace.value_or(ResolveColorSpace(binding.semantic));
+    slot.resource = binding.type == MaterialResourceType::TextureCube
+                        ? LoadCubemapResource(name, slot.resolvedPath, space)
+                        : LoadTextureResourceWithColorSpace(name, slot.resolvedPath, space);
     slot.handle = GetTextureResourceBackendHandle(slot.resource);
     slot.enabled = slot.handle >= 0;
     if (!slot.enabled) {
@@ -143,7 +164,17 @@ RuntimeTextureSlot BuildResourceSlot(const MaterialProgramResourceBinding& bindi
     return slot;
 }
 
-std::optional<uint32_t> ResolveResourceSlot(const MaterialProgramResourceBinding& resource, uint32_t rampIndex) {
+static_assert(kShadingClassParameterSlotCount == kGpuMaterialProgramResponseSlotCount);
+
+std::optional<uint32_t> ResolveResourceSlot(const MaterialProgramResourceBinding& resource, uint32_t rampIndex,
+                                            const ShadingClassDescription* shadingClass) {
+    // 模块の着色の類の資源は類が登記した槽。
+    if (shadingClass != nullptr) {
+        for (const ShadingClassResource& classResource : shadingClass->resources) {
+            if (classResource.resourceId == resource.resourceId)
+                return classResource.slot;
+        }
+    }
     if (resource.semantic == MaterialResourceSemantic::Ramp) {
         constexpr std::array<uint32_t, 4u> kRampSlots{0u, 1u, 8u, 9u};
         return kRampSlots[(std::min)(rampIndex, static_cast<uint32_t>(kRampSlots.size() - 1u))];
@@ -190,7 +221,7 @@ bool RequiresMaterialProgramBlock(const MaterialProgramIR& program) {
         MaterialCapabilityBit(MaterialProgramCapability::SkinLighting) |
         MaterialCapabilityBit(MaterialProgramCapability::FabricSheen) |
         MaterialCapabilityBit(MaterialProgramCapability::HybridLighting) |
-        MaterialCapabilityBit(MaterialProgramCapability::CharacterToon);
+        MaterialCapabilityBit(MaterialProgramCapability::ModuleShading);
     constexpr uint64_t kHairShadowCapability = MaterialCapabilityBit(MaterialProgramCapability::HairShadow);
     return (program.capabilities & kRuntimeResponseCapabilities) != 0u ||
            (program.capabilities & kHairShadowCapability) != 0u || !program.featureRequests.empty() ||
@@ -204,9 +235,10 @@ void ForEachMaterialProgramResourceSlot(const MaterialProgramIR& program, Visit&
     std::string expressionError{};
     (void)BuildMaterialExpressionRuntimeProgram(program, expression, expressionError);
     uint32_t rampIndex = 0u;
+    const auto shadingClass = FindProgramShadingClass(program);
     for (uint32_t index = 0u; index < program.resources.size(); ++index) {
         const MaterialProgramResourceBinding& resource = program.resources[index];
-        const std::optional<uint32_t> slot = ResolveResourceSlot(resource, rampIndex);
+        const std::optional<uint32_t> slot = ResolveResourceSlot(resource, rampIndex, shadingClass.get());
         if (resource.semantic == MaterialResourceSemantic::Ramp) {
             ++rampIndex;
         }
@@ -254,12 +286,20 @@ GpuMaterialProgramFlags BuildMaterialProgramFlags(const MaterialProgramIR& progr
     }
 
     namespace FEATURE = STYLIZED_SHADING_FEATURES;
-    // 角色卡通は模块の着色の類（風格化の応答と同じ材質に置けるのは FresnelRim と描線だけ。編訳が確かめる）。
-    if (has(MaterialProgramCapability::CharacterToon)) {
-        flags.instance |= ShadingAnchor | VertexAmbient;
+    // 模块の着色の類（同じ材質に置ける風格化の節点は類が受け取るものだけ。編訳が確かめる）。類の位は、類が受け取る
+    // 引擎の節点が材質にあるかどうか。
+    if (has(MaterialProgramCapability::ModuleShading)) {
         flags.shadingClass = GPU_MATERIAL_SHADING_CLASS::Module;
-        if (has(MaterialProgramCapability::FresnelRim))
-            flags.shadingFeatures |= CHARACTER_TOON_SHADING_FEATURES::FresnelRim;
+        if (const auto shadingClass = FindShadingClass()) {
+            if (shadingClass->anchor)
+                flags.instance |= ShadingAnchor;
+            if (shadingClass->vertexAmbient)
+                flags.instance |= VertexAmbient;
+            for (const ShadingClassFeature& feature : shadingClass->features) {
+                if (has(feature.capability))
+                    flags.shadingFeatures |= 1u << feature.bit;
+            }
+        }
         return flags;
     }
 
@@ -320,8 +360,11 @@ MaterialProgramRuntimeData BuildMaterialProgramRuntimeData(const MaterialProgram
     }
     data.parameterProjection = BuildMaterialParameterProjectionRecipe(program);
     data.resources.resize(kGpuMaterialProgramResourceSlotCount);
+    const auto shadingClass = FindProgramShadingClass(program);
     ForEachMaterialProgramResourceSlot(program, [&](uint32_t index, uint32_t slot) {
-        data.resources[slot] = BuildResourceSlot(program.resources[index], assetRegistry, debugName);
+        const MaterialProgramResourceBinding& resource = program.resources[index];
+        data.resources[slot] = BuildResourceSlot(resource, assetRegistry, debugName,
+                                                 ResolveClassColorSpace(shadingClass.get(), resource.resourceId));
     });
     return data;
 }
@@ -339,8 +382,10 @@ bool ReplaceMaterialProgramResource(const MaterialProgramIR& program, std::strin
     MaterialProgramResourceBinding replaced = *found;
     replaced.assetGuid = texture;
     // 貼り図ごとに名前を分け、差し替えて戻す時に読み直さない。
+    const auto shadingClass = FindProgramShadingClass(program);
     const RuntimeTextureSlot slot =
-        BuildResourceSlot(replaced, assetRegistry, std::string(debugName) + "/" + texture.value);
+        BuildResourceSlot(replaced, assetRegistry, std::string(debugName) + "/" + texture.value,
+                          ResolveClassColorSpace(shadingClass.get(), replaced.resourceId));
     inOutResources.resize((std::max)(inOutResources.size(), size_t{kGpuMaterialProgramResourceSlotCount}));
     bool placed = false;
     ForEachMaterialProgramResourceSlot(program, [&](uint32_t index, uint32_t resourceSlot) {

@@ -98,7 +98,7 @@ bool IsRuntimeProgramShapeValid(const MaterialProgramIR& program, std::vector<Ma
              instruction.opcode != MaterialProgramOpcode::ShellLayer &&
              instruction.opcode != MaterialProgramOpcode::NormalBlend &&
              instruction.opcode != MaterialProgramOpcode::NormalUvTransform &&
-             instruction.opcode != MaterialProgramOpcode::CharacterToon)) {
+             instruction.opcode != MaterialProgramOpcode::ModuleShading)) {
             diagnostics.push_back(MakeRegistryDiagnostic(
                 MaterialCompileDiagnosticSeverity::Error, "Material.RuntimeInstructionShapeInvalid",
                 "Material instructions require unique source nodes and matching typed pin/register arrays.",

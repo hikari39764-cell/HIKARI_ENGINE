@@ -508,6 +508,7 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/RenderContracts/Private/RenderContracts/Material/HIKARI_MaterialPbrProjection.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/RenderContracts/Private/RenderContracts/Material/HIKARI_StandardPbrMaterialFactory.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/RenderContracts/Private/RenderContracts/Material/HIKARI_MaterialAssetTypes.cpp"
+    "${HIKARI_SOURCE_ROOT}/HIKARI/RenderContracts/Private/RenderContracts/Material/HIKARI_ShadingClassRegistry.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Assets/Private/Assets/Material/HIKARI_MaterialDependencies.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Assets/Private/Assets/Material/Authoring/HIKARI_MaterialAssetAuthoringService.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Assets/Private/Assets/Material/Authoring/HIKARI_MaterialInstanceResolver.cpp"

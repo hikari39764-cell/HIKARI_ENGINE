@@ -27,6 +27,7 @@
 #include "Render3D/Material/Program/HIKARI_MaterialExpressionProgram.h"
 #include "Internal/HIKARI_GpuContractDevice.h"
 #include "Internal/HIKARI_ContractAssert.h"
+#include "Internal/HIKARI_ContractShadingClass.h"
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -722,18 +723,29 @@ void CheckMaterialFactorProjection() {
     CheckShadowCasterPartition(RENDER3D::GPUDRIVEN::BuildGpuSceneSurfaceRecord(source, 0));
 }
 
-// 角色卡通：現成の節点が作る graph 引数がそのまま応答の枠 30〜35 へ届き、編集した値も写る。
+// 模块の着色の類（試験の角色卡通）：類の節点が作る graph 引数がそのまま類の登記した応答の枠 30〜37 へ届き、
+// 編集した値も写る。
 void CheckCharacterToonCompilation() {
     using namespace HIKARI;
+    const ShadingClassDescription& toonClass = TESTS::RegisterContractToonShadingClass();
     auto source = MakeStandardPbrMaterialAssetData();
     const auto surface = std::find_if(source.graph.nodes.begin(), source.graph.nodes.end(), [](const auto& node) {
                              return node.kind == MaterialNodeKind::PbrSurface;
                          })->id;
     MaterialGraphNodeData toon;
     toon.id = "contract.toon";
-    toon.kind = MaterialNodeKind::CharacterToon;
+    toon.kind = MaterialNodeKind::ModuleShading;
     ASSETS::MATERIAL::InitializeReadyMadeMaterialNode(source, toon);
     assert(toon.valueType == MaterialValueType::DiffuseResponse);
+    // 節点の名前・針脚は類の登記から来る（名前で引いても同じ節点）。
+    const MaterialNodeDefinition* toonNode = FindMaterialNodeDefinition(std::string_view(toonClass.nodeType));
+    assert(toonNode != nullptr && toonNode->kind == MaterialNodeKind::ModuleShading &&
+           toonNode->inputs.size() == toonClass.parameters.size() && toonNode->inputs[0].id == "Threshold");
+    assert(FindMaterialNodeDefinition(std::string_view("ModuleShading")) == nullptr);
+    // 節点の一覧（編集器の面板・AI）では、占位の代わりに登記した類の節点が出る。
+    assert(ResolveListedMaterialNodeDefinition(
+               GetMaterialNodeDefinitions()[static_cast<size_t>(MaterialNodeKind::ModuleShading)]) == toonNode &&
+           toonNode->paletteVisible && !toonNode->summary.empty());
     source.graph.nodes.push_back(toon);
     source.graph.edges.push_back({"toon.response", toon.id, "Response", surface, "DiffuseResponse"});
     const auto set = [&](const char* id, MATH::Vec4 value) {
@@ -753,7 +765,7 @@ void CheckCharacterToonCompilation() {
 
     const auto compiled = CompileMaterialAsset(source);
     assert(compiled.success);
-    const uint64_t toonBit = MaterialCapabilityBit(MaterialProgramCapability::CharacterToon);
+    const uint64_t toonBit = MaterialCapabilityBit(MaterialProgramCapability::ModuleShading);
     assert((compiled.program.capabilities & toonBit) != 0u);
     std::string serialized, error;
     MaterialCompileResult parsed;
@@ -784,9 +796,9 @@ void CheckCharacterToonCompilation() {
     Near(block[37].x, 1.0f);
     Near(block[37].y, 0.02f);
     Near(block[37].w, 1.0f);
-    // 顔の SDF の貼り図は角色卡通の節点が持つ任意の資源（資産が無くても編訳でき、実行時に差し替えられる）。
+    // 顔の SDF の貼り図は類が登記した任意の資源（資産が無くても編訳でき、実行時に差し替えられる）。
     assert(std::any_of(parsed.program.resources.begin(), parsed.program.resources.end(), [](const auto& resource) {
-        return resource.resourceId == "resource.faceSdf" && resource.semantic == MaterialResourceSemantic::FaceSdf;
+        return resource.resourceId == "resource.faceSdf" && resource.semantic == MaterialResourceSemantic::Custom;
     }));
 
     // 実行時の引数の変更：ID で引いて塊を作り直し、他の引数は材質の値のまま、版が進む。知らない ID は断る。
@@ -802,8 +814,13 @@ void CheckCharacterToonCompilation() {
     // 卡通の節点が無い材質は能力を持たない。
     const auto plain = CompileMaterialAsset(MakeStandardPbrMaterialAssetData());
     assert(plain.success && (plain.program.capabilities & toonBit) == 0u);
+    // 類の既定値は類の材質の塊にだけ入る（他の材質は同じ槽を引擎の応答で使う）。
+    std::vector<MATH::Vec4> plainBlock;
+    assert(BuildMaterialProgramParameterBlock(plain.program, {}, plainBlock, error));
+    assert(plainBlock.size() >= kGpuMaterialProgramResponseSlotCount && plainBlock[30].x == 0.0f &&
+           plainBlock[31].w == 0.0f && plainBlock[37].y == 0.0f);
 
-    // 卡通は模块の着色の類で描く：同じ材質に置ける風格化の応答は Fresnel の縁の光だけ。
+    // 類は自分の応答を描く：同じ材質に置ける風格化の応答は、類が受けると登記した節点（Fresnel の縁の光）だけ。
     const auto withAdditive = [&](MaterialNodeKind kind) {
         auto combined = source;
         MaterialGraphNodeData additive;
@@ -818,14 +835,22 @@ void CheckCharacterToonCompilation() {
     assert(rim.success && (rim.program.capabilities & toonBit) != 0u);
     const auto sheen = withAdditive(MaterialNodeKind::FabricSheen);
     const bool rejected =
-        !sheen.success && std::any_of(sheen.diagnostics.begin(), sheen.diagnostics.end(), [](const auto& item) {
-            return item.code == "Material.CharacterToonCombination";
-        });
+        !sheen.success && std::any_of(sheen.diagnostics.begin(), sheen.diagnostics.end(),
+                                      [](const auto& item) { return item.code == "Material.ShadingClassCombination"; });
     if (!rejected) {
         for (const auto& item : sheen.diagnostics)
             std::fprintf(stderr, "toon + FabricSheen diagnostic: %s %s\n", item.code.c_str(), item.message.c_str());
     }
     assert(rejected);
+
+    // 類の版が変われば（同じ模块の登記し直し）、その類の材質は別の program になる（編訳し直される）。
+    ShadingClassDescription nextClass = toonClass;
+    nextClass.version = "contract-2";
+    assert(RegisterShadingClass(nextClass, error));
+    const auto recompiled = CompileMaterialAsset(source);
+    assert(recompiled.success && recompiled.program.key.structureHash != compiled.program.key.structureHash);
+    assert(CompileMaterialAsset(MakeStandardPbrMaterialAssetData()).program.key.structureHash ==
+           plain.program.key.structureHash);
 }
 
 int main() {

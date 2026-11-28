@@ -15,7 +15,10 @@
 #include "Assets/Importers/HIKARI_ModelImportExtensions.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
 #include "Core/HIKARI_Logger.h"
+#include "Core/Text/HIKARI_UtfPath.h"
 #include "HIKARI/Project/ModelImportExtension.h"
+#include "HIKARI/Project/ShadingClass.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 #include "RenderContracts/Model/HIKARI_ModelAsset.h"
 #include "Runtime/Game/HIKARI_GameLayer.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectImportExtensions.h"
@@ -722,6 +725,83 @@ bool ImportExtensionCatalog::RegisterModelExtension(const GameProjectModelImport
         }
         return true;
     } catch (...) {
+        return false;
+    }
+}
+
+bool RegisterShadingClass(ImportExtensionCatalog& catalog, const GameProjectShadingClassDesc& desc) noexcept {
+    try {
+        const std::string moduleId(ModelImportExtensionAccess::ModuleId(catalog));
+        const auto reject = [&](std::string_view reason) {
+            HIKARI_LOG_ERROR("[ShadingClass] " + moduleId + " " + std::string(desc.nodeType) + ": " +
+                             std::string(reason));
+            return false;
+        };
+        if (desc.structSize < sizeof(GameProjectShadingClassDesc) || desc.version < 1u)
+            return reject("unsupported description version");
+        if ((desc.parameterCount != 0u && desc.parameters == nullptr) ||
+            (desc.resourceCount != 0u && desc.resources == nullptr) ||
+            (desc.featureCount != 0u && desc.features == nullptr))
+            return reject("an array has a count but no data");
+        ShadingClassDescription description{};
+        description.moduleId = moduleId;
+        description.nodeType = std::string(desc.nodeType);
+        description.displayName = std::string(desc.displayName);
+        description.summary = std::string(desc.summary);
+        description.shaderSource = TEXT::PathFromUtf8(desc.shaderPathUtf8);
+        description.version = std::string(desc.classVersion);
+        description.vertexAmbient = desc.vertexAmbient != 0u;
+        description.anchor = desc.anchor != 0u;
+        for (uint32_t i = 0u; i < desc.parameterCount; ++i) {
+            const GameProjectShadingClassParameter& source = desc.parameters[i];
+            ShadingClassParameter parameter{};
+            switch (source.type) {
+            case GameProjectShadingValueType::Float1: parameter.type = MaterialValueType::Float1; break;
+            case GameProjectShadingValueType::Float2: parameter.type = MaterialValueType::Float2; break;
+            case GameProjectShadingValueType::Float3: parameter.type = MaterialValueType::Float3; break;
+            case GameProjectShadingValueType::Float4: parameter.type = MaterialValueType::Float4; break;
+            default: return reject("parameter " + std::string(source.pin) + " has an unknown value type");
+            }
+            parameter.pin = std::string(source.pin);
+            parameter.parameterId = std::string(source.parameterId);
+            parameter.displayName = std::string(source.displayName);
+            parameter.defaultValue = {source.defaultValue.x, source.defaultValue.y, source.defaultValue.z,
+                                      source.defaultValue.w};
+            parameter.slot = source.slot;
+            parameter.component = source.component;
+            description.parameters.push_back(std::move(parameter));
+        }
+        for (uint32_t i = 0u; i < desc.resourceCount; ++i) {
+            const GameProjectShadingClassResource& source = desc.resources[i];
+            if (source.encoding != GameProjectShadingTextureEncoding::Linear &&
+                source.encoding != GameProjectShadingTextureEncoding::Srgb)
+                return reject("resource " + std::string(source.resourceId) + " has an unknown encoding");
+            ShadingClassResource resource{};
+            resource.resourceId = std::string(source.resourceId);
+            resource.displayName = std::string(source.displayName);
+            resource.type = MaterialResourceType::Texture2D;
+            resource.semantic = MaterialResourceSemantic::Custom;
+            resource.slot = source.slot;
+            resource.srgb = source.encoding == GameProjectShadingTextureEncoding::Srgb;
+            description.resources.push_back(std::move(resource));
+        }
+        for (uint32_t i = 0u; i < desc.featureCount; ++i) {
+            const GameProjectShadingClassFeature& source = desc.features[i];
+            if (source.node != GameProjectShadingClassEngineNode::FresnelRim)
+                return reject("feature names an engine node this engine does not offer");
+            description.features.push_back({MaterialProgramCapability::FresnelRim, source.bit});
+        }
+        std::string error{};
+        if (!::HIKARI::RegisterShadingClass(std::move(description), error)) {
+            HIKARI_LOG_ERROR("[ShadingClass] " + moduleId + ": " + error);
+            return false;
+        }
+        return true;
+    } catch (...) {
+        try {
+            HIKARI_LOG_ERROR("[ShadingClass] shading class registration failed with an exception");
+        } catch (...) {
+        }
         return false;
     }
 }

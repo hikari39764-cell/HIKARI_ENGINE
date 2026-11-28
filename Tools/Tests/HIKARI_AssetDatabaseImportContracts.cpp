@@ -36,6 +36,7 @@
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
 #include "Assets/Formats/HIKARI_HmodelFormat.h"
 #include "Assets/Importers/HIKARI_ModelImportExtensions.h"
+#include "Internal/HIKARI_ContractShadingClass.h"
 #include "Core/IO/HIKARI_FileReplacementTransaction.h"
 #include "RenderContracts/Geometry/HIKARI_HcmeshFormat.h"
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
@@ -579,6 +580,8 @@ void CheckGltfMorphTargets(HIKARI::AssetDatabase& database, const fs::path& root
 // 対象になり、取り込み直すと原文だけが残り、表情も摆動骨も無くなる（核心は VRM を読まない）。
 void CheckGltfImportExtensions(HIKARI::AssetDatabase& database, const fs::path& root) {
     namespace MODELS = HIKARI::ASSETS::MODELS;
+    // 応答の節点 CharacterToon は模块の着色の類（試験の類を登記する）。
+    (void)HIKARI::TESTS::RegisterContractToonShadingClass();
     std::ifstream morph(root / "Assets/morph.gltf");
     nlohmann::json gltf = nlohmann::json::parse(morph);
     gltf["extensionsUsed"] = {"VRMC_test", "KHR_materials_unlit"};
@@ -664,7 +667,7 @@ void CheckGltfImportExtensions(HIKARI::AssetDatabase& database, const fs::path& 
     const HIKARI::MaterialCompileResult responseCompile = HIKARI::CompileMaterialAsset(*responseMaterial);
     assert(responseCompile.success &&
            (responseCompile.program.capabilities &
-            HIKARI::MaterialCapabilityBit(HIKARI::MaterialProgramCapability::CharacterToon)) != 0u);
+            HIKARI::MaterialCapabilityBit(HIKARI::MaterialProgramCapability::ModuleShading)) != 0u);
 
     MODELS::UnregisterModelImportExtensionHandlers("Contract.Module");
     assert(database.ScanAssets(true));
