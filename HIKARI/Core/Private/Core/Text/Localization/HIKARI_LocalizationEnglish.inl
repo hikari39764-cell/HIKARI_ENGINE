@@ -55,7 +55,7 @@
     {"material.node.FaceSDF", "Face SDF"}, {"material.node.EyeLayer", "Eye lighting"},
     {"material.node.SurfaceOutput", "Material output"}, {"material.node.FunctionCall", "Material function"},
     {"material.node.SkinLighting", "Skin lighting"},
-    {"material.node.CharacterToon", "Character toon"}, {"material.node.FabricSheen", "Fabric sheen"},
+    {"material.node.FabricSheen", "Fabric sheen"},
     {"material.node.HybridLighting", "Hybrid lighting"}, {"material.node.Outline", "Outline"},
     {"material.node.HairShadow", "Hair shadow"}, {"material.node.CorneaHighlight", "Cornea highlight"},
     {"material.node.Subtract", "Subtract"}, {"material.node.Divide", "Divide"}, {"material.node.Minimum", "Minimum"},

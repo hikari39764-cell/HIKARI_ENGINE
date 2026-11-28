@@ -71,7 +71,11 @@ std::optional<MaterialNodeKind> ResolveMaterialNodeKind(std::string_view input) 
     if (lowered == "additive") {
         return MaterialNodeKind::Add;
     }
-    for (const MaterialNodeDefinition& definition : GetMaterialNodeDefinitions()) {
+    for (const MaterialNodeDefinition& listed : GetMaterialNodeDefinitions()) {
+        const MaterialNodeDefinition* resolved = ResolveListedMaterialNodeDefinition(listed);
+        if (resolved == nullptr)
+            continue;
+        const MaterialNodeDefinition& definition = *resolved;
         if (LowerAscii(std::string(definition.stableName)) == lowered) {
             return definition.kind;
         }
@@ -121,7 +125,11 @@ bool ListAiMaterialNodes(std::string_view keyword, std::string_view nodeClass, s
                          std::vector<std::string>& outDetails, std::string& outCode) {
     outDetails.clear();
     std::string normalizedClass = LowerAscii(std::string(nodeClass));
-    for (const MaterialNodeDefinition& definition : GetMaterialNodeDefinitions()) {
+    for (const MaterialNodeDefinition& listed : GetMaterialNodeDefinitions()) {
+        const MaterialNodeDefinition* resolved = ResolveListedMaterialNodeDefinition(listed);
+        if (resolved == nullptr)
+            continue;
+        const MaterialNodeDefinition& definition = *resolved;
         if (!definition.paletteVisible) {
             continue;
         }

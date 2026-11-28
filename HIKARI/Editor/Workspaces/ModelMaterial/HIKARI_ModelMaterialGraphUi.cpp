@@ -8,6 +8,7 @@
 
 #include "RenderContracts/Material/HIKARI_MaterialRampRasterizer.h"
 #include "RenderContracts/Material/HIKARI_MaterialNodeDefinition.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 #include "Assets/Material/Graph/HIKARI_MaterialGraphValidation.h"
 
 #include "imgui.h"
@@ -133,7 +134,12 @@ NodeInlineLayoutSpec ResolveNodeInlineLayoutSpec(const MaterialNodeTypeId& typeI
                : kind == MaterialNodeKind::CorneaHighlight ? NodeInlineLayoutSpec{12u, 24.0f}
                                                            : NodeInlineLayoutSpec{5u, 0.0f};
     case MaterialNodeKind::HybridLighting: return {4u, 0.0f};
-    case MaterialNodeKind::CharacterToon: return {21u, 0.0f};
+    case MaterialNodeKind::ModuleShading: {
+        const auto shadingClass = FindShadingClass();
+        return {shadingClass ? static_cast<uint32_t>(shadingClass->parameters.size() + shadingClass->resources.size())
+                             : 0u,
+                0.0f};
+    }
     case MaterialNodeKind::Outline: return {5u, 0.0f};
     case MaterialNodeKind::HairShadow: return {4u, 0.0f};
     default: return {};
@@ -161,7 +167,12 @@ std::string NodeDisplayName(const MaterialNodeTypeId& typeId) {
     const std::string name(ToString(typeId));
     const std::string key = "material.node." + name;
     const std::string translated = TEXT::Localize(key);
-    return translated == key ? name : translated;
+    if (translated != key)
+        return translated;
+    // 模块の着色の類の節点は、登記した類の表示名を使う。
+    if (const auto shadingClass = FindShadingClass(); shadingClass && shadingClass->nodeType == name)
+        return shadingClass->displayName;
+    return name;
 }
 
 float NodeLogicalHeight(const MaterialGraphData& graph, const MaterialGraphNodeData& node, bool collapsed) {

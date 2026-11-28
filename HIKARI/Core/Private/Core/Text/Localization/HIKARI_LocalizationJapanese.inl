@@ -55,7 +55,7 @@
     {"material.node.FaceSDF", "フェイスSDF"}, {"material.node.EyeLayer", "アイライティング"},
     {"material.node.SurfaceOutput", "マテリアル出力"}, {"material.node.FunctionCall", "マテリアル関数"},
     {"material.node.SkinLighting", "スキンライティング"},
-    {"material.node.CharacterToon", "キャラクタートゥーン"}, {"material.node.FabricSheen", "布の光沢"},
+    {"material.node.FabricSheen", "布の光沢"},
     {"material.node.HybridLighting", "ハイブリッドライティング"}, {"material.node.Outline", "アウトライン"},
     {"material.node.HairShadow", "髪の影"}, {"material.node.CorneaHighlight", "角膜ハイライト"},
     {"material.node.Subtract", "減算"}, {"material.node.Divide", "除算"}, {"material.node.Minimum", "最小値"},

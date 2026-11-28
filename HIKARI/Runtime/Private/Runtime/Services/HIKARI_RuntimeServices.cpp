@@ -407,6 +407,8 @@ bool Initialize(const char* title, const RUNTIME::HostBootstrapConfig& cfg, std:
 
 void FinalizeAll() {
     HIKARI_LOG_INFO("HIKARI shutdown started.");
+    // 別スレッドの着色器の編訳は、編訳器や残しの静的なものが破棄されるより先に終わらせる。
+    MESHRENDERER::FinishBackgroundRenderWork();
     gActionTimeDilationService.Reset();
     gGameProjectSaveStorage.Reset();
     gRuntimeSessionEndRequested = false;

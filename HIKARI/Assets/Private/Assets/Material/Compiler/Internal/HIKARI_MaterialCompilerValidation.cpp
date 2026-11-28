@@ -1,4 +1,5 @@
 #include "Assets/Material/Compiler/Internal/HIKARI_MaterialCompilerValidation.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -258,12 +259,12 @@ bool IsAllowedResponseParameterPin(const MaterialNodeTypeId& typeId, std::string
         return pin == "Shift" || pin == "Width" || pin == "PrimaryPower" || pin == "SecondaryPower" ||
                pin == "SecondaryIntensity" || pin == "FlowStrength";
     case MaterialNodeKind::FaceSdf: return pin == "Softness" || pin == "DirectGain";
-    case MaterialNodeKind::CharacterToon:
-        return pin == "Threshold" || pin == "Softness" || pin == "LitColor" || pin == "ShadowColor" ||
-               pin == "FillColor" || pin == "FillStrength" || pin == "FillFlatness" || pin == "RimColor" ||
-               pin == "RimStrength" || pin == "RimWidth" || pin == "RimSoftness" || pin == "RimDirection" ||
-               pin == "RimFacingBlend" || pin == "ReceiveShadow" || pin == "FaceSphere" || pin == "FaceCenter" ||
-               pin == "FaceSdf" || pin == "FaceSdfSoftness" || pin == "FaceSdfOffset" || pin == "FaceSdfFlipU";
+    case MaterialNodeKind::ModuleShading: {
+        const auto shadingClass = FindShadingClass();
+        return shadingClass &&
+               std::any_of(shadingClass->parameters.begin(), shadingClass->parameters.end(),
+                           [pin](const ShadingClassParameter& parameter) { return parameter.pin == pin; });
+    }
     case MaterialNodeKind::SkinLighting: return pin == "Wrap" || pin == "Subsurface" || pin == "Tint";
     case MaterialNodeKind::FabricSheen:
         return pin == "Sheen" || pin == "FiberRoughness" || pin == "Power" || pin == "Intensity";
@@ -315,7 +316,7 @@ bool ValidateRuntimeGraphContract(const MaterialAssetData& source, MaterialCompi
                     const MaterialGraphNodeData* response = FindRuntimeNode(view, edge.sourceNodeId);
                     supported = response != nullptr && (response->kind == MaterialNodeKind::RampDiffuse ||
                                                         response->kind == MaterialNodeKind::MultiRampDiffuse ||
-                                                        response->kind == MaterialNodeKind::CharacterToon ||
+                                                        response->kind == MaterialNodeKind::ModuleShading ||
                                                         response->kind == MaterialNodeKind::FaceSdf ||
                                                         response->kind == MaterialNodeKind::SkinLighting ||
                                                         response->kind == MaterialNodeKind::HybridLighting ||
@@ -355,7 +356,7 @@ bool ValidateRuntimeGraphContract(const MaterialAssetData& source, MaterialCompi
             node->kind == MaterialNodeKind::SkinLighting || node->kind == MaterialNodeKind::FabricSheen ||
             node->kind == MaterialNodeKind::HybridLighting || node->kind == MaterialNodeKind::Outline ||
             node->kind == MaterialNodeKind::HairShadow || node->kind == MaterialNodeKind::CorneaHighlight ||
-            node->kind == MaterialNodeKind::CharacterToon;
+            node->kind == MaterialNodeKind::ModuleShading;
         if (!responseNode) {
             continue;
         }

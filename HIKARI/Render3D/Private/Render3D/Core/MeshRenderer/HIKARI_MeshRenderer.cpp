@@ -268,6 +268,8 @@ void ShutdownWorldTextPass() {
     gMeshRendererState.worldTextFrameSource = nullptr;
 }
 
+void FinishBackgroundRenderWork() noexcept { gMeshRendererState.meshletRenderBackend.FinishBackgroundWork(); }
+
 bool HasSubmittedItems() {
     return HasGpuDrivenSceneSource() ||
            (gMeshRendererState.particleFrameSource != nullptr &&

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <future>
+#include <memory>
 
 #include <d3d12.h>
 #include <wrl/client.h>
@@ -133,6 +134,8 @@ public:
     // debug view 用の全経路 Forward PSO。最初の要求時にだけ作る。
     bool PrepareForwardDebugPipelines();
     void Reset();
+    // 終了の前に：模块の着色の類の編訳をやめさせて待つ（編訳器と着色器の残しを静的な破棄より先に手放す）。
+    void FinishBackgroundWork() noexcept;
     void ResetFrame();
     void ResetVisibility() {
         visibility_.Reset();
@@ -169,6 +172,7 @@ private:
         PipelineBucketArray probe{};
         PipelineBucketArray lightmap{};
         PipelineBucketArray vertexGi{};
+        bool IsReady(size_t bucket) const noexcept { return probe[bucket] && lightmap[bucket] && vertexGi[bucket]; }
     };
     // 深度を読む Forward を光照贴图の有無で分けた PSO。AS が面の flag で可視範囲を振り分け、光照贴图の面の PS は探針を
     // 読む命令を持たない（読まない分岐でも命令があるだけで register を占め、光照贴图だけの教室で前向きが 4 割遅かった）。
@@ -183,7 +187,7 @@ private:
             if (!standardProbe[bucket] || !standardLightmap[bucket] || !standardMass[bucket])
                 return false;
             for (const ShadedLightingPipelines& shadedClass : shaded) {
-                if (!shadedClass.probe[bucket] || !shadedClass.lightmap[bucket] || !shadedClass.vertexGi[bucket])
+                if (!shadedClass.IsReady(bucket))
                     return false;
             }
             return true;
@@ -213,6 +217,13 @@ private:
     };
     void CollectReadDepthPipelines();
 
+    // 模块の着色の類（登記表の類の HLSL）を実行時に編んで作った PSO と、その編訳の状態（cpp の中で定義）。類が
+    // 登記されるか変わると別スレッドで編み、出来るまでと失敗した時は、類の面を材質 program の PS で作った回退の
+    // PSO（shaded[kModuleClass]）で描く。
+    struct ModuleClassState;
+    // 毎フレーム：編み終えた PSO を受け取り、登記表の類が変わっていれば編み直しを始める。
+    void UpdateModuleClassPipelines();
+
     MeshletVisibility visibility_{};
     Microsoft::WRL::ComPtr<ID3D12Device> device_{};
     Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature_{};
@@ -220,6 +231,7 @@ private:
     std::future<ReflectionCapturePipelines> reflectionCaptureTask_{};
     ReadDepthForwardPipelines readDepthPipelines_{};
     std::future<ReadDepthForwardPipelines> readDepthTask_{};
+    std::shared_ptr<ModuleClassState> moduleClass_{};
     // [0] は標準 PBR の面だけを描く通常 PSO。診断 variant は一般面すべてを描く。
     ForwardPipelineVariantArray forwardPipelineStates_{};
     // 深度を書く通常の Forward の別 PSO の類（[kProgramClass]、[kModuleClass]）。

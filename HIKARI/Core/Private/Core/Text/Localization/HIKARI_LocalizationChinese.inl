@@ -46,7 +46,6 @@
     {"material.node.AnisotropicHair", "头发光照"}, {"material.node.FaceSDF", "面部SDF"},
     {"material.node.EyeLayer", "眼睛光照"}, {"material.node.SurfaceOutput", "材质输出"},
     {"material.node.FunctionCall", "材质函数"}, {"material.node.SkinLighting", "皮肤光照"},
-    {"material.node.CharacterToon", "角色卡通"},
     {"material.node.FabricSheen", "布料光泽"}, {"material.node.HybridLighting", "混合光照"},
     {"material.node.Outline", "描边"}, {"material.node.HairShadow", "头发阴影"},
     {"material.node.CorneaHighlight", "角膜高光"}, {"material.node.Subtract", "相减"}, {"material.node.Divide", "相除"},

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include <cstddef>
 
@@ -13,6 +14,7 @@
 #include "Gfx/HIKARI_D3DBlobCompat.h"
 #include "Gfx/HIKARI_ShaderCompiler.h"
 #include "RenderContracts/Shader/HIKARI_RenderSurfaceShaderContract.h"
+#include "RenderContracts/Shader/HIKARI_ShadingClassShaderContract.h"
 
 #include <Windows.h>
 #include <d3d12shader.h>
@@ -162,21 +164,18 @@ float4 SurfaceForwardPS(float4 position : SV_POSITION) : SV_TARGET { return gDir
     // 壊れたら引擎の試験でここが先に落ちる。模块が編む時まで気付かないことが無いように）。
     const fs::path publicLayer =
         fs::path(HIKARI_CONTRACT_ENGINE_CONTENT_ROOT) / "Shaders" / "HIKARI";
-    // 着色の類は前向きの PS の変体の宏（引擎が決める）と、類の関数・最後の ShadingClassForward.hlsli と一緒にだけ編める。
-    constexpr const wchar_t* shadingClassDefines[] = {L"HIKARI_BINDLESS_MESH_PASS=1",
-                                                      L"HIKARI_MATERIAL_CLASS=3",
-                                                      L"HIKARI_SURFACE_LIGHTING=0",
-                                                      L"HIKARI_SURFACE_PARTITION=1",
-                                                      L"HIKARI_FORWARD_COST_MODE_STATIC=0",
-                                                      L"HIKARI_FORWARD_ENABLE_MATERIAL_FX=1",
-                                                      L"HIKARI_FORWARD_MESHLET_SURFACE_FEATURES=1",
-                                                      L"HIKARI_FORCE_SURFACE_GPU_SCENE_PIXEL=1"};
+    // 着色の類は前向きの PS の変体の宏（引擎が決める。後端が実行時に編むのと同じ HIKARI_ShadingClassShaderContract.h
+    // の宏）と、類の関数・最後の ShadingClassForward.hlsli と一緒にだけ編める。公开层の関数を全部使う類を、後端が編む
+    // 6 つの変体（光の分割 3 つ × 反射の捕获の有無）で編む。
     std::ofstream(shaders / "PublicShadingClass.hlsl") << R"hlsl(
 #include "HIKARI/ShadingClass.hlsli"
 HikariShadingResponse HikariShadeClass(HikariShadingSurface surface)
 {
     HikariShadingResponse response = (HikariShadingResponse)0;
-    response.directDiffuse = surface.baseColor * HikariShadingSunRadiance() * HikariShadingSunVisibility();
+    const float3 toAnchor = normalize(surface.worldPosition - HikariShadingAnchor() + 1.0e-4f);
+    const float3 normal = normalize(lerp(surface.normal, toAnchor, HikariShadingParameter(35u, 0.0f.xxxx).w));
+    const float sun = saturate(dot(normal, HikariShadingSunDirection()));
+    response.directDiffuse = surface.baseColor * HikariShadingSunRadiance() * sun * HikariShadingSunVisibility();
     const HikariShadingLightList lights = HikariShadingLocalLights();
     [loop] for (uint i = 0u; i < lights.count; ++i)
     {
@@ -184,28 +183,43 @@ HikariShadingResponse HikariShadeClass(HikariShadingSurface surface)
         if (HikariShadingLocalLight(lights, i, light))
             response.directDiffuse += surface.baseColor * light.radiance * HikariShadingShadowStrength(light.visibility);
     }
+    response.directSpecular = HikariShadingAmbientSpecular() * 0.0f;
     response.indirect = HikariShadingAmbientDiffuse() + surface.baseColor * HikariShadingAverageAmbient();
+    const float facing = dot(HikariShadingCharacterRight(), HikariShadingCharacterForward());
+    const float sdf = HikariShadingHasTexture(3u) ? HikariShadingTextureClamp(3u, surface.uv, 0.5f.xxxx).r : facing;
     response.additive = HikariShadingParameter(30u, 0.0f.xxxx).rgb * HikariShadingTextureWrap(4u, surface.uv, 1.0f.xxxx).b;
+    if ((HikariShadingFeatures() & 1u) != 0u)
+        response.additive += HikariShadingRadianceToDisplay(HikariShadingDisplayToRadiance(sdf.xxx));
     return response;
 }
 #include "HIKARI/ShadingClassForward.hlsli"
 )hlsl";
-    blob.Reset();
-    if (!GFX::CompileModuleShaderFileSm6(shaders / "PublicShadingClass.hlsl", "main", L"ps_6_6", shadingClassDefines,
-                                         blob.GetAddressOf(), error)) {
-        std::fprintf(stderr, "public shading-class headers do not compile: %s\n", error.c_str());
-        assert(false);
+    const auto shadingClassDefines = [](size_t variant) {
+        std::vector<const wchar_t*> defines(ASSETS::SHADER::kShadingClassBaseDefines.begin(),
+                                            ASSETS::SHADER::kShadingClassBaseDefines.end());
+        const ASSETS::SHADER::ShadingClassPixelVariantDefines& extra =
+            ASSETS::SHADER::kShadingClassVariantDefines[variant];
+        for (const wchar_t* define : {extra.lighting, extra.capture}) {
+            if (define != nullptr)
+                defines.push_back(define);
+        }
+        return defines;
+    };
+    for (size_t variant = 0u; variant < ASSETS::SHADER::kShadingClassPixelVariantCount; ++variant) {
+        blob.Reset();
+        if (!GFX::CompileModuleShaderFileSm6(shaders / "PublicShadingClass.hlsl", "main", L"ps_6_6",
+                                             shadingClassDefines(variant), blob.GetAddressOf(), error)) {
+            std::fprintf(stderr, "public shading-class headers do not compile in variant %zu: %s\n", variant,
+                         error.c_str());
+            assert(false);
+        }
     }
-    // 引擎が烹饪する角色卡通の類の原文も、模块の場所へ写せばそのまま模块として編める（公开层だけを使っている）。
-    const fs::path toonClass = shaders / "CharacterToonShadingClass.hlsl";
-    fs::copy_file(fs::path(HIKARI_CONTRACT_ENGINE_CONTENT_ROOT) / "Shaders" / "Render3D_CharacterToonShadingClass.hlsl",
-                  toonClass, fs::copy_options::overwrite_existing);
+    // 類の関数が無ければ編めない（類の原文が編訳の根で、前向きの本体が類の関数を呼ぶ）。
+    std::ofstream(shaders / "PublicShadingClassMissing.hlsl")
+        << "#include \"HIKARI/ShadingClass.hlsli\"\n#include \"HIKARI/ShadingClassForward.hlsli\"\n";
     blob.Reset();
-    if (!GFX::CompileModuleShaderFileSm6(toonClass, "main", L"ps_6_6", shadingClassDefines, blob.GetAddressOf(),
-                                         error)) {
-        std::fprintf(stderr, "character toon shading class does not compile as a module: %s\n", error.c_str());
-        assert(false);
-    }
+    assert(!GFX::CompileModuleShaderFileSm6(shaders / "PublicShadingClassMissing.hlsl", "main", L"ps_6_6",
+                                            shadingClassDefines(0u), blob.GetAddressOf(), error));
 
     size_t publicHeaders = 0u;
     for (const fs::directory_entry& entry : fs::directory_iterator(publicLayer)) {

@@ -10,11 +10,33 @@
 
 #include "Render3D/Material/HIKARI_GpuMaterialTypes.h"
 #include "Core/Text/HIKARI_AsciiId.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 
 namespace HIKARI::RENDER3D::MATERIAL {
 namespace {
 
 std::string NormalizeId(std::string_view id) { return TEXT::NormalizeAsciiId(id); }
+
+void SetComponent(MATH::Vec4& target, uint32_t component, float value) noexcept {
+    switch (component) {
+    case 0u: target.x = value; break;
+    case 1u: target.y = value; break;
+    case 2u: target.z = value; break;
+    default: target.w = value; break;
+    }
+}
+
+float GetComponent(const MATH::Vec4& value, uint32_t component) noexcept {
+    return component == 0u ? value.x : component == 1u ? value.y : component == 2u ? value.z : value.w;
+}
+
+// 模块の着色の類の引数を登記した槽と成分へ書く。
+void WriteShadingClassParameter(std::span<MATH::Vec4> values, const ShadingClassParameter& parameter,
+                                const MATH::Vec4& value) noexcept {
+    const uint32_t count = GetMaterialValueComponentCount(parameter.type);
+    for (uint32_t component = 0u; component < count; ++component)
+        SetComponent(values[parameter.slot], parameter.component + component, GetComponent(value, component));
+}
 
 void SetRgb(MATH::Vec4& target, const MATH::Vec4& value) {
     target.x = value.x;
@@ -22,65 +44,22 @@ void SetRgb(MATH::Vec4& target, const MATH::Vec4& value) {
     target.z = value.z;
 }
 
-void ApplyNamedParameter(std::span<MATH::Vec4> values, const MaterialProgramParameterBinding& parameter) {
-    const std::string id = NormalizeId(parameter.parameterId);
+// shadingClass は模块の着色の類の材質の時だけ渡す：類の引数 ID は引擎の名前より先に類の槽へ書く。
+void ApplyNamedParameter(std::span<MATH::Vec4> values, const MaterialProgramParameterBinding& parameter,
+                         const ShadingClassDescription* shadingClass) {
     MATH::Vec4 value = parameter.defaultValue.numeric;
     if (parameter.type == MaterialValueType::Bool) {
         value = {parameter.defaultValue.boolean ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
     }
-    if (id == "parametertoonshadowcolor") {
-        values[30].x = value.x;
-        values[30].y = value.y;
-        values[30].z = value.z;
-    } else if (id == "parametertoonthreshold")
-        values[30].w = value.x;
-    else if (id == "parametertoonlitcolor") {
-        values[31].x = value.x;
-        values[31].y = value.y;
-        values[31].z = value.z;
-    } else if (id == "parametertoonsoftness")
-        values[31].w = value.x;
-    else if (id == "parametertoonfillcolor") {
-        values[32].x = value.x;
-        values[32].y = value.y;
-        values[32].z = value.z;
-    } else if (id == "parametertoonfillstrength")
-        values[32].w = value.x;
-    else if (id == "parametertoonrimcolor") {
-        values[33].x = value.x;
-        values[33].y = value.y;
-        values[33].z = value.z;
-    } else if (id == "parametertoonrimstrength")
-        values[33].w = value.x;
-    else if (id == "parametertoonrimdirection") {
-        values[34].x = value.x;
-        values[34].y = value.y;
-        values[34].z = value.z;
-    } else if (id == "parametertoonrimwidth")
-        values[34].w = value.x;
-    else if (id == "parametertoonrimsoftness")
-        values[35].x = value.x;
-    else if (id == "parametertoonrimfacingblend")
-        values[35].y = value.x;
-    else if (id == "parametertoonreceiveshadow")
-        values[35].z = value.x;
-    else if (id == "parametertoonfacesphere")
-        values[35].w = value.x;
-    else if (id == "parametertoonfacecenter") {
-        values[36].x = value.x;
-        values[36].y = value.y;
-        values[36].z = value.z;
-    } else if (id == "parametertoonfillflatness")
-        values[36].w = value.x;
-    else if (id == "parametertoonfacesdf")
-        values[37].x = value.x;
-    else if (id == "parametertoonfacesdfsoftness")
-        values[37].y = value.x;
-    else if (id == "parametertoonfacesdfoffset")
-        values[37].z = value.x;
-    else if (id == "parametertoonfacesdfflipu")
-        values[37].w = value.x;
-    else if (id == "parametershadowthreshold")
+    if (shadingClass != nullptr) {
+        if (const ShadingClassParameter* classParameter =
+                FindShadingClassParameter(*shadingClass, parameter.parameterId)) {
+            WriteShadingClassParameter(values, *classParameter, value);
+            return;
+        }
+    }
+    const std::string id = NormalizeId(parameter.parameterId);
+    if (id == "parametershadowthreshold")
         values[0].x = value.x;
     else if (id == "parametershadowsoftness")
         values[0].y = value.x;
@@ -385,12 +364,16 @@ void ApplyConnectedMaterialResponseParameters(const MaterialProgramIR& program, 
     if (parameters.size() < kGpuMaterialProgramResponseSlotCount) {
         return;
     }
+    const auto shadingClass =
+        (program.capabilities & MaterialCapabilityBit(MaterialProgramCapability::ModuleShading)) != 0u
+            ? FindShadingClass()
+            : nullptr;
     for (uint32_t index = 0u; index < program.parameters.size(); ++index) {
         MaterialProgramParameterBinding parameter = program.parameters[index];
         if (const MaterialValueData* overrideValue = FindMaterialParameterOverride(overrides, index)) {
             parameter.defaultValue = *overrideValue;
         }
-        ApplyNamedParameter(parameters, parameter);
+        ApplyNamedParameter(parameters, parameter, shadingClass.get());
     }
     const StaticRegisterFile registers = EvaluateStaticValues(program, overrides);
     for (const MaterialProgramInstruction& instruction : program.instructions) {
@@ -447,27 +430,18 @@ void ApplyConnectedMaterialResponseParameters(const MaterialProgramIR& program, 
         } else if (instruction.opcode == MaterialProgramOpcode::FaceSdf) {
             scalar("Softness", parameters[10].x);
             scalar("DirectGain", parameters[0].w);
-        } else if (instruction.opcode == MaterialProgramOpcode::CharacterToon) {
-            rgb("ShadowColor", parameters[30]);
-            scalar("Threshold", parameters[30].w);
-            rgb("LitColor", parameters[31]);
-            scalar("Softness", parameters[31].w);
-            rgb("FillColor", parameters[32]);
-            scalar("FillStrength", parameters[32].w);
-            rgb("RimColor", parameters[33]);
-            scalar("RimStrength", parameters[33].w);
-            rgb("RimDirection", parameters[34]);
-            scalar("RimWidth", parameters[34].w);
-            scalar("RimSoftness", parameters[35].x);
-            scalar("RimFacingBlend", parameters[35].y);
-            scalar("ReceiveShadow", parameters[35].z);
-            scalar("FaceSphere", parameters[35].w);
-            rgb("FaceCenter", parameters[36]);
-            scalar("FillFlatness", parameters[36].w);
-            scalar("FaceSdf", parameters[37].x);
-            scalar("FaceSdfSoftness", parameters[37].y);
-            scalar("FaceSdfOffset", parameters[37].z);
-            scalar("FaceSdfFlipU", parameters[37].w);
+        } else if (instruction.opcode == MaterialProgramOpcode::ModuleShading) {
+            if (shadingClass) {
+                for (const ShadingClassParameter& parameter : shadingClass->parameters) {
+                    const MaterialValueData* value = ReadStaticInput(instruction, parameter.pin, registers);
+                    if (value == nullptr)
+                        continue;
+                    const uint32_t count = GetMaterialValueComponentCount(parameter.type);
+                    for (uint32_t component = 0u; component < count; ++component)
+                        SetComponent(parameters[parameter.slot], parameter.component + component,
+                                     ReadComponent(*value, component));
+                }
+            }
         } else if (instruction.opcode == MaterialProgramOpcode::SkinLighting) {
             scalar("Wrap", parameters[14].x);
             scalar("Subsurface", parameters[14].y);

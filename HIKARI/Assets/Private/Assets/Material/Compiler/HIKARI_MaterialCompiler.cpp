@@ -1,5 +1,6 @@
 #include "RenderContracts/Material/HIKARI_MaterialGraphQuery.h"
 #include "Assets/Material/Compiler/HIKARI_MaterialCompiler.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -82,8 +83,8 @@ void AddNodeCapabilities(const MaterialGraphData& graph, uint64_t& capabilities)
         case MaterialNodeKind::PbrSurface: AddCapability(capabilities, MaterialProgramCapability::StandardPbr); break;
         case MaterialNodeKind::Shell: AddCapability(capabilities, MaterialProgramCapability::Shell); break;
         case MaterialNodeKind::RampDiffuse: AddCapability(capabilities, MaterialProgramCapability::RampDiffuse); break;
-        case MaterialNodeKind::CharacterToon:
-            AddCapability(capabilities, MaterialProgramCapability::CharacterToon);
+        case MaterialNodeKind::ModuleShading:
+            AddCapability(capabilities, MaterialProgramCapability::ModuleShading);
             break;
         case MaterialNodeKind::MultiRampDiffuse:
             AddCapability(capabilities, MaterialProgramCapability::MultiRampDiffuse);
@@ -154,18 +155,24 @@ void AddReachableOutlineFeatureRequests(const MaterialGraphData& graph, std::vec
     }
 }
 
-// 角色卡通は前向きの模块の着色の類で描き、風格化の求値を通らない。同じ材質に置けるのは FresnelRim（類が縁の光
-// として描く）と描線・特性の要求だけ。
-bool IsCharacterToonCombinationSupported(uint64_t capabilities) noexcept {
+// 模块の着色の類の材質は前向きの類の応答で描き、風格化の求値を通らない。同じ材質に置ける風格化の節点は、類が
+// 位として受け取る節点（ShadingClassFeature）だけ（描線と特性の要求は別）。
+bool IsShadingClassCombinationSupported(uint64_t capabilities) {
     const auto bit = [](MaterialProgramCapability capability) { return MaterialCapabilityBit(capability); };
-    const uint64_t stylized =
-        bit(MaterialProgramCapability::RampDiffuse) | bit(MaterialProgramCapability::MultiRampDiffuse) |
-        bit(MaterialProgramCapability::SpecularBand) | bit(MaterialProgramCapability::MatCap) |
-        bit(MaterialProgramCapability::AnisotropicHair) | bit(MaterialProgramCapability::FaceSdf) |
-        bit(MaterialProgramCapability::EyeLighting) | bit(MaterialProgramCapability::CorneaHighlight) |
-        bit(MaterialProgramCapability::SkinLighting) | bit(MaterialProgramCapability::FabricSheen) |
-        bit(MaterialProgramCapability::HybridLighting) | bit(MaterialProgramCapability::HairShadow);
-    return (capabilities & bit(MaterialProgramCapability::CharacterToon)) == 0u || (capabilities & stylized) == 0u;
+    if ((capabilities & bit(MaterialProgramCapability::ModuleShading)) == 0u)
+        return true;
+    uint64_t stylized = bit(MaterialProgramCapability::RampDiffuse) | bit(MaterialProgramCapability::MultiRampDiffuse) |
+                        bit(MaterialProgramCapability::SpecularBand) | bit(MaterialProgramCapability::FresnelRim) |
+                        bit(MaterialProgramCapability::MatCap) | bit(MaterialProgramCapability::AnisotropicHair) |
+                        bit(MaterialProgramCapability::FaceSdf) | bit(MaterialProgramCapability::EyeLighting) |
+                        bit(MaterialProgramCapability::CorneaHighlight) | bit(MaterialProgramCapability::SkinLighting) |
+                        bit(MaterialProgramCapability::FabricSheen) | bit(MaterialProgramCapability::HybridLighting) |
+                        bit(MaterialProgramCapability::HairShadow);
+    if (const auto shadingClass = FindShadingClass()) {
+        for (const ShadingClassFeature& feature : shadingClass->features)
+            stylized &= ~bit(feature.capability);
+    }
+    return (capabilities & stylized) == 0u;
 }
 
 std::string BuildStructureDescription(const MaterialAssetData& source, const MaterialProgramIR& program) {
@@ -176,6 +183,11 @@ std::string BuildStructureDescription(const MaterialAssetData& source, const Mat
            << source.surface.doubleSided << ':' << source.surface.unlit << ':' << program.capabilities;
     for (const MaterialFeatureRequest feature : program.featureRequests) {
         stream << "|F:" << ToString(feature);
+    }
+    // 模块の着色の類の材質は、類（引数の並びと HLSL）が変われば別の program にする。
+    if ((program.capabilities & MaterialCapabilityBit(MaterialProgramCapability::ModuleShading)) != 0u) {
+        if (const auto shadingClass = FindShadingClass())
+            stream << "|C:" << shadingClass->moduleId << ':' << shadingClass->nodeType << ':' << shadingClass->version;
     }
     if (const MaterialGraphData* graph = source.ActiveGraph()) {
         const std::unordered_set<std::string> reachable = CollectMaterialGraphUpstreamNodes(*graph);
@@ -425,10 +437,10 @@ MaterialCompileResult CompileMaterialAsset(const MaterialAssetData& source, cons
     if (functionsExpanded && MATERIAL_COMPILER_INTERNAL::ValidateMaterialSource(expanded, result)) {
         result.program = BuildProgram(expanded, functionDependencies);
         std::string shellError;
-        if (!IsCharacterToonCombinationSupported(result.program.capabilities)) {
-            AddDiagnostic(result, MaterialCompileDiagnosticSeverity::Error, "Material.CharacterToonCombination",
-                          "Character Toon is drawn by its own shading class; only Fresnel Rim and Outline can be "
-                          "combined with it.");
+        if (!IsShadingClassCombinationSupported(result.program.capabilities)) {
+            AddDiagnostic(result, MaterialCompileDiagnosticSeverity::Error, "Material.ShadingClassCombination",
+                          "A module shading class draws its own response; only the stylized nodes it accepts and "
+                          "Outline can be combined with it.");
         } else if (ResolveMaterialProgramShellSettings(result.program, result.program.shell, shellError)) {
             result.success = true;
             return result;

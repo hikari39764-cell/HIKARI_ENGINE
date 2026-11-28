@@ -1,14 +1,21 @@
+#include <array>
+#include <filesystem>
 #include <initializer_list>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "HIKARI/Project/GameProjectModuleApi.h"
+#include "HIKARI/Project/ShadingClass.h"
 #include "Render3D/Material/HIKARI_GpuMaterialProgramBlockStore.h"
 #include "Render3D/Material/HIKARI_GpuMaterialTypes.h"
 #include "Render3D/Material/Program/HIKARI_MaterialProgramRuntimeDataBuilder.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
+#include "Runtime/Project/Internal/HIKARI_GameProjectImportExtensions.h"
 
 // 材質 program から GPU の印の組（実例の印・着色の類・類の位）への写しと、program 0 が標準の類で描かれること。
+// 模块が SDK（HIKARI/Project/ShadingClass.h）で登記した着色の類が引擎の登記表に入り、類の印を決めること。
 namespace {
 using namespace HIKARI;
 using namespace HIKARI::RENDER3D::MATERIAL;
@@ -19,6 +26,126 @@ namespace FEATURE = STYLIZED_SHADING_FEATURES;
 void Require(bool value, const std::string& message) {
     if (!value)
         throw std::runtime_error(message);
+}
+
+// 模块の RegisterImportExtensions を演じる：渡された desc を SDK の入口で登記する。
+const GameProjectShadingClassDesc* gModuleDesc = nullptr;
+bool gModuleResult = false;
+bool ModuleRegisterImportExtensions(void*, ImportExtensionCatalog* catalog) noexcept {
+    gModuleResult = RegisterShadingClass(*catalog, *gModuleDesc);
+    return gModuleResult;
+}
+
+bool RegisterThroughSdk(const char* moduleId, const GameProjectShadingClassDesc& desc) {
+    RUNTIME::GameProjectModuleApi api{};
+    api.registerImportExtensions = &ModuleRegisterImportExtensions;
+    gModuleDesc = &desc;
+    gModuleResult = false;
+    (void)PROJECT::INTERNAL::RegisterGameProjectImportExtensions(api, nullptr, moduleId);
+    return gModuleResult;
+}
+
+void SdkRegistrationContracts() {
+    using Type = GameProjectShadingValueType;
+    const std::array<GameProjectShadingClassParameter, 3u> parameters{{
+        {"Threshold", "parameter.toonThreshold", "Threshold", Type::Float1, {0.30f, 0, 0, 0}, 30u, 3u},
+        {"ShadowColor", "parameter.toonShadowColor", "Shadow Color", Type::Float3, {0.5f, 0.47f, 0.74f, 0}, 30u, 0u},
+        {"FaceCenter", "parameter.toonFaceCenter", "Face Center", Type::Float3, {0, 0, 0, 0}, 36u, 0u},
+    }};
+    const std::array<GameProjectShadingClassResource, 2u> resources{{
+        {"resource.faceSdf", "Face SDF", GameProjectShadingTextureEncoding::Linear, 3u},
+        {"resource.matCap", "MatCap", GameProjectShadingTextureEncoding::Srgb, 2u},
+    }};
+    const std::array<GameProjectShadingClassFeature, 1u> features{{
+        {GameProjectShadingClassEngineNode::FresnelRim, 0u},
+    }};
+    const std::u8string shader =
+        (std::filesystem::temp_directory_path() / "HIKARI_ContractSdkShadingClass.hlsl").u8string();
+    GameProjectShadingClassDesc desc{};
+    desc.nodeType = "CharacterToon";
+    desc.displayName = "Character Toon";
+    desc.summary = "Contract toon response.";
+    desc.shaderPathUtf8 = std::string_view(reinterpret_cast<const char*>(shader.data()), shader.size());
+    desc.classVersion = "1";
+    desc.parameters = parameters.data();
+    desc.parameterCount = static_cast<uint32_t>(parameters.size());
+    desc.resources = resources.data();
+    desc.resourceCount = static_cast<uint32_t>(resources.size());
+    desc.features = features.data();
+    desc.featureCount = static_cast<uint32_t>(features.size());
+    desc.vertexAmbient = 1u;
+    desc.anchor = 1u;
+    Require(RegisterThroughSdk("HIKARI.Contract.Sdk", desc), "A well-formed SDK shading class must register");
+    const auto registered = FindShadingClass();
+    Require(registered && registered->moduleId == "HIKARI.Contract.Sdk" && registered->nodeType == "CharacterToon" &&
+                registered->version == "1" && registered->vertexAmbient && registered->anchor &&
+                registered->shaderSource.is_absolute(),
+            "The SDK description must reach the engine registry with the module id");
+    Require(registered->parameters.size() == 3u && registered->parameters[1].type == MaterialValueType::Float3 &&
+                registered->parameters[1].slot == 30u && registered->parameters[0].component == 3u &&
+                registered->parameters[0].defaultValue.x == 0.30f,
+            "SDK parameters must keep their type, slot, component and default");
+    Require(registered->resources.size() == 2u && !registered->resources[0].srgb && registered->resources[1].srgb &&
+                registered->resources[0].semantic == MaterialResourceSemantic::Custom &&
+                registered->resources[0].type == MaterialResourceType::Texture2D,
+            "SDK resources are 2D textures read with their registered encoding");
+    Require(registered->features.size() == 1u &&
+                registered->features[0].capability == MaterialProgramCapability::FresnelRim,
+            "SDK engine-node features must map to engine capabilities");
+    const MaterialNodeDefinition* node = FindMaterialNodeDefinition(std::string_view("CharacterToon"));
+    Require(node != nullptr && node->kind == MaterialNodeKind::ModuleShading && node->inputs.size() == 3u,
+            "The registered class must be a material node with one pin per parameter");
+
+    // 断る形：別の模块、引擎の予約の槽、知らない型、数だけある配列。断っても今の類は残る。
+    Require(!RegisterThroughSdk("HIKARI.Contract.Other", desc), "A second module must not replace the class");
+    auto reserved = parameters;
+    reserved[0].slot = 10u;
+    GameProjectShadingClassDesc bad = desc;
+    bad.parameters = reserved.data();
+    Require(!RegisterThroughSdk("HIKARI.Contract.Sdk", bad), "Engine-reserved slots must be rejected");
+    auto unknown = parameters;
+    unknown[0].type = static_cast<Type>(7u);
+    bad.parameters = unknown.data();
+    Require(!RegisterThroughSdk("HIKARI.Contract.Sdk", bad), "Unknown value types must be rejected");
+    bad = desc;
+    bad.resources = nullptr;
+    Require(!RegisterThroughSdk("HIKARI.Contract.Sdk", bad), "A counted array without data must be rejected");
+    bad = desc;
+    bad.shaderPathUtf8 = "Shaders/Relative.hlsl";
+    Require(!RegisterThroughSdk("HIKARI.Contract.Sdk", bad), "The class shader path must be absolute");
+    // 成分の範囲の回絶（component + 成分の数が回って 0 になる）。
+    auto wrapped = parameters;
+    wrapped[0].component = 0xFFFFFFFFu;
+    bad = desc;
+    bad.parameters = wrapped.data();
+    Require(!RegisterThroughSdk("HIKARI.Contract.Sdk", bad), "A component index past the slot must be rejected");
+    // 保存して読み戻せない節点の名前。
+    bad = desc;
+    bad.nodeType = "Character Toon";
+    Require(!RegisterThroughSdk("HIKARI.Contract.Sdk", bad), "Node types must be valid material node type ids");
+    // 類が受ける FresnelRim の槽（6、7）と、引擎が置く資源の槽（4 遮罩、7 髪の影）。
+    auto fresnelSlot = parameters;
+    fresnelSlot[0].slot = 7u;
+    bad = desc;
+    bad.parameters = fresnelSlot.data();
+    Require(!RegisterThroughSdk("HIKARI.Contract.Sdk", bad), "Slots of accepted engine nodes must be rejected");
+    auto maskSlot = resources;
+    maskSlot[1].slot = 4u;
+    bad = desc;
+    bad.resources = maskSlot.data();
+    Require(!RegisterThroughSdk("HIKARI.Contract.Sdk", bad), "Engine-placed resource slots must be rejected");
+    auto duplicateResource = resources;
+    duplicateResource[1].resourceId = "resource.FaceSdf";
+    bad = desc;
+    bad.resources = duplicateResource.data();
+    Require(!RegisterThroughSdk("HIKARI.Contract.Sdk", bad), "Duplicate resource ids must be rejected");
+    Require(FindShadingClass() == registered, "Rejected registrations must keep the current class");
+
+    // 同じ模块の登記し直しは置き換える（版が進む）。
+    GameProjectShadingClassDesc next = desc;
+    next.classVersion = "2";
+    Require(RegisterThroughSdk("HIKARI.Contract.Sdk", next) && FindShadingClass()->version == "2",
+            "The same module must be able to re-register its class");
 }
 
 MaterialProgramIR Program(std::initializer_list<MaterialProgramCapability> capabilities) {
@@ -57,18 +184,17 @@ void ProgramFlagContracts() {
     Require(flags.shadingFeatures == FEATURE::AnisotropicHair && flags.instance == FLAG::RoleHair,
             "Anisotropic hair must carry the class feature and the screen-space hair role");
 
-    // 角色卡通は模块の着色の類：錨点（頭の中心）と頂点の環境光を使い、FresnelRim は類の位になる。
+    // 模块の着色の類（上で SDK から登記した類）：錨点と頂点の環境光は類の登記から、FresnelRim は類が決めた位になる。
     flags = BuildMaterialProgramFlags(
-        Program({MaterialProgramCapability::StandardPbr, MaterialProgramCapability::CharacterToon,
+        Program({MaterialProgramCapability::StandardPbr, MaterialProgramCapability::ModuleShading,
                  MaterialProgramCapability::FresnelRim}));
-    Require(flags.shadingClass == CLASS::Module &&
-                flags.shadingFeatures == CHARACTER_TOON_SHADING_FEATURES::FresnelRim &&
+    Require(flags.shadingClass == CLASS::Module && flags.shadingFeatures == (1u << 0u) &&
                 flags.instance == (FLAG::ShadingAnchor | FLAG::VertexAmbient),
-            "Character toon must be the module shading class with its anchor and vertex ambient");
+            "A module shading class must select the Module class with its anchor and vertex ambient");
     flags = BuildMaterialProgramFlags(
-        Program({MaterialProgramCapability::StandardPbr, MaterialProgramCapability::CharacterToon}));
+        Program({MaterialProgramCapability::StandardPbr, MaterialProgramCapability::ModuleShading}));
     Require(flags.shadingClass == CLASS::Module && flags.shadingFeatures == 0u,
-            "Character toon without Fresnel Rim has no class features");
+            "A module shading class without its accepted engine nodes has no class features");
 
     // PbrSurface も応答も無い program は風格化の経路の既定の応答で描く（類を分ける前と同じ）。
     flags = BuildMaterialProgramFlags(Program({}));
@@ -103,9 +229,22 @@ void ProgramZeroContracts() {
 
 int main() {
     try {
+        SdkRegistrationContracts();
         ProgramFlagContracts();
         ProgramZeroContracts();
-        std::cout << "PASS: material program flags, shading class selection and program 0 class\n";
+        // 模块を外すと類も外れる（別の模块の名前では外れない）。類の無い模块の着色の材質は回退で描く類のまま。
+        UnregisterShadingClass("HIKARI.Contract.Other");
+        Require(FindShadingClass() != nullptr, "Another module id must not unregister the class");
+        UnregisterShadingClass("HIKARI.Contract.Sdk");
+        Require(FindShadingClass() == nullptr &&
+                    FindMaterialNodeDefinition(std::string_view("CharacterToon")) == nullptr,
+                "Unloading the module must remove its class and node");
+        const GpuMaterialProgramFlags orphan = BuildMaterialProgramFlags(
+            Program({MaterialProgramCapability::StandardPbr, MaterialProgramCapability::ModuleShading}));
+        Require(orphan.shadingClass == CLASS::Module && orphan.shadingFeatures == 0u && orphan.instance == 0u,
+                "A module-shading program without a class keeps the Module class with no class flags");
+        std::cout << "PASS: SDK shading class registration, material program flags, shading class selection and "
+                     "program 0 class\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

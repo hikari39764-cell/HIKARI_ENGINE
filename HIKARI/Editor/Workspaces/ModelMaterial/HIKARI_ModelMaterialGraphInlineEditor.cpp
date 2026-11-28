@@ -9,6 +9,7 @@
 #include "Assets/Material/Authoring/HIKARI_MaterialTemplateFactory.h"
 #include "Editor/Widgets/HIKARI_AssetFieldWidget.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphUi.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 #include "Render3D/Core/HIKARI_MeshRenderer.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "imgui.h"
@@ -333,28 +334,13 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphNodeInlineControls(Docum
         capturesPointer = DrawEyeLightingNodeInlineControls(source, graph, width) || capturesPointer;
     } else if (node.kind == MaterialNodeKind::CorneaHighlight) {
         capturesPointer = DrawCorneaHighlightNodeInlineControls(source, graph, width) || capturesPointer;
-    } else if (node.kind == MaterialNodeKind::CharacterToon) {
-        drawParameter("parameter.toonThreshold", "Threshold", "Threshold");
-        drawParameter("parameter.toonSoftness", "Softness", "Softness");
-        drawParameter("parameter.toonLitColor", "Lit Color", "LitColor");
-        drawParameter("parameter.toonShadowColor", "Shadow Color", "ShadowColor");
-        drawParameter("parameter.toonFillColor", "Fill Color", "FillColor");
-        drawParameter("parameter.toonFillStrength", "Fill Strength", "FillStrength");
-        drawParameter("parameter.toonFillFlatness", "Fill Flatness", "FillFlatness");
-        drawParameter("parameter.toonRimColor", "Rim Color", "RimColor");
-        drawParameter("parameter.toonRimStrength", "Rim Strength", "RimStrength");
-        drawParameter("parameter.toonRimWidth", "Rim Width", "RimWidth");
-        drawParameter("parameter.toonRimSoftness", "Rim Softness", "RimSoftness");
-        drawParameter("parameter.toonRimDirection", "Rim Direction", "RimDirection");
-        drawParameter("parameter.toonRimFacingBlend", "Rim Facing Blend", "RimFacingBlend");
-        drawParameter("parameter.toonReceiveShadow", "Receive Shadow", "ReceiveShadow");
-        drawParameter("parameter.toonFaceSphere", "Face Sphere Normal", "FaceSphere");
-        drawParameter("parameter.toonFaceCenter", "Face Center (bind pose)", "FaceCenter");
-        drawTexture("resource.faceSdf", "Face SDF");
-        drawParameter("parameter.toonFaceSdf", "Face SDF", "FaceSdf");
-        drawParameter("parameter.toonFaceSdfSoftness", "Face SDF Softness", "FaceSdfSoftness");
-        drawParameter("parameter.toonFaceSdfOffset", "Face SDF Offset", "FaceSdfOffset");
-        drawParameter("parameter.toonFaceSdfFlipU", "Face SDF Flip U", "FaceSdfFlipU");
+    } else if (node.kind == MaterialNodeKind::ModuleShading) {
+        if (const auto shadingClass = FindShadingClass()) {
+            for (const ShadingClassParameter& parameter : shadingClass->parameters)
+                drawParameter(parameter.parameterId.c_str(), parameter.displayName.c_str(), parameter.pin.c_str());
+            for (const ShadingClassResource& resource : shadingClass->resources)
+                drawTexture(resource.resourceId.c_str(), resource.displayName.c_str());
+        }
     } else if (node.kind == MaterialNodeKind::SkinLighting) {
         ImGui::TextDisabled(TEXT::Localize("editor.ui.optional.thickness.texture.sample.r.mask.fad5ae").c_str());
         drawParameter("parameter.skinWrap", "Light Wrap", "Wrap");

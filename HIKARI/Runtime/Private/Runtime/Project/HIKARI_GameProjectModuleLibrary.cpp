@@ -11,6 +11,7 @@
 #include "Core/Paths/HIKARI_ExecutablePath.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Project/HIKARI_ProjectModules.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectImportExtensions.h"
 #include "Scene/Features/HIKARI_RuntimeExtension.h"
@@ -240,6 +241,8 @@ void GameProjectModuleLibrary::Unload(bool keepShadowCopy) noexcept {
     DestroyGameSession();
     if (!moduleId_.empty()) {
         ASSETS::MODELS::UnregisterModelImportExtensionHandlers(moduleId_);
+        // 模块の着色の類（類の HLSL は模块の包の中にある）。描画は類が無ければ回退で描く。
+        UnregisterShadingClass(moduleId_);
     }
     if (api_ != nullptr && instance_ != nullptr && api_->destroyInstance != nullptr) {
         api_->destroyInstance(instance_);

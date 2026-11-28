@@ -1,4 +1,5 @@
 #include "RenderContracts/Material/HIKARI_MaterialNodeDefinition.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 
 #include <algorithm>
 #include <array>
@@ -184,18 +185,6 @@ constexpr std::array kHairShadowInputs{
     Fixed("DiffuseResponse", MaterialValueType::DiffuseResponse),
     Fixed("ShadowMask", MaterialValueType::Float1, false, "R"),
     Fixed("Strength", MaterialValueType::Float1),
-};
-constexpr std::array kCharacterToonInputs{
-    Fixed("Threshold", MaterialValueType::Float1),     Fixed("Softness", MaterialValueType::Float1),
-    Fixed("LitColor", MaterialValueType::Float3),      Fixed("ShadowColor", MaterialValueType::Float3),
-    Fixed("FillColor", MaterialValueType::Float3),     Fixed("FillStrength", MaterialValueType::Float1),
-    Fixed("RimColor", MaterialValueType::Float3),      Fixed("RimStrength", MaterialValueType::Float1),
-    Fixed("RimWidth", MaterialValueType::Float1),      Fixed("RimSoftness", MaterialValueType::Float1),
-    Fixed("RimDirection", MaterialValueType::Float3),  Fixed("RimFacingBlend", MaterialValueType::Float1),
-    Fixed("ReceiveShadow", MaterialValueType::Float1), Fixed("FaceSphere", MaterialValueType::Float1),
-    Fixed("FaceCenter", MaterialValueType::Float3),    Fixed("FillFlatness", MaterialValueType::Float1),
-    Fixed("FaceSdf", MaterialValueType::Float1),       Fixed("FaceSdfSoftness", MaterialValueType::Float1),
-    Fixed("FaceSdfOffset", MaterialValueType::Float1), Fixed("FaceSdfFlipU", MaterialValueType::Float1),
 };
 constexpr std::array kFunctionInputs{Dynamic("Input", false)};
 constexpr std::array kFunctionOutputs{Dynamic("Result", false)};
@@ -690,15 +679,21 @@ constexpr std::array kDefinitions{
         MaterialNodeKind::NormalUvTransform, "NormalUvTransform", MaterialValueType::Float3, NodeClass::Math, true,
         kNormalUvTransformInputs, kNormalUnpackOutputs, false, OutputRoute::Unrestricted,
         "Reorients a decoded tangent-space normal for the same rotation (radians) and mirrored scale used by UV Transform."},
-    MaterialNodeDefinition{MaterialNodeKind::CharacterToon, "CharacterToon", MaterialValueType::DiffuseResponse,
-                           NodeClass::Shading, true, kCharacterToonInputs, kDiffuseResponse, false,
+    // 模块の着色の類の節点の占位。登記した類が名前・入力・説明を与え（FindShadingClassNodeDefinition）、ここは出力と
+    // 行き先だけを決める。名前では引けない。
+    MaterialNodeDefinition{MaterialNodeKind::ModuleShading,
+                           "ModuleShading",
+                           MaterialValueType::DiffuseResponse,
+                           NodeClass::Shading,
+                           false,
+                           {},
+                           kDiffuseResponse,
+                           false,
                            OutputRoute::DiffuseBase,
-                           "Character cel shading: key-light threshold, shadow color, tinted ambient fill and a "
-                           "directional rim; no specular. Faces can light from a sphere around the skinned head "
-                           "center and ignore cast shadows."},
+                           "Diffuse response of the registered module shading class."},
 };
 
-static_assert(kDefinitions.size() == static_cast<size_t>(MaterialNodeKind::CharacterToon) + 1u);
+static_assert(kDefinitions.size() == static_cast<size_t>(MaterialNodeKind::ModuleShading) + 1u);
 
 constexpr bool AllPaletteVisibleNodesHaveSummary() {
     for (const MaterialNodeDefinition& definition : kDefinitions) {
@@ -721,10 +716,18 @@ const MaterialNodePinDefinition* FindPin(const Range& pins, std::string_view id)
 
 std::span<const MaterialNodeDefinition> GetMaterialNodeDefinitions() noexcept { return kDefinitions; }
 
+const MaterialNodeDefinition* ResolveListedMaterialNodeDefinition(const MaterialNodeDefinition& listed) noexcept {
+    return listed.kind == MaterialNodeKind::ModuleShading ? FindShadingClassNodeDefinition() : &listed;
+}
+
 const MaterialNodeDefinition* FindMaterialNodeDefinition(MaterialNodeKind kind) noexcept {
     const size_t index = static_cast<size_t>(kind);
     if (index >= kDefinitions.size() || kDefinitions[index].kind != kind) {
         return nullptr;
+    }
+    if (kind == MaterialNodeKind::ModuleShading) {
+        if (const MaterialNodeDefinition* shadingClass = FindShadingClassNodeDefinition())
+            return shadingClass;
     }
     return &kDefinitions[index];
 }
@@ -734,9 +737,12 @@ const MaterialNodeDefinition* FindMaterialNodeDefinition(const MaterialNodeTypeI
 }
 
 const MaterialNodeDefinition* FindMaterialNodeDefinition(std::string_view stableName) noexcept {
+    if (const MaterialNodeDefinition* shadingClass = FindShadingClassNodeDefinition();
+        shadingClass != nullptr && shadingClass->stableName == stableName)
+        return shadingClass;
     const auto found =
         std::find_if(kDefinitions.begin(), kDefinitions.end(), [stableName](const MaterialNodeDefinition& definition) {
-            return definition.stableName == stableName;
+            return definition.kind != MaterialNodeKind::ModuleShading && definition.stableName == stableName;
         });
     return found == kDefinitions.end() ? nullptr : &*found;
 }

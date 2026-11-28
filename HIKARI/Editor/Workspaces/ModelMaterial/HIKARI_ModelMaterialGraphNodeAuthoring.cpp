@@ -50,7 +50,11 @@ bool ModelMaterialWorkspaceController::AddMaterialGraphNode(DocumentSceneBase& s
     if (!resolvedKind.has_value()) {
         outMessage = "未知节点类型：" + request.nodeType + "；可用类型（部分）：";
         size_t listed = 0u;
-        for (const MaterialNodeDefinition& definition : GetMaterialNodeDefinitions()) {
+        for (const MaterialNodeDefinition& entry : GetMaterialNodeDefinitions()) {
+            const MaterialNodeDefinition* resolved = ResolveListedMaterialNodeDefinition(entry);
+            if (resolved == nullptr)
+                continue;
+            const MaterialNodeDefinition& definition = *resolved;
             if (listed >= 24u) {
                 break;
             }
