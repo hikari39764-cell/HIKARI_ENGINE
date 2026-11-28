@@ -13,8 +13,9 @@ namespace {} // namespace
 
 bool IsColorGradingActive(const ColorGradingSettings& settings, const ASSETS::COLOR::ColorLutAsset* lut) noexcept {
     const MATH::Vec3 one{1.0f, 1.0f, 1.0f};
+    const MATH::Vec3 zero{0.0f, 0.0f, 0.0f};
     return settings.shadowsTint != one || settings.midtonesTint != one || settings.highlightsTint != one ||
-           (lut != nullptr && settings.lutIntensity > 0.0f);
+           settings.lift != zero || (lut != nullptr && settings.lutIntensity > 0.0f);
 }
 
 void BakeColorGradingLut(const ColorGradingSettings& settings, const ASSETS::COLOR::ColorLutAsset* lut, float gamma,
@@ -28,6 +29,15 @@ void BakeColorGradingLut(const ColorGradingSettings& settings, const ASSETS::COL
     const MATH::Vec3 shadows = encodedGain(settings.shadowsTint);
     const MATH::Vec3 midtones = encodedGain(settings.midtonesTint);
     const MATH::Vec3 highlights = encodedGain(settings.highlightsTint);
+    const MATH::Vec3 lift{std::clamp(settings.lift.x, 0.0f, 1.0f), std::clamp(settings.lift.y, 0.0f, 1.0f),
+                          std::clamp(settings.lift.z, 0.0f, 1.0f)};
+    const bool lifted = lift.x > 0.0f || lift.y > 0.0f || lift.z > 0.0f;
+    const float decode = (std::max)(gamma, 0.01f);
+    // 暗部の持ち上げは線形の光で c + lift (1 - c)（符号化した値を戻して掛け、また符号化する）。
+    const auto liftChannel = [encode, decode](float value, float amount) {
+        const float linear = std::pow(value, decode);
+        return std::pow(linear + amount * (1.0f - linear), encode);
+    };
     const float lutIntensity = lut != nullptr ? std::clamp(settings.lutIntensity, 0.0f, 1.0f) : 0.0f;
     outRgbaHalf.resize(static_cast<size_t>(size) * size * size * 4u);
     uint16_t* texel = outRgbaHalf.data();
@@ -46,6 +56,9 @@ void BakeColorGradingLut(const ColorGradingSettings& settings, const ASSETS::COL
                     shadows * shadowWeight + midtones * midtoneWeight + highlights * highlightWeight;
                 color = {std::clamp(color.x * gain.x, 0.0f, 1.0f), std::clamp(color.y * gain.y, 0.0f, 1.0f),
                          std::clamp(color.z * gain.z, 0.0f, 1.0f)};
+                if (lifted) {
+                    color = {liftChannel(color.x, lift.x), liftChannel(color.y, lift.y), liftChannel(color.z, lift.z)};
+                }
                 if (lutIntensity > 0.0f) {
                     color = color + (ASSETS::COLOR::SampleColorLut(*lut, color) - color) * lutIntensity;
                 }

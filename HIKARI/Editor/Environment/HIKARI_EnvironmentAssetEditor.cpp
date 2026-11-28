@@ -284,8 +284,8 @@ bool IsLightingControlField(std::string_view section, std::string_view key) {
                key == "saturation";
     }
     if (section == "colorGrading") {
-        return key == "shadowsTint" || key == "midtonesTint" || key == "highlightsTint" || key == "lut" ||
-               key == "lutIntensity";
+        return key == "shadowsTint" || key == "midtonesTint" || key == "highlightsTint" || key == "lift" ||
+               key == "lut" || key == "lutIntensity";
     }
     return false;
 }

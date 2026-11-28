@@ -3010,6 +3010,7 @@
     {"ui.environment.colorGrading.shadowsTint", "シャドウの色味"},
     {"ui.environment.colorGrading.midtonesTint", "中間調の色味"},
     {"ui.environment.colorGrading.highlightsTint", "ハイライトの色味"},
+    {"ui.environment.colorGrading.lift", "リフト"},
     {"ui.environment.colorGrading.lut", "LUT（.cube）"}, {"ui.environment.colorGrading.lutIntensity", "LUT の強さ"},
     {"ui.environment.bloom.intensity", "強度"}, {"ui.environment.bloom.radius", "半径"},
     {"ui.environment.bloom.threshold", "しきい値"}, {"ui.environment.bloom.downsampleCount", "縮小段数"},

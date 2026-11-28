@@ -138,6 +138,7 @@ constexpr auto kColorGradingFields = [](auto&& field) {
     field("shadowsTint", &S::shadowsTint, Range{0.0, 2.0});
     field("midtonesTint", &S::midtonesTint, Range{0.0, 2.0});
     field("highlightsTint", &S::highlightsTint, Range{0.0, 2.0});
+    field("lift", &S::lift, Range{0.0, 0.25});
     field("lut", &S::lut);
     field("lutIntensity", &S::lutIntensity, Slider(0.0, 1.0));
 };

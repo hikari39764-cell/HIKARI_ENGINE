@@ -302,6 +302,9 @@ struct ColorGradingSettings {
     MATH::Vec3 shadowsTint{1.0f, 1.0f, 1.0f};
     MATH::Vec3 midtonesTint{1.0f, 1.0f, 1.0f};
     MATH::Vec3 highlightsTint{1.0f, 1.0f, 1.0f};
+    // 暗部の持ち上げ（線形の光で c + lift (1 - c)）。黒をこの色へ寄せ、白は変えない（アニメの紫がかった黒など）。
+    // 色味（乗算）では黒は黒のままなので、黒そのものに色を付けるのはこれだけ。
+    MATH::Vec3 lift{0.0f, 0.0f, 0.0f};
     std::string lut{};
     float lutIntensity = 1.0f;
 

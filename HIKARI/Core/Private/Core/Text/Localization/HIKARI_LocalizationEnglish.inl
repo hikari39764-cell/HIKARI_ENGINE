@@ -2997,6 +2997,7 @@
     {"ui.environment.colorGrading.shadowsTint", "Shadows Tint"},
     {"ui.environment.colorGrading.midtonesTint", "Midtones Tint"},
     {"ui.environment.colorGrading.highlightsTint", "Highlights Tint"},
+    {"ui.environment.colorGrading.lift", "Lift"},
     {"ui.environment.colorGrading.lut", "LUT (.cube)"}, {"ui.environment.colorGrading.lutIntensity", "LUT Intensity"},
     {"ui.environment.bloom.intensity", "Intensity"}, {"ui.environment.bloom.radius", "Radius"},
     {"ui.environment.bloom.threshold", "Threshold"}, {"ui.environment.bloom.downsampleCount", "Downsample Steps"},

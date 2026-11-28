@@ -2594,6 +2594,7 @@
     {"ui.environment.section.colorGrading", "调色"}, {"ui.environment.colorGrading.shadowsTint", "暗部色彩"},
     {"ui.environment.colorGrading.midtonesTint", "中间调色彩"},
     {"ui.environment.colorGrading.highlightsTint", "高光色彩"}, {"ui.environment.colorGrading.lut", "LUT（.cube）"},
+    {"ui.environment.colorGrading.lift", "暗部抬升"},
     {"ui.environment.colorGrading.lutIntensity", "LUT 强度"}, {"ui.environment.bloom.enabled", "启用"},
     {"ui.environment.bloom.intensity", "强度"}, {"ui.environment.bloom.radius", "半径"},
     {"ui.environment.bloom.threshold", "阈值"}, {"ui.environment.bloom.downsampleCount", "降采样级数"},

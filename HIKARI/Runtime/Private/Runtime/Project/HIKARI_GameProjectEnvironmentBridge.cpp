@@ -203,6 +203,8 @@ GameProjectWorldResult EnvironmentView::SetColorGradingOverride(const GameProjec
         settings.midtonesTint = ToRuntime(grading.midtonesTint);
         settings.highlightsTint = ToRuntime(grading.highlightsTint);
         settings.lutIntensity = grading.lutIntensity;
+        // SDK の調整に無い暗部の持ち上げは環境のものを保つ。
+        settings.lift = runtime->GetProfile().colorGrading.lift;
         // 範囲への丸めと LUT の読み込みは EnvironmentRuntime が行う。
         std::string error;
         if (!runtime->SetColorGradingOverride(settings, error)) {
