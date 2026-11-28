@@ -38,6 +38,23 @@ GameProjectObjectHandle HandleOf(Entity entity) {
                : GameProjectObjectHandle{};
 }
 
+bool EmitSignal(std::string_view name, Entity source) {
+    GameHost* host = CurrentHost("Extend::EmitSignal");
+    if (host == nullptr || name.empty()) {
+        return false;
+    }
+    // 消えた物体を来源にはしない（ゲーム層の from も結び付けの来源も空）。
+    const uint64_t resolved = host->ResolveEntity(SdkAccess::Handle(source));
+    const uint64_t from = resolved != 0u && host->ResolveObject(resolved) != nullptr ? resolved : 0u;
+    const Signal signal{std::string(name)};
+    const detail::EventTypeDesc& type = GAME::SignalEventType();
+    if (!host->Events().Emit(type, &signal, from, 0u, false, host->Frame().frameIndex, {})) {
+        return false;
+    }
+    GAME::ForwardSignal(*host, type, &signal, from);
+    return true;
+}
+
 Entity EntityOf(GameProjectObjectHandle handle) {
     GameHost* host = CurrentHost("Extend::EntityOf");
     World* world = host != nullptr ? host->GetWorld() : nullptr;

@@ -29,6 +29,7 @@
 #include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 // HIKARI/Game.h の Range・Group・Color は引擎の項目表（JSONFIELDS）の名前とぶつかるので、引擎のヘッダーの後に読む。
 #include "Authoring/HIKARI_IInspectorBuilder.h"
+#include "Input/Runtime/HIKARI_InputTypes.h"
 #include "Runtime/Game/HIKARI_GameDiagnostics.h"
 #include "Runtime/Game/HIKARI_GameHost.h"
 #include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
@@ -1375,8 +1376,11 @@ public:
     bool Vec2(const HIKARI::AuthoringFieldDescriptor&, float&, float&) override { return false; }
     bool Vec3(const HIKARI::AuthoringFieldDescriptor&, float&, float&, float&) override { return false; }
     bool String(const HIKARI::AuthoringFieldDescriptor& field, std::string&) override { return Note("String", field); }
-    bool InputActionIdPicker(const HIKARI::AuthoringFieldDescriptor&, HIKARI::INPUT::InputActionValueType,
+    // 編集器の component.type.describe はこの呼び出しを型 inputActionId として出す。
+    bool InputActionIdPicker(const HIKARI::AuthoringFieldDescriptor& field, HIKARI::INPUT::InputActionValueType type,
                              std::string&) override {
+        calls.push_back("InputAction:" + std::string(field.id) +
+                        (type == HIKARI::INPUT::InputActionValueType::Button ? ":Button" : ":Axis"));
         return false;
     }
     bool RuntimeVariableIdPicker(const HIKARI::AuthoringFieldDescriptor&, std::span<const HIKARI::BINDING::ValueType>,
@@ -1401,6 +1405,11 @@ public:
         return Note("Scene", field);
     }
     bool SceneObjectIdPicker(const HIKARI::AuthoringFieldDescriptor&, HIKARI::SceneObjectId&) override { return false; }
+    bool ModuleAssetIdPicker(const HIKARI::AuthoringFieldDescriptor& field, std::string_view moduleAssetTypeId,
+                             std::string&) override {
+        calls.push_back("ModuleAsset:" + std::string(field.id) + ":" + std::string(moduleAssetTypeId));
+        return false;
+    }
 
     struct RangeCall {
         std::string id{};
@@ -1500,6 +1509,161 @@ void VerifyFieldOptions() {
     assert(adapter->TryDeserialize(nlohmann::json{{"big", 4000000000ll}}, diagnostic));
     assert(grouped->big == 2147483647);
     assert(adapter->TryDeserialize(nlohmann::json{{"big", -5}}, diagnostic) && grouped->big == 0);
+}
+
+// ------------------------------------------------------------------------------------------------
+// DataAsset の Kind：Kind を書いた項目は検査器でその種類のモジュール資産だけを選ばせ、保存は {"$hikari.assetGuid": GUID}
+// （旧い PropertyFields::ModuleAsset と同じ形。行為木の tree はこの形で場面に残っている）。書かない項目は素の文字のまま。
+// ------------------------------------------------------------------------------------------------
+// Action は入力の動作の選択（旧い PropertyFields::InputAction と同じ。保存は動作の名前の素の文字）。AnimClip は文字の欄。
+struct TreeUser : HIKARI::Component {
+    HIKARI_COMPONENT(TreeUser)
+    HIKARI_FIELD(HIKARI::DataAsset, tree, {}, "Tree", HIKARI::Kind("BehaviorKit.Tree"))
+    HIKARI_FIELD(HIKARI::DataAsset, table, {}, "Table")
+    HIKARI_FIELD(HIKARI::Action, advance, {"Gameplay.Jump"}, "Advance Action")
+    HIKARI_FIELD(HIKARI::AnimClip, clip, {"Idle"}, "Clip")
+};
+
+void VerifyDataAssetKind() {
+    using namespace HIKARI;
+    GameFixture fixture{};
+    for (const detail::FieldInfo* field = TreeUser::HikariFieldList().head; field != nullptr; field = field->next) {
+        assert(field->options.assetKind == (field->id == "tree" ? "BehaviorKit.Tree" : ""));
+    }
+    GameObject* object = fixture.world.CreateObject("TreeUser");
+    assert(object != nullptr);
+    AddGameComponent(*object, fixture.components, "Test.TreeUser");
+    GAME::GameComponentAdapter* adapter = nullptr;
+    TreeUser* user = ComponentOf<TreeUser>(*object, &adapter);
+    assert(user != nullptr && adapter != nullptr);
+    RecordingInspector inspector{};
+    adapter->BuildInspector(inspector);
+    assert((inspector.calls == std::vector<std::string>{"ModuleAsset:tree:BehaviorKit.Tree", "String:table",
+                                                        "InputAction:advance:Button", "String:clip"}));
+
+    // 旧い場面の値（ModuleAsset・InputAction の保存の形）をそのまま読み、同じ形で書き戻す。
+    const nlohmann::json stored = {{"tree", {{"$hikari.assetGuid", "fedcba9876543210fedcba9876543210"}}},
+                                   {"table", "0123456789abcdef0123456789abcdef"},
+                                   {"advance", "Gameplay.Interact"},
+                                   {"clip", "Run"}};
+    std::string diagnostic{};
+    assert(adapter->TryDeserialize(stored, diagnostic));
+    assert(std::string(user->tree.guid) == "fedcba9876543210fedcba9876543210" &&
+           std::string(user->table.guid) == "0123456789abcdef0123456789abcdef");
+    assert(user->advance.name == "Gameplay.Interact" && user->clip.name == "Run");
+    nlohmann::json resaved{};
+    adapter->Serialize(resaved);
+    assert(resaved == stored);
+    // 既定値：Kind のある項目は空の印、無い項目は空の文字。Action・AnimClip は名前の素の文字。
+    const ComponentTypeInfo* info = fixture.components.Find("Test.TreeUser");
+    nlohmann::json defaults{};
+    info->initializeDefaults({}, defaults);
+    assert(defaults == nlohmann::json({{"tree", {{"$hikari.assetGuid", ""}}},
+                                       {"table", ""},
+                                       {"advance", "Gameplay.Jump"},
+                                       {"clip", "Idle"}}));
+}
+
+// ------------------------------------------------------------------------------------------------
+// Signal：部品の Emit(Signal{...}) と Extend::EmitSignal は、ゲーム層の On<Signal> と結び付けの事件の流れ（目録に宣言した
+// 名前、来源は出した物体）の両方へ届く。Params の bool と Vec3：結び付けの値の Bool・Float3 へも出る。
+// ------------------------------------------------------------------------------------------------
+struct SignalListener : HIKARI::Component {
+    HIKARI_COMPONENT(SignalListener)
+    void OnStart() override {
+        On<HIKARI::Signal>([this](const HIKARI::Signal& signal, const HIKARI::EventInfo& info) {
+            names.push_back(signal.name);
+            froms.push_back(info.from);
+        });
+    }
+    std::vector<std::string> names{};
+    std::vector<HIKARI::Entity> froms{};
+};
+
+void VerifySignalsAndParams() {
+    using namespace HIKARI;
+    static_assert(EventName<Signal>() == "HIKARI::Signal");
+    // 引擎が手で持つ Signal の記述子は、DLL が型名から作る記述子と同じ型 ID・名前・大きさ。
+    assert(GAME::SignalEventType().id == EventType<Signal>() && GAME::SignalEventType().name == EventName<Signal>() &&
+           GAME::SignalEventType().size == sizeof(Signal) && GAME::SignalEventType().align == alignof(Signal));
+    GameFixture fixture{};
+    BINDING::Catalog catalog{};
+    BINDING::EventDefinition open{};
+    open.id = "door.open";
+    open.name = "Door Open";
+    catalog.events.push_back(open);
+    BINDING::VariableDefinition armed{};
+    armed.id = "Trap.Armed";
+    armed.name = "Armed";
+    armed.defaultValue.type = BINDING::ValueType::Bool;
+    catalog.variables.push_back(armed);
+    assert(fixture.bindings.Initialize(catalog));
+
+    GameObject* listenerObject = fixture.world.CreateObject("Listener");
+    GameObject* doorObject = fixture.world.CreateObject("Door");
+    assert(listenerObject != nullptr && doorObject != nullptr);
+    AddGameComponent(*listenerObject, fixture.components, "Test.SignalListener");
+    AddGameComponent(*doorObject, fixture.components, "Test.SignalListener");
+    GAME::GameComponentAdapter* doorAdapter = nullptr;
+    SignalListener* listener = ComponentOf<SignalListener>(*listenerObject);
+    SignalListener* door = ComponentOf<SignalListener>(*doorObject, &doorAdapter);
+    assert(listener != nullptr && door != nullptr && doorAdapter != nullptr);
+    fixture.Step(); // OnStart（購読）
+
+    const Entity doorEntity = SdkAccess::MakeEntity(doorObject->GetRuntimeHandle().ToValue());
+    ++fixture.frame.frameIndex;
+    fixture.bindings.BeginFrame(fixture.frame.frameIndex);
+    fixture.host.BeginFrame(fixture.frame, true);
+    InScope(fixture.host, doorAdapter, [&] {
+        door->Emit(Signal{"door.open"});
+        door->Emit(Signal{"door.unknown"}); // 目録に無い名前はゲーム層だけに届く
+    });
+    fixture.host.Update(fixture.frame);
+    fixture.host.DeliverEvents();
+    assert((listener->names == std::vector<std::string>{"door.open", "door.unknown"}));
+    assert(listener->froms.size() == 2u && listener->froms[0] == doorEntity);
+    const std::vector<const BINDING::EventRecord*> recorded = fixture.bindings.FindEvents("door.open");
+    assert(recorded.size() == 1u && recorded[0]->sourceObject == doorObject->GetRuntimeHandle() &&
+           !recorded[0]->hasPayload);
+    assert(fixture.bindings.FindEvents("door.unknown").empty());
+
+    // 部品・システムの外（呼び出しの場だけがある所）から：Extend::EmitSignal。消えた物体・空の来源は来源なし。
+    InScope(fixture.host, nullptr, [&] {
+        assert(Extend::EmitSignal("door.open", doorEntity));
+        assert(Extend::EmitSignal("door.open"));
+        assert(!Extend::EmitSignal(""));
+    });
+    fixture.host.DeliverEvents();
+    assert(listener->names.size() == 4u && listener->names[2] == "door.open" && listener->froms[2] == doorEntity &&
+           listener->froms[3] == Entity{});
+    const std::vector<const BINDING::EventRecord*> all = fixture.bindings.FindEvents("door.open");
+    assert(all.size() == 3u && all[1]->sourceObject == doorObject->GetRuntimeHandle() &&
+           !all[2]->sourceObject.IsValid());
+    fixture.host.PostUpdate(fixture.frame);
+    fixture.host.EndFrame();
+
+    // Params の bool と Vec3。Set(key, true) は int の重載に昇格しない（結び付けの値でも Bool のまま）。
+    ++fixture.frame.frameIndex;
+    fixture.host.BeginFrame(fixture.frame, true);
+    InScope(fixture.host, doorAdapter, [&] {
+        Params::Set("Trap.Armed", true);
+        Params::Set("Spawn.Point", Vec3{1.0f, 2.0f, 3.0f});
+        Params::Set("Wave", 7);
+        assert(Params::GetBool("Trap.Armed") && Params::GetBool("Wave") && !Params::GetBool("Missing"));
+        assert(Params::GetBool("Missing", true));
+        assert(Params::GetVec3("Spawn.Point") == (Vec3{1.0f, 2.0f, 3.0f}));
+        assert(Params::GetVec3("Wave", Vec3{9.0f, 9.0f, 9.0f}) == (Vec3{9.0f, 9.0f, 9.0f}));
+        assert(Params::GetInt("Wave") == 7 && Params::GetText("Trap.Armed") == "true");
+        assert(Params::GetFloat("Trap.Armed", -1.0f) == -1.0f);
+    });
+    const std::shared_ptr<const BINDING::Snapshot> snapshot = fixture.bindings.PublishSnapshot();
+    const BINDING::Value* armedValue = snapshot->Find("Trap.Armed");
+    const BINDING::Value* point = snapshot->Find("Spawn.Point");
+    assert(armedValue != nullptr && armedValue->type == BINDING::ValueType::Bool && armedValue->boolean);
+    assert(point != nullptr && point->type == BINDING::ValueType::Float3 && point->numeric.x == 1.0f &&
+           point->numeric.y == 2.0f && point->numeric.z == 3.0f);
+    const BINDING::Value* wave = snapshot->Find("Wave");
+    assert(wave != nullptr && wave->type == BINDING::ValueType::Int && wave->integer == 7);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1745,6 +1909,8 @@ int main() {
     GameLayerTest::VerifyComponentStateLines();
     GameLayerTest::VerifyGameDiagnosticsExtras();
     GameLayerTest::VerifyFieldOptions();
+    GameLayerTest::VerifyDataAssetKind();
+    GameLayerTest::VerifySignalsAndParams();
     GameLayerTest::VerifyForEachOrder();
     GameLayerTest::VerifyGameSystemPhases();
     return 0;

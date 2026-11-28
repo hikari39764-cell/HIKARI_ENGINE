@@ -22,6 +22,7 @@
 #pragma once
 
 #include <cmath>
+#include <concepts>
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
@@ -346,7 +347,8 @@ struct SceneAsset { // 場面の資産（検査器の選択は場面だけ。Sce
     char guid[40]{};
     bool IsSet() const { return guid[0] != 0; }
 };
-// 動画の片と入力の動作の名前はただの文字列。FIELD で AnimClip / Action と書くのは検査器に選択肢を出すため。
+// 動画の片と入力の動作の名前はただの文字列（保存も素の文字）。FIELD の Action は検査器で入力の動作（ボタン）を選ばせる。
+// AnimClip は今は文字の欄（片の選択はまだ無い）。
 struct AnimClip {
     std::string name;
 };
@@ -375,6 +377,14 @@ struct EventInfo {
     Entity to;          // Send の相手。Emit の時は空
     uint64_t frame = 0; // 出したフレーム
     uint32_t depth = 0; // 何巡目に届いたか（0 = そのフレームの最初の巡）
+};
+
+// 名前だけのイベント（引擎が持つ型）。Emit(Signal{"door.open"}) / On<Signal>(...) は普通のイベントと同じに使う。
+// 引擎は出された Signal を結び付けの事件の流れ（ProjectSettings/runtime_bindings.json の events[] に同じ名前・載荷なしで
+// 宣言した物）へも出す（来源の物体は出した部品の物体）。特效の triggerEventId や調試台の events / trace が同じ名前で拾う。
+// 部品・システムの外（行為木の節など）から出す時は HIKARI/Extend/World.h の EmitSignal。
+struct Signal {
+    std::string name;
 };
 
 using EventTypeId = uint64_t;
@@ -749,10 +759,16 @@ HIKARI_GAME_API void Set(std::string_view key, float value);
 HIKARI_GAME_API void Set(std::string_view key, int value);
 HIKARI_GAME_API void Set(std::string_view key,
                          std::string_view text); // 文字は UI の型紙からは読めない（ゲームの中だけ）
+HIKARI_GAME_API void Set(std::string_view key, Vec3 value); // 結び付けの値では Float3
 inline void Set(std::string_view key, double value) { Set(key, static_cast<float>(value)); }
 inline void Set(std::string_view key, const char* text) { Set(key, std::string_view(text != nullptr ? text : "")); }
+// bool は型がちょうど bool の時だけ（int の重載へ昇格させない。ポインタ・数値は bool にならない）。結び付けの値では Bool。
+template <std::same_as<bool> B>
+void Set(std::string_view key, B value);
 HIKARI_GAME_API float GetFloat(std::string_view key, float fallback = 0.0f);
 HIKARI_GAME_API int GetInt(std::string_view key, int fallback = 0);
+HIKARI_GAME_API bool GetBool(std::string_view key, bool fallback = false); // int・float は 0 でなければ true
+HIKARI_GAME_API Vec3 GetVec3(std::string_view key, Vec3 fallback = {});
 HIKARI_GAME_API std::string GetText(std::string_view key);
 // データ資産：HIKARI_DATA(T) の構造体を、その型の資産（モジュール資産、種類 ID は "モジュール名.T"）から読む。
 // 読めなければ既定値。Play 中に資産を保存し直すと次の呼び出しで読み直す。返す参照は次の呼び出しまで有効。
@@ -869,6 +885,9 @@ HIKARI_GAME_API void Text(Vec3 position, std::string_view text, Color c, float s
 //     Group("組")     折り畳みの組。書いた項目から、次に Group を書く項目の手前まで同じ組が続く（組の中の二つ目以降の
 //                     項目には書かなくてよい。旧い Section と同じ）。Group("") でそこから組なしに戻る。
 //     Group("組", false)  同じだが、検査器で最初は閉じておく（既定は開く）
+//     Kind("種類ID")  DataAsset だけに効く：検査器の選択をその種類（モジュールが清単の assetTypes に登記した typeId。
+//                     例 "BehaviorKit.Tree"）の資産だけに絞り、保存は他の資産の型と同じ {"$hikari.assetGuid": GUID}。
+//                     書かない DataAsset は GUID の素の文字列で保存する（検査器は文字の欄）
 // FIELD_AS("旧ID", type, name, default, options...)  名前を変えた項目：保存に無ければ旧 ID から読む。
 // STATE(type, name, default)               動いている間の状態：保存しない。Play 中は検査器に読むだけで出る。
 //                                          FIELD の型に加え、uint64_t・int64_t・double なども使える（保存しないので）。
@@ -876,8 +895,8 @@ HIKARI_GAME_API void Text(Vec3 position, std::string_view text, Color c, float s
 //                                          部品とデータの class の中、FIELD と同じ並びに書く。
 // 既定値に , を含む時は括弧で包む：FIELD(Vec3, offset, (Vec3{0, 1, 0}), "ずれ")
 // FIELD の型：bool int float Vec3 Color Color3 std::string Entity Prefab VfxAsset Sound Texture DataAsset PostProfile Sequence
-//            SceneAsset AnimClip Action、HIKARI_ENUM で名前を付けた列挙。資産の型（DataAsset 以外）は検査器の選択をその種類の
-//            資産だけに絞り、保存は同じ形（{"$hikari.assetGuid": GUID}）。Color は [r, g, b, a]、Color3 は [r, g, b]。
+//            SceneAsset AnimClip Action、HIKARI_ENUM で名前を付けた列挙。資産の型（DataAsset は Kind を書いた時）は検査器の
+//            選択をその種類の資産だけに絞り、保存は同じ形（{"$hikari.assetGuid": GUID}）。Color は [r, g, b, a]、Color3 は [r, g, b]。
 //
 // 例：
 //   struct Enemy : Component {
@@ -958,6 +977,10 @@ struct Group {
     constexpr explicit Group(std::string_view name_, bool open_ = true) : name(name_), open(open_) {}
     std::string_view name;
     bool open; // 検査器で最初に開いておく
+};
+struct Kind { // DataAsset の資産の種類 ID（モジュールの清単の assetTypes の typeId）
+    constexpr explicit Kind(std::string_view typeId_) : typeId(typeId_) {}
+    std::string_view typeId;
 };
 enum class RunIn : uint8_t { Play, PlayAndEditor };
 

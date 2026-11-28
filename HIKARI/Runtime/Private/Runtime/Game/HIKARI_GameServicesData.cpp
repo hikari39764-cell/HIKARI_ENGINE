@@ -44,12 +44,23 @@ void PushParam(BINDING::RuntimeBindingStore& bindings, const std::string& key, c
         return; // 文字は結び付けの値の型に無い（ゲームの中だけ）
     }
     BINDING::Value bound{};
-    if (value.kind == GameParamValue::Kind::Float) {
+    switch (value.kind) {
+    case GameParamValue::Kind::Float:
         bound.type = BINDING::ValueType::Float;
         bound.numeric.x = value.number;
-    } else {
+        break;
+    case GameParamValue::Kind::Bool:
+        bound.type = BINDING::ValueType::Bool;
+        bound.boolean = value.flag;
+        break;
+    case GameParamValue::Kind::Vec3:
+        bound.type = BINDING::ValueType::Float3;
+        bound.numeric = {value.vector.x, value.vector.y, value.vector.z, 0.0f};
+        break;
+    default:
         bound.type = BINDING::ValueType::Int;
         bound.integer = value.integer;
+        break;
     }
     const auto result = bindings.WriteGameParam(key, bound, kParamsWriter);
     if (result == BINDING::RuntimeBindingStore::GameParamWrite::Written) {
@@ -85,6 +96,20 @@ GameParamValue MakeInteger(int value) noexcept {
     GameParamValue result{};
     result.kind = GameParamValue::Kind::Int;
     result.integer = value;
+    return result;
+}
+
+GameParamValue MakeFlag(bool value) noexcept {
+    GameParamValue result{};
+    result.kind = GameParamValue::Kind::Bool;
+    result.flag = value;
+    return result;
+}
+
+GameParamValue MakeVector(Vec3 value) noexcept {
+    GameParamValue result{};
+    result.kind = GameParamValue::Kind::Vec3;
+    result.vector = value;
     return result;
 }
 
@@ -142,6 +167,42 @@ void ClearGameParams(World* world) noexcept {
         }
     } catch (...) {
     }
+}
+
+void EmitBindingSignal(World* world, std::string_view name, uint64_t from) noexcept {
+    try {
+        if (BINDING::RuntimeBindingStore* bindings = BindingsOf(world); bindings != nullptr && !name.empty()) {
+            (void)bindings->Emit(name, RuntimeObjectHandle::FromValue(from));
+        }
+    } catch (...) {
+    }
+}
+
+namespace {
+
+void CopySignal(void* destination, const void* source) { ::new (destination) Signal(*static_cast<const Signal*>(source)); }
+void DestroySignal(void* event) noexcept { static_cast<Signal*>(event)->~Signal(); }
+
+// DLL の detail::kEventTypeDesc<Signal> と同じ型 ID・名前・大きさ（型 ID は型名の FNV-1a）。引擎の中では型名を
+// __FUNCSIG__ から取る記述子のテンプレートを実体化しない（全体最適化のリンクで c2 が内部エラーになるため）。
+constexpr std::string_view kSignalTypeName = "HIKARI::Signal";
+const detail::EventTypeDesc kSignalType{detail::Fnv1a64(kSignalTypeName),
+                                        kSignalTypeName,
+                                        static_cast<uint32_t>(sizeof(Signal)),
+                                        static_cast<uint32_t>(alignof(Signal)),
+                                        &CopySignal,
+                                        &DestroySignal};
+
+} // namespace
+
+const detail::EventTypeDesc& SignalEventType() noexcept { return kSignalType; }
+
+void ForwardSignal(GameHost& host, const detail::EventTypeDesc& type, const void* event, uint64_t from) noexcept {
+    // 型 ID は型名から作るので、DLL の記述子でも引擎の記述子でも同じ。大きさも確かめてから読む。
+    if (event == nullptr || type.id != kSignalType.id || type.size != kSignalType.size) {
+        return;
+    }
+    EmitBindingSignal(host.GetWorld(), static_cast<const Signal*>(event)->name, from);
 }
 
 } // namespace HIKARI::GAME
@@ -216,6 +277,32 @@ void Set(std::string_view key, std::string_view text) {
     }
 }
 
+void Set(std::string_view key, Vec3 value) {
+    if (GameHost* host = CurrentHost("Params::Set")) {
+        host->SetParam(key, GAME::MakeVector(value));
+    }
+}
+
+bool GetBool(std::string_view key, bool fallback) {
+    GameHost* host = CurrentHost("Params::GetBool");
+    const GAME::GameParamValue* value = host != nullptr ? host->FindParam(key) : nullptr;
+    if (value == nullptr) {
+        return fallback;
+    }
+    switch (value->kind) {
+    case GAME::GameParamValue::Kind::Bool: return value->flag;
+    case GAME::GameParamValue::Kind::Int: return value->integer != 0;
+    case GAME::GameParamValue::Kind::Float: return value->number != 0.0f;
+    default: return fallback;
+    }
+}
+
+Vec3 GetVec3(std::string_view key, Vec3 fallback) {
+    GameHost* host = CurrentHost("Params::GetVec3");
+    const GAME::GameParamValue* value = host != nullptr ? host->FindParam(key) : nullptr;
+    return value != nullptr && value->kind == GAME::GameParamValue::Kind::Vec3 ? value->vector : fallback;
+}
+
 float GetFloat(std::string_view key, float fallback) {
     GameHost* host = CurrentHost("Params::GetFloat");
     const GAME::GameParamValue* value = host != nullptr ? host->FindParam(key) : nullptr;
@@ -247,11 +334,25 @@ std::string GetText(std::string_view key) {
     switch (value->kind) {
     case GAME::GameParamValue::Kind::Text: return value->text;
     case GAME::GameParamValue::Kind::Int: return std::to_string(value->integer);
+    case GAME::GameParamValue::Kind::Bool: return value->flag ? "true" : "false";
+    case GAME::GameParamValue::Kind::Vec3:
+        return std::to_string(value->vector.x) + ", " + std::to_string(value->vector.y) + ", " +
+               std::to_string(value->vector.z);
     default: return std::to_string(value->number);
     }
 }
 
 } // namespace Params
+
+namespace detail {
+
+void SetParamBoolRaw(std::string_view key, bool value) {
+    if (GameHost* host = CurrentHost("Params::Set")) {
+        host->SetParam(key, GAME::MakeFlag(value));
+    }
+}
+
+} // namespace detail
 
 namespace Save {
 

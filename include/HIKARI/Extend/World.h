@@ -28,4 +28,8 @@ HIKARI_GAME_API Entity EntityOf(GameProjectObjectHandle handle);
 
 inline ObjectView ObjectOf(Entity entity) { return CurrentWorld().FindObject(HandleOf(entity)); }
 
+// 部品・システムの外から Signal を出す（Component::Emit(Signal{name}) と同じ：ゲーム層のイベントと結び付けの事件の流れの
+// 両方へ）。source は EventInfo::from と結び付けの事件の来源（空なら来源なし）。ゲーム層のイベントへ入れば true。
+HIKARI_GAME_API bool EmitSignal(std::string_view name, Entity source = {});
+
 } // namespace HIKARI::Extend
