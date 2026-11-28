@@ -65,7 +65,7 @@ float HikariEvaluateFaceSdf(
     float analyticFallback,
     bool frontFace)
 {
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_FACE_SDF) == 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_FACE_SDF) == 0u)
     {
         return analyticFallback;
     }
@@ -190,12 +190,12 @@ float3 HikariResolveRampColor(
         lerp(
             ndotl,
             faceLight,
-            (materialData.instanceFlags & HIKARI_PROGRAM_FLAG_FACE_SDF) != 0u
+            (HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_FACE_SDF) != 0u
                 ? 1.0f
                 : 0.0f));
     const float rampCoordinate = saturate(
         lerp(ndotl, faceLight,
-            (materialData.instanceFlags & HIKARI_PROGRAM_FLAG_FACE_SDF) != 0u));
+            (HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_FACE_SDF) != 0u));
     const float4 rampControl = HikariLoadMaterialProgramParameter(
         materialData,
         16u,
@@ -204,7 +204,7 @@ float3 HikariResolveRampColor(
         materialData,
         HIKARI_PROGRAM_RESOURCE_RAMP0);
     float3 color = analytic;
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_MULTI_RAMP) == 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_MULTI_RAMP) == 0u)
     {
         color = HikariSampleMaterialTexture(
             ramp0,
@@ -332,18 +332,18 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
     // 遮蔽後のローブを混ぜる。PBR 端点へ NPR の影の明るさを漏らさない。
     const float3 stylizedRadiance = radiance * stylizedVisibility;
     const bool usesStylizedDiffuse =
-        (materialData.instanceFlags &
-            (HIKARI_PROGRAM_FLAG_RAMP_DIFFUSE |
-             HIKARI_PROGRAM_FLAG_MULTI_RAMP |
-             HIKARI_PROGRAM_FLAG_FACE_SDF)) != 0u;
+        (HikariStylizedFeatures(materialData) &
+            (HIKARI_STYLIZED_RAMP_DIFFUSE |
+             HIKARI_STYLIZED_MULTI_RAMP |
+             HIKARI_STYLIZED_FACE_SDF)) != 0u;
     const bool usesStylizedSpecular =
-        (materialData.instanceFlags &
-            (HIKARI_PROGRAM_FLAG_SPECULAR_BAND |
-             HIKARI_PROGRAM_FLAG_ANISOTROPIC_HAIR)) != 0u;
+        (HikariStylizedFeatures(materialData) &
+            (HIKARI_STYLIZED_SPECULAR_BAND |
+             HIKARI_STYLIZED_ANISOTROPIC_HAIR)) != 0u;
     const bool characterToon =
-        (materialData.instanceFlags & HIKARI_PROGRAM_FLAG_CHARACTER_TOON) != 0u;
+        (HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_CHARACTER_TOON) != 0u;
     float ndotl = saturate(dot(surface.normalWS, lightDirection));
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_TEMPLATE_SKIN) != 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_SKIN) != 0u)
     {
         const float4 skin = HikariLoadMaterialProgramParameter(
             materialData,
@@ -402,7 +402,7 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
         lobes.diffuse = surface.baseColor * rampColor * stylizedRadiance *
             max(0.0f, directGain) / HIKARI_PI;
     }
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_TEMPLATE_SKIN) != 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_SKIN) != 0u)
     {
         const float4 skin = HikariLoadMaterialProgramParameter(
             materialData,
@@ -417,7 +417,7 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
         lobes.diffuse += surface.baseColor * scatterTint * stylizedRadiance *
             (backLight * skin.y * mask.g);
     }
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_HAIR_SHADOW) != 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_HAIR_SHADOW) != 0u)
     {
         const uint hairShadowDescriptor = HikariLoadMaterialProgramResource(
             materialData,
@@ -444,7 +444,7 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
     {
         lobes.specular = 0.0f.xxx;
     }
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_SPECULAR_BAND) != 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_SPECULAR_BAND) != 0u)
     {
         const float4 control = HikariLoadMaterialProgramParameter(
             materialData,
@@ -467,7 +467,7 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
             band * stylizedRadiance * mask.g;
     }
 
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_ANISOTROPIC_HAIR) != 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_ANISOTROPIC_HAIR) != 0u)
     {
         const float4 hair = HikariLoadMaterialProgramParameter(
             materialData,
@@ -501,8 +501,8 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
                 gLinearWrap,
                 uv,
                 float4(0.5f, 0.5f, 1.0f, 0.5f));
-            if ((materialData.instanceFlags &
-                 HIKARI_PROGRAM_FLAG_HAIR_CONTROL_MAP) != 0u)
+            if ((HikariStylizedFeatures(materialData) &
+                 HIKARI_STYLIZED_HAIR_CONTROL_MAP) != 0u)
             {
                 const float2 flow = hairControl.rg * 2.0f - 1.0f;
                 if (dot(flow, flow) > 1.0e-4f)
@@ -552,7 +552,7 @@ HikariDirectPbrLobes HikariEvaluateStylizedDirectLobes(
             (primary + max(0.0f, hairLobes.z) * secondary);
     }
 
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_TEMPLATE_HYBRID) != 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_HYBRID) != 0u)
     {
         const float4 blend = HikariLoadMaterialProgramParameter(
             materialData,
@@ -573,7 +573,7 @@ float3 HikariEvaluateStylizedViewAdditive(
     float3 directionalLight)
 {
     float3 additive = 0.0f.xxx;
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_FRESNEL_RIM) != 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_FRESNEL_RIM) != 0u)
     {
         const float4 color = HikariLoadMaterialProgramParameter(
             materialData,
@@ -599,15 +599,15 @@ float3 HikariEvaluateStylizedViewAdditive(
             saturate(control.z));
         additive += color.rgb * color.w * rim * lightAlignment * mask.b;
     }
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_MATCAP) != 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_MATCAP) != 0u)
     {
         float3 matCapNormal = surface.normalWS;
         const float4 matCapControl = HikariLoadMaterialProgramParameter(
             materialData,
             25u,
             float4(1.0f, 0.0f, 0.0f, 0.0f));
-        if ((materialData.instanceFlags &
-             HIKARI_PROGRAM_FLAG_EYE_LIGHTING) != 0u &&
+        if ((HikariStylizedFeatures(materialData) &
+             HIKARI_STYLIZED_EYE_LIGHTING) != 0u &&
             matCapControl.y > 0.0f)
         {
             const float4 iris = HikariLoadMaterialProgramParameter(
@@ -711,7 +711,7 @@ float3 HikariEvaluateStylizedViewAdditive(
             matCapUv,
             0.0f.xxxx).rgb * tint.rgb * tint.w * mask.a;
     }
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_EYE_LIGHTING) != 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_EYE_LIGHTING) != 0u)
     {
         const float4 eyeLayer = HikariLoadMaterialProgramParameter(
             materialData,
@@ -781,8 +781,8 @@ float3 HikariEvaluateStylizedViewAdditive(
             // artwork itself and must not add a second analytic catchlight.
         }
         else if (eyeDescriptor != HIKARI_INVALID_TEXTURE_DESCRIPTOR_INDEX &&
-            (materialData.instanceFlags &
-             HIKARI_PROGRAM_FLAG_EYE_CONTROL_MAP) != 0u)
+            (HikariStylizedFeatures(materialData) &
+             HIKARI_STYLIZED_EYE_CONTROL_MAP) != 0u)
         {
             const float4 eyeControl = HikariSampleMaterialTexture(
                 eyeDescriptor,
@@ -837,7 +837,7 @@ float3 HikariEvaluateStylizedViewAdditive(
                          1.0f.xxx * eye.y * sparkle) * eye.w;
         }
     }
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_TEMPLATE_CLOTH) != 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_CLOTH) != 0u)
     {
         const float4 cloth = HikariLoadMaterialProgramParameter(
             materialData,
@@ -884,7 +884,7 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
         uv,
         1.0f.xxxx);
     const bool characterToon =
-        (materialData.instanceFlags & HIKARI_PROGRAM_FLAG_CHARACTER_TOON) != 0u;
+        (HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_CHARACTER_TOON) != 0u;
     // 角色卡通の受光の法線（顔は頭の球へ寄せる）。他の応答は使わない。
     const float3 toonLightingNormal = characterToon
         ? HikariCharacterToonLightingNormal(
@@ -955,10 +955,10 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
     }
 
     const bool usesStylizedDiffuse =
-        (materialData.instanceFlags &
-            (HIKARI_PROGRAM_FLAG_RAMP_DIFFUSE |
-             HIKARI_PROGRAM_FLAG_MULTI_RAMP |
-             HIKARI_PROGRAM_FLAG_FACE_SDF)) != 0u;
+        (HikariStylizedFeatures(materialData) &
+            (HIKARI_STYLIZED_RAMP_DIFFUSE |
+             HIKARI_STYLIZED_MULTI_RAMP |
+             HIKARI_STYLIZED_FACE_SDF)) != 0u;
     const float3 pbrIndirect = ambientDiffuse + ambientSpecular;
     response.indirect = pbrIndirect;
     if (characterToon)
@@ -976,7 +976,7 @@ HikariMaterialLightingResponse HikariEvaluateStylizedMaterial(
             0.65f);
         response.indirect *= indirectTint;
     }
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_TEMPLATE_HYBRID) != 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_HYBRID) != 0u)
     {
         const float4 blend = HikariLoadMaterialProgramParameter(
             materialData,

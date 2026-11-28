@@ -7,34 +7,40 @@ static const uint HIKARI_MATERIAL_PROGRAM_RESOURCE_SLOTS = 32u;
 static const uint HIKARI_MATERIAL_PROGRAM_PARAMETER_CAPACITY = 761856u;
 static const uint HIKARI_MATERIAL_PROGRAM_RESOURCE_CAPACITY = 131072u;
 
+// 材質の実例の印（C++ の GPU_MATERIAL_PROGRAM_FLAGS）。着色の類に依らず同じ意味。
 static const uint HIKARI_PROGRAM_FLAG_ALPHA_MASK = 1u << 1u;
 static const uint HIKARI_PROGRAM_FLAG_ALPHA_BLEND = 1u << 2u;
 static const uint HIKARI_PROGRAM_FLAG_DOUBLE_SIDED = 1u << 3u;
-static const uint HIKARI_PROGRAM_FLAG_CORNEA_HIGHLIGHT = 1u << 4u;
-static const uint HIKARI_PROGRAM_FLAG_STANDARD_PBR = 1u << 6u;
-static const uint HIKARI_PROGRAM_FLAG_RAMP_DIFFUSE = 1u << 7u;
-static const uint HIKARI_PROGRAM_FLAG_MULTI_RAMP = 1u << 8u;
-static const uint HIKARI_PROGRAM_FLAG_SPECULAR_BAND = 1u << 9u;
-static const uint HIKARI_PROGRAM_FLAG_FRESNEL_RIM = 1u << 10u;
-static const uint HIKARI_PROGRAM_FLAG_MATCAP = 1u << 11u;
-static const uint HIKARI_PROGRAM_FLAG_ANISOTROPIC_HAIR = 1u << 12u;
-static const uint HIKARI_PROGRAM_FLAG_FACE_SDF = 1u << 13u;
-static const uint HIKARI_PROGRAM_FLAG_EYE_LIGHTING = 1u << 14u;
 static const uint HIKARI_PROGRAM_FLAG_USES_BLOCK = 1u << 15u;
-static const uint HIKARI_PROGRAM_FLAG_CHARACTER_TOON = 1u << 16u;
-static const uint HIKARI_PROGRAM_FLAG_TEMPLATE_SKIN = 1u << 17u;
 static const uint HIKARI_PROGRAM_FLAG_AFTERIMAGE = 1u << 20u;
-static const uint HIKARI_PROGRAM_FLAG_TEMPLATE_CLOTH = 1u << 21u;
-static const uint HIKARI_PROGRAM_FLAG_TEMPLATE_HYBRID = 1u << 22u;
 static const uint HIKARI_PROGRAM_FLAG_FEATURE_GEOMETRY_OUTLINE = 1u << 23u;
 static const uint HIKARI_PROGRAM_FLAG_FEATURE_SCREEN_OUTLINE = 1u << 24u;
 static const uint HIKARI_PROGRAM_FLAG_FEATURE_VISIBILITY_OVERLAY = 1u << 25u;
 static const uint HIKARI_PROGRAM_FLAG_FEATURE_FACE_HAIR_SHADOW = 1u << 26u;
 static const uint HIKARI_PROGRAM_FLAG_EDITOR_SELECTION_OUTLINE = 1u << 27u;
-static const uint HIKARI_PROGRAM_FLAG_HAIR_CONTROL_MAP = 1u << 28u;
-static const uint HIKARI_PROGRAM_FLAG_EYE_CONTROL_MAP = 1u << 29u;
-static const uint HIKARI_PROGRAM_FLAG_HAIR_SHADOW = 1u << 30u;
 static const uint HIKARI_PROGRAM_FLAG_PREMULTIPLIED_ALPHA_INPUT = 1u << 31u;
+
+// 前向の光の応答の類（C++ の GPU_MATERIAL_SHADING_CLASS）。
+static const uint HIKARI_SHADING_CLASS_STANDARD = 0u;
+static const uint HIKARI_SHADING_CLASS_STYLIZED = 1u;
+
+// Stylized 類の shadingFeatures（C++ の STYLIZED_SHADING_FEATURES）。
+static const uint HIKARI_STYLIZED_CORNEA_HIGHLIGHT = 1u << 4u;
+static const uint HIKARI_STYLIZED_RAMP_DIFFUSE = 1u << 7u;
+static const uint HIKARI_STYLIZED_MULTI_RAMP = 1u << 8u;
+static const uint HIKARI_STYLIZED_SPECULAR_BAND = 1u << 9u;
+static const uint HIKARI_STYLIZED_FRESNEL_RIM = 1u << 10u;
+static const uint HIKARI_STYLIZED_MATCAP = 1u << 11u;
+static const uint HIKARI_STYLIZED_ANISOTROPIC_HAIR = 1u << 12u;
+static const uint HIKARI_STYLIZED_FACE_SDF = 1u << 13u;
+static const uint HIKARI_STYLIZED_EYE_LIGHTING = 1u << 14u;
+static const uint HIKARI_STYLIZED_CHARACTER_TOON = 1u << 16u;
+static const uint HIKARI_STYLIZED_SKIN = 1u << 17u;
+static const uint HIKARI_STYLIZED_CLOTH = 1u << 21u;
+static const uint HIKARI_STYLIZED_HYBRID = 1u << 22u;
+static const uint HIKARI_STYLIZED_HAIR_CONTROL_MAP = 1u << 28u;
+static const uint HIKARI_STYLIZED_EYE_CONTROL_MAP = 1u << 29u;
+static const uint HIKARI_STYLIZED_HAIR_SHADOW = 1u << 30u;
 
 static const uint HIKARI_PROGRAM_RESOURCE_RAMP0 = 0u;
 static const uint HIKARI_PROGRAM_RESOURCE_RAMP1 = 1u;
@@ -89,19 +95,14 @@ struct HikariMaterialLightingResponse
 
 bool HikariMaterialUsesStandardPbrLighting(HikariMeshMaterialData materialData)
 {
-    // Program ID は格納場所。式や Outline を持つ PBR も専用 ID を持つ。
-    // 光応答を変更する能力だけで分岐し、PBR の遮蔽・高光・反射 provider を共有する。
-    const uint stylizedResponse = HIKARI_PROGRAM_FLAG_RAMP_DIFFUSE |
-        HIKARI_PROGRAM_FLAG_MULTI_RAMP | HIKARI_PROGRAM_FLAG_SPECULAR_BAND |
-        HIKARI_PROGRAM_FLAG_FRESNEL_RIM | HIKARI_PROGRAM_FLAG_MATCAP |
-        HIKARI_PROGRAM_FLAG_ANISOTROPIC_HAIR | HIKARI_PROGRAM_FLAG_FACE_SDF |
-        HIKARI_PROGRAM_FLAG_EYE_LIGHTING | HIKARI_PROGRAM_FLAG_CORNEA_HIGHLIGHT |
-        HIKARI_PROGRAM_FLAG_TEMPLATE_SKIN | HIKARI_PROGRAM_FLAG_TEMPLATE_CLOTH |
-        HIKARI_PROGRAM_FLAG_TEMPLATE_HYBRID | HIKARI_PROGRAM_FLAG_HAIR_SHADOW |
-        HIKARI_PROGRAM_FLAG_CHARACTER_TOON;
-    return materialData.materialProgramIndex == HIKARI_STANDARD_PBR_MATERIAL_PROGRAM ||
-        ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_STANDARD_PBR) != 0u &&
-         (materialData.instanceFlags & stylizedResponse) == 0u);
+    // 類は C++ が決める（program 0 と、光の応答を変えない program は標準）。標準 PBR の遮蔽・高光・反射を共有する。
+    return materialData.shadingClass == HIKARI_SHADING_CLASS_STANDARD;
+}
+
+// Stylized 類の位。他の類の材質は 0（類の位は類ごとに意味が違うので、類を確かめずに読まない）。
+uint HikariStylizedFeatures(HikariMeshMaterialData materialData)
+{
+    return materialData.shadingClass == HIKARI_SHADING_CLASS_STYLIZED ? materialData.shadingFeatures : 0u;
 }
 
 float4 HikariResolveMaterialSourceColor(HikariMeshMaterialData materialData, float4 sourceColor)

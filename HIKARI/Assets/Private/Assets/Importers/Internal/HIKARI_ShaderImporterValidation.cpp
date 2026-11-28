@@ -1,5 +1,7 @@
 #include "Assets/Importers/Internal/HIKARI_ShaderImporterValidation.h"
 
+#include "Assets/HIKARI_AssetImportInputs.h"
+#include "Core/Hashing/HIKARI_Sha256.h"
 #include "RenderContracts/Shader/HIKARI_ShaderSourceManifest.h"
 
 namespace HIKARI::ASSETS::IMPORTERS::INTERNAL {
@@ -25,9 +27,15 @@ bool VerifyShaderImportSourceState(const GFX::ShaderCookRequest& request,
     return true;
 }
 
-void AppendShaderProjectDependencies(const SHADER::ShaderCookedArtifact& artifact, const std::string& mainLogicalPath,
+void AppendShaderImportDependencies(const SHADER::ShaderCookedArtifact& artifact, const std::string& mainLogicalPath,
                                      AssetImportResult& result) {
     for (const SHADER::ShaderSourceDependency& dependency : artifact.dependencies) {
+        // 引擎の頭は資産の依存ではなく取り込みの入力：引擎を更新して中身が変わると取り込み直す
+        // （成果物の検証も同じ内容の一致を求める）。
+        if (dependency.logicalPath.starts_with(kEngineShaderImportInputPrefix)) {
+            result.inputs.files.push_back({dependency.logicalPath, HASH::ToHex(dependency.contentHash)});
+            continue;
+        }
         if (dependency.logicalPath.rfind("Project/", 0u) != 0u) {
             continue;
         }

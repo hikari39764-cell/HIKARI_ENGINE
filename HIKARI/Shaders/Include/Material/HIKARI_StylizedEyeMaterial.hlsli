@@ -46,7 +46,7 @@ float2 HikariResolveEyeLayerUv(
     float4 tangentWS,
     float3 viewWS)
 {
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_EYE_LIGHTING) == 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_EYE_LIGHTING) == 0u)
     {
         return uv;
     }
@@ -75,8 +75,8 @@ float2 HikariResolveEyeLayerUv(
         24u,
         float4(0.10f, 2.0f, 0.18f, 0.25f));
     float parallaxMask = HikariResolveAnalyticIrisMask(uv, iris);
-    if ((materialData.instanceFlags &
-         HIKARI_PROGRAM_FLAG_EYE_CONTROL_MAP) != 0u)
+    if ((HikariStylizedFeatures(materialData) &
+         HIKARI_STYLIZED_EYE_CONTROL_MAP) != 0u)
     {
         const uint eyeDescriptor = HikariLoadMaterialProgramResource(
             materialData,
@@ -114,7 +114,7 @@ float4 HikariResolveEyeLayerSample(
     HikariMeshMaterialData materialData,
     float4 sampleColor)
 {
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_EYE_LIGHTING) == 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_EYE_LIGHTING) == 0u)
     {
         return sampleColor;
     }
@@ -123,8 +123,8 @@ float4 HikariResolveEyeLayerSample(
         23u,
         float4(0.0f, 1.0f, 0.02f, 0.04f));
     if (layer.x < 0.5f &&
-        (materialData.instanceFlags &
-         HIKARI_PROGRAM_FLAG_CORNEA_HIGHLIGHT) == 0u)
+        (HikariStylizedFeatures(materialData) &
+         HIKARI_STYLIZED_CORNEA_HIGHLIGHT) == 0u)
     {
         return sampleColor;
     }
@@ -170,7 +170,7 @@ float4 HikariResolveEyeLayerSample(
 bool HikariIsTransparentEyeHighlight(
     HikariMeshMaterialData materialData)
 {
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_EYE_LIGHTING) == 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_EYE_LIGHTING) == 0u)
     {
         return false;
     }
@@ -179,8 +179,8 @@ bool HikariIsTransparentEyeHighlight(
         23u,
         float4(0.0f, 1.0f, 0.02f, 0.04f));
     return layer.x >= 0.5f ||
-        (materialData.instanceFlags &
-         HIKARI_PROGRAM_FLAG_CORNEA_HIGHLIGHT) != 0u;
+        (HikariStylizedFeatures(materialData) &
+         HIKARI_STYLIZED_CORNEA_HIGHLIGHT) != 0u;
 }
 
 float3 HikariResolveCorneaHighlightDriver(
@@ -226,8 +226,8 @@ float2 HikariResolveCorneaHighlightUv(
     float3 viewWS,
     float3 lightWS)
 {
-    if ((materialData.instanceFlags &
-         HIKARI_PROGRAM_FLAG_CORNEA_HIGHLIGHT) == 0u)
+    if ((HikariStylizedFeatures(materialData) &
+         HIKARI_STYLIZED_CORNEA_HIGHLIGHT) == 0u)
     {
         return uv;
     }
@@ -275,8 +275,8 @@ float4 HikariResolveCorneaHighlightSample(
     float3 lightWS,
     float3 lightRadiance)
 {
-    if ((materialData.instanceFlags &
-         HIKARI_PROGRAM_FLAG_CORNEA_HIGHLIGHT) == 0u)
+    if ((HikariStylizedFeatures(materialData) &
+         HIKARI_STYLIZED_CORNEA_HIGHLIGHT) == 0u)
     {
         return sampleColor;
     }

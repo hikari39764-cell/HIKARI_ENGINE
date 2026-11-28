@@ -258,8 +258,11 @@ bool GpuMaterialRegistry::UpdateProgramBinding(uint32_t materialSlot, const GpuM
 
     Slot& slot = slots_[materialSlot];
     GpuMaterialData& data = slot.data;
-    const GpuMaterialProgramBinding current{data.materialProgramIndex, data.parameterBlockOffset,
-                                            data.resourceTableOffset, data.parameterBlockCount, data.instanceFlags};
+    const GpuMaterialProgramBinding current{data.materialProgramIndex,
+                                            data.parameterBlockOffset,
+                                            data.resourceTableOffset,
+                                            data.parameterBlockCount,
+                                            {data.instanceFlags, data.shadingClass, data.shadingFeatures}};
     if (current == binding) {
         return true;
     }
@@ -268,7 +271,9 @@ bool GpuMaterialRegistry::UpdateProgramBinding(uint32_t materialSlot, const GpuM
     data.parameterBlockOffset = binding.parameterBlockOffset;
     data.resourceTableOffset = binding.resourceTableOffset;
     data.parameterBlockCount = binding.parameterBlockCount;
-    data.instanceFlags = binding.instanceFlags;
+    data.instanceFlags = binding.flags.instance;
+    data.shadingClass = binding.flags.shadingClass;
+    data.shadingFeatures = binding.flags.shadingFeatures;
     MarkSlotDirty(materialSlot);
     ++dataVersion_;
     ++stats_.frameUpdatedSlotCount;
@@ -278,9 +283,10 @@ bool GpuMaterialRegistry::UpdateProgramBinding(uint32_t materialSlot, const GpuM
 
 bool GpuMaterialRegistry::UpdateProgramBlocks(uint32_t materialSlot, MaterialProgramId programId,
                                               std::span<const MATH::Vec4> parameters,
-                                              std::span<const uint32_t> resources, uint32_t instanceFlags) {
+                                              std::span<const uint32_t> resources,
+                                              const GpuMaterialProgramFlags& flags) {
     GpuMaterialProgramBinding binding{};
-    return programBlockStore_.Update(materialSlot, programId, parameters, resources, instanceFlags, binding) &&
+    return programBlockStore_.Update(materialSlot, programId, parameters, resources, flags, binding) &&
            UpdateProgramBinding(materialSlot, binding);
 }
 

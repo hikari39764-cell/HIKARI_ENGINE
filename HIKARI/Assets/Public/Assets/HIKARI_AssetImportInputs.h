@@ -21,6 +21,9 @@ struct AssetMeta;
 // 存在しない入力の digest。取り込み器が欠けた入力を代替で済ませた時（模型の欠けたテクスチャなど）に記録し、
 // ファイルが現れると digest が変わって取り込みが古くなる。
 inline constexpr std::string_view kMissingAssetInputDigest = "missing";
+// 記録名がこれで始まる入力は、今開いている引擎の着色器（EngineContent/Shaders）の中のファイル。項目の着色器が
+// 読んだ引擎の頭を記録する（着色器の成果物の依存の書き方と同じ）。引擎を更新すると取り込みが古くなる。
+inline constexpr std::string_view kEngineShaderImportInputPrefix = "EngineSdk/";
 
 class AssetInputDigestCache {
 public:
@@ -46,6 +49,8 @@ private:
 };
 
 AssetImportInputFile CaptureAssetInputFile(const std::filesystem::path& path);
+// 入力の記録名（AssetImportInputFile::path）を実際の場所へ。
+std::filesystem::path ResolveAssetImportInputPath(const std::filesystem::path& projectRoot, std::string_view key);
 std::string CanonicalImportSettings(std::string_view settings);
 bool ValidateAssetImportSettings(const AssetMeta& edited, const AssetMeta& defaults, std::string& error);
 bool EquivalentAssetImportMeta(const AssetMeta& left, const AssetMeta& right);

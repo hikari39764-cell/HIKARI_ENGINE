@@ -17,7 +17,8 @@ public:
     void ResetSlot(uint32_t materialSlot);
 
     bool Update(uint32_t materialSlot, MaterialProgramId programId, std::span<const MATH::Vec4> parameters,
-                std::span<const uint32_t> resources, uint32_t instanceFlags, GpuMaterialProgramBinding& outBinding);
+                std::span<const uint32_t> resources, const GpuMaterialProgramFlags& flags,
+                GpuMaterialProgramBinding& outBinding);
 
     bool StageFrame(uint32_t frameResourceIndex, MATH::Vec4* parameterTarget, uint32_t* resourceTarget,
                     size_t targetMaterialCapacity, std::vector<GpuMaterialUploadRange>& outRanges);

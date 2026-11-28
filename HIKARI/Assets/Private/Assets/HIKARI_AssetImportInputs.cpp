@@ -5,6 +5,7 @@
 
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/Tasks/HIKARI_AssetImportPublication.h"
+#include "Core/Content/HIKARI_EngineContentContext.h"
 #include "Core/Hashing/HIKARI_Sha256.h"
 #include "Core/Serialization/Json/HIKARI_JsonFile.h"
 #include "Core/Text/HIKARI_UtfPath.h"
@@ -210,6 +211,16 @@ AssetImportInputs CaptureAssetImportInputs(const AssetDatabase& database, const 
     return inputs;
 }
 
+std::filesystem::path ResolveAssetImportInputPath(const std::filesystem::path& projectRoot, std::string_view key) {
+    if (key.starts_with(kEngineShaderImportInputPrefix)) {
+        const CONTENT::EngineContentContext& content = CONTENT::GetEngineContentContext();
+        return content.IsOpen()
+                   ? content.Resolve("Shaders") / TEXT::PathFromUtf8(key.substr(kEngineShaderImportInputPrefix.size()))
+                   : std::filesystem::path{};
+    }
+    return PROJECT_PATHS::ResolveProjectPath(projectRoot, TEXT::PathFromUtf8(key));
+}
+
 bool CheckAssetImportInputs(const std::filesystem::path& projectRoot, const AssetImportInputs& inputs,
                             std::string& reason, const AssetImportPublication* publication,
                             AssetInputDigestCache* digests) {
@@ -218,8 +229,11 @@ bool CheckAssetImportInputs(const std::filesystem::path& projectRoot, const Asse
         return false;
     }
     for (const auto& file : inputs.files) {
-        const auto path = PROJECT_PATHS::ResolveProjectPath(projectRoot, TEXT::PathFromUtf8(file.path));
-        const std::string digest = digests ? digests->Digest(file.path, path) : FileDigest(path, publication);
+        const auto path = ResolveAssetImportInputPath(projectRoot, file.path);
+        // 引擎の着色器は取り込みが書かない（発布の暂存は項目と Library の中だけ）。
+        const bool engineInput = file.path.starts_with(kEngineShaderImportInputPrefix);
+        const std::string digest = digests ? digests->Digest(file.path, path)
+                                           : FileDigest(path, engineInput ? nullptr : publication);
         if (digest.empty()) {
             reason = "Input is unreadable: " + file.path;
             return false;

@@ -21,7 +21,9 @@ inline void ApplyGpuMaterialProgramBinding(GpuMaterialData& data, const GpuMater
     data.parameterBlockOffset = binding.parameterBlockOffset;
     data.resourceTableOffset = binding.resourceTableOffset;
     data.parameterBlockCount = binding.parameterBlockCount;
-    data.instanceFlags = binding.instanceFlags;
+    data.instanceFlags = binding.flags.instance;
+    data.shadingClass = binding.flags.shadingClass;
+    data.shadingFeatures = binding.flags.shadingFeatures;
 }
 
 inline bool BuildGpuMaterialProgramBinding(const Material& material, GpuMaterialProgramBlockLocation location,
@@ -31,10 +33,10 @@ inline bool BuildGpuMaterialProgramBinding(const Material& material, GpuMaterial
     if (!programId || parameterCount > static_cast<size_t>((std::numeric_limits<uint32_t>::max)())) {
         return false;
     }
+    GpuMaterialProgramFlags flags = material.GetMaterialProgramFlags();
+    flags.instance |= GPU_MATERIAL_PROGRAM_FLAGS::UsesProgramBlock;
     outBinding = GpuMaterialProgramBinding{programId.value, location.parameterBlockOffset, location.resourceTableOffset,
-                                           static_cast<uint32_t>(parameterCount),
-                                           material.GetMaterialProgramInstanceFlags() |
-                                               GPU_MATERIAL_PROGRAM_FLAGS::UsesProgramBlock};
+                                           static_cast<uint32_t>(parameterCount), flags};
     return true;
 }
 

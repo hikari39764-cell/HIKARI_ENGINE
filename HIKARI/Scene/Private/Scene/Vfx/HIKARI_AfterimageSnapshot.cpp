@@ -82,18 +82,19 @@ bool CaptureMaterials(const RUNTIME::SceneRenderObjectDesc& source, Materials& o
         result.SetShaderProfileId("PBR");
         result.SetInheritModelTextures(false);
         result.SetShellSettings({});
-        auto flags = result.GetMaterialProgramInstanceFlags() | GPU_MATERIAL_PROGRAM_FLAGS::Afterimage;
-        flags &= ~(GPU_MATERIAL_PROGRAM_FLAGS::RenderFeatureGeometryOutline |
-                   GPU_MATERIAL_PROGRAM_FLAGS::RenderFeatureScreenOutline |
-                   GPU_MATERIAL_PROGRAM_FLAGS::RenderFeatureVisibilityOverlay |
-                   GPU_MATERIAL_PROGRAM_FLAGS::RenderFeatureFaceHairShadow |
-                   GPU_MATERIAL_PROGRAM_FLAGS::EditorSelectionOutline);
+        RENDER3D::MATERIAL::GpuMaterialProgramFlags flags = result.GetMaterialProgramFlags();
+        flags.instance |= GPU_MATERIAL_PROGRAM_FLAGS::Afterimage;
+        flags.instance &= ~(GPU_MATERIAL_PROGRAM_FLAGS::RenderFeatureGeometryOutline |
+                            GPU_MATERIAL_PROGRAM_FLAGS::RenderFeatureScreenOutline |
+                            GPU_MATERIAL_PROGRAM_FLAGS::RenderFeatureVisibilityOverlay |
+                            GPU_MATERIAL_PROGRAM_FLAGS::RenderFeatureFaceHairShadow |
+                            GPU_MATERIAL_PROGRAM_FLAGS::EditorSelectionOutline);
         // AlphaMask is retained separately from transparent draw routing.
         if ((snapshot.projection.materialFlags & MATERIAL_FEATURES::AlphaMask) != 0u)
-            flags |= GPU_MATERIAL_PROGRAM_FLAGS::AlphaMask;
+            flags.instance |= GPU_MATERIAL_PROGRAM_FLAGS::AlphaMask;
         if ((snapshot.projection.materialFlags & MATERIAL_FEATURES::ThinTransparentSurface) != 0u)
-            flags |= GPU_MATERIAL_PROGRAM_FLAGS::AlphaBlend;
-        result.SetMaterialProgramInstanceFlags(flags);
+            flags.instance |= GPU_MATERIAL_PROGRAM_FLAGS::AlphaBlend;
+        result.SetMaterialProgramFlags(flags);
         result.SetMaterialAlphaMode(RuntimeMaterialAlphaMode::Blend);
         result.SetUnlit(true);
         for (size_t channel = 0; channel < kGpuMaterialTextureUsages.size(); ++channel) {

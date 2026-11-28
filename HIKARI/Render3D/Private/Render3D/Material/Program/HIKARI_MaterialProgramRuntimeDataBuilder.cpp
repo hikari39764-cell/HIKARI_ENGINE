@@ -8,6 +8,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 #include "RenderContracts/Asset/HIKARI_AssetRegistry.h"
 #include "RenderContracts/Asset/HIKARI_AssetTypes.h"
@@ -175,80 +176,6 @@ std::optional<uint32_t> ResolveResourceSlot(const MaterialProgramResourceBinding
     return std::nullopt;
 }
 
-uint32_t BuildFlags(const MaterialProgramIR& program, MaterialProgramResolutionKind resolutionKind) {
-    using namespace GPU_MATERIAL_PROGRAM_FLAGS;
-    uint32_t flags = 0u;
-    if (program.surface.unlit)
-        flags |= Unlit;
-    if (program.surface.alphaMode == MaterialAlphaMode::Mask)
-        flags |= AlphaMask;
-    if (program.surface.alphaMode == MaterialAlphaMode::Blend)
-        flags |= AlphaBlend;
-    if (program.surface.alphaMode == MaterialAlphaMode::Blend &&
-        program.surface.alphaRepresentation == MaterialAlphaRepresentation::Premultiplied) {
-        flags |= PremultipliedAlphaInput;
-    }
-    if (program.surface.doubleSided)
-        flags |= DoubleSided;
-    if (resolutionKind == MaterialProgramResolutionKind::StandardPbrFallback)
-        flags |= UsedFallback;
-    const auto has = [&](MaterialProgramCapability capability) {
-        return (program.capabilities & MaterialCapabilityBit(capability)) != 0u;
-    };
-    if (has(MaterialProgramCapability::StandardPbr))
-        flags |= StandardPbr;
-    if (has(MaterialProgramCapability::RampDiffuse))
-        flags |= RampDiffuse;
-    if (has(MaterialProgramCapability::MultiRampDiffuse))
-        flags |= MultiRampDiffuse;
-    if (has(MaterialProgramCapability::SpecularBand))
-        flags |= SpecularBand;
-    if (has(MaterialProgramCapability::FresnelRim))
-        flags |= FresnelRim;
-    if (has(MaterialProgramCapability::MatCap))
-        flags |= MatCap;
-    if (has(MaterialProgramCapability::AnisotropicHair))
-        flags |= AnisotropicHair;
-    if (has(MaterialProgramCapability::FaceSdf))
-        flags |= FaceSdf;
-    if (has(MaterialProgramCapability::EyeLighting))
-        flags |= EyeLighting;
-    if (has(MaterialProgramCapability::HairShadow))
-        flags |= HairShadow;
-    if (has(MaterialProgramCapability::SkinLighting))
-        flags |= TemplateSkin;
-    if (has(MaterialProgramCapability::FabricSheen))
-        flags |= TemplateCloth;
-    if (has(MaterialProgramCapability::HybridLighting))
-        flags |= TemplateHybrid;
-    if (has(MaterialProgramCapability::FaceSdf))
-        flags |= TemplateFace;
-    if (has(MaterialProgramCapability::AnisotropicHair))
-        flags |= TemplateHair;
-    if (has(MaterialProgramCapability::CharacterToon))
-        flags |= CharacterToon;
-    if (has(MaterialProgramCapability::CorneaHighlight))
-        flags |= CorneaHighlight;
-    for (const MaterialProgramResourceBinding& resource : program.resources) {
-        const std::string id = NormalizeId(resource.resourceId);
-        if (resource.semantic == MaterialResourceSemantic::HairControl || id.find("haircontrol") != std::string::npos) {
-            flags |= HairControlMap;
-        }
-        if (resource.semantic == MaterialResourceSemantic::EyeControl || id.find("eyecontrol") != std::string::npos) {
-            flags |= EyeControlMap;
-        }
-    }
-    for (MaterialFeatureRequest request : program.featureRequests) {
-        switch (request) {
-        case MaterialFeatureRequest::GeometryOutline: flags |= RenderFeatureGeometryOutline; break;
-        case MaterialFeatureRequest::ScreenOutline: flags |= RenderFeatureScreenOutline; break;
-        case MaterialFeatureRequest::VisibilityOverlay: flags |= RenderFeatureVisibilityOverlay; break;
-        case MaterialFeatureRequest::FaceHairShadow: flags |= RenderFeatureFaceHairShadow; break;
-        }
-    }
-    return flags;
-}
-
 bool RequiresMaterialProgramBlock(const MaterialProgramIR& program) {
     constexpr uint64_t kRuntimeResponseCapabilities =
         MaterialCapabilityBit(MaterialProgramCapability::RampDiffuse) |
@@ -297,12 +224,81 @@ void ForEachMaterialProgramResourceSlot(const MaterialProgramIR& program, Visit&
 
 } // namespace
 
+GpuMaterialProgramFlags BuildMaterialProgramFlags(const MaterialProgramIR& program) {
+    using namespace GPU_MATERIAL_PROGRAM_FLAGS;
+    GpuMaterialProgramFlags flags{};
+    if (program.surface.alphaMode == MaterialAlphaMode::Mask)
+        flags.instance |= AlphaMask;
+    if (program.surface.alphaMode == MaterialAlphaMode::Blend)
+        flags.instance |= AlphaBlend;
+    if (program.surface.alphaMode == MaterialAlphaMode::Blend &&
+        program.surface.alphaRepresentation == MaterialAlphaRepresentation::Premultiplied) {
+        flags.instance |= PremultipliedAlphaInput;
+    }
+    if (program.surface.doubleSided)
+        flags.instance |= DoubleSided;
+    const auto has = [&](MaterialProgramCapability capability) {
+        return (program.capabilities & MaterialCapabilityBit(capability)) != 0u;
+    };
+    if (has(MaterialProgramCapability::FaceSdf))
+        flags.instance |= RoleFace;
+    if (has(MaterialProgramCapability::AnisotropicHair))
+        flags.instance |= RoleHair;
+    for (MaterialFeatureRequest request : program.featureRequests) {
+        switch (request) {
+        case MaterialFeatureRequest::GeometryOutline: flags.instance |= RenderFeatureGeometryOutline; break;
+        case MaterialFeatureRequest::ScreenOutline: flags.instance |= RenderFeatureScreenOutline; break;
+        case MaterialFeatureRequest::VisibilityOverlay: flags.instance |= RenderFeatureVisibilityOverlay; break;
+        case MaterialFeatureRequest::FaceHairShadow: flags.instance |= RenderFeatureFaceHairShadow; break;
+        }
+    }
+
+    namespace FEATURE = STYLIZED_SHADING_FEATURES;
+    constexpr std::array<std::pair<MaterialProgramCapability, uint32_t>, 14u> kStylizedCapabilities{{
+        {MaterialProgramCapability::RampDiffuse, FEATURE::RampDiffuse},
+        {MaterialProgramCapability::MultiRampDiffuse, FEATURE::MultiRampDiffuse},
+        {MaterialProgramCapability::SpecularBand, FEATURE::SpecularBand},
+        {MaterialProgramCapability::FresnelRim, FEATURE::FresnelRim},
+        {MaterialProgramCapability::MatCap, FEATURE::MatCap},
+        {MaterialProgramCapability::AnisotropicHair, FEATURE::AnisotropicHair},
+        {MaterialProgramCapability::FaceSdf, FEATURE::FaceSdf},
+        {MaterialProgramCapability::EyeLighting, FEATURE::EyeLighting},
+        {MaterialProgramCapability::CorneaHighlight, FEATURE::CorneaHighlight},
+        {MaterialProgramCapability::HairShadow, FEATURE::HairShadow},
+        {MaterialProgramCapability::SkinLighting, FEATURE::Skin},
+        {MaterialProgramCapability::FabricSheen, FEATURE::Cloth},
+        {MaterialProgramCapability::HybridLighting, FEATURE::Hybrid},
+        {MaterialProgramCapability::CharacterToon, FEATURE::CharacterToon},
+    }};
+    uint32_t features = 0u;
+    for (const auto& [capability, feature] : kStylizedCapabilities) {
+        if (has(capability))
+            features |= feature;
+    }
+    for (const MaterialProgramResourceBinding& resource : program.resources) {
+        const std::string id = NormalizeId(resource.resourceId);
+        if (resource.semantic == MaterialResourceSemantic::HairControl || id.find("haircontrol") != std::string::npos) {
+            features |= FEATURE::HairControlMap;
+        }
+        if (resource.semantic == MaterialResourceSemantic::EyeControl || id.find("eyecontrol") != std::string::npos) {
+            features |= FEATURE::EyeControlMap;
+        }
+    }
+    // 標準 PBR の面（PbrSurface）を持ち、光の応答を変える能力が無ければ標準の類。他は風格化の類（応答の無い
+    // program も風格化の経路の既定の応答で描く）。
+    const bool standard = has(MaterialProgramCapability::StandardPbr) && (features & FEATURE::Response) == 0u;
+    if (!standard) {
+        flags.shadingClass = GPU_MATERIAL_SHADING_CLASS::Stylized;
+        flags.shadingFeatures = features;
+    }
+    return flags;
+}
+
 MaterialProgramRuntimeData BuildMaterialProgramRuntimeData(const MaterialProgramIR& program,
-                                                           MaterialProgramResolutionKind resolutionKind,
                                                            const AssetRegistry& assetRegistry,
                                                            std::string_view debugName) {
     MaterialProgramRuntimeData data{};
-    data.instanceFlags = BuildFlags(program, resolutionKind);
+    data.flags = BuildMaterialProgramFlags(program);
     if (!RequiresMaterialProgramBlock(program)) {
         return data;
     }

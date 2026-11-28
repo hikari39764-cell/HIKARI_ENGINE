@@ -16,7 +16,7 @@ bool VerifyShaderImportSourceState(const GFX::ShaderCookRequest& request,
                                    const std::filesystem::path& manifestPath,
                                    const HASH::Sha256Digest& expectedManifestHash, std::string& outError);
 
-void AppendShaderProjectDependencies(const SHADER::ShaderCookedArtifact& artifact, const std::string& mainLogicalPath,
+void AppendShaderImportDependencies(const SHADER::ShaderCookedArtifact& artifact, const std::string& mainLogicalPath,
                                      AssetImportResult& result);
 
 } // namespace HIKARI::ASSETS::IMPORTERS::INTERNAL

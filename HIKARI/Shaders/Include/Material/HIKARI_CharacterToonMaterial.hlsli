@@ -44,7 +44,7 @@ HikariCharacterToonParameters HikariLoadCharacterToonParameters(HikariMeshMateri
 // 頭の中心（束縛姿勢の模型空間）。角色卡通で球面の受光を使う材質だけが持ち、他は原点。
 float3 HikariLoadCharacterToonFaceCenter(HikariMeshMaterialData materialData)
 {
-    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_CHARACTER_TOON) == 0u)
+    if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_CHARACTER_TOON) == 0u)
         return 0.0f.xxx;
     const HikariCharacterToonParameters toon = HikariLoadCharacterToonParameters(materialData);
     return toon.faceSphere > 0.0f ? toon.faceCenter : 0.0f.xxx;

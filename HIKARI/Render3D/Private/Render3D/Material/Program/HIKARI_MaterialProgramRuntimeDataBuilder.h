@@ -19,11 +19,13 @@ struct MaterialProgramRuntimeData {
     std::vector<MATH::Vec4> parameters{};
     std::vector<RuntimeTextureSlot> resources{};
     std::shared_ptr<const MaterialParameterProjectionRecipe> parameterProjection{};
-    uint32_t instanceFlags = 0u;
+    GpuMaterialProgramFlags flags{};
 };
 
+// 材質 program が GPU の材質データへ書く印の組（実例の印・着色の類・類の位）。
+GpuMaterialProgramFlags BuildMaterialProgramFlags(const MaterialProgramIR& program);
+
 MaterialProgramRuntimeData BuildMaterialProgramRuntimeData(const MaterialProgramIR& program,
-                                                           MaterialProgramResolutionKind resolutionKind,
                                                            const AssetRegistry& assetRegistry,
                                                            std::string_view debugName);
 

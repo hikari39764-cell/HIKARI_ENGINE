@@ -35,10 +35,6 @@ inline constexpr uint32_t VisibilityOverlay = 1u << 2u;
 inline constexpr uint32_t FaceHairShadow = 1u << 3u;
 inline constexpr uint32_t RoleFace = 1u << 8u;
 inline constexpr uint32_t RoleHair = 1u << 9u;
-inline constexpr uint32_t RoleEye = 1u << 10u;
-inline constexpr uint32_t RoleSkin = 1u << 11u;
-inline constexpr uint32_t RoleCloth = 1u << 12u;
-inline constexpr uint32_t RoleHybrid = 1u << 13u;
 inline constexpr uint32_t AutoGroup = 1u << 31u;
 } // namespace SurfaceFeatureMaskBits
 

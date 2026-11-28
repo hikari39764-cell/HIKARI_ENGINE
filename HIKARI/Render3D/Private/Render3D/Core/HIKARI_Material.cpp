@@ -115,15 +115,13 @@ std::span<const RuntimeTextureSlot> Material::GetMaterialProgramResourceBlock() 
     return materialProgramResourceBlock_;
 }
 
-void Material::SetMaterialProgramInstanceFlags(uint32_t flags) {
-    if (materialProgramInstanceFlags_ == flags) {
+void Material::SetMaterialProgramFlags(const RENDER3D::MATERIAL::GpuMaterialProgramFlags& flags) {
+    if (materialProgramFlags_ == flags) {
         return;
     }
-    materialProgramInstanceFlags_ = flags;
+    materialProgramFlags_ = flags;
     TouchRevision();
 }
-
-uint32_t Material::GetMaterialProgramInstanceFlags() const { return materialProgramInstanceFlags_; }
 
 void Material::SetMaterialAlphaMode(RuntimeMaterialAlphaMode alphaMode) {
     if (materialAlphaMode_ == alphaMode) {
