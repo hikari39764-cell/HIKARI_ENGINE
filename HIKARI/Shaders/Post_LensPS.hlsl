@@ -6,7 +6,8 @@ Texture2D gSceneTex : register(t0);
 SamplerState gSamp : register(s0);
 
 // 撮影レンズの癖（露出済みのシーン線形 HDR に掛ける。ブルームの前なので明るい縁の色ずれも光る）。
-// 周辺減光: 自然な cos^4 に近い 1/(1+a r^2)^2 の落ち。r は画面の隅で 1、強さは隅での減光の割合。
+// 周辺減光: 自然な cos^4 に近い 1/(1+a r^2)^2 の落ち。r は画面の隅で 1、強さは隅での減光の割合。落ちた分は
+//           vignetteColor（gUser[2].rgb、既定の黒で従来どおり暗くなるだけ）へ寄せる（アニメの藍がかった暗角など）。
 // 色収差: 中心からの距離の二乗に比例して赤を内へ、青を外へずらす。量は画面の隅でのずれ [px]。
 // 粒子: 輝度に掛ける乗算の揺らぎ（フィルムの濃度の揺らぎに近く、明部で目立ちすぎない）。粒の大きさ [px]。
 float4 main(HikariPostEffectInput input) : SV_TARGET
@@ -38,7 +39,7 @@ float4 main(HikariPostEffectInput input) : SV_TARGET
         const float r2 = dot(centered * axis, centered * axis) / dot(axis, axis);
         const float a = rsqrt(max(1.0f - vignette, 1.0e-3f)) - 1.0f;
         const float falloff = 1.0f / (1.0f + a * r2);
-        color *= falloff * falloff;
+        color *= lerp(saturate(gUser[2].rgb), 1.0f.xxx, falloff * falloff);
     }
 
     if (grain > 0.0f)
