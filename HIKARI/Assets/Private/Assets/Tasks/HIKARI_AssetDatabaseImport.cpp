@@ -203,6 +203,7 @@ AssetImportResult AssetDatabase::PrepareImportResult(IAssetImporter& importer, c
                         inputs.files.push_back(observed);
                 }
                 inputs.extensionHandlers = std::move(result.inputs.extensionHandlers);
+                inputs.shadingClass = std::move(result.inputs.shadingClass);
                 result.inputs = std::move(inputs);
             }
         }

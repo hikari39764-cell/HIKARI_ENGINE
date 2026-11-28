@@ -15,6 +15,7 @@
 #include "Core/Content/HIKARI_EngineContentContext.h"
 #include "Project/Paths/HIKARI_ProjectPath.h"
 #include "Assets/Material/Serialization/HIKARI_MaterialSourceJson.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 
 namespace HIKARI {
 
@@ -49,6 +50,9 @@ AssetImportResult MaterialImporter::Import(const AssetRecord& record, const Asse
     }
 
     const std::filesystem::path outputPath = (context.importedDirectory / "material.hmat").lexically_normal();
+    // 模块の着色の類の材質は烹饪した類を記録する（類が変われば取り込み直す）。編訳の途中で類が登記し直されたら、どちらの
+    // 版で編んだか決まらないので、この取り込みは捨てる（記録は古いままなので、次の取り込みでやり直す）。
+    const auto shadingClass = FindShadingClass();
     const MaterialCompileResult compileResult =
         context.assetDatabase
             ? CompileMaterialAsset(data, ASSETS::MATERIAL::MakeMaterialCompileOptions(*context.assetDatabase))
@@ -69,6 +73,16 @@ AssetImportResult MaterialImporter::Import(const AssetRecord& record, const Asse
         HIKARI_LOG_ERROR(result.message);
         return result;
     }
+
+    if (FindShadingClass() != shadingClass) {
+        result.message =
+            "[MaterialImporter] shading class was re-registered during import: " + record.sourcePath.generic_string();
+        HIKARI_LOG_WARN(result.message);
+        return result;
+    }
+    if ((compileResult.program.capabilities & MaterialCapabilityBit(MaterialProgramCapability::ModuleShading)) != 0u &&
+        shadingClass)
+        result.inputs.shadingClass = ShadingClassIdentity(*shadingClass);
 
     const auto dependencies = CollectMaterialAssetDependencies(data);
     AssetRegistry engineTextures{};

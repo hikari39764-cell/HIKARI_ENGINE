@@ -811,6 +811,30 @@ void CheckCharacterToonCompilation() {
     assert(runtime.GetRevision() != revision);
     assert(!SetMaterialProgramParameter(runtime, "parameter.unknown", {1, 0, 0, 0}, error) && !error.empty());
 
+    // 図が類の引数を別名（大文字小文字と区切りの違う ID）で持つ：類の引数として残り（作者の値）、別に既定値で足されず、
+    // 実行時は類の ID で変えられる。
+    {
+        auto aliased = source;
+        const auto threshold = std::find_if(aliased.graph.parameters.begin(), aliased.graph.parameters.end(),
+                                            [](const auto& item) { return item.id == "parameter.toonThreshold"; });
+        assert(threshold != aliased.graph.parameters.end());
+        threshold->id = "parameter.toon_threshold";
+        const auto compiledAlias = CompileMaterialAsset(aliased);
+        assert(compiledAlias.success);
+        const auto count = std::count_if(compiledAlias.program.parameters.begin(),
+                                         compiledAlias.program.parameters.end(), [&](const auto& item) {
+                                             return FindShadingClassParameter(toonClass, item.parameterId) ==
+                                                    FindShadingClassParameter(toonClass, "parameter.toonThreshold");
+                                         });
+        assert(count == 1);
+        Material aliasRuntime;
+        aliasRuntime.SetMaterialParameterProjection(BuildMaterialParameterProjectionRecipe(compiledAlias.program));
+        assert(SetMaterialProgramParameter(aliasRuntime, "parameter.toonRimWidth", {0.2f, 0, 0, 0}, error));
+        Near(aliasRuntime.GetMaterialProgramParameterBlock()[30].w, 0.42f);
+        assert(SetMaterialProgramParameter(aliasRuntime, "parameter.toonThreshold", {0.33f, 0, 0, 0}, error));
+        Near(aliasRuntime.GetMaterialProgramParameterBlock()[30].w, 0.33f);
+    }
+
     // 卡通の節点が無い材質は能力を持たない。
     const auto plain = CompileMaterialAsset(MakeStandardPbrMaterialAssetData());
     assert(plain.success && (plain.program.capabilities & toonBit) == 0u);

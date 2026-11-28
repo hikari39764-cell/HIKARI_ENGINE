@@ -20,6 +20,7 @@
 #include "Editor/Assets/HIKARI_AssetFileValidation.h"
 #include "Editor/Export/HIKARI_GameExportJob.h"
 #include "Editor/Host/HIKARI_EditorUiServices.h"
+#include "Editor/Project/HIKARI_ProjectModuleList.h"
 #include "Editor/Projects/HIKARI_ProjectCreationService.h"
 #include "Editor/ShaderPlayground/HIKARI_ShaderPlaygroundRunner.h"
 #include "Project/HIKARI_ProjectContext.h"
@@ -65,37 +66,6 @@ std::optional<int> RunCreateProjectIfRequested() {
     return 0;
 }
 
-// 模型の取り込みの拡張処理器を登録させるため、項目に入れたモジュールと --project-module の項目モジュールを読む
-// （編集器の中での取り込みと同じ処理器で取り込む）。読めないモジュールは警告だけで、その拡張は原文のまま残る。
-std::vector<std::unique_ptr<HIKARI::RUNTIME::GameProjectModuleLibrary>> LoadImportExtensionModules() {
-    std::vector<std::unique_ptr<HIKARI::RUNTIME::GameProjectModuleLibrary>> libraries{};
-    const HIKARI::ProjectContext& project = HIKARI::GetProjectContext();
-    std::vector<HIKARI::ModuleManifest> manifests{};
-    std::string message{};
-    if (project.IsDescriptorBacked() && !project.GetDescriptor().modules.empty() &&
-        !HIKARI::ResolveProjectModules(project.GetDescriptor().modules, project.GetRoot(),
-                                       HIKARI::GetEngineModulesDirectory(), manifests, &message)) {
-        HIKARI_LOG_WARN("[AssetImporter] project modules: " + message);
-    }
-    for (const HIKARI::ModuleManifest& manifest : manifests) {
-        auto library = std::make_unique<HIKARI::RUNTIME::GameProjectModuleLibrary>();
-        if (library->LoadInstalledModule(manifest, message)) {
-            libraries.push_back(std::move(library));
-        } else {
-            HIKARI_LOG_WARN("[AssetImporter] " + manifest.id + ": " + message);
-        }
-    }
-    if (HIKARI::ReadRuntimeCommandLinePath(L"--project-module")) {
-        auto library = std::make_unique<HIKARI::RUNTIME::GameProjectModuleLibrary>();
-        if (library->LoadForLaunch(false, message)) {
-            libraries.push_back(std::move(library));
-        } else {
-            HIKARI_LOG_WARN("[AssetImporter] " + message);
-        }
-    }
-    return libraries;
-}
-
 std::optional<int> RunHeadlessAssetImportIfRequested() {
     const std::optional<std::filesystem::path> assetScope = HIKARI::ReadRuntimeCommandLinePath(L"--import-assets");
     if (!assetScope) {
@@ -129,7 +99,7 @@ std::optional<int> RunHeadlessAssetImportIfRequested() {
         return 4;
     }
 
-    const auto importExtensionModules = LoadImportExtensionModules();
+    const auto importExtensionModules = HIKARI::EDITOR::LoadProjectImportExtensionModules();
     HIKARI::AssetDatabase assetDatabase{};
     if (!assetDatabase.Initialize(HIKARI::GetProjectContext().GetRoot()) || !assetDatabase.ScanAssets(false)) {
         HIKARI_LOG_ERROR("[AssetImporter] Could not scan authored assets.");

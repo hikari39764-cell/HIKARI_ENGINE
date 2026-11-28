@@ -161,9 +161,20 @@ bool SetMaterialProgramParameter(HIKARI::Material& material, std::string_view pa
         return false;
     }
     const std::vector<MaterialProgramParameterBinding>& parameters = recipe->program.parameters;
-    const auto found =
-        std::find_if(parameters.begin(), parameters.end(),
-                     [&](const MaterialProgramParameterBinding& p) { return p.parameterId == parameterId; });
+    auto found = std::find_if(parameters.begin(), parameters.end(),
+                              [&](const MaterialProgramParameterBinding& p) { return p.parameterId == parameterId; });
+    // 模块の着色の類の引数は、図が別名（大文字小文字と区切りの違う ID）で持っていても類の ID で変えられる。
+    const auto shadingClass =
+        found == parameters.end() &&
+                (recipe->program.capabilities & MaterialCapabilityBit(MaterialProgramCapability::ModuleShading)) != 0u
+            ? FindShadingClass()
+            : nullptr;
+    if (const ShadingClassParameter* wanted =
+            shadingClass ? FindShadingClassParameter(*shadingClass, parameterId) : nullptr) {
+        found = std::find_if(parameters.begin(), parameters.end(), [&](const MaterialProgramParameterBinding& p) {
+            return FindShadingClassParameter(*shadingClass, p.parameterId) == wanted;
+        });
+    }
     if (found == parameters.end()) {
         outError = "unknown material parameter: " + std::string(parameterId);
         return false;

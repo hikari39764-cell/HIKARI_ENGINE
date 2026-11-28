@@ -5,6 +5,10 @@
 #include <utility>
 
 #include "Assets/HIKARI_AssetDatabase.h"
+#include "Core/HIKARI_Logger.h"
+#include "Project/HIKARI_ProjectContext.h"
+#include "Runtime/HIKARI_RuntimeLaunchConfig.h"
+#include "Runtime/Project/HIKARI_GameProjectModuleLibrary.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
@@ -31,6 +35,35 @@ ProjectModuleList BuildProjectModuleList(const DocumentSceneBase& scene) {
         list.rows.push_back(std::move(row));
     }
     return list;
+}
+
+std::vector<std::unique_ptr<RUNTIME::GameProjectModuleLibrary>> LoadProjectImportExtensionModules() {
+    std::vector<std::unique_ptr<RUNTIME::GameProjectModuleLibrary>> libraries{};
+    const ProjectContext& project = GetProjectContext();
+    std::vector<ModuleManifest> manifests{};
+    std::string message{};
+    if (project.IsDescriptorBacked() && !project.GetDescriptor().modules.empty() &&
+        !ResolveProjectModules(project.GetDescriptor().modules, project.GetRoot(), GetEngineModulesDirectory(),
+                               manifests, &message)) {
+        HIKARI_LOG_WARN("[AssetImporter] project modules: " + message);
+    }
+    for (const ModuleManifest& manifest : manifests) {
+        auto library = std::make_unique<RUNTIME::GameProjectModuleLibrary>();
+        if (library->LoadInstalledModule(manifest, message)) {
+            libraries.push_back(std::move(library));
+        } else {
+            HIKARI_LOG_WARN("[AssetImporter] " + manifest.id + ": " + message);
+        }
+    }
+    if (ReadRuntimeCommandLinePath(L"--project-module")) {
+        auto library = std::make_unique<RUNTIME::GameProjectModuleLibrary>();
+        if (library->LoadForLaunch(false, message)) {
+            libraries.push_back(std::move(library));
+        } else {
+            HIKARI_LOG_WARN("[AssetImporter] " + message);
+        }
+    }
+    return libraries;
 }
 
 } // namespace HIKARI::EDITOR

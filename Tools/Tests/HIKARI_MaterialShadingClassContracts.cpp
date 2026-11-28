@@ -1,5 +1,7 @@
 #include <array>
+#include <cmath>
 #include <filesystem>
+#include <limits>
 #include <initializer_list>
 #include <iostream>
 #include <stdexcept>
@@ -235,6 +237,15 @@ int main() {
         // 模块を外すと類も外れる（別の模块の名前では外れない）。類の無い模块の着色の材質は回退で描く類のまま。
         UnregisterShadingClass("HIKARI.Contract.Other");
         Require(FindShadingClass() != nullptr, "Another module id must not unregister the class");
+        // 既定値が有限でない引数を持つ類は登記できない（前の類のまま）。
+        {
+            ShadingClassDescription invalid = *FindShadingClass();
+            invalid.parameters.front().defaultValue.x = std::numeric_limits<float>::quiet_NaN();
+            std::string error;
+            Require(!RegisterShadingClass(invalid, error) && !error.empty() &&
+                        std::isfinite(FindShadingClass()->parameters.front().defaultValue.x),
+                    "A class with a non-finite default value must be rejected");
+        }
         UnregisterShadingClass("HIKARI.Contract.Sdk");
         Require(FindShadingClass() == nullptr &&
                     FindMaterialNodeDefinition(std::string_view("CharacterToon")) == nullptr,

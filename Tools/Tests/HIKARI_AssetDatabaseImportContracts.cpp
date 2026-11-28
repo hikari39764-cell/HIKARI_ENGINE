@@ -35,6 +35,7 @@
 #include "Assets/Semantics/HIKARI_AssetArtifactSemantics.h"
 #include "Assets/Semantics/HIKARI_AssetSourceSemantics.h"
 #include "Assets/Formats/HIKARI_HmodelFormat.h"
+#include "Assets/Material/Authoring/HIKARI_MaterialSemanticNodeFactory.h"
 #include "Assets/Importers/HIKARI_ModelImportExtensions.h"
 #include "Internal/HIKARI_ContractShadingClass.h"
 #include "Core/IO/HIKARI_FileReplacementTransaction.h"
@@ -1314,6 +1315,93 @@ void CheckPainterlyEngineDependencies(const fs::path& root) {
 
 // 世界分区：主ファイルと格子ごとのファイル。変えた格子だけを書き、壊れた格子は飛ばして上書きせず、資産の取り込みと
 // 書き出しも格子ファイルを扱う。分区しない場景は新しい項目を書かない。
+// 模块の着色の類の材質は類の引数と資源を全部 program に持ち（前の版の類で作って図に無いものも類の既定値で）、烹饪した
+// 類を記録する。類の版が変われば取り込み直しの対象になり、類が無い時（模块を外した）は烹饪済みのまま。
+void CheckShadingClassMaterialRecook(const fs::path& root) {
+    using namespace HIKARI;
+    const ShadingClassDescription original = TESTS::RegisterContractToonShadingClass();
+    const auto project = root / "ShadingClassRecook";
+    fs::create_directories(project / "Assets");
+    fs::copy_file(fs::path(HIKARI_CONTRACT_SOURCE_ROOT) / "Tests/Fixtures/Projects/EmptyProject/Project.hikari",
+                  project / "Project.hikari");
+    MaterialAssetData material = MakeStandardPbrMaterialAssetData();
+    const auto surface = std::find_if(material.graph.nodes.begin(), material.graph.nodes.end(), [](const auto& node) {
+                             return node.kind == MaterialNodeKind::PbrSurface;
+                         })->id;
+    MaterialGraphNodeData toon;
+    toon.id = "contract.toon";
+    toon.kind = MaterialNodeKind::ModuleShading;
+    ASSETS::MATERIAL::InitializeReadyMadeMaterialNode(material, toon);
+    material.graph.nodes.push_back(toon);
+    material.graph.edges.push_back({"toon.response", toon.id, "Response", surface, "DiffuseResponse"});
+    // 前の版の類で作った材質：後の版で足した引数と資源が図に無い。
+    std::erase_if(material.graph.parameters,
+                  [](const auto& parameter) { return parameter.id == "parameter.toonFaceSdfSoftness"; });
+    std::erase_if(material.graph.resources, [](const auto& resource) { return resource.id == "resource.faceSdf"; });
+    std::string error;
+    assert(MATERIAL_SERIALIZATION::SaveMaterialSourceJson(project / "Assets/Toon.material.json", material, error));
+    AssetDatabase database;
+    assert(database.Initialize(project) && database.ScanAssets(true));
+    const AssetGuid guid = database.FindByPath("Assets/Toon.material.json")->guid;
+    assert(database.ImportAsset(guid));
+    assert(database.FindByGuid(guid)->artifactManifest.inputs.shadingClass == ShadingClassIdentity(original));
+    // 烹饪した program（.hmat）を実行時の登記表の組み立てで読む。名前で引いた束縛の既定値と型。
+    const auto cookedProgram = [&] {
+        AssetRegistry registry{};
+        assert(AssetRegistryBuilder{}.RebuildRegistry(database, registry));
+        const auto* descriptor = registry.FindAs<MaterialAssetDescriptor>(guid);
+        assert(descriptor != nullptr && descriptor->compileResult.success);
+        return descriptor->compileResult.program;
+    };
+    const auto findParameter = [](const MaterialProgramIR& program, std::string_view id) {
+        const auto found = std::find_if(program.parameters.begin(), program.parameters.end(),
+                                        [&](const auto& parameter) { return parameter.parameterId == id; });
+        return found == program.parameters.end() ? nullptr : &*found;
+    };
+    {
+        const MaterialProgramIR cooked = cookedProgram();
+        const auto* softness = findParameter(cooked, "parameter.toonFaceSdfSoftness");
+        assert(softness != nullptr && softness->type == MaterialValueType::Float1 &&
+               std::abs(softness->defaultValue.numeric.x - 0.02f) < 1e-6f);
+        assert(std::any_of(cooked.resources.begin(), cooked.resources.end(),
+                           [](const auto& resource) { return resource.resourceId == "resource.faceSdf"; }));
+        assert(findParameter(cooked, "parameter.toonExtra") == nullptr);
+    }
+    assert(database.ScanAssets(true) && !database.FindByGuid(guid)->importOutdated);
+
+    // 類の次の版が引数を足した（同じ模块の登記し直し）：古いと判定され、取り込み直すと足した引数を類の既定値で持ち、
+    // 新しい類を記録する。
+    ShadingClassDescription next = original;
+    next.version = "contract-2";
+    next.parameters.push_back(
+        {"Extra", "parameter.toonExtra", "Extra", MaterialValueType::Float1, {0.75f, 0, 0, 0}, 29u, 0u});
+    assert(RegisterShadingClass(next, error));
+    assert(database.ScanAssets(true));
+    const AssetRecord* record = database.FindByGuid(guid);
+    assert(record->importOutdated &&
+           record->importOutdatedReason == "Shading class changed: " + ShadingClassIdentity(original));
+    assert(database.ImportAsset(guid) &&
+           database.FindByGuid(guid)->artifactManifest.inputs.shadingClass == ShadingClassIdentity(next));
+    {
+        const MaterialProgramIR cooked = cookedProgram();
+        const auto* extra = findParameter(cooked, "parameter.toonExtra");
+        assert(extra != nullptr && std::abs(extra->defaultValue.numeric.x - 0.75f) < 1e-6f);
+        assert(findParameter(cooked, "parameter.toonFaceSdfSoftness") != nullptr);
+    }
+    assert(database.ScanAssets(true) && !database.FindByGuid(guid)->importOutdated);
+
+    // 類が無い時（模块を外した）と別の節点の類の時は烹饪済みのまま。
+    UnregisterShadingClass(original.moduleId);
+    assert(database.ScanAssets(true) && !database.FindByGuid(guid)->importOutdated);
+    ShadingClassDescription other = original;
+    other.moduleId = "HIKARI.Contract.OtherClass";
+    other.nodeType = "OtherToon";
+    assert(RegisterShadingClass(other, error));
+    assert(database.ScanAssets(true) && !database.FindByGuid(guid)->importOutdated);
+    UnregisterShadingClass(other.moduleId);
+    assert(RegisterShadingClass(original, error));
+}
+
 void CheckPartitionedScene(const fs::path& root) {
     using namespace HIKARI;
     using Clock = std::chrono::steady_clock;
@@ -1895,6 +1983,7 @@ int main(int argc, char** argv) {
     CheckProjectPostContracts(root);
     CheckModuleShaderIncludeContracts(root);
     CheckPainterlyEngineDependencies(root);
+    CheckShadingClassMaterialRecook(root);
     CheckPartitionedScene(root);
     CheckWorldInstanceFile(root);
     CheckModuleAssetTypes(root);

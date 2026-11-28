@@ -2,6 +2,7 @@
 
 #include "Core/Math/HIKARI_MathValidation.h"
 #include "RenderContracts/Material/HIKARI_MaterialGraphQuery.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 
 #include <algorithm>
 #include <unordered_set>
@@ -22,6 +23,15 @@ bool IsFinite(const MaterialValueData& value) noexcept {
         return true;
     }
     return IsMaterialNumericType(value.type) && MATH::IsFinite(value.numeric);
+}
+
+// 模块の着色の類の節点を持つ材質は、類の引数と資源を全部持つ（類が後の版で足したものも実例が上書きできる）。
+void CompleteShadingClassBindings(MaterialAssetData& material) {
+    const bool moduleShading =
+        std::any_of(material.graph.nodes.begin(), material.graph.nodes.end(),
+                    [](const auto& node) { return node.kind == MaterialNodeKind::ModuleShading; });
+    if (const auto shadingClass = moduleShading ? FindShadingClass() : nullptr)
+        AppendMissingShadingClassBindings(*shadingClass, material.graph.parameters, material.graph.resources);
 }
 
 MaterialTextureSlotData* SelectPbrTextureSlot(MaterialAssetData& material, MaterialResourceSemantic semantic) noexcept {
@@ -106,6 +116,7 @@ bool ResolveRecursive(const MaterialAssetData& source, const MaterialAssetLookup
                       MaterialInstanceResolveResult& result, MaterialAssetData& outMaterial) {
     if (source.kind == MaterialAssetKind::Material) {
         outMaterial = source;
+        CompleteShadingClassBindings(outMaterial);
         return true;
     }
     if (source.kind != MaterialAssetKind::Instance) {
@@ -170,7 +181,9 @@ MaterialInstanceResolveResult ResolveMaterialInstance(const MaterialAssetData& i
 bool SetMaterialInstanceParameterOverride(MaterialAssetData& instanceSource, const MaterialAssetData& parentMaterial,
                                           std::string_view parameterId, const MaterialValueData& value,
                                           std::string& outError) {
-    const MaterialGraphParameterData* parent = FindMaterialGraphParameter(parentMaterial.graph, parameterId);
+    MaterialAssetData completed = parentMaterial;
+    CompleteShadingClassBindings(completed);
+    const MaterialGraphParameterData* parent = FindMaterialGraphParameter(completed.graph, parameterId);
     if (instanceSource.kind != MaterialAssetKind::Instance || parentMaterial.kind != MaterialAssetKind::Material ||
         parent == nullptr || parent->defaultValue.type != value.type || !IsFinite(value)) {
         outError = "parameter override is not declared by the parent with a compatible finite type";
@@ -193,8 +206,10 @@ bool SetMaterialInstanceParameterOverride(MaterialAssetData& instanceSource, con
 bool SetMaterialInstanceResourceOverride(MaterialAssetData& instanceSource, const MaterialAssetData& parentMaterial,
                                          std::string_view resourceId, const AssetGuid& assetGuid,
                                          std::string& outError) {
+    MaterialAssetData completed = parentMaterial;
+    CompleteShadingClassBindings(completed);
     if (instanceSource.kind != MaterialAssetKind::Instance || parentMaterial.kind != MaterialAssetKind::Material ||
-        FindMaterialGraphResource(parentMaterial.graph, resourceId) == nullptr || !assetGuid.IsValid()) {
+        FindMaterialGraphResource(completed.graph, resourceId) == nullptr || !assetGuid.IsValid()) {
         outError = "resource override is not declared by the parent or has an invalid asset GUID";
         return false;
     }
