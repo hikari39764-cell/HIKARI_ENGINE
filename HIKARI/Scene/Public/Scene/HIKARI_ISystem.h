@@ -50,7 +50,7 @@ public:
 };
 
 // RenderGraph calls this sibling only at its stable owner-thread observation
-// anchor. It does not change the existing ISystem or IGameSystem vtables.
+// anchor. It does not change the existing ISystem or IExtensionSystem vtables.
 class IRenderFrameObserverSystem {
 public:
     virtual ~IRenderFrameObserverSystem() = default;

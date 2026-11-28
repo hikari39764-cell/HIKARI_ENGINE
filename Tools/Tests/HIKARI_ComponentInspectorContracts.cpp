@@ -1,4 +1,3 @@
-#include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
@@ -26,8 +25,14 @@
 #include "Scene/HIKARI_World.h"
 #include "Scene/Serialization/HIKARI_SceneSerializer.h"
 #include "Assets/Models/HIKARI_ModelManager.h"
+#include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
+#include "Scene/HIKARI_ComponentSystemPolicy.h"
+#include "Scene/HIKARI_SystemTypeRegistry.h"
+#include "Scene/HIKARI_WorldMassStore.h"
 #include "imgui.h"
 #include "imgui_internal.h"
+// HIKARI/Game.h の Range・Group・Color は引擎の項目表（JSONFIELDS）の名前とぶつかるので、引擎のヘッダーの後に読む。
+#include "HIKARI/Game.h"
 
 namespace {
 using namespace HIKARI;
@@ -37,18 +42,11 @@ using namespace HIKARI;
             throw std::runtime_error(std::string(#x) + " at " + std::to_string(__LINE__));                             \
     } while (false)
 
-class ProjectFogInspectorFixture final : public IGameComponent {
-public:
-    float density = 0.1f;
-    float edge = 0.2f;
-    void DescribeProperties(PropertyFields& fields) override {
-        fields.Float("density", "Fog density", density, 0, 10, .01f);
-        fields.Float("edge", "Fog edge", edge, 0, 1, .01f);
-        if (fields.Button("Reset project fog")) {
-            density = .1f;
-            edge = .2f;
-        }
-    }
+// 項目の部品（ゲーム層の Component + FIELD）。検査器は FIELD の宣言から描き、保存の形も同じ宣言で決まる。
+struct ProjectFogInspectorFixture : HIKARI::Component {
+    HIKARI_COMPONENT(ProjectFogInspectorFixture)
+    FIELD(float, density, 0.1f, "Fog density", HIKARI::Range(0, 10), HIKARI::Step(0.01f))
+    FIELD(float, edge, 0.2f, "Fog edge", HIKARI::Range(0, 1), HIKARI::Step(0.01f))
 };
 
 // 実際の Inspector widget を描画し、入力座標と表示済みフィールドだけを観測する。
@@ -404,33 +402,39 @@ void VerifyComponentInspectorProject(const std::filesystem::path& root) {
     CHECK(frame(cursor, false));
     CHECK(document.objects[0].components[0].properties["spriteMaterial"]["parameters"].empty());
     CHECK(!frame());
-    ComponentTypeInfo fogType;
-    fogType.typeName = "Contract.ProjectFog";
-    fogType.factory = [] {
-        return std::make_unique<GameProjectComponentAdapter>("Contract.ProjectFog", new ProjectFogInspectorFixture,
-                                                             [](IGameComponent* value) noexcept { delete value; });
-    };
-    CHECK(registry.Register(std::move(fogType)));
+    // ゲーム層の部品の型を、HIKARI_GAME の機能と同じ入口（RegisterGameModuleRaw）で登録表へ入れる。
+    WorldMassSchemaRegistry fogMassSchemas;
+    SystemTypeRegistry fogSystems;
+    ComponentSystemPolicy fogPolicy;
+    RuntimeFeatureContext fogContext =
+        RuntimeFeatureContextAccess::Create(registry, fogMassSchemas, fogSystems, fogPolicy);
+    const HIKARI::detail::ModuleTypes& gameTypes = HIKARI::detail::Types();
+    CHECK(HIKARI::detail::RegisterGameModuleRaw(
+        fogContext, HIKARI::detail::GameModuleDesc{"Contract", gameTypes.components, gameTypes.systems},
+        HIKARI::detail::kGameLayerLayoutVersion));
     auto& fogData = document.objects[0].components[0];
-    fogData.type = "Contract.ProjectFog";
+    fogData.type = "Contract.ProjectFogInspectorFixture";
     fogData.properties = {{"density", 0.73}, {"edge", 0.61}, {"retained", "untouched"}};
     const auto fogBefore = document.objects;
     CHECK(!frame());
     CHECK(!frame());
     CHECK(probe.items.contains("density") && probe.items.contains("edge"));
-    cursor = point(probe.items.at("Reset project fog"));
+    cursor = point(probe.items.at("density"));
     frame(cursor);
     frame(cursor, true);
-    CHECK(frame(cursor, false));
-    CHECK(document.objects[0].components[0].properties["density"].get<float>() == .1f);
-    CHECK(document.objects[0].components[0].properties["edge"].get<float>() == .2f);
+    cursor.x += 25;
+    CHECK(frame(cursor, true));
+    frame(cursor, false);
+    const float draggedDensity = document.objects[0].components[0].properties["density"].get<float>();
+    CHECK(draggedDensity != .73f && draggedDensity >= 0.f && draggedDensity <= 10.f);
+    CHECK(document.objects[0].components[0].properties["edge"].get<float>() == .61f);
     CHECK(document.objects[0].components[0].properties["retained"] == "untouched");
-    auto resetCommand = EDITOR::MakeSceneObjectsHistoryCommand("Project fog reset", fogBefore, document.objects,
-                                                               document.camera, document.camera);
-    resetCommand->Undo(document);
+    auto dragCommand = EDITOR::MakeSceneObjectsHistoryCommand("Project fog drag", fogBefore, document.objects,
+                                                              document.camera, document.camera);
+    dragCommand->Undo(document);
     CHECK(document.objects[0].components[0].properties == fogBefore[0].components[0].properties);
-    resetCommand->Redo(document);
-    CHECK(document.objects[0].components[0].properties["density"].get<float>() == .1f);
+    dragCommand->Redo(document);
+    CHECK(document.objects[0].components[0].properties["density"].get<float>() == draggedDensity);
     CHECK(SceneSerializer{}.SaveToFile(TEXT::PathToUtf8(savePath), document));
     CHECK(SceneSerializer{}.LoadFromFile(TEXT::PathToUtf8(savePath), document));
     CHECK(!frame());

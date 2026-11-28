@@ -4,13 +4,11 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 
 #include <json.hpp>
 
-#include "HIKARI/Project/GameComponent.h"
-#include "HIKARI/Project/GameSystem.h"
 #include "HIKARI/Project/PrefabTypes.h"
+#include "HIKARI/Project/PropertyFields.h"
 #include "HIKARI/Project/RuntimeRegistration.h"
 #include "Scene/Components/HIKARI_IComponent.h"
 #include "Scene/HIKARI_ISystem.h"
@@ -22,7 +20,6 @@ class AnimationView;
 class AudioView;
 class CameraView;
 class DialogueView;
-class GameProjectComponentAdapter;
 class GameObject;
 class InputView;
 class IInspectorBuilder;
@@ -81,8 +78,6 @@ struct GameProjectSdkAccess {
     static SceneCaptureView MakeSceneCaptureView(World& world) noexcept;
     static SequenceView MakeSequenceView(World& world) noexcept;
     static PrefabView MakePrefabView(World& world) noexcept;
-    static GameComponentContext MakeGameComponentContext(GameProjectComponentAdapter& adapter, GameObject& object,
-                                                         World& world) noexcept;
     static GameObject* GetObject(const ObjectView& view, RuntimeWorldAccessResult* outAccess = nullptr) noexcept;
     static World* GetWorld(const WorldView& view, RuntimeWorldAccessResult* outAccess = nullptr) noexcept;
     static World* GetWorld(const PresentationModelView& view) noexcept;
@@ -94,40 +89,8 @@ struct GameProjectSdkAccess {
                                  MassObjectVisitorFn visitor) noexcept;
 };
 
-class GameProjectComponentAdapter final : public IComponent {
-public:
-    GameProjectComponentAdapter(std::string typeName, IGameComponent* component, DestroyGameComponentFn destroy);
-    ~GameProjectComponentAdapter() override;
-
-    std::string_view GetTypeName() const override;
-    void OnAttach() override;
-    void OnDetach() override;
-    void Update(float deltaTime) override;
-    void Serialize(nlohmann::json& out) const override;
-    void Deserialize(const nlohmann::json& in) override;
-    bool TryDeserialize(const nlohmann::json& in, std::string& outDiagnostic) override;
-    void BuildInspector(IInspectorBuilder& builder) override;
-
-    IGameComponent* GetGameComponent() noexcept;
-    bool WriteVariable(const WorldView& world, std::string_view variableId,
-                       const GameProjectBindingValue& value) noexcept;
-    bool ReleaseVariable(const WorldView& world, std::string_view variableId) noexcept;
-    bool WriteObjectVariable(const WorldView& world, std::string_view variableId,
-                             const GameProjectBindingValue& value) noexcept;
-    bool ReleaseObjectVariable(const WorldView& world, std::string_view variableId) noexcept;
-
-private:
-    void ReleaseAllVariables(const WorldView& world) noexcept;
-
-    std::string typeName_{};
-    std::string bindingWriterId_{};
-    std::unordered_set<std::string> writtenVariableIds_{};
-    std::unordered_set<std::string> writtenObjectVariableIds_{};
-    IGameComponent* component_ = nullptr;
-    DestroyGameComponentFn destroy_ = nullptr;
-};
-
-struct GameProjectSystemExtensions {
+// 扩展系统が登録した描画の入口・Mass の並列処理（どれか一つ。他は空）。
+struct ExtensionSystemHooks {
     GameProjectMassSystemScheduleDesc massSchedule{};
     ExecuteGameProjectMassPartitionFn executeMass = nullptr;
     GameProjectRenderObserverDesc renderObserver{};
@@ -135,7 +98,7 @@ struct GameProjectSystemExtensions {
     GameProjectRenderPassDesc renderPass{};
     ExecuteGameProjectRenderPassFn executeRenderPass = nullptr;
 
-    GameProjectSystemExtensions() noexcept {
+    ExtensionSystemHooks() noexcept {
         renderObserver.structSize = 0u;
         renderObserver.version = 0u;
         renderObserver.stage = GameProjectRenderObserverStage::Count;
@@ -146,14 +109,15 @@ struct GameProjectSystemExtensions {
     }
 };
 
-class GameProjectSystemAdapter final : public ISystem,
-                                       public IMassWorkerSystem,
-                                       public IRenderFrameObserverSystem,
-                                       public IRenderFramePassSystem {
+// IExtensionSystem を引擎の予定表の系统（ISystem）と、描画・Mass の入口（IMassWorkerSystem など）として包む。
+class ExtensionSystemAdapter final : public ISystem,
+                                     public IMassWorkerSystem,
+                                     public IRenderFrameObserverSystem,
+                                     public IRenderFramePassSystem {
 public:
-    GameProjectSystemAdapter(std::string systemId, IGameSystem* system, DestroyGameSystemFn destroy,
-                             GameProjectSystemExtensions extensions = {}) noexcept;
-    ~GameProjectSystemAdapter() override;
+    ExtensionSystemAdapter(std::string systemId, IExtensionSystem* system, DestroyExtensionSystemFn destroy,
+                           ExtensionSystemHooks hooks) noexcept;
+    ~ExtensionSystemAdapter() override;
 
     std::string_view GetName() const override;
     void OnWorldAttached(World& world) override;
@@ -178,9 +142,9 @@ public:
 
 private:
     std::string systemId_{};
-    IGameSystem* system_ = nullptr;
-    DestroyGameSystemFn destroy_ = nullptr;
-    GameProjectSystemExtensions extensions_{};
+    IExtensionSystem* system_ = nullptr;
+    DestroyExtensionSystemFn destroy_ = nullptr;
+    ExtensionSystemHooks hooks_{};
 };
 
 } // namespace HIKARI

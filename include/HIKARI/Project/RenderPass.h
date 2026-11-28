@@ -245,7 +245,7 @@ struct GameProjectRenderPassContext {
     uint32_t reserved[4] = {0u, 0u, 0u, 0u};
 };
 
-using ExecuteGameProjectRenderPassFn = bool (*)(const IGameSystem* system,
+using ExecuteGameProjectRenderPassFn = bool (*)(const IExtensionSystem* system,
                                                 const GameProjectRenderPassContext* context) noexcept;
 
 static_assert(std::is_standard_layout_v<GameProjectRenderPassResourceUse>);

@@ -84,9 +84,6 @@ GameHost* FindGameHost(World& world) noexcept {
     }
 }
 
-LegacyCallScope::LegacyCallScope(World& world, const char* callback) noexcept
-    : guard_(GameCallScope{FindGameHost(world), nullptr, nullptr, callback}) {}
-
 GameHost* CurrentHost(const char* service) noexcept {
     if (tCurrentScope != nullptr && tCurrentScope->host != nullptr) {
         return tCurrentScope->host;

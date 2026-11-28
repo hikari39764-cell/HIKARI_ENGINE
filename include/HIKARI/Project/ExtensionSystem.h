@@ -1,17 +1,17 @@
 #pragma once
 
 #include "HIKARI/Project/FrameContext.h"
-#include "HIKARI/Project/PropertyFields.h"
 #include "HIKARI/Project/WorldView.h"
 
 namespace HIKARI {
 
-class IGameSystem {
+// 引擎を広げる系统（扩展系统）の基底。RuntimeFeatureContext の RegisterRenderPassSystem /
+// RegisterRenderObserverSystem / RegisterParallelMassSystem で登録する物だけが継ぐ。
+// ゲームを書く時は HIKARI/Game.h の System を使う（ここは描画の入口・Mass の並列処理のための管道）。
+// 予定表へは IRuntimeFeature::GetDefaultSystems() か場面の系统の項目で入る。各段は世界の持ち主のスレッドで順に呼ばれる。
+class IExtensionSystem {
 public:
-    virtual ~IGameSystem() = default;
-
-    // Scene に保存するシステム設定を一度だけ宣言する（読込・保存・Inspector 共通）。
-    virtual void DescribeSettings(PropertyFields&) {}
+    virtual ~IExtensionSystem() = default;
 
     virtual void OnWorldAttached(WorldView&) {}
     virtual void OnWorldDetached(WorldView&) {}

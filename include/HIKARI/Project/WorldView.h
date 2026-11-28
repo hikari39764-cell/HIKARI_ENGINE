@@ -32,7 +32,6 @@ class DialogueView;
 class DebugView;
 class EnvironmentView;
 class DisplaySettingsView;
-class IGameComponent;
 class INavigationGeometrySource;
 class IRenderSurfaceExtension;
 class IWaterSource;
@@ -40,7 +39,6 @@ class IGroundSource;
 struct GameProjectGroundHit;
 struct GameProjectOcean;
 struct GameProjectWaterSample;
-class IGameProjectSession;
 class InputView;
 class MotionView;
 class NavigationView;
@@ -58,13 +56,6 @@ class TimeDilationView;
 class UiView;
 class VfxView;
 struct GameProjectSdkAccess;
-
-// 各型について一つの静的変数のアドレスを型の印とする（RTTI 不要、モジュール内で一意）。
-template <class Component>
-const void* GameComponentTypeToken() noexcept {
-    static constexpr char token = 0;
-    return &token;
-}
 
 // ObjectView は、ゲームオブジェクトの非所有参照ビューを表す。
 // オブジェクトの識別子、位置変換、名前、及び組み込みコンポーネントへのアクセスを提供する。
@@ -103,7 +94,7 @@ private:
 };
 
 // WorldView はワールド全体の操作窓口を表す。
-// オブジェクトの生成・削除、変換、親子関係、変数・イベントの管理、
+// オブジェクトの生成・削除、変換、親子関係、
 // そして入力・音声・物理・UI などの実行時サブシステムへのアクセスを提供する。
 class WorldView {
 public:
@@ -209,29 +200,6 @@ public:
     HIKARI_GAME_PROJECT_SDK_API bool ReadCommandFailure(uint32_t index,
                                                         GameProjectWorldCommandFailure& outFailure) const noexcept;
     HIKARI_GAME_PROJECT_SDK_API uint32_t GetCommandFailureOverflowCount() const noexcept;
-    // ワールド全体で共有される変数を読み取る。
-    HIKARI_GAME_PROJECT_SDK_API bool ReadVariable(std::string_view variableId,
-                                                  GameProjectBindingValue& outValue) const noexcept;
-    // 特定オブジェクトに紐づく変数を読み取る。
-    HIKARI_GAME_PROJECT_SDK_API bool ReadObjectVariable(GameProjectObjectHandle object, std::string_view variableId,
-                                                        GameProjectBindingValue& outValue) const noexcept;
-    // ワールド変数へ値を書き込む。writerId で更新元を区別する。
-    HIKARI_GAME_PROJECT_SDK_API bool WriteVariable(std::string_view variableId, const GameProjectBindingValue& value,
-                                                   std::string_view writerId) const noexcept;
-    // 特定 writer による変数更新の所有権を解放する。
-    HIKARI_GAME_PROJECT_SDK_API bool ReleaseVariableWriter(std::string_view variableId,
-                                                           std::string_view writerId) const noexcept;
-    // イベントを発火する。ソースオブジェクトを明示しない場合は未指定として扱う。
-    HIKARI_GAME_PROJECT_SDK_API bool EmitEvent(std::string_view eventId,
-                                               GameProjectObjectHandle sourceObjectHandle = {}) const noexcept;
-    // payload を伴うイベントを発火する。
-    HIKARI_GAME_PROJECT_SDK_API bool EmitEvent(std::string_view eventId, GameProjectObjectHandle sourceObjectHandle,
-                                               const GameProjectBindingValue& payload) const noexcept;
-    // 指定イベントの発火回数を取得する。
-    HIKARI_GAME_PROJECT_SDK_API uint32_t GetEventCount(std::string_view eventId) const noexcept;
-    // 指定イベントの履歴を index で読み取る。
-    HIKARI_GAME_PROJECT_SDK_API bool ReadEvent(std::string_view eventId, uint32_t index,
-                                               GameProjectEventRecord& outEvent) const noexcept;
     // 入力や制御系の実行時サブシステムへのアクセス。
     HIKARI_GAME_PROJECT_SDK_API InputView GetInput() const noexcept;
     HIKARI_GAME_PROJECT_SDK_API AudioView GetAudio() const noexcept;
@@ -260,46 +228,10 @@ public:
     HIKARI_GAME_PROJECT_SDK_API ProjectDataView GetProjectData() const noexcept;
     HIKARI_GAME_PROJECT_SDK_API RuntimeSessionView GetRuntimeSession() const noexcept;
 
-    // 現在のワールドを所有するゲームセッションへのアクセスを返す。
-    HIKARI_GAME_PROJECT_SDK_API IGameProjectSession* GetGameSession() const noexcept;
-    // 条件付きクエリでコンポーネントを走査し、コールバックで各結果を処理する。
-    HIKARI_GAME_PROJECT_SDK_API GameProjectWorldQueryResult QueryComponents(
-        const GameProjectWorldQueryDesc& desc, void* context, GameProjectWorldQueryCallback callback) const noexcept;
-
-    // 指定した型 ID の一覧に対して各コンポーネントを走査する。
-    template <class... Components, class Visitor>
-
-    GameProjectWorldQueryResult ForEachComponents(const ComponentTypeId* typeIds, GameProjectWorldQueryAnchor anchor,
-                                                  Visitor&& visitor) const;
-
-    // 型安全に特定のゲームコンポーネントをイテレートする。
-    template <class Component, class Visitor>
-
-    bool ForEachComponent(ComponentTypeId typeId, Visitor&& visitor) const {
-        static_assert(std::is_base_of_v<IGameComponent, Component>);
-        using Callback = std::decay_t<Visitor>;
-        Callback callback = std::forward<Visitor>(visitor);
-        // 型の印が登録と一致する場合だけ走査されるため、要素ごとの dynamic_cast は不要。
-        return VisitComponents(typeId, GameComponentTypeToken<Component>(), &callback,
-                               [](void* context, ObjectView object, IGameComponent* component) noexcept {
-                                   try {
-                                       (*static_cast<Callback*>(context))(object, *static_cast<Component*>(component));
-                                       return true;
-                                   } catch (...) {
-                                       return false;
-                                   }
-                               });
-    }
-
 private:
-    using VisitorFn = bool (*)(void* context, ObjectView object, IGameComponent* component) noexcept;
-
     friend struct GameProjectSdkAccess;
 
     explicit WorldView(GameProjectWorldHandle world) noexcept : world_(world) {}
-
-    HIKARI_GAME_PROJECT_SDK_API bool VisitComponents(ComponentTypeId typeId, const void* typeToken, void* context,
-                                                     VisitorFn visitor) const noexcept;
 
     GameProjectWorldHandle world_{};
 };

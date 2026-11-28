@@ -159,7 +159,6 @@ bool GameProjectModuleLibrary::LoadBinary(const std::filesystem::path& binary, s
     if (api == nullptr || api->structSize < sizeof(GameProjectModuleApi) ||
         api->abiVersion != kGameProjectModuleAbiVersion || api->createInstance == nullptr ||
         api->destroyInstance == nullptr || api->getModuleId == nullptr || api->registerRuntimeFeatures == nullptr ||
-        api->createGameSession == nullptr || api->destroyGameSession == nullptr ||
         api->registerImportExtensions == nullptr) {
         outMessage = "GameProject module ABI is incompatible. "
                      "Rebuild the project with this HIKARI engine.";
@@ -237,7 +236,6 @@ bool GameProjectModuleLibrary::ReloadFromSource(std::string& outMessage) {
 }
 
 void GameProjectModuleLibrary::Unload(bool keepShadowCopy) noexcept {
-    DestroyGameSession();
     if (!moduleId_.empty()) {
         ASSETS::MODELS::UnregisterModelImportExtensionHandlers(moduleId_);
     }
@@ -288,33 +286,6 @@ bool GameProjectModuleLibrary::RegisterModuleRuntimeFeatures(RuntimeFeatureCatal
 
 GameProjectModuleFileSignature GameProjectModuleLibrary::ReadSourceSignature() const noexcept {
     return ReadGameProjectModuleFileSignature(modulePath_);
-}
-
-bool GameProjectModuleLibrary::CreateGameSession(std::string& outMessage) {
-    DestroyGameSession();
-    if (!IsLoaded()) {
-        outMessage.clear();
-        return true;
-    }
-
-    HIKARI::IGameProjectSession* session = nullptr;
-    if (!api_->createGameSession(instance_, &session)) {
-        outMessage = "GameProject module failed to create its game session.";
-        return false;
-    }
-
-    gameSession_ = session;
-    outMessage.clear();
-    return true;
-}
-
-HIKARI::IGameProjectSession* GameProjectModuleLibrary::GetGameSession() const noexcept { return gameSession_; }
-
-void GameProjectModuleLibrary::DestroyGameSession() noexcept {
-    if (gameSession_ != nullptr && api_ != nullptr && instance_ != nullptr && api_->destroyGameSession != nullptr) {
-        api_->destroyGameSession(instance_);
-    }
-    gameSession_ = nullptr;
 }
 
 const std::filesystem::path& GameProjectModuleLibrary::GetModulePath() const noexcept { return modulePath_; }

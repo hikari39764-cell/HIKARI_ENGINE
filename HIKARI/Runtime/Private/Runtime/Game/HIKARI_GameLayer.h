@@ -46,17 +46,6 @@ private:
 // 世界に結んである GameHost（無ければ nullptr）。
 GameHost* FindGameHost(World& world) noexcept;
 
-// 旧い IGameComponent / IGameSystem の回呼の間だけ、新しいゲーム層の呼び出しの場（世界の GameHost）を立てる。
-// 過渡期に旧い代码から新しい部品・サービス（Entity::Get<T>、Params、Time、Camera など）を呼べるようにする。
-// 持ち主（部品・システム）の無い場なので、イベントの Emit / On や協程のような持ち主を要る物は新しい側で書く。
-class LegacyCallScope {
-public:
-    LegacyCallScope(World& world, const char* callback) noexcept;
-
-private:
-    GameCallScopeGuard guard_;
-};
-
 struct GameHostDeleter {
     void operator()(GameHost* host) const noexcept;
 };
@@ -65,7 +54,7 @@ using GameHostPtr = std::unique_ptr<GameHost, GameHostDeleter>;
 GameHostPtr CreateGameHost();
 
 // 新しい層のシステムの LateUpdate・PreRender を、引擎の予定表の中で呼ぶ入口を足す。システムが HIKARI_LATE_ORDER で選んだ
-// 実行順（旧い IGameSystem の executionOrder と同じ物差し。既定 100）ごとに一つ、予定表のシステム
+// 実行順（引擎のシステムの executionOrder と同じ物差し。既定 100）ごとに一つ、予定表のシステム
 // "HIKARI.GameLayerPhases.<実行順>" を実行順の位置へ入れ、その入口はその実行順のシステムだけを HIKARI_AFTER の順で呼ぶ
 // （場面をまたぐシステムも含む）。引擎のシステムと実行順の順に交ざる：LateUpdate の段は台詞 85・物理 120・カメラ 180–200、
 // PreRender の段は水 95・特効 98・モデルの提出 100・流体の障害物 185。

@@ -14,7 +14,7 @@ namespace HIKARI::SDK {
 // モジュールの DLL が今の引擎と合うかは、DLL の隣の界面の記録（編訳の時に読んだ SDK のファイルの指紋）を引擎が
 // 自分の表と比べて決める。
 inline constexpr unsigned int kVersionMajor = 4u;
-inline constexpr unsigned int kVersionMinor = 21u;
+inline constexpr unsigned int kVersionMinor = 22u;
 inline constexpr unsigned int kVersionPatch = 0u;
 
 } // namespace HIKARI::SDK

@@ -19,7 +19,6 @@
 #include "Runtime/Project/HIKARI_GameProjectAuthoringHost.h"
 #include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
-#include "Runtime/Project/Internal/HIKARI_GameProjectBindingConversion.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectFixedText.h"
 #include "Scene/HIKARI_SceneObjectId.h"
 #include "Scene/Serialization/Objects/HIKARI_SceneObjectJson.h"
@@ -146,11 +145,6 @@ bool InspectText(IInspectorBuilder& builder, const GameProjectTextFieldDesc& des
         INPUT::InputActionValueType type{};
         return ToInputValueType(desc.inputType, type) && builder.InputActionIdPicker(field, type, editable);
     }
-    case GameProjectTextFieldKind::Variable:
-        return builder.RuntimeVariableIdPicker(field, ToRuntimeBindingType(desc.valueType), editable);
-    case GameProjectTextFieldKind::Event:
-        return builder.RuntimeEventIdPicker(field, desc.eventHasPayload, ToRuntimeBindingType(desc.valueType),
-                                            editable);
     }
     return false;
 }

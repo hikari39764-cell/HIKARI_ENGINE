@@ -42,8 +42,7 @@ public:
 
 } // namespace
 
-RuntimeEngineApp::RuntimeEngineApp()
-    : gameProjectSessionExtension_(gameProjectModule_), sceneTransitionBus_(sceneManager_) {}
+RuntimeEngineApp::RuntimeEngineApp() : sceneTransitionBus_(sceneManager_) {}
 
 bool RuntimeEngineApp::Initialize() {
     HIKARI_LOG_INFO("RuntimeEngineApp initialization started.");
@@ -56,11 +55,6 @@ bool RuntimeEngineApp::Initialize() {
         SERVICES::IsEditorHost() && HasRuntimeCommandLineFlag(L"--allow-missing-project-module");
     if (!gameProjectModule_.LoadForLaunch(allowMissingProjectModule, moduleMessage)) {
         HIKARI_LOG_ERROR("[GameProject] " + moduleMessage);
-        return false;
-    }
-
-    if (!initialScene->AddBorrowedRuntimeExtension(gameProjectSessionExtension_)) {
-        HIKARI_LOG_ERROR("[GameProjectSession] failed to add the runtime session owner extension.");
         return false;
     }
 
@@ -128,7 +122,7 @@ bool RuntimeEngineApp::ComposeInstalledModules(DocumentSceneBase& scene) {
 
 namespace {
 
-// 項目の部品の保存される値（DescribeProperties）を、文書の物体 ID・型・同じ型の何番目かで引けるように集める。
+// 項目の部品の保存される値（FIELD）を、文書の物体 ID・型・同じ型の何番目かで引けるように集める。
 std::map<std::string, nlohmann::json> CollectProjectComponentFields(DocumentSceneBase& scene) {
     std::map<std::string, nlohmann::json> fields{};
     const ComponentRegistry& registry = scene.GetComponentRegistry();

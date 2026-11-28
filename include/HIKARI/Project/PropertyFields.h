@@ -54,8 +54,6 @@ enum class GameProjectTextFieldKind : uint8_t {
     Asset,
     AssetId,
     InputAction,
-    Variable,
-    Event,
 };
 
 // 列挙値と保存名の組（PropertyFields::Choice 用）。保存名は変えない識別子で、Inspector にもそのまま表示する。
@@ -71,8 +69,6 @@ struct GameProjectTextFieldDesc {
     GameProjectTextFieldKind kind = GameProjectTextFieldKind::Plain;
     GameProjectAssetKind assetKind = GameProjectAssetKind::Scene;
     GameProjectInputValueType inputType = GameProjectInputValueType::Button;
-    GameProjectBindingValueType valueType = GameProjectBindingValueType::Float;
-    bool eventHasPayload = false;
     // kind が Asset で空でない時、assetKind の代わりに、モジュールが清単に登記した資産の種類（typeId）で候補を絞る。
     std::string_view moduleAssetTypeId{};
 };
@@ -177,32 +173,6 @@ public:
         field.inputType = type;
         return TextString(field, actionId);
     }
-    bool Variable(std::string_view id, std::string_view label, GameProjectBindingValueType type,
-                  GameProjectTextBuffer variableId) {
-        GameProjectTextFieldDesc field{id, label, GameProjectTextFieldKind::Variable};
-        field.valueType = type;
-        return TextField(field, variableId.Data(), variableId.Capacity());
-    }
-    bool Variable(std::string_view id, std::string_view label, GameProjectBindingValueType type,
-                  std::string& variableId) {
-        GameProjectTextFieldDesc field{id, label, GameProjectTextFieldKind::Variable};
-        field.valueType = type;
-        return TextString(field, variableId);
-    }
-    bool Event(std::string_view id, std::string_view label, bool hasPayload, GameProjectBindingValueType payloadType,
-               GameProjectTextBuffer eventId) {
-        GameProjectTextFieldDesc field{id, label, GameProjectTextFieldKind::Event};
-        field.valueType = payloadType;
-        field.eventHasPayload = hasPayload;
-        return TextField(field, eventId.Data(), eventId.Capacity());
-    }
-    bool Event(std::string_view id, std::string_view label, bool hasPayload, GameProjectBindingValueType payloadType,
-               std::string& eventId) {
-        GameProjectTextFieldDesc field{id, label, GameProjectTextFieldKind::Event};
-        field.valueType = payloadType;
-        field.eventHasPayload = hasPayload;
-        return TextString(field, eventId);
-    }
 
     // Inspector 専用の表示。Load/Save では何もしない（Section は true、Button は false）。
     HIKARI_GAME_PROJECT_SDK_API bool Section(std::string_view label, bool defaultOpen = false);
@@ -255,7 +225,7 @@ private:
     std::string_view nextTip_{};
 };
 
-// 項目の宣言。部品（IGameComponent::DescribeProperties）以外のデータ、たとえばモジュールが自分のファイルに書く
+// 項目の宣言。部品（Game.h の FIELD）以外のデータ、たとえばモジュールが自分のファイルに書く
 // 設定も、同じ Describe 一つで読込・保存・画面（IEditorWorkspaceUi::Fields）を済ませられる。
 class IPropertyFieldDeclaration {
 public:

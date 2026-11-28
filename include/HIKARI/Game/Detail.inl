@@ -784,7 +784,7 @@ enum SystemCallback : uint32_t {
 // （GameModuleDesc の先頭の moduleId だけは、版が違っても読めるよう位置を動かさない。）
 inline constexpr uint32_t kGameLayerLayoutVersion = 3u;
 
-// HIKARI_LATE_ORDER を書かないシステムの、LateUpdate・PreRender の実行順（旧い IGameSystem の既定と同じ 100）。
+// HIKARI_LATE_ORDER を書かないシステムの、LateUpdate・PreRender の実行順（引擎のモデルの提出と同じ 100）。
 inline constexpr int kDefaultLateOrder = 100;
 
 struct ComponentTypeDesc {

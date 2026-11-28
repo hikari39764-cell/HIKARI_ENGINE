@@ -599,7 +599,7 @@ public:
     virtual void FixedUpdate(float /*dt*/) {} // 固定ステップごと：全部品の FixedUpdate の後、物理の前
     virtual void PostUpdate(float /*dt*/) {}  // イベントが届いた後、フレーム末の生成・消去の前
     virtual void OnDestroy() {}
-    // 後から足した二つの段（System だけ。Component には無い）。旧い IGameSystem の同名の段と同じ呼ばれ方で、引擎の予定表の
+    // 後から足した二つの段（System だけ。Component には無い）。引擎のシステムの同名の段と同じ呼ばれ方で、引擎の予定表の
     // 実行順の位置に入り、引擎のシステムと実行順の順に交ざって呼ばれる。位置は HIKARI_LATE_ORDER(n)（既定 100）で決め、
     // 同じ実行順なら先に入った引擎の側が先（旧い予定表と同じ）。同じ実行順の新しい層のシステムどうしは HIKARI_AFTER の順。
     // dt はゲーム時間。この二つの段の位置だけに効き、FixedUpdate・PostUpdate などは変わらない。
@@ -908,14 +908,14 @@ HIKARI_GAME_API void Text(Vec3 position, std::string_view text, Color c, float s
 //   HIKARI_AFTER(WaveSystem)
 #define HIKARI_AFTER(...) HIKARI_DETAIL_AFTER(__VA_ARGS__)
 // このシステムの LateUpdate・PreRender を、引擎の予定表のどの実行順に入れるか（任意。HIKARI_SYSTEM の後に書く。既定 100）。
-// 旧い IGameSystem の executionOrder と同じ物差しで、引擎のシステムとの前後が決まる：80 なら台詞（85）の前、100 なら水・特効の
+// 引擎のシステムの executionOrder と同じ物差しで、引擎のシステムとの前後が決まる：80 なら台詞（85）の前、100 なら水・特効の
 // 後（モデルの提出と同じ 100 は引擎が先）、125 なら物理（120）の後でカメラの流れ（180）の前。この二つの段の位置だけに効く。
 // 引擎の LateUpdate の段：台詞 85、物理 120、カメラの流れ 180、カメラの追従 190、カメラの範囲 200。
 // 引擎の PreRender の段：水 95、特効 98、モデルの提出 100、流体の障害物 185。
 //   HIKARI_LATE_ORDER(125)
 #define HIKARI_LATE_ORDER(n) HIKARI_DETAIL_LATE_ORDER(n)
 
-// 場面をまたぐシステム（任意。HIKARI_SYSTEM の後に書く）。旧 IGameProjectSession の代わり。
+// 場面をまたぐシステム（任意。HIKARI_SYSTEM の後に書く）。Play の間ずっと持つ状態（得点・進行など）はここに置く。
 //   * 実例は Play（ゲーム）の始まりに一つだけ作られ、場面を変えても壊れず、Play の終わり・DLL の差し替えで壊れる。
 //     場面の中の物体・部品は場面ごとに作り直されるので、場面をまたいで Entity・Ref<T>・T* を持ち越さない（毎回探し直す）。
 //   * 持ち物（On<E> の購読・After/Every・協程）も場面をまたいで続く。届く前のイベントは場面の入れ替わりで捨てられる。
@@ -971,14 +971,13 @@ enum class RunIn : uint8_t { Play, PlayAndEditor };
 // ============================================================================================
 #define HIKARI_GAME(ModuleId) HIKARI_DETAIL_GAME(ModuleId)
 
-// 移行用：旧い登録（IRuntimeFeature / IGameProjectModule）が残るモジュールが、同じ DLL の新しい HIKARI_COMPONENT /
-// HIKARI_SYSTEM もこの機能で登録する。HIKARI_GAME は DLL の入口そのものを作るので、旧い入口が残る間は代わりに
-// RegisterGameLayer を自分の RegisterRuntimeFeatures から呼ぶ（HIKARI_GAME とは同時に書かない）。型名と機能の ID は
-// HIKARI_GAME と同じ（"<ModuleId>.<型名>"、"<ModuleId>.Game"）。旧い登録が全部無くなったら HIKARI_GAME の一行へ替える。
+// 入口を自分で書くモジュール（模型の取り込みの拡張・引擎を広げる Feature を持つ物。HIKARI/Project/GameProjectModule.h）が、
+// 同じ DLL の HIKARI_COMPONENT / HIKARI_SYSTEM もこの機能で登録する。HIKARI_GAME は DLL の入口そのものを作るので、
+// 入口を自分で書く時は代わりに RegisterGameLayer を自分の RegisterRuntimeFeatures から呼ぶ（HIKARI_GAME とは同時に
+// 書かない）。型名と機能の ID は HIKARI_GAME と同じ（"<ModuleId>.<型名>"、"<ModuleId>.Game"）。
 //   bool RegisterRuntimeFeatures(HIKARI::RuntimeFeatureCatalog& catalog) override {
-//       return HIKARI::RegisterRuntimeFeature<OldFeature>(catalog) && HIKARI::RegisterGameLayer(catalog, "TD2_2");
+//       return HIKARI::RegisterRuntimeFeature<RenderFeature>(catalog) && HIKARI::RegisterGameLayer(catalog, "TerrainKit");
 //   }
-// 旧い System / Component の回呼の間も、新しい部品・サービス（Entity::Get<T>、Params、Time、Camera など）は呼べる。
 namespace HIKARI {
 bool RegisterGameLayer(RuntimeFeatureCatalog& catalog, std::string_view moduleId);
 } // namespace HIKARI

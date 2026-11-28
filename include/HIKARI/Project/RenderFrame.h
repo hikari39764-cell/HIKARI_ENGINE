@@ -6,7 +6,7 @@
 
 namespace HIKARI {
 
-class IGameSystem;
+class IExtensionSystem;
 
 inline constexpr uint32_t kGameProjectRenderFrameVersion = 1u;
 inline constexpr uint32_t kGameProjectRenderSurfaceDescV1Size = 96u;
@@ -262,7 +262,7 @@ struct GameProjectRenderObserverDesc {
     uint32_t reserved[4] = {0u, 0u, 0u, 0u};
 };
 
-using ObserveGameProjectRenderFrameFn = bool (*)(const IGameSystem* system,
+using ObserveGameProjectRenderFrameFn = bool (*)(const IExtensionSystem* system,
                                                  const GameProjectRenderFrameView* frame) noexcept;
 
 static_assert(std::is_standard_layout_v<GameProjectRenderFrameToken>);

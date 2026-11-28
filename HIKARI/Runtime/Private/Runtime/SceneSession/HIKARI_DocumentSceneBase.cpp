@@ -19,7 +19,6 @@
 #include "Runtime/Presentation/HIKARI_FramePresentationService.h"
 #include "Runtime/Services/HIKARI_RuntimeServices.h"
 #include "Runtime/Game/HIKARI_GameLayer.h"
-#include "Runtime/Project/HIKARI_GameProjectSessionRuntimeExtension.h"
 #include "Scene/Binding/HIKARI_RuntimeBindingCatalogJson.h"
 #include "Scene/Binding/Adapters/HIKARI_RuntimeMaterialProjection.h"
 #include "Physics/Debug/HIKARI_ColliderGizmoProvider.h"
@@ -256,11 +255,6 @@ void DocumentSceneBase::OnExit() {
     if (!state_->runtime.initialized) {
         return;
     }
-    RUNTIME::GameProjectSessionRuntimeExtension* sessionOwner =
-        state_->runtime.world.Services().Find<RUNTIME::GameProjectSessionRuntimeExtension>();
-    if (sessionOwner != nullptr) {
-        sessionOwner->ExitScene(state_->runtime.world);
-    }
     SERVICES::GetActionTimeDilationService().ReleaseOwner(&state_->runtime.world);
     state_->camera.sequencePlayback.Reset();
     state_->camera.currentCameraSequenceHandle = {};
@@ -278,16 +272,12 @@ void DocumentSceneBase::OnExit() {
     // RenderSubmissionSystem borrows the document-owned Registry and
     // ModelManager. Clear both before DocumentSceneState is destroyed.
     RenderSubmissionSystem::SetAssetContext(nullptr, {}, nullptr);
-    // Components detach while World services (including RuntimeBinding)
-    // are still available, so SDK contexts can release owned writers.
+    // Components detach while World services are still available.
     state_->runtime.world.Clear();
     GAME::ResetGame(*state_->runtime.gameHost);
     state_->runtime.worldBuilt = false;
-    if (sessionOwner != nullptr) {
-        sessionOwner->StopGameSession();
-    }
     state_->runtime.playActive = false;
-    state_->runtime.stopGameProjectSessionAfterWorldDetach = false;
+    state_->runtime.endPlayAfterWorldDetach = false;
     state_->runtime.world.Services().Clear();
     state_->runtime.worldServicesConfigured = false;
     state_->runtime.waterSurfaceQueryService.Clear();
@@ -344,8 +334,8 @@ void DocumentSceneBase::Update(float dt) {
                                           CameraControlInputContext::EditorViewport);
     }
     state_->runtime.systemScheduler.PreUpdate(state_->runtime.world, frame);
-    // ゲーム層（HIKARI/Game.h の部品・システム）の段：開始待ちの OnStart → System::PreUpdate。旧い IGameComponent の部品は
-    // これまで通り world.Update の中で動く。
+    // ゲーム層（HIKARI/Game.h の部品・システム）の段：開始待ちの OnStart → System::PreUpdate。引擎の部品の Update は
+    // その後の world.Update の中で動く。
     GAME::GameHost& game = *state_->runtime.gameHost;
     GAME::BeginGameFrame(game, frame, state_->runtime.playActive);
     GAME::PreUpdateGame(game, frame);

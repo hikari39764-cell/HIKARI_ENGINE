@@ -38,7 +38,6 @@ namespace {
 struct GameProjectModuleInstance {
     std::unique_ptr<IGameProjectModule> module{};
     std::string moduleId{};
-    std::unique_ptr<IGameProjectSession> gameSession{};
 };
 
 void* CreateInstance() noexcept {
@@ -77,32 +76,6 @@ bool RegisterRuntimeFeatures(void* instance, RuntimeFeatureCatalog* catalog) noe
     }
 }
 
-bool CreateGameSession(void* instance, IGameProjectSession** outSession) noexcept {
-    if (outSession == nullptr) {
-        return false;
-    }
-    *outSession = nullptr;
-    auto* module = static_cast<GameProjectModuleInstance*>(instance);
-    if (module == nullptr || !module->module || module->gameSession) {
-        return false;
-    }
-    try {
-        module->gameSession = module->module->CreateGameSession();
-        *outSession = module->gameSession.get();
-        return true;
-    } catch (...) {
-        module->gameSession.reset();
-        return false;
-    }
-}
-
-void DestroyGameSession(void* instance) noexcept {
-    auto* module = static_cast<GameProjectModuleInstance*>(instance);
-    if (module != nullptr) {
-        module->gameSession.reset();
-    }
-}
-
 bool RegisterImportExtensions(void* instance, ImportExtensionCatalog* catalog) noexcept {
     auto* module = static_cast<GameProjectModuleInstance*>(instance);
     if (module == nullptr || !module->module || catalog == nullptr) {
@@ -122,8 +95,6 @@ const GameProjectModuleApi kModuleApi{
     &DestroyInstance,
     &GetModuleId,
     &RegisterRuntimeFeatures,
-    &CreateGameSession,
-    &DestroyGameSession,
     &RegisterImportExtensions,
 };
 

@@ -22,9 +22,15 @@
 #include "Scene/HIKARI_SceneRuntimeBuilder.h"
 #include "Scene/Serialization/HIKARI_SceneSerializer.h"
 
-#include "HIKARI/Project/GameComponent.h"
-#include "HIKARI/Project/GameSystem.h"
+#include "HIKARI/Project/ExtensionSystem.h"
 #include "HIKARI/Project/RuntimeFeature.h"
+#include "Input/Platform/HIKARI_IInputBackend.h"
+#include "Input/Runtime/HIKARI_InputService.h"
+#include "Runtime/Host/HIKARI_IEditorUiServices.h"
+#include "Runtime/SceneSession/HIKARI_SceneManager.h"
+#include "Runtime/SceneSession/HIKARI_SceneTransitionBus.h"
+#include "Scene/HIKARI_RuntimeSceneContext.h"
+#include "Scene/HIKARI_RuntimeWorldServices.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
 #include "Runtime/SceneSession/HIKARI_BuiltInRuntimeFeatures.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureIds.h"
@@ -74,9 +80,12 @@ constexpr uint64_t kMassLayoutHash = HIKARI::MakeComponentTypeId("Test.Transacti
 constexpr HIKARI::ComponentTypeId kBaselineMassType = HIKARI::MakeComponentTypeId("Test.BaselineMassData");
 constexpr uint64_t kBaselineMassLayoutHash = HIKARI::MakeComponentTypeId("Test.BaselineMassData.Layout.v1").value;
 
-class TransactionalComponent final : public HIKARI::IGameComponent {};
+class TransactionalComponent final : public HIKARI::IComponent {
+public:
+    std::string_view GetTypeName() const override { return kComponentType; }
+};
 
-class TransactionalSystem final : public HIKARI::IGameSystem {
+class TransactionalSystem final : public HIKARI::IExtensionSystem {
 public:
     bool ExecuteMassPartition(const HIKARI::GameProjectMassPartitionInput&, HIKARI::GameProjectMassPartitionOutput&,
                               const HIKARI::GameProjectMassCommandWriter&, const HIKARI::FrameContext&) const noexcept {
@@ -100,10 +109,14 @@ struct TransactionalMassData {
     uint32_t value = 0u;
 };
 
+// 部品・Mass・三種の扩展系统・部品→系统の規則を一つの Feature の中で登録する（取引の巻き戻しで全部消えること）。
 bool RegisterTransactionalPayload(HIKARI::RuntimeFeatureContext& context) {
-    HIKARI::GameComponentDescriptor component{};
-    component.typeName = kComponentType;
-    if (!context.RegisterComponent<TransactionalComponent>(component)) {
+    HIKARI::ComponentTypeInfo component{};
+    component.typeName = std::string(kComponentType);
+    component.factory = []() -> std::unique_ptr<HIKARI::IComponent> {
+        return HIKARI::IComponent::Create<TransactionalComponent>();
+    };
+    if (!HIKARI::RuntimeFeatureContextAccess::Components(context).Register(std::move(component))) {
         return false;
     }
 
@@ -117,7 +130,7 @@ bool RegisterTransactionalPayload(HIKARI::RuntimeFeatureContext& context) {
     if (!context.RegisterMassRenderProxy(renderProxy)) {
         return false;
     }
-    HIKARI::GameSystemDescriptor system{};
+    HIKARI::ExtensionSystemDescriptor system{};
     system.systemId = kSystemId;
     HIKARI::GameProjectMassSystemScheduleDesc schedule{};
     schedule.access.typeId = kMassType;
@@ -127,13 +140,13 @@ bool RegisterTransactionalPayload(HIKARI::RuntimeFeatureContext& context) {
     if (!context.RegisterParallelMassSystem<TransactionalSystem>(system, schedule)) {
         return false;
     }
-    HIKARI::GameSystemDescriptor observerSystem{};
+    HIKARI::ExtensionSystemDescriptor observerSystem{};
     observerSystem.systemId = kObserverSystemId;
     HIKARI::GameProjectRenderObserverDesc observer{};
     if (!context.RegisterRenderObserverSystem<TransactionalSystem>(observerSystem, observer)) {
         return false;
     }
-    HIKARI::GameSystemDescriptor renderPassSystem{};
+    HIKARI::ExtensionSystemDescriptor renderPassSystem{};
     renderPassSystem.systemId = kRenderPassSystemId;
     HIKARI::GameProjectRenderPassDesc renderPass{};
     renderPass.target = HIKARI::GameProjectRenderPassTarget::WorkingSceneColor;
@@ -146,7 +159,250 @@ bool RegisterTransactionalPayload(HIKARI::RuntimeFeatureContext& context) {
         !context.RegisterRenderPassSystem<TransactionalSystem>(renderPassSystem, renderPass)) {
         return false;
     }
-    return context.BindComponentSystem({kComponentType, kSystemId, 10});
+    return HIKARI::RuntimeFeatureContextAccess::Policy(context).Register(
+        HIKARI::ComponentSystemRule{std::string(kComponentType), std::string(kSystemId), 10});
+}
+
+// GetDefaultSystems に挙げた扩展系统（描画の入口）は、系统の項目の無い新しい場面で作られて予定表に入る。
+constexpr std::string_view kDefaultsFeatureId = "Test.Feature.ExtensionDefaults";
+constexpr std::string_view kDefaultPassSystemId = "Test.DefaultRenderPass";
+int gDefaultPassAttached = 0;
+int gDefaultPassUpdates = 0;
+
+class DefaultRenderPassSystem final : public HIKARI::IExtensionSystem {
+public:
+    void OnWorldAttached(HIKARI::WorldView&) override { ++gDefaultPassAttached; }
+    void Update(HIKARI::WorldView&, const HIKARI::FrameContext&) override { ++gDefaultPassUpdates; }
+    bool ExecuteRenderPass(const HIKARI::GameProjectRenderPassContext&) const noexcept { return true; }
+};
+
+class ExtensionDefaultsFeature final : public HIKARI::IRuntimeFeature {
+public:
+    std::string_view GetFeatureId() const noexcept override { return kDefaultsFeatureId; }
+    std::string_view GetDisplayName() const noexcept override { return "Extension Defaults"; }
+    std::string_view GetDescription() const noexcept override { return "Lists its render pass as a default."; }
+    std::span<const HIKARI::RuntimeSystemDefault> GetDefaultSystems() const noexcept override {
+        static constexpr std::array<HIKARI::RuntimeSystemDefault, 1> defaults{{{kDefaultPassSystemId, true, 30}}};
+        return defaults;
+    }
+    bool Register(HIKARI::RuntimeFeatureContext& context) override {
+        HIKARI::ExtensionSystemDescriptor system{};
+        system.systemId = kDefaultPassSystemId;
+        HIKARI::GameProjectRenderPassDesc pass{};
+        pass.target = HIKARI::GameProjectRenderPassTarget::WorkingSceneColor;
+        return pass.SetStableId("Project.Test.DefaultPass") &&
+               context.RegisterRenderPassSystem<DefaultRenderPassSystem>(system, pass);
+    }
+};
+
+// 場面の予定表の組み方（DocumentSceneBase::BuildSystemScheduleFromDocument）と同じ順：系统の項目が空なら
+// Feature の既定から作り、登録表から作って予定表へ入れる。
+void DefaultExtensionSystemIsScheduled() {
+    HIKARI::RuntimeFeatureCatalog catalog{};
+    assert(catalog.Add(std::make_unique<ExtensionDefaultsFeature>()));
+    HIKARI::ComponentRegistry components{};
+    HIKARI::WorldMassSchemaRegistry massSchemas{};
+    HIKARI::SystemTypeRegistry systems{};
+    HIKARI::ComponentSystemPolicy policy{};
+    HIKARI::RuntimeFeatureContext context =
+        HIKARI::RuntimeFeatureContextAccess::Create(components, massSchemas, systems, policy);
+    assert(catalog.RegisterEnabled(context, {std::string(kDefaultsFeatureId)}).success);
+
+    HIKARI::SceneDocument document{};
+    assert(document.systems.empty());
+    document.systems = catalog.CreateDefaultSceneSystems();
+    assert(document.systems.size() == 1u && document.systems[0].systemId == kDefaultPassSystemId &&
+           document.systems[0].enabled && document.systems[0].executionOrder == 30);
+
+    HIKARI::SystemScheduler scheduler{};
+    for (const HIKARI::SceneSystemData& entry : document.systems) {
+        assert(systems.Find(entry.systemId) != nullptr);
+        assert(scheduler.AddSystem(entry.systemId, entry.executionOrder,
+                                   systems.Create(entry.systemId, entry.settings)));
+    }
+    assert(scheduler.HasSystem(kDefaultPassSystemId));
+    HIKARI::World world{};
+    scheduler.AttachWorld(world);
+    assert(gDefaultPassAttached == 1);
+    scheduler.Update(world, HIKARI::FrameContext{});
+    assert(gDefaultPassUpdates == 1);
+    uint32_t renderPassCount = 0u;
+    assert(scheduler.GetRenderPassCount(renderPassCount) && renderPassCount == 1u);
+    HIKARI::GameProjectRenderPassDesc scheduled{};
+    assert(scheduler.DescribeRenderPass(0u, scheduled) &&
+           std::string_view(scheduled.stableId) == "Project.Test.DefaultPass");
+    scheduler.DetachWorld(world);
+    std::cout << "extension system default: created from GetDefaultSystems, attached, updated and scheduled as a "
+                 "render pass\n";
+}
+
+// HIKARI.SceneFlow.Trigger の保存の形は引擎の原生の登録に移っても変わらない（旧 SDK 部品と同じ JSON）。
+constexpr std::string_view kSceneFlowTrigger = "HIKARI.SceneFlow.Trigger";
+constexpr std::string_view kSceneFlowSystem = "HIKARI.SceneFlow.TriggerSystem";
+constexpr std::string_view kSceneFlowTarget = "0123456789abcdef0123456789abcdef";
+
+class InteractKeyboard final : public HIKARI::INPUT::IInputBackend {
+public:
+    bool interact = false;
+    void SetHostWindow(void*) override {}
+    bool HasInputFocus() const noexcept override { return true; }
+    void SetMouseCaptureMode(HIKARI::INPUT::MouseCaptureMode) override {}
+    void SetMouseCaptureRegion(const HIKARI::INPUT::MouseCaptureRegion&) override {}
+    void ClearMouseCaptureRegion() override {}
+    HIKARI::INPUT::MouseCaptureMode GetMouseCaptureMode() const noexcept override {
+        return HIKARI::INPUT::MouseCaptureMode::Free;
+    }
+    void SetExternalMouseWheel(float) override {}
+    void SetPointerCursorVisible(bool) override {}
+    void Reset() override { interact = false; }
+    void Poll(HIKARI::INPUT::InputDeviceState& out) override {
+        out = {};
+        out.keyboard['E'] = interact;
+    }
+    float ReadControl(const HIKARI::INPUT::InputDeviceState&, HIKARI::INPUT::InputBindingSource source,
+                      std::string_view name, uint32_t) const override {
+        return source == HIKARI::INPUT::InputBindingSource::Keyboard && name == "E" && interact ? 1.f : 0.f;
+    }
+    bool IsAnyControlActive(const HIKARI::INPUT::InputDeviceState&, float) const override { return interact; }
+    void EnumerateNewControls(const HIKARI::INPUT::InputDeviceState&, const HIKARI::INPUT::InputDeviceState&, float,
+                              bool, std::vector<HIKARI::INPUT::InputControlActuation>& out) const override {
+        out.clear();
+    }
+    bool SetGamepadVibration(uint32_t, float, float) override { return false; }
+};
+
+// 編集器の Play の視口が入力を受けている扱い（InputView::GetAction が動作の状態を返す条件）。
+class PlayViewportFocus final : public HIKARI::RUNTIME::IEditorUiServices {
+public:
+    bool Initialize(HIKARI::PLATFORM::Win32Window&, const HIKARI::GFX::Context&) override { return true; }
+    void BeginFrame(HIKARI::PLATFORM::Win32Window&, const HIKARI::GFX::Context&, float, bool) override {}
+    void RenderFrame(const HIKARI::GFX::Context&, bool) override {}
+    void Shutdown(HIKARI::PLATFORM::Win32Window&) noexcept override {}
+    bool IsGameViewportPlayInputActive() const noexcept override { return true; }
+    bool TryGetGameViewportPointer(HIKARI::INPUT::InputPointerState&, uint32_t&, uint32_t&) const noexcept override {
+        return false;
+    }
+};
+
+void SceneFlowTriggerContracts() {
+    HIKARI::RuntimeFeatureCatalog catalog{};
+    assert(catalog.Add(HIKARI::CreateSceneFlowRuntimeFeature()));
+    HIKARI::ComponentRegistry components{};
+    HIKARI::WorldMassSchemaRegistry massSchemas{};
+    HIKARI::SystemTypeRegistry systems{};
+    HIKARI::ComponentSystemPolicy policy{};
+    HIKARI::RuntimeFeatureContext context =
+        HIKARI::RuntimeFeatureContextAccess::Create(components, massSchemas, systems, policy);
+    assert(catalog.RegisterEnabled(context, {"HIKARI.SceneFlow"}).success);
+
+    const HIKARI::ComponentTypeInfo* info = components.Find(kSceneFlowTrigger);
+    assert(info != nullptr && info->allowMultiple && info->presentation.displayName == "Scene Switch Trigger" &&
+           info->presentation.category == "Scene Flow" && info->presentation.featureId == "HIKARI.SceneFlow");
+    const HIKARI::SystemTypeInfo* systemInfo = systems.Find(kSceneFlowSystem);
+    assert(systemInfo != nullptr && systemInfo->displayName == "Scene Switch Trigger" &&
+           systemInfo->featureId == "HIKARI.SceneFlow");
+    // 場面にこの部品がある時だけ実行順 80 で予定表に入り、既定の系统には出ない。
+    assert(policy.GetRules().size() == 1u && policy.GetRules()[0].componentType == kSceneFlowTrigger &&
+           policy.GetRules()[0].systemId == kSceneFlowSystem && policy.GetRules()[0].defaultExecutionOrder == 80);
+    assert(catalog.CreateDefaultSceneSystems().empty());
+
+    // 既定値の JSON（旧 SDK 部品の時に保存していたのと同じ鍵・値。場面の資産は $hikari.assetGuid の印）。
+    const nlohmann::json defaults = nlohmann::json::parse(R"({
+        "enabled": true, "targetSceneGuid": {"$hikari.assetGuid": ""}, "targetSpawnPointId": "",
+        "actionEnabled": true, "actionId": "Gameplay.Interact", "pointerRegionEnabled": false,
+        "pointerMinimumX": 0.0, "pointerMinimumY": 0.0, "pointerMaximumX": 1.0, "pointerMaximumY": 1.0,
+        "useTransition": true, "transitionProfileId": "noise_wipe", "oneShotPerWorld": true, "cooldownSeconds": 0.5})");
+    nlohmann::json initialized{};
+    info->initializeDefaults({}, initialized);
+    assert(initialized == defaults);
+
+    // 保存済みの場面の部品を読んで書き戻すと同じ JSON。範囲外は旧と同じく収め、逆さの領域は入れ替える。
+    const nlohmann::json authored = nlohmann::json::parse(R"({
+        "enabled": true, "targetSceneGuid": {"$hikari.assetGuid": "0123456789abcdef0123456789abcdef"},
+        "targetSpawnPointId": "Entrance", "actionEnabled": true, "actionId": "Gameplay.Interact",
+        "pointerRegionEnabled": true, "pointerMinimumX": 0.25, "pointerMinimumY": 0.5, "pointerMaximumX": 0.75,
+        "pointerMaximumY": 1.0, "useTransition": false, "transitionProfileId": "fade", "oneShotPerWorld": true,
+        "cooldownSeconds": 2.0})");
+    std::unique_ptr<HIKARI::IComponent> loaded = info->factory();
+    std::string diagnostic{};
+    assert(loaded->TryDeserialize(authored, diagnostic));
+    nlohmann::json written{};
+    loaded->Serialize(written);
+    assert(written == authored);
+    nlohmann::json clamped = authored;
+    clamped["cooldownSeconds"] = 99.0;
+    clamped["pointerMinimumX"] = 0.75;
+    clamped["pointerMaximumX"] = 0.25;
+    std::unique_ptr<HIKARI::IComponent> normalized = info->factory();
+    assert(normalized->TryDeserialize(clamped, diagnostic));
+    nlohmann::json normalizedWritten{};
+    normalized->Serialize(normalizedWritten);
+    assert(normalizedWritten["cooldownSeconds"] == 30.0 && normalizedWritten["pointerMinimumX"] == 0.25 &&
+           normalizedWritten["pointerMaximumX"] == 0.75);
+
+    // Play 中に動作（Gameplay.Interact = E）を押すと、場面の切り替えの窓口へ同じ要求が一度だけ出る。
+    HIKARI::SceneDocument document{};
+    HIKARI::SceneObjectData object{};
+    object.id = HIKARI::SceneObjectId{1};
+    object.name = "Exit";
+    object.components.push_back(HIKARI::SceneComponentData{std::string(kSceneFlowTrigger), authored});
+    document.objects.push_back(object);
+    HIKARI::World world{};
+    HIKARI::INPUT::InputService input{};
+    auto keyboard = std::make_unique<InteractKeyboard>();
+    InteractKeyboard* keys = keyboard.get();
+    input.SetBackend(std::move(keyboard));
+    assert(input.InitializeTransient());
+    input.Contexts().SetActive("Editor", false);
+    input.Contexts().SetActive("Gameplay", true);
+    bool playing = true;
+    HIKARI::RuntimePlayStateService play{&playing};
+    assert(world.Services().Register(input) && world.Services().Register(play));
+    HIKARI::GameObject* exit = world.CreateObject("Exit");
+    assert(exit != nullptr && exit->SetDocumentId(object.id));
+    std::unique_ptr<HIKARI::IComponent> trigger = info->factory();
+    trigger->Deserialize(authored);
+    assert(exit->AddComponentInstance(std::move(trigger)));
+
+    HIKARI::SceneManager scenes{};
+    HIKARI::SceneTransitionBus bus(scenes);
+    PlayViewportFocus focus{};
+    assert(HIKARI::RUNTIME::RegisterEditorUiServices(focus));
+    HIKARI::RuntimeSceneContext::SetTransitionBus(&bus);
+    HIKARI::RuntimeSceneContext::SetCurrentWorld(&world, "current");
+
+    HIKARI::SystemScheduler scheduler{};
+    assert(policy.InstallRequiredSystems(document, systems, scheduler).success);
+    assert(scheduler.GetExecutionOrder() == std::vector<std::string>{std::string(kSceneFlowSystem)});
+    scheduler.AttachWorld(world);
+    HIKARI::FrameContext frame{};
+    frame.unscaledDt = 1.0f / 60.0f;
+    const auto step = [&] {
+        ++frame.frameIndex;
+        input.Update(frame.unscaledDt);
+        scheduler.Update(world, frame);
+    };
+    step();
+    assert(!bus.IsTransitioning());
+    keys->interact = true;
+    step();
+    HIKARI::SceneTransitionResult result{};
+    assert(bus.IsTransitioning() && bus.ReadResult(1u, result) && result.targetSceneAssetGuid == kSceneFlowTarget &&
+           result.outcome == HIKARI::SceneTransitionOutcome::Pending && result.userData == 0u);
+    // useTransition = false：覆いの段を飛ばして直ちに切り替えへ。
+    assert(bus.GetState() == HIKARI::SceneTransitionBus::TransitionState::SwitchingScene);
+    // 一度受け付けたら（oneShotPerWorld）押し直しても二つ目は出ない。
+    keys->interact = false;
+    step();
+    keys->interact = true;
+    step();
+    assert(!bus.ReadResult(2u, result));
+    scheduler.DetachWorld(world);
+    HIKARI::RuntimeSceneContext::SetCurrentWorld(nullptr);
+    HIKARI::RuntimeSceneContext::SetTransitionBus(nullptr);
+    HIKARI::RUNTIME::UnregisterEditorUiServices(focus);
+    std::cout << "scene flow trigger: native registration, saved JSON round trip, order 80 and one accepted "
+                 "Interact request checked\n";
 }
 
 class FailedFeature final : public HIKARI::IRuntimeFeature {
@@ -563,6 +819,8 @@ void InPlaceEditsMatchRebuild(const HIKARI::ComponentRegistry& components, const
 
 int main(int, char** argv) {
     ProjectModuleResolutionContracts(std::filesystem::path(argv[0]).parent_path() / "runtime-feature-modules");
+    DefaultExtensionSystemIsScheduled();
+    SceneFlowTriggerContracts();
     {
         HIKARI::RuntimeFeatureCatalog builtIn = HIKARI::CreateBuiltInRuntimeFeatureCatalog();
         assert(builtIn.FindOwningFeatureForComponent("WaterSurfaceComponent") == HIKARI::RuntimeFeatureIds::Water);
@@ -684,7 +942,7 @@ int main(int, char** argv) {
         assert(renderPass != nullptr);
         assert(renderPass->hasRenderPass);
         assert(std::string_view(renderPass->renderPass.stableId) == "Project.Test.Transactional");
-        HIKARI::GameSystemDescriptor duplicatePassSystem{};
+        HIKARI::ExtensionSystemDescriptor duplicatePassSystem{};
         duplicatePassSystem.systemId = "Test.DuplicateRenderPass";
         HIKARI::GameProjectRenderPassDesc duplicatePass{};
         assert(duplicatePass.SetStableId("Project.Test.Transactional"));
@@ -758,7 +1016,7 @@ int main(int, char** argv) {
     invalidProxy.geometry = HIKARI::GameProjectWorldMassRenderGeometry::BuiltInBox;
     invalidProxy.reserved[0] = 1u;
     assert(!context.RegisterMassRenderProxy(invalidProxy));
-    HIKARI::GameSystemDescriptor invalidParallelSystem{};
+    HIKARI::ExtensionSystemDescriptor invalidParallelSystem{};
     invalidParallelSystem.systemId = "Test.InvalidParallelSystem";
     HIKARI::GameProjectMassSystemScheduleDesc invalidSchedule{};
     invalidSchedule.access.typeId = kBaselineMassType;
@@ -766,13 +1024,13 @@ int main(int, char** argv) {
     invalidSchedule.reserved[0] = 1u;
     assert(!context.RegisterParallelMassSystem<TransactionalSystem>(invalidParallelSystem, invalidSchedule));
     assert(systems.Find(invalidParallelSystem.systemId) == nullptr);
-    HIKARI::GameSystemDescriptor invalidObserverSystem{};
+    HIKARI::ExtensionSystemDescriptor invalidObserverSystem{};
     invalidObserverSystem.systemId = "Test.InvalidRenderObserver";
     HIKARI::GameProjectRenderObserverDesc invalidObserver{};
     invalidObserver.reserved[0] = 1u;
     assert(!context.RegisterRenderObserverSystem<TransactionalSystem>(invalidObserverSystem, invalidObserver));
     assert(systems.Find(invalidObserverSystem.systemId) == nullptr);
-    HIKARI::GameSystemDescriptor invalidRenderPassSystem{};
+    HIKARI::ExtensionSystemDescriptor invalidRenderPassSystem{};
     invalidRenderPassSystem.systemId = "Test.InvalidRenderPass";
     HIKARI::GameProjectRenderPassDesc invalidRenderPass{};
     assert(invalidRenderPass.SetStableId("Project.Test.Invalid"));

@@ -8,7 +8,6 @@
 #include "Project/HIKARI_ProjectModules.h"
 #include "Runtime/App/HIKARI_IHostApplication.h"
 #include "Runtime/Project/HIKARI_GameProjectModuleLibrary.h"
-#include "Runtime/Project/HIKARI_GameProjectSessionRuntimeExtension.h"
 #include "Scene/HIKARI_RuntimeSceneContext.h"
 #include "Runtime/SceneSession/HIKARI_SceneManager.h"
 #include "Runtime/SceneSession/HIKARI_SceneTransitionBus.h"
@@ -25,7 +24,7 @@ struct GameProjectModuleReloadResult {
     std::string message{};
     // 場面の文書が使っているのに、新しい DLL に無くなった部品の型。文書には残し（占位）、実行時には作らない。
     std::vector<std::string> missingComponentTypes{};
-    // 項目の部品の数と、その中で再読込の前後で保存される値（DescribeProperties）が同じだった数。
+    // 項目の部品の数と、その中で再読込の前後で保存される値（FIELD）が同じだった数。
     size_t projectComponentsBefore = 0u;
     size_t projectComponentsAfter = 0u;
     size_t projectComponentsWithSameFields = 0u;
@@ -57,7 +56,6 @@ private:
     // 依存が先の順。Shutdown で場景を壊した後、逆順に解放する。
     std::vector<std::unique_ptr<GameProjectModuleLibrary>> installedModules_{};
     std::vector<InstalledModuleStatus> installedModuleStatus_{};
-    GameProjectSessionRuntimeExtension gameProjectSessionExtension_;
     SceneManager sceneManager_{};
     SceneTransitionBus sceneTransitionBus_;
     bool standaloneRuntimeEntryFailed_ = false;
