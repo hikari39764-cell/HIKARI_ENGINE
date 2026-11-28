@@ -1,6 +1,12 @@
 #ifndef HIKARI_PROJECT_SPRITE_INCLUDED
 #define HIKARI_PROJECT_SPRITE_INCLUDED
 
+#include "ShaderContext.hlsli"
+#if defined(HIKARI_SHADER_CONTEXT) && HIKARI_SHADER_CONTEXT != HIKARI_SHADER_CONTEXT_SPRITE
+#error "HIKARI/Sprite.hlsli cannot share a shader with another binding-context header (see HIKARI/ShaderContext.hlsli)"
+#endif
+#define HIKARI_SHADER_CONTEXT HIKARI_SHADER_CONTEXT_SPRITE
+
 #include "../Include/Math/HIKARI_BillboardMath.hlsli"
 #include "../Include/Render3D/HIKARI_RenderGeometryInterface.hlsli"
 #include "../Include/Lighting/HIKARI_DepthOfFieldMath.hlsli"

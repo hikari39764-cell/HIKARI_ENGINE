@@ -5,10 +5,10 @@
 namespace HIKARI {
 
 inline constexpr const char* kGameProjectSpriteShaderEngineInterfaceId = "HIKARI.Project.SpriteShader";
-inline constexpr uint32_t kGameProjectSpriteShaderEngineInterfaceVersion = 1u;
-// SHA-256 of the canonical EngineSdk/Project/Sprite.hlsli source.
+inline constexpr uint32_t kGameProjectSpriteShaderEngineInterfaceVersion = 2u;
+// SHA-256 of the canonical EngineSdk/HIKARI/Sprite.hlsli source (LF, pinned by .gitattributes).
 inline constexpr const char* kGameProjectSpriteShaderEngineInterfaceHash =
-    "e3896c9bf462d510cafc159a490cccd3673b91d7a8e490eada1e6b336385e252";
+    "ae5cf65de3e17dbb63ec941ba5a2e782c8e58884b1eaae636e725f8ef2669c2e";
 inline constexpr const char* kGameProjectSpriteShaderRootLayoutId = "HIKARI.RenderGeometry.WorldSpriteDraw.Root";
 inline constexpr uint32_t kGameProjectSpriteShaderRootLayoutVersion = 5u;
 inline constexpr const char* kGameProjectSpriteShaderRootLayoutHash =

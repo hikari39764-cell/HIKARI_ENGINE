@@ -582,8 +582,7 @@ void CheckProjectPostContracts(const std::filesystem::path& testRoot) {
     std::ofstream(root / "Assets/Shaders/Post/Classifier.hshader") << text;
     std::ofstream(root / "Assets/Shaders/Post/Classification.hlsli") << "static const uint kGroups = 1u;\n";
     std::ofstream(root / "Assets/Shaders/Post/Classifier.hlsl") << R"hlsl(
-#include "Include/Post/HIKARI_PostEffectInterface.hlsli"
-#include "Include/Post/HIKARI_PostSurfaceInputs.hlsli"
+#include "HIKARI/PostEffect.hlsli"
 #include "Post/Classification.hlsli"
 Texture2D<float4> sceneColor : register(t0);
 SamplerState linearClamp : register(s0);
@@ -602,6 +601,23 @@ float4 main(HikariPostEffectInput input) : SV_TARGET {
         std::fprintf(stderr, "Project Post shader import failed: %s\n",
                      database.FindByGuid(shaderGuid)->lastImportMessage.c_str());
         assert(false);
+    }
+    // 引擎の外の着色器は公开着色层（HIKARI/…）しか include できない：内部の头を直接 include すると取り込みが断られる。
+    {
+        SHADER::ShaderSourceManifest internalManifest = manifest;
+        internalManifest.programId = "Contract.ProjectPostInternalInclude";
+        internalManifest.sourcePath = "Post/InternalInclude.hlsl";
+        assert(SHADER::SerializeCanonicalShaderSourceManifest(internalManifest, text, error));
+        std::ofstream(root / "Assets/Shaders/Post/InternalInclude.hshader") << text;
+        std::ofstream(root / "Assets/Shaders/Post/InternalInclude.hlsl") << R"hlsl(
+#include "Include/Post/HIKARI_PostEffectInterface.hlsli"
+float4 main(HikariPostEffectInput input) : SV_TARGET { return float4(input.uv, gIntensity, 1); }
+)hlsl";
+        assert(database.ScanAssets(true));
+        const auto internalGuid = database.FindByPath("Assets/Shaders/Post/InternalInclude.hshader")->guid;
+        assert(!database.ImportAsset(internalGuid));
+        assert(database.FindByGuid(internalGuid)->lastImportMessage.find("public layer HIKARI/") !=
+               std::string::npos);
     }
     nlohmann::json definition{{"formatVersion", 1},
                               {"name", "Project Classification"},

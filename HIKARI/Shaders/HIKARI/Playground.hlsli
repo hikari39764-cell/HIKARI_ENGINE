@@ -1,14 +1,20 @@
 #ifndef HIKARI_PLAYGROUND_HLSLI
 #define HIKARI_PLAYGROUND_HLSLI
 
-// ShaderPlayground の試し書き。.hlsl の先頭でこれを include し、次の関数を一つ書く：
+// ShaderPlayground の試し書き。.hlsl の先頭で "HIKARI/Playground.hlsli" を include し、次の関数を一つ書く：
 //
 //     float4 Play(PlaygroundSample s) { ... }
 //
-// rgb は線形の色、a は場面の背景への重なり（1 で不透明）。共通関数（Include/Lib/HIKARI_ShaderLib.hlsli）と
+// rgb は線形の色、a は場面の背景への重なり（1 で不透明）。共通関数（HIKARI/ShaderLib.hlsli）と
 // 下の補助関数が使える。試験の設定（.json）の parameters は PLAY_PARAM(s, 名前) で float4、PLAY_FLOAT(s, 名前) で
 // その x を読む。各タイルの値と場面は C++ の Editor/ShaderPlayground が詰める（並びは下の kPlayground* と対）。
-#include "Include/Lib/HIKARI_ShaderLib.hlsli"
+#include "ShaderContext.hlsli"
+#if defined(HIKARI_SHADER_CONTEXT) && HIKARI_SHADER_CONTEXT != HIKARI_SHADER_CONTEXT_PLAYGROUND
+#error "HIKARI/Playground.hlsli cannot share a shader with another binding-context header (see HIKARI/ShaderContext.hlsli)"
+#endif
+#define HIKARI_SHADER_CONTEXT HIKARI_SHADER_CONTEXT_PLAYGROUND
+
+#include "ShaderLib.hlsli"
 
 static const uint kPlaygroundSceneSphere = 0u;  // 正射影の単位球。光は s.light から
 static const uint kPlaygroundSceneFurnace = 1u; // 白い環境だけで照らした球（エネルギーが 1 を超えないかを見る）

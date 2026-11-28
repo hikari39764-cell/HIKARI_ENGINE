@@ -11,7 +11,7 @@ namespace HIKARI {
 // 頂点は持たず、頂点番号と実例データから頂点着色器で位置を作る（地形の瓦片のような格子向け）。
 // 一つずつ形を作る物（草）は mesh shader でも描ける（RenderSurfaceDraw の indexBuffer を 0 にする）。
 // 資源の実体、PSO、root の束縛は引擎が持ち、モジュールは番号と内容だけを渡す。着色器はモジュールが HLSL の
-// ファイルで持ち、引擎が実行時に編訳する（引擎の着色器フォルダの共用ヘッダーを include できる）。
+// ファイルで持ち、引擎が実行時に編訳する（引擎の頭は公开着色层 "HIKARI/…" だけを include できる）。
 
 using RenderSurfaceResourceId = uint32_t;
 inline constexpr uint32_t kRenderSurfaceTextureSlotCount = 8u;
@@ -91,8 +91,9 @@ public:
     virtual RenderSurfaceResourceId CreateRayTracingProxy(const RenderSurfaceRayProxy& proxy) = 0;
     // compute。hlslSource は HLSL の本文（#include は使えない）、entry は入口の名前。失敗は 0。
     virtual RenderSurfaceResourceId CreateComputeProgram(std::string_view hlslSource, std::string_view entry) = 0;
-    // 面の着色器。hlslPathUtf8 はモジュールの包の中にある HLSL ファイルの絶対路径。#include はそのファイルの
-    // フォルダと引擎の着色器フォルダ（"Include/..."）から探す。入口（RenderSurfaceDraw を参照）は、使う pass で
+    // 面の着色器。hlslPathUtf8 はモジュールの包の中にある HLSL ファイルの絶対路径。#include できるのは、そのファイルの
+    // フォルダの下と、引擎の公开着色层（"HIKARI/…"）だけ（引擎の内部の頭 "Include/…" は拒否され、理由がログに出る）。
+    // 入口（RenderSurfaceDraw を参照）は、使う pass で
     // 初めて描く時に原文から編訳する。編訳できなかった入口を使う Draw は false を返し、理由はログに出る。
     // ファイルが無ければ 0。
     virtual RenderSurfaceResourceId CreateSurfaceProgram(std::string_view hlslPathUtf8) = 0;

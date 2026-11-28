@@ -56,7 +56,7 @@ void RegisterShaderPlaygroundOperations(EditorOperationRegistry& registry) {
     EditorOperationDefinition play{
         "shader.play",
         "Try a shader without a scene: render a sheet of tiles (sphere, white furnace, uv, image or curve) of a "
-        "project .hlsl that includes Include/Playground/HIKARI_Playground.hlsli and defines float4 Play(PlaygroundSample "
+        "project .hlsl that includes HIKARI/Playground.hlsli and defines float4 Play(PlaygroundSample "
         "s), or of the render-style shading models when the spec has no source. Rows come from the spec's tiles, "
         "columns from its sweep. Writes sheet.png, issues.png (NaN/Inf magenta, negative cyan, over maxValue "
         "orange), diff.png against the spec's compare shader, diff-last.png against the previous run and result.json "

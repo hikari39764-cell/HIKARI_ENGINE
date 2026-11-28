@@ -86,6 +86,11 @@ function(hikari_configure_runtime_deployment target_name)
             "${CMAKE_COMMAND}" -E copy_directory_if_different
             "${HIKARI_SOURCE_ROOT}/HIKARI/Shaders"
             "$<TARGET_FILE_DIR:${target_name}>/EngineContent/Shaders"
+        COMMAND
+            "${CMAKE_COMMAND}"
+            "-DHIKARI_SHADER_SOURCE=${HIKARI_SOURCE_ROOT}/HIKARI/Shaders"
+            "-DHIKARI_SHADER_DEPLOYED=$<TARGET_FILE_DIR:${target_name}>/EngineContent/Shaders"
+            -P "${HIKARI_SOURCE_ROOT}/cmake/HikariPruneDeployedShaders.cmake"
         VERBATIM)
 
     if(HIKARI_PRODUCT STREQUAL "Shipping")

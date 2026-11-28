@@ -3,6 +3,7 @@
 #include <cctype>
 #include <climits>
 #include <exception>
+#include <iterator>
 #include <unordered_set>
 #include "Core/Text/HIKARI_AsciiCase.h"
 #include "Core/Text/HIKARI_Trim.h"
@@ -115,11 +116,20 @@ bool ExtractIncludeDirectives(const std::vector<uint8_t>& bytes, std::vector<Inc
     outDirectives = std::move(directives);
     return true;
 }
+// 公开着色层の下を指す include か（`HIKARI/../Include/...` のような抜け道は正規化で潰す）。
+bool IsPublicShaderInclude(const std::filesystem::path& path) {
+    const std::filesystem::path normalized = path.lexically_normal();
+    const auto first = normalized.begin();
+    return first != normalized.end() && std::next(first) != normalized.end() &&
+           TEXT::ToLowerAsciiCopy(first->string()) ==
+               TEXT::ToLowerAsciiCopy(std::string(kEngineSdkPublicShaderDirectory));
+}
 class IncludePlanner {
 public:
     IncludePlanner(const ShaderCookRoot& sourceRoot, const std::vector<ShaderCookRoot>& includeRoots,
-                   std::shared_ptr<ShaderIncludePlan> plan)
-        : sourceRoot_(sourceRoot), includeRoots_(includeRoots), plan_(std::move(plan)) {}
+                   bool externalSource, std::shared_ptr<ShaderIncludePlan> plan)
+        : sourceRoot_(sourceRoot), includeRoots_(includeRoots), externalSource_(externalSource),
+          plan_(std::move(plan)) {}
     bool Build(const ShaderCookFile& source, std::string& outError) {
         totalBytes_ = source.dependency.byteSize;
         return Walk(sourceRoot_, source, outError);
@@ -205,6 +215,13 @@ private:
                 ": " + directive.path.generic_string() + " (included from " + parent.dependency.logicalPath + ")";
             return false;
         }
+        if (externalSource_ && parentRoot.kind != ShaderCookIncludeRoot::EngineSdk &&
+            matches.front().first.kind == ShaderCookIncludeRoot::EngineSdk && !IsPublicShaderInclude(directive.path)) {
+            outError = "shaders outside the engine may include only the public layer " +
+                       std::string(kEngineSdkPublicShaderDirectory) + "/: " + directive.path.generic_string() +
+                       " (included from " + parent.dependency.logicalPath + ")";
+            return false;
+        }
         outRoot = std::move(matches.front().first);
         outFile = std::move(matches.front().second);
         return true;
@@ -251,6 +268,7 @@ private:
     }
     ShaderCookRoot sourceRoot_{};
     std::vector<ShaderCookRoot> includeRoots_{};
+    bool externalSource_ = true;
     std::shared_ptr<ShaderIncludePlan> plan_{};
     std::unordered_set<std::string> visiting_{};
     std::unordered_set<std::string> visited_{};
@@ -262,11 +280,11 @@ bool SameDependency(const ShaderCookDependency& lhs, const ShaderCookDependency&
 }
 } // namespace
 bool BuildShaderIncludePlan(const ShaderCookFile& source, const ShaderCookRoot& sourceRoot,
-                            const std::vector<ShaderCookRoot>& includeRoots,
+                            const std::vector<ShaderCookRoot>& includeRoots, bool externalSource,
                             std::shared_ptr<const ShaderIncludePlan>& outPlan, std::string& outError) {
     try {
         auto plan = std::make_shared<ShaderIncludePlan>();
-        IncludePlanner planner(sourceRoot, includeRoots, plan);
+        IncludePlanner planner(sourceRoot, includeRoots, externalSource, plan);
         if (!planner.Build(source, outError)) {
             return false;
         }
