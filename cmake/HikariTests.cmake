@@ -101,6 +101,10 @@ target_sources(HIKARI_ActionRuntimeContracts PRIVATE
 foreach(name IN ITEMS RenderGraphSmoke RenderGraphCapacitySmoke TemporalFrameStateSmoke FluidShapeVolumeContracts)
     hikari_add_contract(${name} render Runtime)
 endforeach()
+# 材質 program から着色の類への写しは Render3D の Private（材質 program の実行時データ）を直接試す。
+hikari_add_contract(MaterialShadingClassContracts render Runtime)
+target_include_directories(HIKARI_MaterialShadingClassContracts PRIVATE
+    "${HIKARI_SOURCE_ROOT}/HIKARI/Render3D/Private")
 foreach(name IN ITEMS RenderMathContracts DynamicUploadGpuContracts ClusterVertexDecodeGpuContracts
         ParticleCompactionGpuContracts VfxStyleGpuContracts MaterialSurfaceContracts)
     hikari_add_contract(${name} gpu Runtime)

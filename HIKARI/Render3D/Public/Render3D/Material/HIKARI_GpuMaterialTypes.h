@@ -23,14 +23,38 @@ constexpr uint32_t kGpuMaterialProgramResourceCapacity =
 using GpuMaterialProgramParameterBlock = std::array<MATH::Vec4, kGpuMaterialProgramParameterSlotCount>;
 using GpuMaterialProgramResourceBlock = std::array<uint32_t, kGpuMaterialProgramResourceSlotCount>;
 
+// 材質の実例の印。着色の類に依らず同じ意味（描画状態・画面空間の役割・描画機能の要求・実行時の印）。
+// 空いている位は空けたまま：位置は類を分ける前の印の字と同じにして、HLSL の定数を変えない。
 namespace GPU_MATERIAL_PROGRAM_FLAGS {
-inline constexpr uint32_t Unlit = 1u << 0u;
 inline constexpr uint32_t AlphaMask = 1u << 1u;
 inline constexpr uint32_t AlphaBlend = 1u << 2u;
 inline constexpr uint32_t DoubleSided = 1u << 3u;
+inline constexpr uint32_t UsesProgramBlock = 1u << 15u;
+// 画面空間の役割（後処理の顔に落ちる髪の影が読む）。
+inline constexpr uint32_t RoleFace = 1u << 18u;
+inline constexpr uint32_t RoleHair = 1u << 19u;
+// Runtime-only frozen silhouette; emissive RGB/A carry tint and fade.
+inline constexpr uint32_t Afterimage = 1u << 20u;
+inline constexpr uint32_t RenderFeatureGeometryOutline = 1u << 23u;
+inline constexpr uint32_t RenderFeatureScreenOutline = 1u << 24u;
+inline constexpr uint32_t RenderFeatureVisibilityOverlay = 1u << 25u;
+inline constexpr uint32_t RenderFeatureFaceHairShadow = 1u << 26u;
+// Editor-only transient preview flag. Never serialized by Material assets.
+inline constexpr uint32_t EditorSelectionOutline = 1u << 27u;
+inline constexpr uint32_t PremultipliedAlphaInput = 1u << 31u;
+} // namespace GPU_MATERIAL_PROGRAM_FLAGS
+
+// 前向の光の応答の類（材質ごとに一つ）。PS は類で応答を選ぶ。shadingFeatures の位の意味は類ごとに決まる。
+namespace GPU_MATERIAL_SHADING_CLASS {
+// 標準 PBR（RenderStyle の Cel を含む）。program 0 と、光の応答を変えない program（式・描線だけ）。
+inline constexpr uint32_t Standard = 0u;
+// 引擎の風格化の応答（Ramp・SDF・目・髪・角色卡通など）。
+inline constexpr uint32_t Stylized = 1u;
+} // namespace GPU_MATERIAL_SHADING_CLASS
+
+// Stylized 類の shadingFeatures。位置は類を分ける前の印の字と同じ（HLSL の HIKARI_STYLIZED_* と揃える）。
+namespace STYLIZED_SHADING_FEATURES {
 inline constexpr uint32_t CorneaHighlight = 1u << 4u;
-inline constexpr uint32_t UsedFallback = 1u << 5u;
-inline constexpr uint32_t StandardPbr = 1u << 6u;
 inline constexpr uint32_t RampDiffuse = 1u << 7u;
 inline constexpr uint32_t MultiRampDiffuse = 1u << 8u;
 inline constexpr uint32_t SpecularBand = 1u << 9u;
@@ -39,39 +63,40 @@ inline constexpr uint32_t MatCap = 1u << 11u;
 inline constexpr uint32_t AnisotropicHair = 1u << 12u;
 inline constexpr uint32_t FaceSdf = 1u << 13u;
 inline constexpr uint32_t EyeLighting = 1u << 14u;
-inline constexpr uint32_t UsesProgramBlock = 1u << 15u;
 // 角色卡通（主光の閾値で明暗を分け、暗面色・補光・方向つきの縁の光。鏡面と IBL 鏡面は無し）。
 inline constexpr uint32_t CharacterToon = 1u << 16u;
-inline constexpr uint32_t TemplateSkin = 1u << 17u;
-inline constexpr uint32_t TemplateFace = 1u << 18u;
-inline constexpr uint32_t TemplateHair = 1u << 19u;
-// Runtime-only frozen silhouette; emissive RGB/A carry tint and fade.
-inline constexpr uint32_t Afterimage = 1u << 20u;
-inline constexpr uint32_t TemplateCloth = 1u << 21u;
-inline constexpr uint32_t TemplateHybrid = 1u << 22u;
-inline constexpr uint32_t RenderFeatureGeometryOutline = 1u << 23u;
-inline constexpr uint32_t RenderFeatureScreenOutline = 1u << 24u;
-inline constexpr uint32_t RenderFeatureVisibilityOverlay = 1u << 25u;
-inline constexpr uint32_t RenderFeatureFaceHairShadow = 1u << 26u;
-// Editor-only transient preview flag. Never serialized by Material assets.
-inline constexpr uint32_t EditorSelectionOutline = 1u << 27u;
+inline constexpr uint32_t Skin = 1u << 17u;
+inline constexpr uint32_t Cloth = 1u << 21u;
+inline constexpr uint32_t Hybrid = 1u << 22u;
 inline constexpr uint32_t HairControlMap = 1u << 28u;
 inline constexpr uint32_t EyeControlMap = 1u << 29u;
 inline constexpr uint32_t HairShadow = 1u << 30u;
-inline constexpr uint32_t PremultipliedAlphaInput = 1u << 31u;
-} // namespace GPU_MATERIAL_PROGRAM_FLAGS
+// 光の応答を変える位（どれかが立てば Stylized 類）。制御図は応答の入力なので含めない。
+inline constexpr uint32_t Response = CorneaHighlight | RampDiffuse | MultiRampDiffuse | SpecularBand | FresnelRim |
+                                     MatCap | AnisotropicHair | FaceSdf | EyeLighting | CharacterToon | Skin | Cloth |
+                                     Hybrid | HairShadow;
+} // namespace STYLIZED_SHADING_FEATURES
+
+// 材質 program が GPU の材質データへ書く印の組。
+struct GpuMaterialProgramFlags {
+    uint32_t instance = 0u; // GPU_MATERIAL_PROGRAM_FLAGS
+    uint32_t shadingClass = GPU_MATERIAL_SHADING_CLASS::Standard;
+    uint32_t shadingFeatures = 0u; // 類ごとの位（Stylized は STYLIZED_SHADING_FEATURES）
+
+    friend bool operator==(const GpuMaterialProgramFlags& lhs, const GpuMaterialProgramFlags& rhs) = default;
+};
 
 struct GpuMaterialProgramBinding {
     uint32_t materialProgramIndex = 0u;
     uint32_t parameterBlockOffset = 0u;
     uint32_t resourceTableOffset = 0u;
     uint32_t parameterBlockCount = 0u;
-    uint32_t instanceFlags = 0u;
+    GpuMaterialProgramFlags flags{};
 
     friend bool operator==(const GpuMaterialProgramBinding& lhs, const GpuMaterialProgramBinding& rhs) = default;
 };
 
-static_assert(sizeof(GpuMaterialProgramBinding) == 5u * sizeof(uint32_t));
+static_assert(sizeof(GpuMaterialProgramBinding) == 7u * sizeof(uint32_t));
 
 struct GpuMaterialUploadRange {
     uint32_t firstSlot = 0u;
@@ -126,7 +151,9 @@ struct GpuMaterialData {
     // 筆触の殻（Painterly Shell）。描画パスは MATERIAL_FEATURES::PainterlyShell が立つ材質だけで読む。
     uint32_t strokeMaskTextureDescriptorIndex = kInvalidTextureDescriptorIndex;
     uint32_t strokeNormalTextureDescriptorIndex = kInvalidTextureDescriptorIndex;
-    uint32_t shellStrokePadding[2]{};
+    // 前向の光の応答の類と、その類の位（GPU_MATERIAL_SHADING_CLASS / GpuMaterialProgramFlags）。
+    uint32_t shadingClass = GPU_MATERIAL_SHADING_CLASS::Standard;
+    uint32_t shadingFeatures = 0u;
     MATH::Vec4 shellStroke0{1.0f, 0.0f, 0.0f, 0.0f}; // x: 繰り返し, y: 回転, z: 色差, w: 筆触法線の強さ
     MATH::Vec4 shellStroke1{1.5f, 0.0f, 0.0f, 0.0f}; // x: 輪郭の冪, y: 被覆率, z: 層数, w: 厚み
     // 表面の層：x クリアコート, y クリアコートの粗さ, z 透過, w 屈折率。
@@ -144,5 +171,7 @@ static_assert(offsetof(GpuMaterialData, parameterBlockOffset) == 104u);
 static_assert(offsetof(GpuMaterialData, resourceTableOffset) == 108u);
 static_assert(offsetof(GpuMaterialData, parameterBlockCount) == 168u);
 static_assert(offsetof(GpuMaterialData, instanceFlags) == 172u);
+static_assert(offsetof(GpuMaterialData, shadingClass) == 360u);
+static_assert(offsetof(GpuMaterialData, shadingFeatures) == 364u);
 
 } // namespace HIKARI::RENDER3D::MATERIAL

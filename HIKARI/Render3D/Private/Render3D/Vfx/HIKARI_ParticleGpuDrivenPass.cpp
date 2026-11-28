@@ -831,7 +831,7 @@ struct ParticleGpuDrivenPass::Impl {
                     parameters = animated;
                 }
                 if (!registry.UpdateProgramBlocks(item.materialIndex, material->GetMaterialProgramId(), parameters,
-                                                  resources, material->GetMaterialProgramInstanceFlags())) {
+                                                  resources, material->GetMaterialProgramFlags())) {
                     allResolved = false;
                     item.materialIndex = MATERIAL::kInvalidGpuMaterialIndex;
                     continue;

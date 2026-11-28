@@ -57,13 +57,16 @@ void GpuMaterialProgramBlockStore::ResetSlot(uint32_t materialSlot) {
 
 bool GpuMaterialProgramBlockStore::Update(uint32_t materialSlot, MaterialProgramId programId,
                                           std::span<const MATH::Vec4> parameters, std::span<const uint32_t> resources,
-                                          uint32_t instanceFlags, GpuMaterialProgramBinding& outBinding) {
+                                          const GpuMaterialProgramFlags& flags, GpuMaterialProgramBinding& outBinding) {
     outBinding = {};
-    outBinding.instanceFlags = instanceFlags;
+    outBinding.flags = flags;
     if (!initialized_ || materialSlot >= slots_.size()) {
         return false;
     }
     if (!programId.IsValid() || programId == kStandardPbrMaterialProgramId) {
+        // program 0 は標準の応答だけを持つ（program の塊を置けず program 0 で描く材質も同じ）。
+        outBinding.flags.shadingClass = GPU_MATERIAL_SHADING_CLASS::Standard;
+        outBinding.flags.shadingFeatures = 0u;
         ResetSlot(materialSlot);
         return true;
     }
@@ -92,7 +95,7 @@ bool GpuMaterialProgramBlockStore::Update(uint32_t materialSlot, MaterialProgram
     outBinding.parameterBlockOffset = materialSlot * kGpuMaterialProgramParameterSlotCount;
     outBinding.resourceTableOffset = materialSlot * kGpuMaterialProgramResourceSlotCount;
     outBinding.parameterBlockCount = static_cast<uint32_t>(parameters.size());
-    outBinding.instanceFlags = instanceFlags | GPU_MATERIAL_PROGRAM_FLAGS::UsesProgramBlock;
+    outBinding.flags.instance |= GPU_MATERIAL_PROGRAM_FLAGS::UsesProgramBlock;
     return true;
 }
 

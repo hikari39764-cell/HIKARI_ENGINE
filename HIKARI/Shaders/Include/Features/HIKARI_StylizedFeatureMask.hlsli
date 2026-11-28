@@ -8,22 +8,15 @@ static const uint HIKARI_STYLIZED_FEATURE_FACE_HAIR_SHADOW = 1u << 3u;
 
 static const uint HIKARI_STYLIZED_ROLE_FACE = 1u << 8u;
 static const uint HIKARI_STYLIZED_ROLE_HAIR = 1u << 9u;
-static const uint HIKARI_STYLIZED_ROLE_EYE = 1u << 10u;
-static const uint HIKARI_STYLIZED_ROLE_SKIN = 1u << 11u;
-static const uint HIKARI_STYLIZED_ROLE_CLOTH = 1u << 12u;
-static const uint HIKARI_STYLIZED_ROLE_HYBRID = 1u << 13u;
 static const uint HIKARI_STYLIZED_AUTO_GROUP = 1u << 31u;
 static const uint HIKARI_STYLIZED_FACE_HAIR_STRENGTH_SHIFT = 16u;
 static const uint HIKARI_STYLIZED_FACE_HAIR_OFFSET_SHIFT = 24u;
 static const float HIKARI_STYLIZED_OUTLINE_MIN_PIXELS = 0.25f;
 static const float HIKARI_STYLIZED_OUTLINE_MAX_PIXELS = 8.0f;
 
-static const uint HIKARI_PROGRAM_FLAG_TEMPLATE_SKIN_MASK = 1u << 17u;
-static const uint HIKARI_PROGRAM_FLAG_TEMPLATE_FACE_MASK = 1u << 18u;
-static const uint HIKARI_PROGRAM_FLAG_TEMPLATE_HAIR_MASK = 1u << 19u;
-static const uint HIKARI_PROGRAM_FLAG_TEMPLATE_EYE_MASK = 1u << 20u;
-static const uint HIKARI_PROGRAM_FLAG_TEMPLATE_CLOTH_MASK = 1u << 21u;
-static const uint HIKARI_PROGRAM_FLAG_TEMPLATE_HYBRID_MASK = 1u << 22u;
+// 材質の実例の印の画面空間の役割（C++ の GPU_MATERIAL_PROGRAM_FLAGS::RoleFace / RoleHair）。
+static const uint HIKARI_PROGRAM_FLAG_ROLE_FACE_MASK = 1u << 18u;
+static const uint HIKARI_PROGRAM_FLAG_ROLE_HAIR_MASK = 1u << 19u;
 static const uint HIKARI_PROGRAM_FLAG_GEOMETRY_OUTLINE_MASK = 1u << 23u;
 static const uint HIKARI_PROGRAM_FLAG_SCREEN_OUTLINE_MASK = 1u << 24u;
 static const uint HIKARI_PROGRAM_FLAG_VISIBILITY_OVERLAY_MASK = 1u << 25u;
@@ -40,18 +33,10 @@ uint HikariBuildStylizedFeatureMask(uint materialProgramFlags)
         mask |= HIKARI_STYLIZED_FEATURE_VISIBILITY_OVERLAY;
     if ((materialProgramFlags & HIKARI_PROGRAM_FLAG_FACE_HAIR_SHADOW_MASK) != 0u)
         mask |= HIKARI_STYLIZED_FEATURE_FACE_HAIR_SHADOW;
-    if ((materialProgramFlags & HIKARI_PROGRAM_FLAG_TEMPLATE_FACE_MASK) != 0u)
+    if ((materialProgramFlags & HIKARI_PROGRAM_FLAG_ROLE_FACE_MASK) != 0u)
         mask |= HIKARI_STYLIZED_ROLE_FACE;
-    if ((materialProgramFlags & HIKARI_PROGRAM_FLAG_TEMPLATE_HAIR_MASK) != 0u)
+    if ((materialProgramFlags & HIKARI_PROGRAM_FLAG_ROLE_HAIR_MASK) != 0u)
         mask |= HIKARI_STYLIZED_ROLE_HAIR;
-    if ((materialProgramFlags & HIKARI_PROGRAM_FLAG_TEMPLATE_EYE_MASK) != 0u)
-        mask |= HIKARI_STYLIZED_ROLE_EYE;
-    if ((materialProgramFlags & HIKARI_PROGRAM_FLAG_TEMPLATE_SKIN_MASK) != 0u)
-        mask |= HIKARI_STYLIZED_ROLE_SKIN;
-    if ((materialProgramFlags & HIKARI_PROGRAM_FLAG_TEMPLATE_CLOTH_MASK) != 0u)
-        mask |= HIKARI_STYLIZED_ROLE_CLOTH;
-    if ((materialProgramFlags & HIKARI_PROGRAM_FLAG_TEMPLATE_HYBRID_MASK) != 0u)
-        mask |= HIKARI_STYLIZED_ROLE_HYBRID;
     return mask;
 }
 

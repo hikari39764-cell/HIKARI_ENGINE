@@ -587,7 +587,7 @@ float4 main(PSInput input) : SV_TARGET
             surface.occlusion = occlusion;
             // 角色卡通の平らな補光：基本色 × 全方向の平均の環境光。平らさが 0 の材質と他の風格化は読まない。
             float3 flatAmbientDiffuse = ambient.diffuse;
-            [branch] if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_CHARACTER_TOON) != 0u &&
+            [branch] if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_CHARACTER_TOON) != 0u &&
                 HikariLoadCharacterToonParameters(materialData).fillFlatness > 0.0f)
                 flatAmbientDiffuse = albedo.rgb * HikariEvaluateAverageDiffuseIrradiance(
                     input.worldPosWS, v, surfaceLightmap, surfaceLightmapWeight, !costNoLightProbes);

@@ -7,6 +7,7 @@
 
 #include "Core/Math/HIKARI_Math3D.h"
 #include "RenderContracts/Material/HIKARI_MaterialShellSettings.h"
+#include "Render3D/Material/HIKARI_GpuMaterialTypes.h"
 #include "Render3D/Material/Program/HIKARI_MaterialProgramTypes.h"
 #include "Render3D/Material/HIKARI_MaterialTextureUsage.h"
 #include "RenderCore/Resources/HIKARI_RenderResourceHandle.h"
@@ -77,8 +78,10 @@ public:
     std::span<const ProgramParameterOverride> GetMaterialProgramParameterOverrides() const noexcept;
     void SetMaterialProgramResourceBlock(std::vector<RuntimeTextureSlot> values);
     std::span<const RuntimeTextureSlot> GetMaterialProgramResourceBlock() const;
-    void SetMaterialProgramInstanceFlags(uint32_t flags);
-    uint32_t GetMaterialProgramInstanceFlags() const;
+    void SetMaterialProgramFlags(const RENDER3D::MATERIAL::GpuMaterialProgramFlags& flags);
+    const RENDER3D::MATERIAL::GpuMaterialProgramFlags& GetMaterialProgramFlags() const noexcept {
+        return materialProgramFlags_;
+    }
 
     void SetMaterialAlphaMode(RuntimeMaterialAlphaMode alphaMode);
     RuntimeMaterialAlphaMode GetMaterialAlphaMode() const;
@@ -166,7 +169,7 @@ private:
     bool materialParameterProjectionApplied_ = false;
     std::vector<ProgramParameterOverride> materialProgramParameterOverrides_{};
     std::vector<RuntimeTextureSlot> materialProgramResourceBlock_{};
-    uint32_t materialProgramInstanceFlags_ = 0u;
+    RENDER3D::MATERIAL::GpuMaterialProgramFlags materialProgramFlags_{};
     RuntimeMaterialAlphaMode materialAlphaMode_ = RuntimeMaterialAlphaMode::Opaque;
     float alphaCutoff_ = 0.5f;
     bool doubleSided_ = false;

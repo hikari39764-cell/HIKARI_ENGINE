@@ -149,13 +149,13 @@ void ApplyProgramResolution(const PbrMaterialAssetData& pbr, const AssetRegistry
                             std::string_view debugName) {
     const MaterialProgramIR& program = resolution.effectiveProgram;
     const RENDER3D::MATERIAL::MaterialProgramRuntimeData runtimeData =
-        RENDER3D::MATERIAL::BuildMaterialProgramRuntimeData(program, resolution.kind, assetRegistry, debugName);
+        RENDER3D::MATERIAL::BuildMaterialProgramRuntimeData(program, assetRegistry, debugName);
     outMaterial.SetShaderProfileId("PBR");
     outMaterial.SetMaterialProgram(resolution.id);
     outMaterial.SetMaterialProgramParameterBlock(runtimeData.parameters);
     outMaterial.SetMaterialParameterProjection(runtimeData.parameterProjection);
     outMaterial.SetMaterialProgramResourceBlock(runtimeData.resources);
-    outMaterial.SetMaterialProgramInstanceFlags(runtimeData.instanceFlags);
+    outMaterial.SetMaterialProgramFlags(runtimeData.flags);
     outMaterial.SetMaterialAlphaMode(ToRuntimeAlphaMode(program.surface.alphaMode));
     outMaterial.SetAlphaCutoff(program.surface.alphaCutoff);
     outMaterial.SetDoubleSided(program.surface.doubleSided);

@@ -76,13 +76,13 @@ public:
     uint32_t ResolveAndBindSource(uint32_t sourceRecordIndex, const GpuMaterialSourceKey& sourceKey,
                                   const GpuMaterialData& data, bool finalized);
 
-    // Updates only the five program indirection dwords and reuses the
+    // Updates only the seven program indirection dwords and reuses the
     // existing per-frame dirty range upload. Parameter/resource values are
     // owned by their independent block buffers.
     bool UpdateProgramBinding(uint32_t materialSlot, const GpuMaterialProgramBinding& binding);
 
     bool UpdateProgramBlocks(uint32_t materialSlot, MaterialProgramId programId, std::span<const MATH::Vec4> parameters,
-                             std::span<const uint32_t> resources, uint32_t instanceFlags);
+                             std::span<const uint32_t> resources, const GpuMaterialProgramFlags& flags);
 
     void EndSourceSync();
 

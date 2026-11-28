@@ -40,12 +40,11 @@ void UpdateMaterialProgramBlocks(RENDER3D::MATERIAL::GpuMaterialRegistry& regist
         RENDER3D::MATERIAL::ResolveMaterialProgramResourceDescriptorIndices(material);
     if (registry.UpdateProgramBlocks(materialSlot, material.GetMaterialProgramId(),
                                      material.GetMaterialProgramParameterBlock(), resources,
-                                     material.GetMaterialProgramInstanceFlags())) {
+                                     material.GetMaterialProgramFlags())) {
         return;
     }
     registry.UpdateProgramBlocks(materialSlot, RENDER3D::MATERIAL::kStandardPbrMaterialProgramId, {}, {},
-                                 material.GetMaterialProgramInstanceFlags() |
-                                     RENDER3D::MATERIAL::GPU_MATERIAL_PROGRAM_FLAGS::UsedFallback);
+                                 material.GetMaterialProgramFlags());
 }
 
 MaterialTextureDescriptorIndices ResolveMaterialTextureDescriptorIndices(const MaterialTextureHandles& textures) {

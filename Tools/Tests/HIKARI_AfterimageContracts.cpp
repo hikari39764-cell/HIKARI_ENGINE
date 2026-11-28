@@ -170,7 +170,7 @@ void CheckAfterimageContracts() {
         assert(item.desc.materialOverrides.size() == 1);
         const auto* material = item.desc.materialOverrides[0].material;
         assert(material->GetMaterialAlphaMode() == RuntimeMaterialAlphaMode::Blend);
-        assert((material->GetMaterialProgramInstanceFlags() &
+        assert((material->GetMaterialProgramFlags().instance &
                 RENDER3D::MATERIAL::GPU_MATERIAL_PROGRAM_FLAGS::AlphaMask) != 0);
     }
     assert(snapshots == 2); // body plus only the current garment

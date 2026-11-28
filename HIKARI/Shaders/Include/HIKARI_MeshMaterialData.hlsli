@@ -62,7 +62,9 @@ struct HikariMeshMaterialData
     // 筆触の殻（Painterly Shell）。HIKARI_MATERIAL_FLAG_PAINTERLY_SHELL が立つ材質だけが読む。
     uint strokeMaskTextureDescriptorIndex;
     uint strokeNormalTextureDescriptorIndex;
-    uint2 shellStrokePadding;
+    // 前向の光の応答の類と、その類の位（HIKARI_SHADING_CLASS_* / HikariStylizedFeatures）。
+    uint shadingClass;
+    uint shadingFeatures;
     float4 shellStroke0; // x 繰り返し, y 回転, z 色差, w 筆触法線の強さ
     float4 shellStroke1; // x 輪郭の冪, y 被覆率, z 層数, w 厚み
     float4 surfaceLayers; // x クリアコート, y クリアコートの粗さ, z 透過, w 屈折率
