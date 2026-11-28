@@ -27,6 +27,7 @@
 #include "Gfx/RayTracing/HIKARI_DxrAccelerationStructure.h"
 #include "Render3D/Core/MeshRenderer/Pipeline/HIKARI_MeshRootParameters.h"
 #include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorPool.h"
+#include "RenderContracts/Shader/HIKARI_RenderSurfaceShaderContract.h"
 #include "RenderCore/Resources/HIKARI_TextureResourceSystem.h"
 
 namespace HIKARI::RENDER3D::SURFACE_EXTENSIONS {
@@ -40,14 +41,6 @@ constexpr uint64_t kRayProxyMaximumBytes = 256ull * 1024ull * 1024ull;
 constexpr DXGI_FORMAT kSceneColorFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 constexpr D3D12_RESOURCE_STATES kShaderReadState =
     D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-
-// 着色器の RenderSurfaceConstants（b3）と同じ並び。
-struct DrawConstants {
-    MATH::Mat4 viewProjection{};
-    MATH::Vec3 cameraPosition{};
-    uint32_t pass = 0u;
-    std::array<uint8_t, kRenderSurfaceMaximumConstantBytes> module{};
-};
 
 struct SurfaceResource {
     ComPtr<ID3D12Resource> resource{};
@@ -877,7 +870,7 @@ public:
             return false;
         }
         DX::DynamicUploadBuffer& upload = state_.uploads[state_.slot];
-        DrawConstants constants{};
+        ASSETS::SHADER::RenderSurfaceDrawConstants constants{};
         constants.viewProjection = input_.viewProjection;
         constants.cameraPosition = input_.cameraPosition;
         constants.pass = static_cast<uint32_t>(input_.pass);

@@ -7,11 +7,48 @@
 #include <fstream>
 #include <string>
 
+#include <cstddef>
+
 #include "Core/Content/HIKARI_EngineContentContext.h"
 #include "Gfx/HIKARI_D3DBlobCompat.h"
 #include "Gfx/HIKARI_ShaderCompiler.h"
+#include "RenderContracts/Shader/HIKARI_RenderSurfaceShaderContract.h"
 
+#include <Windows.h>
+#include <d3d12shader.h>
+#include <dxcapi.h>
 #include <wrl/client.h>
+
+namespace {
+
+// 公开着色层の HIKARI_SURFACE_CONSTANTS_BEGIN が宣言する b3 の位置と、引擎が書く C++ の並び
+// （RenderSurfaceDrawConstants）が一致すること。DXC の反射で HLSL 側の位置を読む。
+void CheckSurfaceConstantLayout(ID3DBlob* dxil) {
+    using HIKARI::ASSETS::SHADER::RenderSurfaceDrawConstants;
+    using Microsoft::WRL::ComPtr;
+    const HMODULE compiler = LoadLibraryW(L"dxcompiler.dll");
+    assert(compiler != nullptr);
+    const auto create = reinterpret_cast<DxcCreateInstanceProc>(GetProcAddress(compiler, "DxcCreateInstance"));
+    assert(create != nullptr);
+    ComPtr<IDxcUtils> utils;
+    assert(SUCCEEDED(create(CLSID_DxcUtils, IID_PPV_ARGS(utils.GetAddressOf()))));
+    const DxcBuffer buffer{dxil->GetBufferPointer(), dxil->GetBufferSize(), 0u};
+    ComPtr<ID3D12ShaderReflection> reflection;
+    assert(SUCCEEDED(utils->CreateReflection(&buffer, IID_PPV_ARGS(reflection.GetAddressOf()))));
+    ID3D12ShaderReflectionConstantBuffer* constants = reflection->GetConstantBufferByName("RenderSurfaceConstants");
+    const auto offsetOf = [constants](const char* name) {
+        D3D12_SHADER_VARIABLE_DESC desc{};
+        assert(SUCCEEDED(constants->GetVariableByName(name)->GetDesc(&desc)));
+        return static_cast<size_t>(desc.StartOffset);
+    };
+    assert(offsetOf("HikariSurfaceViewProjection") == offsetof(RenderSurfaceDrawConstants, viewProjection));
+    assert(offsetOf("HikariSurfaceCameraPosition") == offsetof(RenderSurfaceDrawConstants, cameraPosition));
+    assert(offsetOf("HikariSurfacePass") == offsetof(RenderSurfaceDrawConstants, pass));
+    // 模块の値は引擎の分のすぐ後から（最初の模块の値の位置 = C++ の module 配列の位置）。
+    assert(offsetOf("gModuleTint") == offsetof(RenderSurfaceDrawConstants, module));
+}
+
+} // namespace
 
 void CheckModuleShaderIncludeContracts(const std::filesystem::path& testRoot) {
     using namespace HIKARI;
@@ -55,6 +92,7 @@ float4 SurfaceForwardPS(float4 position : SV_POSITION) : SV_TARGET { return gDir
         assert(false);
     }
     assert(blob != nullptr && blob->GetBufferSize() > 0u);
+    CheckSurfaceConstantLayout(blob.Get());
 
     blob.Reset();
     assert(!GFX::CompileModuleShaderFileSm6(shaders / "Internal.hlsl", "SurfaceForwardPS", L"ps_6_6", defines,
