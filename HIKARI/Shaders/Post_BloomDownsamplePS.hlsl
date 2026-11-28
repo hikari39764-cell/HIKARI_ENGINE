@@ -7,7 +7,8 @@
 // gUser[0]: x 閾値（表示の明るさ、0 で全体）、y 先頭の段で掛ける明るさ、z 1 なら先頭の段、w 屏幕深度层 0 の画素の割合
 // gUser[1]: xy 入力の texel、z 表示から場面色（Pre-Exposure 済み）へ戻す P/E、w 1 なら t2 に屏幕深度层がある（先頭の段）
 // gUser[2]: x 1 なら閾値を超えた画素の色をそのまま使う（引かない。柔光）。判定は元の画素ごと（平均した後に判定すると、
-//           灯泡のような数画素の光が平均で薄まり閾値を越えない）：13 点の各点で 2x2 の画素を Gather して判定してから平均する。
+//           灯泡のような数画素の光が平均で薄まり閾値を越えない）：先頭の段は出力の画素の下の 2x2 の画素を Gather して
+//           一つずつ判定し平均する（three.js の UnrealBloom と同じく逐画素の高域通過の後に縮小。13 点と Karis 平均は使わない）。
 Texture2D gSourceTex : register(t0);
 // 着色の類の屏幕深度层（各通道 = 層の 1/視深度、0 = 面が無い）。層 0 に面がある画素は泛光へ gUser[0].w だけ入る。
 Texture2D<float4> gScreenLayers : register(t2);
@@ -80,9 +81,12 @@ float4 main(HikariPostEffectInput input) : SV_TARGET
     const float2 uv = input.uv;
     const float displayToScene = max(gUser[1].z, 1.0e-8f);
     const float threshold = max(gUser[0].x, 0.0f) * displayToScene;
-    // 閾値遮罩は先頭の段で閾値がある時だけ（各点で画素ごとに判定済みなので、箱には閾値を掛けない）。
-    const bool masked = gUser[0].z > 0.5f && gUser[2].x > 0.5f && threshold > 0.0f;
-    const float width = 0.01f * displayToScene;
+    // 閾値遮罩は先頭の段で閾値がある時だけ。出力の画素の中心は入力の 2x2 の画素の角にある。
+    if (gUser[0].z > 0.5f && gUser[2].x > 0.5f && threshold > 0.0f)
+    {
+        const float3 masked = SampleMasked(uv, threshold, 0.01f * displayToScene, displayToScene);
+        return float4(masked * max(gUser[0].y, 0.0f), 0.0f);
+    }
     static const float2 kOffsets[13] = {
         float2(-2.0f, -2.0f), float2(0.0f, -2.0f), float2(2.0f, -2.0f), float2(-2.0f, 0.0f), float2(0.0f, 0.0f),
         float2(2.0f, 0.0f),   float2(-2.0f, 2.0f), float2(0.0f, 2.0f),  float2(2.0f, 2.0f),  float2(-1.0f, -1.0f),
@@ -91,15 +95,7 @@ float4 main(HikariPostEffectInput input) : SV_TARGET
     float3 taps[13];
     [unroll] for (uint tap = 0u; tap < 13u; ++tap)
     {
-        const float2 at = uv + t * kOffsets[tap];
-        if (masked)
-        {
-            taps[tap] = SampleMasked(at, threshold, width, displayToScene);
-        }
-        else
-        {
-            taps[tap] = SampleSource(at);
-        }
+        taps[tap] = SampleSource(uv + t * kOffsets[tap]);
     }
     const float3 a = taps[0];
     const float3 b = taps[1];
@@ -136,7 +132,7 @@ float4 main(HikariPostEffectInput input) : SV_TARGET
     float weightSum = 0.0f;
     [unroll] for (uint index = 0u; index < 5u; ++index)
     {
-        const float3 box = masked ? boxes[index] : Prefilter(boxes[index], displayToScene);
+        const float3 box = Prefilter(boxes[index], displayToScene);
         const float weight = kBoxWeights[index] / (1.0f + HikariLuminance(box) / displayToScene);
         sum += box * weight;
         weightSum += weight;
