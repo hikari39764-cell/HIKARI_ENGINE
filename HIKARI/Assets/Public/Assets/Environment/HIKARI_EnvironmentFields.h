@@ -149,6 +149,7 @@ constexpr auto kBloomFields = [](auto&& field) {
     field("intensity", &S::intensity, Range{0.0, 5.0});
     field("radius", &S::radius, Range{0.0, 8.0});
     field("downsampleCount", &S::downsampleCount, Range{1.0, 6.0});
+    field("screenLayerScale", &S::screenLayerScale, Slider(0.0, 1.0));
 };
 
 constexpr auto kSunGlareFields = [](auto&& field) {
