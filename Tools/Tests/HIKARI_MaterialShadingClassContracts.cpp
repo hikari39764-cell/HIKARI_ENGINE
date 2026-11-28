@@ -1,5 +1,7 @@
 #include <array>
+#include <cmath>
 #include <filesystem>
+#include <limits>
 #include <initializer_list>
 #include <iostream>
 #include <stdexcept>
@@ -75,11 +77,13 @@ void SdkRegistrationContracts() {
     desc.featureCount = static_cast<uint32_t>(features.size());
     desc.vertexAmbient = 1u;
     desc.anchor = 1u;
+    desc.screenLayers = 1u;
+    desc.overlay = 1u;
     Require(RegisterThroughSdk("HIKARI.Contract.Sdk", desc), "A well-formed SDK shading class must register");
     const auto registered = FindShadingClass();
     Require(registered && registered->moduleId == "HIKARI.Contract.Sdk" && registered->nodeType == "CharacterToon" &&
                 registered->version == "1" && registered->vertexAmbient && registered->anchor &&
-                registered->shaderSource.is_absolute(),
+                registered->screenLayers && registered->overlay && registered->shaderSource.is_absolute(),
             "The SDK description must reach the engine registry with the module id");
     Require(registered->parameters.size() == 3u && registered->parameters[1].type == MaterialValueType::Float3 &&
                 registered->parameters[1].slot == 30u && registered->parameters[0].component == 3u &&
@@ -235,6 +239,15 @@ int main() {
         // 模块を外すと類も外れる（別の模块の名前では外れない）。類の無い模块の着色の材質は回退で描く類のまま。
         UnregisterShadingClass("HIKARI.Contract.Other");
         Require(FindShadingClass() != nullptr, "Another module id must not unregister the class");
+        // 既定値が有限でない引数を持つ類は登記できない（前の類のまま）。
+        {
+            ShadingClassDescription invalid = *FindShadingClass();
+            invalid.parameters.front().defaultValue.x = std::numeric_limits<float>::quiet_NaN();
+            std::string error;
+            Require(!RegisterShadingClass(invalid, error) && !error.empty() &&
+                        std::isfinite(FindShadingClass()->parameters.front().defaultValue.x),
+                    "A class with a non-finite default value must be rejected");
+        }
         UnregisterShadingClass("HIKARI.Contract.Sdk");
         Require(FindShadingClass() == nullptr &&
                     FindMaterialNodeDefinition(std::string_view("CharacterToon")) == nullptr,

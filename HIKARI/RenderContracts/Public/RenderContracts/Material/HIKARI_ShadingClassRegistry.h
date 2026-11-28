@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Core/Math/HIKARI_Math3D.h"
+#include "RenderContracts/Material/HIKARI_MaterialGraphData.h"
 #include "RenderContracts/Material/HIKARI_MaterialNodeDefinition.h"
 #include "RenderContracts/Material/HIKARI_MaterialProgramFormat.h"
 
@@ -65,6 +66,7 @@ struct ShadingClassDescription {
     bool vertexAmbient = false;         // 環境の拡散光を頂点ごとに読む（前向きの VertexGi の分割で描く）
     bool anchor = false;                // 槽 36 の xyz を錨点として使う（Float3 の引数を槽 36 の x に置く）
     bool screenLayers = false;          // 類が屏幕深度层を書く（HLSL に HikariShadeClassScreenLayers がある）
+    bool overlay = false;               // 類が重ねを描く（HLSL に HikariShadeClassOverlay がある）
     std::string version;                // 中身を変えたら上げる（その類の材質を編訳し直す）
 };
 
@@ -74,6 +76,15 @@ bool RegisterShadingClass(ShadingClassDescription description, std::string& outE
 void UnregisterShadingClass(std::string_view moduleId) noexcept;
 // 今の類（無ければ空）。
 std::shared_ptr<const ShadingClassDescription> FindShadingClass() noexcept;
+// 類の身元（"節点の名前@版@模块 ID"）。類の材質の program の同一性と、烹饪した材質を取り込み直すかの判定に使う。
+std::string ShadingClassIdentity(const ShadingClassDescription& shadingClass);
+// 身元の節点の名前（最初の @ の前。節点の名前に @ は使えない）。
+std::string_view ShadingClassIdentityNode(std::string_view identity) noexcept;
+// 類の引数と資源は材質の引数と資源を兼ねる。並びに無い類の引数（大文字小文字と区切りを無視して同じ ID が無いもの）と
+// 資源を類の既定値で末尾に足す（類が後の版で足したものは前の版で作った図に無い）。材質 program は足した後で ID 順に並べる。
+void AppendMissingShadingClassBindings(const ShadingClassDescription& shadingClass,
+                                       std::vector<MaterialGraphParameterData>& parameters,
+                                       std::vector<MaterialGraphResourceData>& resources);
 // 類の節点の定義（MaterialNodeKind::ModuleShading。類が無ければ nullptr）。進程の間は消えない。
 const MaterialNodeDefinition* FindShadingClassNodeDefinition() noexcept;
 // 類の引数 ID と資源 ID の並び（類が無ければ空。進程の間は消えない）。

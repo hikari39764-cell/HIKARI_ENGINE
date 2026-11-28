@@ -225,6 +225,12 @@ uint HikariShadeClassScreenLayers(HikariShadingSurface surface)
     const uint face = HikariShadingParameter(29u, 0.0f.xxxx).x > 0.5f ? 4u : 0u;
     return 1u | face | (surface.isFrontFace ? 0u : 8u) | (HikariShadingHasBaseColorTexture() ? 2u : 0u);
 }
+// 重ねの変体で呼ばれる（層も読める）。
+float4 HikariShadeClassOverlay(HikariShadingSurface surface)
+{
+    const float behind = HikariShadingScreenLayerDepth(1u, HikariShadingScreenUv()) > 0.0f ? 0.8f : 0.0f;
+    return float4(surface.baseColor, behind * surface.opacity);
+}
 #include "HIKARI/ShadingClassForward.hlsli"
 )hlsl";
     const auto shadingClassDefines = [](size_t variant) {
@@ -232,7 +238,7 @@ uint HikariShadeClassScreenLayers(HikariShadingSurface surface)
                                             ASSETS::SHADER::kShadingClassBaseDefines.end());
         const ASSETS::SHADER::ShadingClassPixelVariantDefines& extra =
             ASSETS::SHADER::kShadingClassVariantDefines[variant];
-        for (const wchar_t* define : {extra.lighting, extra.capture}) {
+        for (const wchar_t* define : {extra.lighting, extra.capture, extra.pass}) {
             if (define != nullptr)
                 defines.push_back(define);
         }
@@ -243,6 +249,26 @@ uint HikariShadeClassScreenLayers(HikariShadingSurface surface)
         if (!GFX::CompileModuleShaderFileSm6(shaders / "PublicShadingClass.hlsl", "main", L"ps_6_6",
                                              shadingClassDefines(variant), blob.GetAddressOf(), error)) {
             std::fprintf(stderr, "public shading-class headers do not compile in variant %zu: %s\n", variant,
+                         error.c_str());
+            assert(false);
+        }
+    }
+    // 層も重ねも描かない類（HikariShadeClass だけ）は、層と重ねの変体を除く変体が編める。
+    std::ofstream(shaders / "PublicShadingClassPlain.hlsl")
+        << "#include \"HIKARI/ShadingClass.hlsli\"\n"
+           "HikariShadingResponse HikariShadeClass(HikariShadingSurface surface)\n"
+           "{\n    HikariShadingResponse response = (HikariShadingResponse)0;\n"
+           "    response.directDiffuse = surface.baseColor;\n    return response;\n}\n"
+           "#include \"HIKARI/ShadingClassForward.hlsli\"\n";
+    for (size_t variant = 0u; variant < ASSETS::SHADER::kShadingClassPixelVariantCount; ++variant) {
+        const auto kind = static_cast<ASSETS::SHADER::ShadingClassPixelVariant>(variant);
+        if (kind == ASSETS::SHADER::ShadingClassPixelVariant::ScreenLayers ||
+            kind == ASSETS::SHADER::ShadingClassPixelVariant::Overlay)
+            continue;
+        blob.Reset();
+        if (!GFX::CompileModuleShaderFileSm6(shaders / "PublicShadingClassPlain.hlsl", "main", L"ps_6_6",
+                                             shadingClassDefines(variant), blob.GetAddressOf(), error)) {
+            std::fprintf(stderr, "a class without layers or overlay does not compile in variant %zu: %s\n", variant,
                          error.c_str());
             assert(false);
         }

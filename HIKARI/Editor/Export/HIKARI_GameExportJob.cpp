@@ -6,10 +6,12 @@
 #include "Core/Text/HIKARI_AsciiCase.h"
 #include "Editor/Export/HIKARI_GameExportModules.h"
 #include "Editor/Export/HIKARI_GameShippingArtifactValidator.h"
+#include "Editor/Project/HIKARI_ProjectModuleList.h"
 #include "Editor/Projects/HIKARI_EditorChildProcess.h"
 #include "Core/Paths/HIKARI_ExecutablePath.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Project/HIKARI_ProjectContext.h"
+#include "Runtime/Project/HIKARI_GameProjectModuleLibrary.h"
 #include <Windows.h>
 #include <objbase.h>
 #include <chrono>
@@ -333,8 +335,13 @@ int GameExportJob::RunRequest(const std::filesystem::path& requestPath) {
             throw std::runtime_error(result.message);
         options.progress("Re-importing changed assets", 0.0f);
         int reimported = 0;
-        if (!ReimportChangedAssets(GetProjectContext().GetRoot(), root, reimported, result.message))
-            throw std::runtime_error(result.message);
+        {
+            // 取り込みの拡張処理器と模块の着色の類を登記してから古さを見て取り込み直す（編集器の中と同じ判定と処理器。
+            // 読まないと、処理器の付いた模型や類の材質を古いと見誤り、処理器も類も無しで取り込み直してしまう）。
+            const auto importExtensionModules = LoadProjectImportExtensionModules();
+            if (!ReimportChangedAssets(GetProjectContext().GetRoot(), root, reimported, result.message))
+                throw std::runtime_error(result.message);
+        }
         options.progress("Building paired Shipping runtime and game module", 0.0f);
         if (!request.value("prepareShipping", true) ||
             PrepareShipping(GetProjectContext().GetRoot(), root, result.message))

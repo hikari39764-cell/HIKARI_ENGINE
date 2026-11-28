@@ -131,7 +131,8 @@ constexpr std::array<AssetImporterSemantics, static_cast<size_t>(AssetImporterKi
         AssetImporterKind::Material,
         AssetType::Material,
         "MaterialImporter",
-        8u,
+        // 9：模块の着色の類の材質は類の引数・資源を全部 program に持ち、烹饪した類を記録する（類が変われば取り込み直す）。
+        9u,
         ".material.json",
     },
     {

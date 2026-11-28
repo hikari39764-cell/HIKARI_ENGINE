@@ -750,16 +750,8 @@ void InitializeReadyMadeMaterialNode(MaterialAssetData& material, MaterialGraphN
     case MaterialNodeKind::ModuleShading:
         node.displayName = ReadyMadeMaterialNodeDisplayName(node.kind);
         node.valueType = MaterialValueType::DiffuseResponse;
-        if (const auto shadingClass = FindShadingClass()) {
-            for (const ShadingClassParameter& parameter : shadingClass->parameters) {
-                MaterialValueData value{};
-                value.type = parameter.type;
-                value.numeric = parameter.defaultValue;
-                EnsureParameter(graph, parameter.parameterId, parameter.displayName, value);
-            }
-            for (const ShadingClassResource& resource : shadingClass->resources)
-                EnsureResource(graph, resource.resourceId, resource.displayName, resource.type, resource.semantic);
-        }
+        if (const auto shadingClass = FindShadingClass())
+            AppendMissingShadingClassBindings(*shadingClass, graph.parameters, graph.resources);
         break;
     case MaterialNodeKind::SkinLighting:
         node.displayName = ReadyMadeMaterialNodeDisplayName(node.kind);

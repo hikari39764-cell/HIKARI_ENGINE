@@ -93,6 +93,13 @@ struct GameProjectShadingClassDesc {
     // を定義する。引擎は前向き不透明の前に類の面だけを描いて各層の最も近い面の深度を残し、前向きの類の HLSL は
     // HikariShadingScreenLayerDepth(層, uv) で読める（偏移した所の深度で縁の光・投影・内線を作る）。
     uint32_t screenLayers = 0u;
+    // 1：類が重ねを描く。前向き不透明の後、引擎は類の面のうち手前の面に隠れた画素（深度が奥）だけをもう一度描き、
+    // 類の HLSL の
+    //   float4 HikariShadeClassOverlay(HikariShadingSurface surface)  // 表示参照の色と不透明度（0 で描かない）
+    // で重ねる（眉眼を前髪に透かす、隠れた輪郭を薄く見せるなど）。屏幕深度层と場面の深度（HikariShadingSceneDepth）を
+    // 読める。静止した網格が丸ごと隠れた時は前向きの可視の判定で外れ、重ねも描かれないことがある。
+    // この構造体を変えた版の SDK では、模块を作り直す（大きさの合わない記述は断られる）。
+    uint32_t overlay = 0u;
 };
 
 // IGameProjectModule::RegisterImportExtensions の中で呼ぶ（模块を読むたびに、編集器・遊戯・無頭のどれでも呼ばれる）。

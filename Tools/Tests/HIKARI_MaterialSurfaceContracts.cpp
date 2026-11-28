@@ -811,6 +811,60 @@ void CheckCharacterToonCompilation() {
     assert(runtime.GetRevision() != revision);
     assert(!SetMaterialProgramParameter(runtime, "parameter.unknown", {1, 0, 0, 0}, error) && !error.empty());
 
+    // 引数の節点を類の針脚へつないだ材質で、図に無い類の引数が足される：.hmat の形（ID 順）へ書いて読み戻しても、
+    // つないだ針脚は自分の引数の値を指す（足した引数で番号がずれない）。
+    {
+        auto wired = source;
+        std::erase_if(wired.graph.parameters,
+                      [](const auto& item) { return item.id == "parameter.toonFaceSdfSoftness"; });
+        const auto rimWidth = std::find_if(wired.graph.parameters.begin(), wired.graph.parameters.end(),
+                                           [](const auto& item) { return item.id == "parameter.toonRimWidth"; });
+        assert(rimWidth != wired.graph.parameters.end());
+        rimWidth->defaultValue.numeric = {0.77f, 0, 0, 0};
+        MaterialGraphNodeData widthNode;
+        widthNode.id = "contract.rimWidth";
+        widthNode.kind = MaterialNodeKind::Parameter;
+        widthNode.referenceId = "parameter.toonRimWidth";
+        widthNode.valueType = MaterialValueType::Float1;
+        wired.graph.nodes.push_back(widthNode);
+        wired.graph.edges.push_back({"rim.width", widthNode.id, "Value", "contract.toon", "RimWidth"});
+        const auto compiledWired = CompileMaterialAsset(wired);
+        assert(compiledWired.success);
+        std::string wiredJson;
+        MaterialCompileResult parsedWired;
+        assert(MATERIAL_SERIALIZATION::SerializeMaterialCompileResult(compiledWired, wiredJson, error));
+        assert(MATERIAL_SERIALIZATION::ParseMaterialCompileResult(wiredJson, parsedWired, error));
+        std::vector<MATH::Vec4> wiredBlock;
+        assert(BuildMaterialProgramParameterBlock(parsedWired.program, {}, wiredBlock, error));
+        Near(wiredBlock[34].w, 0.77f);
+        Near(wiredBlock[37].y, 0.02f);
+        Near(wiredBlock[30].w, 0.42f);
+    }
+
+    // 図が類の引数を別名（大文字小文字と区切りの違う ID）で持つ：類の引数として残り（作者の値）、別に既定値で足されず、
+    // 実行時は類の ID で変えられる。
+    {
+        auto aliased = source;
+        const auto threshold = std::find_if(aliased.graph.parameters.begin(), aliased.graph.parameters.end(),
+                                            [](const auto& item) { return item.id == "parameter.toonThreshold"; });
+        assert(threshold != aliased.graph.parameters.end());
+        threshold->id = "parameter.toon_threshold";
+        const auto compiledAlias = CompileMaterialAsset(aliased);
+        assert(compiledAlias.success);
+        const auto count = std::count_if(compiledAlias.program.parameters.begin(),
+                                         compiledAlias.program.parameters.end(), [&](const auto& item) {
+                                             return FindShadingClassParameter(toonClass, item.parameterId) ==
+                                                    FindShadingClassParameter(toonClass, "parameter.toonThreshold");
+                                         });
+        assert(count == 1);
+        Material aliasRuntime;
+        aliasRuntime.SetMaterialParameterProjection(BuildMaterialParameterProjectionRecipe(compiledAlias.program));
+        assert(SetMaterialProgramParameter(aliasRuntime, "parameter.toonRimWidth", {0.2f, 0, 0, 0}, error));
+        Near(aliasRuntime.GetMaterialProgramParameterBlock()[30].w, 0.42f);
+        assert(SetMaterialProgramParameter(aliasRuntime, "parameter.toonThreshold", {0.33f, 0, 0, 0}, error));
+        Near(aliasRuntime.GetMaterialProgramParameterBlock()[30].w, 0.33f);
+    }
+
     // 卡通の節点が無い材質は能力を持たない。
     const auto plain = CompileMaterialAsset(MakeStandardPbrMaterialAssetData());
     assert(plain.success && (plain.program.capabilities & toonBit) == 0u);

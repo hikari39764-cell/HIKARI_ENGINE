@@ -1,11 +1,13 @@
 #include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
 
+#include <algorithm>
 #include <array>
 #include <mutex>
 #include <shared_mutex>
 #include <string_view>
 #include <unordered_set>
 
+#include "Core/Math/HIKARI_MathValidation.h"
 #include "Core/Text/HIKARI_AsciiId.h"
 
 namespace HIKARI {
@@ -82,6 +84,8 @@ bool Validate(const ShadingClassDescription& description, std::string& outError)
         if (count == 0u || parameter.slot >= kShadingClassParameterSlotCount || parameter.component >= 4u ||
             count > 4u - parameter.component)
             return fail("parameter " + parameter.pin + " does not fit its slot");
+        if (!MATH::IsFinite(parameter.defaultValue))
+            return fail("parameter " + parameter.pin + " needs a finite default value");
         for (const uint32_t reserved : kReservedSlots) {
             if (parameter.slot == reserved)
                 return fail("parameter " + parameter.pin + " uses an engine-reserved slot");
@@ -177,6 +181,42 @@ void UnregisterShadingClass(std::string_view moduleId) noexcept {
 std::shared_ptr<const ShadingClassDescription> FindShadingClass() noexcept {
     std::shared_lock lock(gMutex);
     return gCurrent ? gCurrent->description : nullptr;
+}
+
+std::string ShadingClassIdentity(const ShadingClassDescription& shadingClass) {
+    return shadingClass.nodeType + '@' + shadingClass.version + '@' + shadingClass.moduleId;
+}
+
+std::string_view ShadingClassIdentityNode(std::string_view identity) noexcept {
+    return identity.substr(0u, identity.find('@'));
+}
+
+void AppendMissingShadingClassBindings(const ShadingClassDescription& shadingClass,
+                                       std::vector<MaterialGraphParameterData>& parameters,
+                                       std::vector<MaterialGraphResourceData>& resources) {
+    const size_t authored = parameters.size();
+    for (const ShadingClassParameter& parameter : shadingClass.parameters) {
+        const bool present = std::any_of(parameters.begin(), parameters.begin() + authored, [&](const auto& existing) {
+            return FindShadingClassParameter(shadingClass, existing.id) == &parameter;
+        });
+        if (present)
+            continue;
+        MaterialValueData value{};
+        value.type = parameter.type;
+        value.numeric = parameter.defaultValue;
+        parameters.push_back(MaterialGraphParameterData{parameter.parameterId, parameter.displayName, value, true});
+    }
+    for (const ShadingClassResource& resource : shadingClass.resources) {
+        if (std::any_of(resources.begin(), resources.end(),
+                        [&](const auto& existing) { return existing.id == resource.resourceId; }))
+            continue;
+        MaterialGraphResourceData data{};
+        data.id = resource.resourceId;
+        data.displayName = resource.displayName;
+        data.type = resource.type;
+        data.semantic = resource.semantic;
+        resources.push_back(std::move(data));
+    }
 }
 
 const MaterialNodeDefinition* FindShadingClassNodeDefinition() noexcept {

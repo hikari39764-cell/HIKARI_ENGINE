@@ -278,6 +278,30 @@ float HikariShadingScreenLayerDepth(uint layer, float2 uv)
     return layer == 0u ? depths.x : layer == 1u ? depths.y : layer == 2u ? depths.z : depths.w;
 }
 
+// ---- 重ね ----
+// 類が重ねを描くと登記した時（GameProjectShadingClassDesc::overlay）、引擎は前向き不透明の後に類の面のうち手前の面に
+// 隠れた画素（深度が奥）だけをもう一度描く。類は次の関数を定義し、表示参照の色と不透明度（0 で描かない）を返す：
+//   float4 HikariShadeClassOverlay(HikariShadingSurface surface)
+// 層を描く変体と同じく光・影・環境は読めない（面・材質・相机・物体・時間・屏幕深度层は読める）。前髪の向こうの眉眼を
+// 透かす時は、屏幕深度层と場面の深度で手前の面が何かを確かめて不透明度を決める。
+// 静止した網格（蒙皮・形態目標の無いもの）が丸ごと隠れた時は、前向きの可視の判定で外れて重ねも描かれないことがある。
+
+// 重ねの変体で：画面の uv にある不透明の面（場面の深度。類の面も他の面も）の視深度。何も無ければ 0。他の変体では 0。
+float HikariShadingSceneDepth(float2 uv)
+{
+#if defined(HIKARI_SHADING_CLASS_OVERLAY_PASS) && HIKARI_SHADING_CLASS_OVERLAY_PASS
+    const int2 size = int2(gScreenParams.xy);
+    const int2 pixel = clamp(int2(floor(uv * gScreenParams.xy)), int2(0, 0), size - 1);
+    const float device = gSceneDepthTex.Load(int3(pixel, 0)).r;
+    if (device >= 1.0f)
+        return 0.0f;
+    const float4 world = mul(gInvViewProj, float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, device, 1.0f));
+    return HikariCameraViewDepth(world.xyz / world.w);
+#else
+    return 0.0f;
+#endif
+}
+
 // ---- 相机 ----
 // 位置と向き（世界の単位ベクトル。右・上・前。TAA の揺らしに依らない）。
 float3 HikariShadingCameraPosition()

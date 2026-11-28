@@ -25,6 +25,9 @@ struct AssetImportInputs {
     std::string settings;
     std::vector<AssetImportInputFile> files;
     std::vector<AssetImportExtensionHandler> extensionHandlers;
+    // 模块の着色の類の材質：烹饪した時の類の身元（ShadingClassIdentity）。今の類と違えば取り込み直す（類が無い時は
+    // 烹饪済みのまま）。類の材質でなければ空。
+    std::string shadingClass;
 };
 
 struct AssetDependencyDesc {

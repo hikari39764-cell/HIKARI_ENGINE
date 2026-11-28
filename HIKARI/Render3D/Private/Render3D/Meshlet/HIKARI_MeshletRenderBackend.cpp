@@ -157,6 +157,7 @@ uint32_t PipelineMaskForKind(MeshletPipelineKind kind) {
     case MeshletPipelineKind::DepthPrepass: return MeshletPipelineMask::DepthPrepass;
     case MeshletPipelineKind::WaterVisibility: return MeshletPipelineMask::WaterVisibility;
     case MeshletPipelineKind::ScreenLayers: return MeshletPipelineMask::ScreenLayers;
+    case MeshletPipelineKind::ShadingClassOverlay: return MeshletPipelineMask::ShadingClassOverlay;
     case MeshletPipelineKind::ForwardOpaque:
     default: return MeshletPipelineMask::ForwardOpaque;
     }
@@ -342,6 +343,9 @@ const char* PipelineEventName(MeshletPipelineKind kind, GPUDRIVEN::GpuDrivenComm
     case MeshletPipelineKind::ScreenLayers:
         return bucket == GPUDRIVEN::GpuDrivenCommandBucket::DoubleSided ? "MeshletDraw.ScreenLayers.DoubleSided"
                                                                         : "MeshletDraw.ScreenLayers.BackFace";
+    case MeshletPipelineKind::ShadingClassOverlay:
+        return bucket == GPUDRIVEN::GpuDrivenCommandBucket::DoubleSided ? "MeshletDraw.ShadingClassOverlay.DoubleSided"
+                                                                        : "MeshletDraw.ShadingClassOverlay.BackFace";
     case MeshletPipelineKind::GeometryAux:
         return bucket == GPUDRIVEN::GpuDrivenCommandBucket::DoubleSided ? "MeshletDraw.GeometryAux.DoubleSided"
                                                                         : "MeshletDraw.GeometryAux.BackFace";
@@ -379,6 +383,7 @@ GFX::GPU_PROFILE::Pass ProfilePassForPipelineKind(MeshletPipelineKind kind) {
     case MeshletPipelineKind::DepthPrepass: return GFX::GPU_PROFILE::Pass::MeshletDrawDepthPrepass;
     case MeshletPipelineKind::WaterVisibility: return GFX::GPU_PROFILE::Pass::MeshletDrawDepthPrepass;
     case MeshletPipelineKind::ScreenLayers: return GFX::GPU_PROFILE::Pass::MeshletScreenLayers;
+    case MeshletPipelineKind::ShadingClassOverlay: return GFX::GPU_PROFILE::Pass::MeshletShadingClassOverlay;
     case MeshletPipelineKind::ForwardDepthAware: return GFX::GPU_PROFILE::Pass::MeshletDrawDepthAware;
     case MeshletPipelineKind::ForwardTransparent: return GFX::GPU_PROFILE::Pass::MeshletDrawTransparent;
     case MeshletPipelineKind::Shadow: return GFX::GPU_PROFILE::Pass::MeshletDrawShadow;
@@ -620,6 +625,8 @@ struct MeshletRenderBackend::ModuleClassState {
         std::array<ShadedLightingPipelines, 2> captureLighting{};
         // 屏幕深度层（類が層を書く時だけ。深度を使わず MAX で混ぜる）。
         PipelineBucketArray screenLayers{};
+        // 重ね（類が重ねを描く時だけ。隠れた画素だけ、前乗算で混ぜ、深度は書かない）。
+        PipelineBucketArray overlay{};
         bool compiled = false; // 類の HLSL が編めた
     };
     // 類の PS 以外の段（引擎の烹饪済み）。光の分割の段が揃わなければ分割の PSO は作らない。
@@ -628,6 +635,7 @@ struct MeshletRenderBackend::ModuleClassState {
         ASSETS::SHADER::ShaderAssetEntryLease probeAs{}, lightmapAs{}, vertexGiAs{}, vertexGiMesh{};
         bool capture = false;
         bool screenLayers = false; // 屏幕深度层の段が求められている
+        bool overlay = false;      // 重ねの段が求められている
     };
     // 編訳は二段：主の画面が使う前向き（光の分割 3 つ）を先に編んで使い始め、その後で反射の捕获の変体を編む
     // （編訳器は進程で一つずつしか動かないので、編み始めの遅い起動で画面が回退で描かれる時間を半分にする）。
@@ -669,8 +677,10 @@ MeshletRenderBackend::ModuleClassState::Pipelines MeshletRenderBackend::ModuleCl
                            kind == ShadingClassPixelVariant::CaptureLightmap ||
                            kind == ShadingClassPixelVariant::CaptureVertexGi;
         const bool layers = kind == ShadingClassPixelVariant::ScreenLayers;
+        const bool overlay = kind == ShadingClassPixelVariant::Overlay;
         if (capture != capturePhase || (split && !lightingSplit) ||
-            (layers && !(sources.screenLayers && shadingClass.screenLayers)))
+            (layers && !(sources.screenLayers && shadingClass.screenLayers)) ||
+            (overlay && !(sources.overlay && shadingClass.overlay)))
             continue;
         if (cancel.load(std::memory_order_relaxed))
             return {};
@@ -747,6 +757,23 @@ MeshletRenderBackend::ModuleClassState::Pipelines MeshletRenderBackend::ModuleCl
                 }
             }
         }
+        if (pixels[static_cast<size_t>(ShadingClassPixelVariant::Overlay)]) {
+            // 引擎の VisibilityOverlay と同じ組み立て：前向きの色の目标へ前乗算で混ぜ、深度は奥（隠れた画素）だけ通す。
+            const D3D12_SHADER_BYTECODE overlayPs = pixel(ShadingClassPixelVariant::Overlay);
+            for (size_t i = 0; i < result.overlay.size(); ++i) {
+                const auto bucket = static_cast<GPUDRIVEN::GpuDrivenCommandBucket>(i);
+                if (!CreateMeshletPipelineState(
+                        device, rootSignature, ShaderBytecode(sources.amplification), ShaderBytecode(sources.mesh),
+                        overlayPs, DXGI_FORMAT_R16G16B16A16_FLOAT, CullModeForBucket(bucket), true, false, true,
+                        bucket == GPUDRIVEN::GpuDrivenCommandBucket::DoubleSided
+                            ? L"Meshlet ShadingClassOverlay DoubleSided PSO"
+                            : L"Meshlet ShadingClassOverlay BackFace PSO",
+                        result.overlay[i].GetAddressOf(), DXGI_FORMAT_UNKNOWN, D3D12_COMPARISON_FUNC_GREATER)) {
+                    result.overlay = {};
+                    break;
+                }
+            }
+        }
         return result;
     }
     const D3D12_SHADER_BYTECODE capturePs = pixel(ShadingClassPixelVariant::Capture);
@@ -781,6 +808,7 @@ void MeshletRenderBackend::ModuleClassState::RetirePipelines(Pipelines& pipeline
     retire(pipelines.forward);
     retire(pipelines.readDepth);
     retire(pipelines.screenLayers);
+    retire(pipelines.overlay);
     retireLighting(pipelines.lighting);
     for (PipelineBucketArray& capture : pipelines.capture)
         retire(capture);
@@ -851,6 +879,7 @@ void MeshletRenderBackend::UpdateModuleClassPipelines() {
             state.pipelines.readDepth = std::move(built.readDepth);
             state.pipelines.lighting = std::move(built.lighting);
             state.pipelines.screenLayers = std::move(built.screenLayers);
+            state.pipelines.overlay = std::move(built.overlay);
             state.pipelines.compiled = built.compiled;
             state.built = built.compiled ? current : nullptr;
             stage = "forward pipelines";
@@ -886,6 +915,16 @@ bool MeshletRenderBackend::HasScreenLayerPipelines() const {
     if (!moduleClass_)
         return false;
     for (const auto& pipeline : moduleClass_->pipelines.screenLayers) {
+        if (pipeline)
+            return true;
+    }
+    return false;
+}
+
+bool MeshletRenderBackend::HasShadingClassOverlayPipelines() const {
+    if (!moduleClass_)
+        return false;
+    for (const auto& pipeline : moduleClass_->pipelines.overlay) {
         if (pipeline)
             return true;
     }
@@ -1184,6 +1223,7 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
         sources.vertexGiMesh = lightingShaders.vertexGiMs;
         sources.capture = static_cast<bool>(reflectionPixelShader);
         sources.screenLayers = IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ScreenLayers);
+        sources.overlay = IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ShadingClassOverlay);
     }
     stats_.shaderCompileReady = true;
 
@@ -1775,6 +1815,7 @@ bool MeshletRenderBackend::Execute(const MeshletRenderExecutionContext& ctx) {
         : ctx.pipelineKind == MeshletPipelineKind::ForwardTransparent   ? stats_.transparentPipelineReady
         : ctx.pipelineKind == MeshletPipelineKind::Shadow               ? stats_.shadowPipelineReady
         : ctx.pipelineKind == MeshletPipelineKind::ScreenLayers         ? HasScreenLayerPipelines()
+        : ctx.pipelineKind == MeshletPipelineKind::ShadingClassOverlay  ? HasShadingClassOverlayPipelines()
                                                                         : stats_.forwardPipelineReady;
 
     if (requestedDispatchCount == 0) {
@@ -1967,6 +2008,8 @@ bool MeshletRenderBackend::Execute(const MeshletRenderExecutionContext& ctx) {
         stats_.shadowSubmittedDispatchCount += requestedDispatchCount;
     } else if (ctx.pipelineKind == MeshletPipelineKind::ScreenLayers) {
         stats_.screenLayersSubmittedDispatchCount += requestedDispatchCount;
+    } else if (ctx.pipelineKind == MeshletPipelineKind::ShadingClassOverlay) {
+        stats_.shadingClassOverlaySubmittedDispatchCount += requestedDispatchCount;
     } else {
         stats_.forwardSubmittedDispatchCount += requestedDispatchCount;
     }
@@ -1994,6 +2037,8 @@ ID3D12PipelineState* MeshletRenderBackend::GetPipelineState(MeshletPipelineKind 
     case MeshletPipelineKind::Shadow: return shadowPipelineStates_[index].Get();
     case MeshletPipelineKind::ScreenLayers:
         return moduleClass_ ? moduleClass_->pipelines.screenLayers[index].Get() : nullptr;
+    case MeshletPipelineKind::ShadingClassOverlay:
+        return moduleClass_ ? moduleClass_->pipelines.overlay[index].Get() : nullptr;
     case MeshletPipelineKind::ForwardOpaque:
     default: return forwardPipelineStates_[ForwardPipelineVariantIndex(costMode)][index].Get();
     }

@@ -289,6 +289,7 @@ bool AssetDatabase::ReadArtifactManifest(const std::filesystem::path& manifestPa
                     outManifest.inputs.extensionHandlers.push_back(
                         {handler.value("extension", ""), handler.value("handler", "")});
         }
+        outManifest.inputs.shadingClass = inputs.value("shadingClass", "");
     }
     return true;
 }
@@ -310,6 +311,8 @@ bool AssetDatabase::WriteArtifactManifest(const AssetRecord& record, const Asset
     root["inputs"] = {{"settings", inputs.settings},
                       {"files", std::move(files)},
                       {"extensionHandlers", std::move(extensionHandlers)}};
+    if (!inputs.shadingClass.empty())
+        root["inputs"]["shadingClass"] = inputs.shadingClass;
 
     std::string writeMessage{};
     if (!SERIALIZATION::JSON::WriteJsonFile(record.artifactManifestPath, root, &writeMessage)) {
