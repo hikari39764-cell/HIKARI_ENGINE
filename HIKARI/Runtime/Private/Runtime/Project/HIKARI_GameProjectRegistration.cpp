@@ -754,7 +754,8 @@ bool RegisterShadingClass(ImportExtensionCatalog& catalog, const GameProjectShad
         description.anchor = desc.anchor != 0u;
         description.screenLayers = desc.screenLayers != 0u;
         description.overlay = desc.overlay != 0u;
-        description.outline = desc.outline != 0u;
+        // outline は version 2 から（それより前の記述では末尾の詰め物）。
+        description.outline = desc.version >= 2u && desc.outline != 0u;
         for (uint32_t i = 0u; i < desc.parameterCount; ++i) {
             const GameProjectShadingClassParameter& source = desc.parameters[i];
             ShadingClassParameter parameter{};

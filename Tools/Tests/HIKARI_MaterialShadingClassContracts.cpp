@@ -152,6 +152,16 @@ void SdkRegistrationContracts() {
     next.classVersion = "2";
     Require(RegisterThroughSdk("HIKARI.Contract.Sdk", next) && FindShadingClass()->version == "2",
             "The same module must be able to re-register its class");
+    // outline は version 2 からの欄（構造体の末尾の詰め物）：version 1 の記述では立っていても読まない。
+    {
+        GameProjectShadingClassDesc legacy = next;
+        legacy.version = 1u;
+        Require(RegisterThroughSdk("HIKARI.Contract.Sdk", legacy) && !FindShadingClass()->outline &&
+                    FindShadingClass()->overlay,
+                "A version-1 description must not read the outline flag from its tail padding");
+        Require(RegisterThroughSdk("HIKARI.Contract.Sdk", next) && FindShadingClass()->outline,
+                "Re-registering the version-2 description restores the outline flag");
+    }
 }
 
 MaterialProgramIR Program(std::initializer_list<MaterialProgramCapability> capabilities) {

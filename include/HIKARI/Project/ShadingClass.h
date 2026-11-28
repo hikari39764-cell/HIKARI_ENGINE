@@ -66,7 +66,8 @@ struct GameProjectShadingClassFeature {
 
 struct GameProjectShadingClassDesc {
     uint32_t structSize = sizeof(GameProjectShadingClassDesc);
-    uint32_t version = 1u;
+    // 2：outline を持つ（outline は構造体の末尾の詰め物に入るので、大きさでは見分けられない。1 の記述では読まない）。
+    uint32_t version = 2u;
     // 材質の節点の安定名（資産に保存される）。英字で始め、英数字と . _ - : だけ。引擎の節点と同じ名前は使えない。
     std::string_view nodeType{};
     std::string_view displayName{}; // 編集器での節点の名前
@@ -100,10 +101,12 @@ struct GameProjectShadingClassDesc {
     // 読める。静止した網格が丸ごと隠れた時は前向きの可視の判定で外れ、重ねも描かれないことがある。
     // この構造体を変えた版の SDK では、模块を作り直す（大きさの合わない記述は断られる）。
     uint32_t overlay = 0u;
-    // 1：類が描線の色を決める。材質に描線の節点がある類の面（描くか・太さは節点の引数）で、引擎の幾何の描線の後に
-    // 同じ殻をもう一度描き、類の HLSL の
+    // 1：類が描線の色を決める（version 2 から）。材質に描線の節点がある類の面（描くか・太さは節点の引数）で、引擎の
+    // 幾何の描線の後に同じ殻をもう一度描き、類の HLSL の
     //   float4 HikariShadeClassOutline(HikariShadingSurface surface)  // 表示参照の色（a が 0 ならその画素は引擎の色のまま）
-    // で塗り替える（貼り図の暗い色で描線を塗る、部位ごとに色を変えるなど）。
+    // で塗り替える（貼り図の暗い色で描線を塗る、部位ごとに色を変えるなど）。前向き不透明の類の面だけ（深度を読む・半透明
+    // の類の面と編集器の材質の見本は引擎の色）。二度目は深度を書かないので、背景の上で別の物の描線と重なる所では類の色が
+    // 上に出ることがある。
     uint32_t outline = 0u;
 };
 

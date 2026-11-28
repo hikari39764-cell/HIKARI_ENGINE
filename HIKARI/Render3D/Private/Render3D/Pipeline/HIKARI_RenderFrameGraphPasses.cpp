@@ -236,6 +236,8 @@ bool ExecutePostOpaqueSurfaces(const GRAPH::RenderGraphPassContext& graphPass, v
         context.postOpaqueResources =
             BuildMeshPassResources(context.sceneSurfaces, GRAPH::RenderGraphSemanticPhase::PostOpaque,
                                    context.screenResult.fallbackAoTextureHandle);
+        // 屏幕深度层は場面の面の集まりに載らないので、組み直した後も前向きと同じものを渡す（類の描線の色が読む）。
+        context.postOpaqueResources.screenLayers = context.opaqueResources.screenLayers;
         return true;
     } catch (...) {
         return false;
