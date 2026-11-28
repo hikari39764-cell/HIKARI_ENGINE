@@ -35,7 +35,9 @@ bool ExecuteMeshletDrawFrame(const GFX::Context& graphics, const MeshPassResourc
     }
 
     MeshBindingStateCache bindingCache{};
-    const bool depthAwarePhase = gpuPass == RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardDepthAware;
+    // 深度を読む段：深度を読む前向き（半透明の前）と、着色の類の重ね（不透明の後、深度を読み取り専用にして描く）。
+    const bool depthAwarePhase = gpuPass == RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardDepthAware ||
+                                 passKind == MeshDrawPassKind::ShadingClassOverlay;
     MeshDrawContext drawCtx = BuildDrawContext(graphics, depthAwarePhase, passKind, passResources, bindingOverrides);
     drawCtx.binding.cache = &bindingCache;
     BindSurfaceRecordFrameResources(drawCtx);

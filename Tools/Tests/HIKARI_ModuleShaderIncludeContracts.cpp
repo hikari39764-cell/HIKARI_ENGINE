@@ -253,6 +253,26 @@ float4 HikariShadeClassOverlay(HikariShadingSurface surface)
             assert(false);
         }
     }
+    // 層も重ねも描かない類（HikariShadeClass だけ）は、層と重ねの変体を除く変体が編める。
+    std::ofstream(shaders / "PublicShadingClassPlain.hlsl")
+        << "#include \"HIKARI/ShadingClass.hlsli\"\n"
+           "HikariShadingResponse HikariShadeClass(HikariShadingSurface surface)\n"
+           "{\n    HikariShadingResponse response = (HikariShadingResponse)0;\n"
+           "    response.directDiffuse = surface.baseColor;\n    return response;\n}\n"
+           "#include \"HIKARI/ShadingClassForward.hlsli\"\n";
+    for (size_t variant = 0u; variant < ASSETS::SHADER::kShadingClassPixelVariantCount; ++variant) {
+        const auto kind = static_cast<ASSETS::SHADER::ShadingClassPixelVariant>(variant);
+        if (kind == ASSETS::SHADER::ShadingClassPixelVariant::ScreenLayers ||
+            kind == ASSETS::SHADER::ShadingClassPixelVariant::Overlay)
+            continue;
+        blob.Reset();
+        if (!GFX::CompileModuleShaderFileSm6(shaders / "PublicShadingClassPlain.hlsl", "main", L"ps_6_6",
+                                             shadingClassDefines(variant), blob.GetAddressOf(), error)) {
+            std::fprintf(stderr, "a class without layers or overlay does not compile in variant %zu: %s\n", variant,
+                         error.c_str());
+            assert(false);
+        }
+    }
     // 類の関数が無ければ編めない（類の原文が編訳の根で、前向きの本体が類の関数を呼ぶ）。
     std::ofstream(shaders / "PublicShadingClassMissing.hlsl")
         << "#include \"HIKARI/ShadingClass.hlsli\"\n#include \"HIKARI/ShadingClassForward.hlsli\"\n";

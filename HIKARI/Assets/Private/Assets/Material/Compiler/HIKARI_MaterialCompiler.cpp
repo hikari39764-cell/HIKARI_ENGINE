@@ -279,16 +279,17 @@ MaterialProgramIR BuildProgram(const MaterialAssetData& source,
         auto parameters = graph->parameters;
         auto resources = graph->resources;
         RetainReachableBindings(*graph, reachable, parameters, resources);
-        std::sort(parameters.begin(), parameters.end(),
-                  [](const auto& left, const auto& right) { return left.id < right.id; });
-        std::sort(resources.begin(), resources.end(),
-                  [](const auto& left, const auto& right) { return left.id < right.id; });
         // 模块の着色の類の引数と資源は材質の引数と資源を兼ねる。図に無いもの（類が後の版で足したもの）は類の既定値で
-        // 末尾に足す（図に置かなくても実行時に変えられる。図にある束縛の番号は変わらない）。
+        // 足す（図に置かなくても実行時に変えられる）。足してから ID 順に並べる：.hmat は ID 順に並べて書くので、命令の
+        // 束縛の番号はこの順で振らないと読み戻した時に別の引数を指す。
         if ((program.capabilities & MaterialCapabilityBit(MaterialProgramCapability::ModuleShading)) != 0u) {
             if (const auto shadingClass = FindShadingClass())
                 AppendMissingShadingClassBindings(*shadingClass, parameters, resources);
         }
+        std::sort(parameters.begin(), parameters.end(),
+                  [](const auto& left, const auto& right) { return left.id < right.id; });
+        std::sort(resources.begin(), resources.end(),
+                  [](const auto& left, const auto& right) { return left.id < right.id; });
         uint32_t byteOffset = 0u;
         for (const MaterialGraphParameterData& parameter : parameters) {
             program.parameters.push_back(MaterialProgramParameterBinding{

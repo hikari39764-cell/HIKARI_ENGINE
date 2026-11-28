@@ -320,6 +320,7 @@ bool RenderGeometryAuxSecondPhase(const GFX::Context& graphics, RENDER3D::SURFAC
 
 bool HasScreenLayerWork() {
     return gMeshRendererState.meshletRenderBackend.HasScreenLayerPipelines() &&
+           gMeshRendererState.gpuDrivenSceneSource.moduleShadingLighting != 0u &&
            HasGpuDrivenPassSource(RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque) &&
            gMeshRendererState.gpuDrivenLayer.IsMeshShaderConsumable(
                RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque);
@@ -349,6 +350,7 @@ bool RenderScreenLayersPass(const GFX::Context& graphics, RENDER3D::SURFACE::Sce
 
 bool HasShadingClassOverlayWork() {
     return gMeshRendererState.meshletRenderBackend.HasShadingClassOverlayPipelines() &&
+           gMeshRendererState.gpuDrivenSceneSource.moduleShadingLighting != 0u &&
            HasGpuDrivenPassSource(RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque) &&
            gMeshRendererState.gpuDrivenLayer.IsMeshShaderConsumable(
                RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque);

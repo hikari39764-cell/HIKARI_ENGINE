@@ -96,7 +96,9 @@ struct GameProjectShadingClassDesc {
     // 1：類が重ねを描く。前向き不透明の後、引擎は類の面のうち手前の面に隠れた画素（深度が奥）だけをもう一度描き、
     // 類の HLSL の
     //   float4 HikariShadeClassOverlay(HikariShadingSurface surface)  // 表示参照の色と不透明度（0 で描かない）
-    // で重ねる（眉眼を前髪に透かす、隠れた輪郭を薄く見せるなど）。屏幕深度层も読める。
+    // で重ねる（眉眼を前髪に透かす、隠れた輪郭を薄く見せるなど）。屏幕深度层と場面の深度（HikariShadingSceneDepth）を
+    // 読める。静止した網格が丸ごと隠れた時は前向きの可視の判定で外れ、重ねも描かれないことがある。
+    // この構造体を変えた版の SDK では、模块を作り直す（大きさの合わない記述は断られる）。
     uint32_t overlay = 0u;
 };
 
