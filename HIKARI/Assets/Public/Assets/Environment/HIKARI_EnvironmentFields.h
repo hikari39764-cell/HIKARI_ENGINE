@@ -138,6 +138,7 @@ constexpr auto kColorGradingFields = [](auto&& field) {
     field("shadowsTint", &S::shadowsTint, Range{0.0, 2.0});
     field("midtonesTint", &S::midtonesTint, Range{0.0, 2.0});
     field("highlightsTint", &S::highlightsTint, Range{0.0, 2.0});
+    field("lift", &S::lift, Range{0.0, 0.25});
     field("lut", &S::lut);
     field("lutIntensity", &S::lutIntensity, Slider(0.0, 1.0));
 };
@@ -150,6 +151,7 @@ constexpr auto kBloomFields = [](auto&& field) {
     field("radius", &S::radius, Range{0.0, 8.0});
     field("downsampleCount", &S::downsampleCount, Range{1.0, 6.0});
     field("screenLayerScale", &S::screenLayerScale, Slider(0.0, 1.0));
+    field("thresholdMask", &S::thresholdMask);
 };
 
 constexpr auto kSunGlareFields = [](auto&& field) {
@@ -229,6 +231,7 @@ void VisitProfileSections(Visitor&& visit) {
     visit("toneMapping", &EnvironmentProfile::toneMapping, kToneMappingFields);
     visit("colorGrading", &EnvironmentProfile::colorGrading, kColorGradingFields);
     visit("bloom", &EnvironmentProfile::bloom, kBloomFields);
+    visit("diffusion", &EnvironmentProfile::diffusion, kBloomFields);
     visit("sunGlare", &EnvironmentProfile::sunGlare, kSunGlareFields);
     visit("ambientOcclusion", &EnvironmentProfile::ambientOcclusion, kAmbientOcclusionFields);
     visit("screenSpaceReflections", &EnvironmentProfile::screenSpaceReflections, kScreenSpaceReflectionFields);

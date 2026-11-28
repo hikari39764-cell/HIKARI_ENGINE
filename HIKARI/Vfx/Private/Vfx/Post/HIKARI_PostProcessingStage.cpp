@@ -31,6 +31,23 @@ void LogCombatVfx(CORE::LogLevel level, const std::string& message) noexcept {
     }
 }
 
+// 泛光か柔光を頼まれたのにこのフレームは描けなかった時の警告（種類ごとに、最初はすぐ、その後は 2 秒に 1 回、
+// 抑えた回数を添える）。
+void ReportSkippedGlow(std::string_view label, const char* reason) noexcept {
+    static CORE::RateLimitedReport bloomReport{};
+    static CORE::RateLimitedReport diffusionReport{};
+    CORE::RateLimitedReport& report = label == "diffusion" ? diffusionReport : bloomReport;
+    uint32_t suppressed = 0u;
+    if (!report.Allow(suppressed)) {
+        return;
+    }
+    try {
+        LogCombatVfx(CORE::LogLevel::Warn, "[PostProcessing] " + std::string(label) + " skipped this frame: " + reason +
+                                               " (suppressed " + std::to_string(suppressed) + ")");
+    } catch (...) {
+    }
+}
+
 // 色調整の LUT があるのに、トーンマッピングの入力の記述子が取れずこのフレームは調整なしで描いた時の警告
 // （最初はすぐ、その後は 2 秒に 1 回、抑えた回数を添える）。
 void ReportSkippedColorGrading() noexcept {
@@ -94,6 +111,7 @@ void PostProcessingStage::UpdateContext(const GFX::Context& context) {
     actionScreenDistortionComposite_->UpdateContext(context);
     ldrTarget_.UpdateContext(context);
     temporalOutput_.UpdateContext(context);
+    diffusionComposite_.UpdateContext(context);
     sunGlareTarget_.UpdateContext(context);
     automaticExposureMeter_.UpdateContext(context);
     preTemporalChain_.SetDebugName("PostProcessing.PreTemporal");
@@ -122,8 +140,13 @@ void PostProcessingStage::Shutdown() {
     transitionChain_.Finalize();
     fxaaChain_.Finalize();
     actionScreenImpulseChain_.Finalize();
-    bloomDownsampleEffect_.reset();
-    bloomUpsampleEffect_.reset();
+    for (BloomPassEffects* effects : {&bloomEffects_, &diffusionEffects_}) {
+        effects->downsample.reset();
+        effects->upsample.reset();
+    }
+    activeBloomDownsample_ = nullptr;
+    diffusionCompositeEffect_.reset();
+    diffusionComposite_.Finalize();
     actionScreenImpulseEffect_.reset();
     if (actionScreenDistortionComposite_) {
         actionScreenDistortionComposite_->Shutdown();
@@ -365,23 +388,36 @@ void PostProcessingStage::ClearGlobalEffects() {
     activeGlobalLayers_.clear();
 }
 
-void PostProcessingStage::SetBloomSettings(const BloomSettings& settings) {
-    bloomSettings_ = settings;
+BloomSettings PostProcessingStage::SanitizeBloomSettings(const BloomSettings& settings) const {
+    BloomSettings result = settings;
     const BloomSettings defaults{};
-    if (!std::isfinite(bloomSettings_.threshold)) {
-        bloomSettings_.threshold = defaults.threshold;
+    if (!std::isfinite(result.threshold)) {
+        result.threshold = defaults.threshold;
     }
-    if (!std::isfinite(bloomSettings_.intensity)) {
-        bloomSettings_.intensity = defaults.intensity;
+    if (!std::isfinite(result.intensity)) {
+        result.intensity = defaults.intensity;
     }
-    if (!std::isfinite(bloomSettings_.radius)) {
-        bloomSettings_.radius = defaults.radius;
+    if (!std::isfinite(result.radius)) {
+        result.radius = defaults.radius;
     }
-    bloomSettings_.threshold = std::clamp(bloomSettings_.threshold, 0.0f, 10.0f);
-    bloomSettings_.intensity = std::clamp(bloomSettings_.intensity, 0.0f, 5.0f);
-    bloomSettings_.radius = std::clamp(bloomSettings_.radius, 0.0f, 8.0f);
-    bloomSettings_.downsampleCount =
-        std::clamp<uint32_t>(bloomSettings_.downsampleCount, 1u, static_cast<uint32_t>(bloomLevels_.size()));
+    if (!std::isfinite(result.screenLayerScale)) {
+        result.screenLayerScale = defaults.screenLayerScale;
+    }
+    result.threshold = std::clamp(result.threshold, 0.0f, 10.0f);
+    result.intensity = std::clamp(result.intensity, 0.0f, 5.0f);
+    result.radius = std::clamp(result.radius, 0.0f, 8.0f);
+    result.screenLayerScale = std::clamp(result.screenLayerScale, 0.0f, 1.0f);
+    result.downsampleCount =
+        std::clamp<uint32_t>(result.downsampleCount, 1u, static_cast<uint32_t>(bloomLevels_.size()));
+    return result;
+}
+
+void PostProcessingStage::SetBloomSettings(const BloomSettings& settings) {
+    bloomSettings_ = SanitizeBloomSettings(settings);
+}
+
+void PostProcessingStage::SetDiffusionSettings(const BloomSettings& settings) {
+    diffusionSettings_ = SanitizeBloomSettings(settings);
 }
 
 void PostProcessingStage::SetColorGrading(const ColorGradingSettings& settings,
@@ -563,27 +599,132 @@ bool PostProcessingStage::EnsureActionScreenImpulseEffect() {
     return true;
 }
 
-bool PostProcessingStage::EnsureBloomEffects(uint32_t levelCount) {
-    if (!bloomDownsampleEffect_ || !bloomUpsampleEffect_) {
+bool PostProcessingStage::EnsureBloomEffects(uint32_t levelCount, BloomPassEffects& effects) {
+    if (!effects.downsample || !effects.upsample) {
         auto downsample = std::make_unique<PostEffect>();
         auto upsample = std::make_unique<PostEffect>();
         if (!downsample->LoadPixelShader({.programId = "HIKARI.EngineShader.Post_BloomDownsamplePS"}) ||
             !upsample->LoadPixelShader({.programId = "HIKARI.EngineShader.Post_BloomUpsamplePS"}))
             return false;
-        bloomDownsampleEffect_ = std::move(downsample);
-        bloomUpsampleEffect_ = std::move(upsample);
+        effects.downsample = std::move(downsample);
+        effects.upsample = std::move(upsample);
         activeBloomLevelCount_ = 0;
     }
-    if (activeBloomLevelCount_ != levelCount) {
+    if (activeBloomLevelCount_ != levelCount || activeBloomDownsample_ != effects.downsample.get()) {
         // 全段が同じ縮小 shader を共有する。PostEffect は draw ごとの定数を保持する。
         for (uint32_t i = 0; i < bloomLevels_.size(); ++i) {
             bloomLevels_[i].Clear();
             if (i < levelCount)
-                bloomLevels_[i].Add(bloomDownsampleEffect_.get());
+                bloomLevels_[i].Add(effects.downsample.get());
         }
         activeBloomLevelCount_ = levelCount;
+        activeBloomDownsample_ = effects.downsample.get();
     }
     return true;
+}
+
+RenderTarget2D* PostProcessingStage::ApplyGlow(RenderTarget2D& scene, QuadDrawer& quad,
+                                               const RENDER3D::RenderTextureView* screenLayers, bool& bloomApplied,
+                                               bool& diffusionApplied) {
+    bloomApplied = false;
+    diffusionApplied = false;
+    float curvature = 0.0f;
+    float strength = 0.0f;
+    GetRadialScreenWarp(curvature, strength);
+    // 泛光も柔光も、合成する前の同じ場面色から作る。段の目標は共用なので、柔光を先に作って別の目標へ
+    // c + d / (1 + c) で合成し、泛光はその後に元の場面色から作って加算する。
+    RenderTarget2D* output = &scene;
+    RenderTarget2D* diffusion =
+        ApplyBloom(scene, quad, diffusionSettings_, diffusionDebugStats_, diffusionEffects_, screenLayers);
+    if (diffusion && diffusion->GetResource()) {
+        if (RenderTarget2D* combined = CompositeDiffusion(scene, *diffusion, quad, curvature * strength)) {
+            output = combined;
+            diffusionApplied = true;
+        } else {
+            diffusionDebugStats_.failed = true;
+        }
+    } else if (!diffusionSettings_.enabled && diffusionComposite_.GetResource() && &scene != &diffusionComposite_) {
+        // 柔光を切ったら合成の目標を返す（解放はフレームの退役を待つ）。
+        diffusionComposite_.Finalize();
+    }
+    RenderTarget2D* bloom = ApplyBloom(scene, quad, bloomSettings_, bloomDebugStats_, bloomEffects_, screenLayers);
+    if (bloom && bloom->GetResource()) {
+        output->Rebind();
+        if (quad.SetOutputFormat(output->GetFormat())) {
+            quad.DrawBlended(bloom->GetSrvHeap(), bloom->GetSrvGpu(), BlendOption::Additive, curvature * strength);
+            bloomApplied = true;
+        }
+        output->EndCapture();
+    }
+    return output;
+}
+
+RenderTarget2D* PostProcessingStage::CompositeDiffusion(RenderTarget2D& scene, RenderTarget2D& diffusion,
+                                                        QuadDrawer& quad, float readabilityCurvature) {
+    if (!scene.GetResource() || !diffusion.GetResource() || !context_.device || !context_.srvHeap ||
+        !context_.deferredReleaseQueue || context_.currentFrameRetireFenceValue == 0u) {
+        ReportSkippedGlow("diffusion", "graphics context or inputs unavailable");
+        return nullptr;
+    }
+    if (&scene == &diffusionComposite_) {
+        // 合成の目標を入力にすると、同じ貼り図を読みながら書くことになる。
+        ReportSkippedGlow("diffusion", "input is the composite target");
+        return nullptr;
+    }
+    if (!diffusionCompositeEffect_) {
+        auto effect = std::make_unique<PostEffect>();
+        if (!effect->LoadPixelShader({.programId = "HIKARI.EngineShader.Post_DiffusionCompositePS"})) {
+            ReportSkippedGlow("diffusion", "composite shader unavailable");
+            return nullptr;
+        }
+        diffusionCompositeEffect_ = std::move(effect);
+    }
+    diffusionComposite_.UpdateContext(context_);
+    const bool invalid = !diffusionComposite_.GetResource() || diffusionComposite_.GetWidth() != scene.GetWidth() ||
+                         diffusionComposite_.GetHeight() != scene.GetHeight() ||
+                         diffusionComposite_.GetFormat() != scene.GetFormat() || diffusionComposite_.HasDepth();
+    if (invalid) {
+        diffusionComposite_.Finalize();
+        diffusionComposite_.SetDebugName("PostProcessing.DiffusionComposite");
+        if (!diffusionComposite_.Init(GFX::VIDEO_MEMORY::Owner::Post, scene.GetWidth(), scene.GetHeight(),
+                                      scene.GetFormat(), false, {0, 0, 0, 0})) {
+            ReportSkippedGlow("diffusion", "composite target allocation failed");
+            return nullptr;
+        }
+    }
+    // 場面色（t0）と柔光（t1）を一フレームだけの区画に並べる。補助の表は t1 から 2 つなので t2 にも柔光を置く。
+    const RENDER3D::FrameTransientDescriptorSpan inputs =
+        RENDER3D::AllocateFrameTransientDescriptors(context_, 3u, RENDER3D::FrameTransientDescriptorUser::PostChain);
+    if (!inputs) {
+        ReportSkippedGlow("diffusion", "frame transient descriptors exhausted");
+        return nullptr;
+    }
+    D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    view.Texture2D.MipLevels = 1u;
+    view.Format = scene.GetFormat();
+    context_.device->CreateShaderResourceView(scene.GetResource(), &view, inputs.Cpu(0u));
+    view.Format = diffusion.GetFormat();
+    context_.device->CreateShaderResourceView(diffusion.GetResource(), &view, inputs.Cpu(1u));
+    context_.device->CreateShaderResourceView(diffusion.GetResource(), &view, inputs.Cpu(2u));
+    diffusionComposite_.BeginCapture(0, 0, 0, 0);
+    if (!quad.SetOutputFormat(diffusionComposite_.GetFormat())) {
+        diffusionComposite_.EndCapture();
+        ReportSkippedGlow("diffusion", "composite output format unsupported");
+        return nullptr;
+    }
+    quad.SetInputTexture(context_.srvHeap, inputs.Gpu(0u), inputs.Gpu(1u));
+    CommonParams params = commonParams_;
+    params.user[0] = {readabilityCurvature, RENDER3D::COLOR::MakeViewExposureConstants(exposureState_).z, 0, 0};
+    diffusionCompositeEffect_->ApplyCommonParams(params);
+    const bool drawn = diffusionCompositeEffect_->BindAndDraw(quad);
+    diffusionComposite_.EndCapture();
+    if (!drawn) {
+        ReportSkippedGlow("diffusion", "composite draw failed");
+        return nullptr;
+    }
+    return &diffusionComposite_;
 }
 
 bool PostProcessingStage::EnsureLdrTarget(int width, int height, DXGI_FORMAT format) {
@@ -714,48 +855,51 @@ RenderTarget2D* PostProcessingStage::NormalizeTemporalOutput(RenderTarget2D& sou
     return ready ? &temporalOutput_ : nullptr;
 }
 
-RenderTarget2D* PostProcessingStage::ApplyBloom(RenderTarget2D& source, QuadDrawer& quad,
+RenderTarget2D* PostProcessingStage::ApplyBloom(RenderTarget2D& source, QuadDrawer& quad, const BloomSettings& settings,
+                                                BloomDebugStats& stats, BloomPassEffects& effects,
                                                 const RENDER3D::RenderTextureView* screenLayers) {
-    bloomDebugStats_ = {};
-    bloomDebugStats_.enabled = bloomSettings_.enabled;
-    bloomDebugStats_.threshold = bloomSettings_.threshold;
-    bloomDebugStats_.intensity = bloomSettings_.intensity;
-    bloomDebugStats_.radius = bloomSettings_.radius;
-    bloomDebugStats_.downsampleCount =
-        std::clamp<uint32_t>(bloomSettings_.downsampleCount, 1u, static_cast<uint32_t>(bloomLevels_.size()));
-    bloomDebugStats_.textureWidth = source.GetWidth();
-    bloomDebugStats_.textureHeight = source.GetHeight();
-    if (!source.GetResource() || !bloomSettings_.enabled || bloomSettings_.intensity <= 0.0f) {
+    stats = {};
+    stats.enabled = settings.enabled;
+    stats.threshold = settings.threshold;
+    stats.intensity = settings.intensity;
+    stats.radius = settings.radius;
+    stats.downsampleCount =
+        std::clamp<uint32_t>(settings.downsampleCount, 1u, static_cast<uint32_t>(bloomLevels_.size()));
+    stats.textureWidth = source.GetWidth();
+    stats.textureHeight = source.GetHeight();
+    if (!source.GetResource() || !settings.enabled || settings.intensity <= 0.0f) {
         return nullptr;
     }
-    if (!EnsureBloomEffects(bloomDebugStats_.downsampleCount)) {
-        bloomDebugStats_.failed = true;
+    if (!EnsureBloomEffects(stats.downsampleCount, effects)) {
+        stats.failed = true;
+        ReportSkippedGlow(effects.label, "shaders unavailable");
         return nullptr;
     }
     // 半解像度から 1/2 ずつ縮小し、小さい段から順にテントで広げて一つ上の段へ足し戻す。
     // 各段は同じ明るさを持つので、全段の和が intensity 倍になるよう先頭の段で段数で割る。
-    const uint32_t count = bloomDebugStats_.downsampleCount;
+    const uint32_t count = stats.downsampleCount;
     // 閾値は露出後の明るさ。縮小 shader が場面色の空間へ P/E で戻す。
     const float displayToScene = RENDER3D::COLOR::MakeViewExposureConstants(exposureState_).z;
     std::array<RenderTarget2D*, std::tuple_size_v<decltype(bloomLevels_)>> outputs{};
     // 屏幕深度层 0 の画素を減らす時は、先頭の段に層を t2 で渡す（引擎の縮小 shader だけが読む）。
-    const bool layerScale =
-        screenLayers != nullptr && screenLayers->IsSampleable() && bloomSettings_.screenLayerScale < 1.0f;
+    const bool layerScale = screenLayers != nullptr && screenLayers->IsSampleable() && settings.screenLayerScale < 1.0f;
     RenderTarget2D* input = &source;
     int width = (std::max)((source.GetWidth() + 1) / 2, 1);
     int height = (std::max)((source.GetHeight() + 1) / 2, 1);
-    bloomDebugStats_.textureWidth = width;
-    bloomDebugStats_.textureHeight = height;
+    stats.textureWidth = width;
+    stats.textureHeight = height;
     for (uint32_t i = 0; i < count; ++i) {
         CommonParams params = commonParams_;
         const bool masked = i == 0 && layerScale;
-        params.user[0] = {bloomSettings_.threshold, bloomSettings_.intensity / float(count), i == 0 ? 1.0f : 0.0f,
-                          std::clamp(bloomSettings_.screenLayerScale, 0.0f, 1.0f)};
+        params.user[0] = {settings.threshold, settings.intensity / float(count), i == 0 ? 1.0f : 0.0f,
+                          std::clamp(settings.screenLayerScale, 0.0f, 1.0f)};
         params.user[1] = {1.0f / float(input->GetWidth()), 1.0f / float(input->GetHeight()), displayToScene,
                           masked ? 1.0f : 0.0f};
+        params.user[2] = {i == 0 && settings.thresholdMask ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
         outputs[i] = bloomLevels_[i].Execute(*input, quad, params, width, height, masked ? screenLayers : nullptr);
         if (outputs[i] == nullptr || outputs[i] == input || !outputs[i]->GetResource()) {
-            bloomDebugStats_.failed = true;
+            stats.failed = true;
+            ReportSkippedGlow(effects.label, "downsample level failed");
             return nullptr;
         }
         input = outputs[i];
@@ -764,25 +908,27 @@ RenderTarget2D* PostProcessingStage::ApplyBloom(RenderTarget2D& source, QuadDraw
     }
     for (uint32_t i = count - 1; i > 0; --i) {
         CommonParams params = commonParams_;
-        params.user[0] = {bloomSettings_.radius, 0, 0, 0};
+        params.user[0] = {settings.radius, 0, 0, 0};
         params.user[1] = {1.0f / float(outputs[i]->GetWidth()), 1.0f / float(outputs[i]->GetHeight()), 0, 0};
         outputs[i - 1]->Rebind();
         if (!quad.SetOutputFormat(outputs[i - 1]->GetFormat())) {
             outputs[i - 1]->EndCapture();
-            bloomDebugStats_.failed = true;
+            stats.failed = true;
+            ReportSkippedGlow(effects.label, "upsample output format unsupported");
             return nullptr;
         }
         quad.SetInputTexture(outputs[i]->GetSrvHeap(), outputs[i]->GetSrvGpu());
-        bloomUpsampleEffect_->ApplyCommonParams(params);
-        const bool drawn = bloomUpsampleEffect_->BindAndDraw(quad, true);
+        effects.upsample->ApplyCommonParams(params);
+        const bool drawn = effects.upsample->BindAndDraw(quad, true);
         outputs[i - 1]->EndCapture();
         if (!drawn) {
-            bloomDebugStats_.failed = true;
+            stats.failed = true;
+            ReportSkippedGlow(effects.label, "upsample draw failed");
             return nullptr;
         }
     }
-    bloomDebugStats_.initialized = true;
-    bloomDebugStats_.passCount = 2u * count - 1u;
+    stats.initialized = true;
+    stats.passCount = 2u * count - 1u;
     return outputs[0];
 }
 
@@ -952,17 +1098,10 @@ RenderTarget2D* PostProcessingStage::ResolveHdr(RenderTarget2D& source, QuadDraw
         actionDebug.bypassed = actionDebug.requested;
     }
     GFX::GPU_PROFILE::ScopedGpuTimer bloomTimer(context_.cmdList, GFX::GPU_PROFILE::Pass::PostBloom);
-    RenderTarget2D* bloom = debugOutput ? nullptr : ApplyBloom(*output, quad, screenLayers);
-    if (bloom && bloom->GetResource()) {
-        output->Rebind();
-        if (quad.SetOutputFormat(output->GetFormat())) {
-            float bloomCurvature = 0.0f;
-            float bloomStrength = 0.0f;
-            GetRadialScreenWarp(bloomCurvature, bloomStrength);
-            quad.DrawBlended(bloom->GetSrvHeap(), bloom->GetSrvGpu(), BlendOption::Additive,
-                             bloomCurvature * bloomStrength);
-        }
-        output->EndCapture();
+    bool bloomApplied = false;
+    bool diffusionApplied = false;
+    if (!debugOutput) {
+        output = ApplyGlow(*output, quad, screenLayers, bloomApplied, diffusionApplied);
     }
     // Scene transitions operate in scene-linear HDR. The single LDR resolve below
     // remains the owner of exposure, tone curve, and display transfer.
@@ -974,7 +1113,7 @@ RenderTarget2D* PostProcessingStage::ResolveHdr(RenderTarget2D& source, QuadDraw
     if (dumpNextFrame_ || GFX::GetGfxDebugConfig().verbosePostLog) {
         const auto& quality = RENDER3D::GetRenderQualitySettings();
         HIKARI_LOG_INFO(std::string("[PostProcessing][HDR] global=") + std::to_string(activeGlobalLayers_.size()) +
-                        " bloom=" + (bloom && bloom->GetResource() ? "on" : "off") +
+                        " bloom=" + (bloomApplied ? "on" : "off") + " diffusion=" + (diffusionApplied ? "on" : "off") +
                         " temporal=" + (temporalBackend ? temporalBackend : "off") +
                         " sunGlare=" + (sunGlareDebugStats_.active ? "on" : "off") +
                         " fxaa=" + (RENDER3D::IsFxaaAntiAliasingMode(quality.antiAliasingMode) ? "on" : "off") +
@@ -1002,19 +1141,9 @@ RenderTarget2D* PostProcessingStage::ResolveHdrPreview(RenderTarget2D& source, Q
     commonParams_.resolutionX = static_cast<float>((std::max)(1, source.GetWidth()));
     commonParams_.resolutionY = static_cast<float>((std::max)(1, source.GetHeight()));
     RenderTarget2D* output = ApplySequenceEffects(source, quad);
-    RenderTarget2D* bloom = ApplyBloom(*output, quad);
-    if (bloom != nullptr && bloom->GetResource() != nullptr) {
-        output->Rebind();
-        if (quad.SetOutputFormat(output->GetFormat())) {
-            float bloomCurvature = 0.0f;
-            float bloomStrength = 0.0f;
-            GetRadialScreenWarp(bloomCurvature, bloomStrength);
-            quad.DrawBlended(bloom->GetSrvHeap(), bloom->GetSrvGpu(), BlendOption::Additive,
-                             bloomCurvature * bloomStrength);
-        }
-        output->EndCapture();
-    }
-    return output;
+    bool bloomApplied = false;
+    bool diffusionApplied = false;
+    return ApplyGlow(*output, quad, nullptr, bloomApplied, diffusionApplied);
 }
 
 RenderTarget2D* PostProcessingStage::ResolveLdr(RenderTarget2D& source, DXGI_FORMAT outputFormat, QuadDrawer& quad,

@@ -152,6 +152,7 @@ SceneEnvironment MakeProbeCaptureEnvironment(const SceneEnvironment& source) {
     captureEnvironment.ambientOcclusion.enabled = false;
     captureEnvironment.screenSpaceReflections.enabled = false;
     captureEnvironment.bloom.enabled = false;
+    captureEnvironment.diffusion.enabled = false;
     captureEnvironment.toneMapping.curve = ToneCurve::None;
     // 描画の様式（Cel の受け方など）は画面の表現なので、焼き込む光には使わない。
     captureEnvironment.styleShading = {};

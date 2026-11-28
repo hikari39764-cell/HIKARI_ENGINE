@@ -276,13 +276,16 @@ bool IsLightingControlField(std::string_view section, std::string_view key) {
     if (section == "bloom") {
         return key == "enabled" || key == "intensity" || key == "threshold" || key == "radius";
     }
+    if (section == "diffusion") {
+        return key == "enabled" || key == "intensity" || key == "threshold";
+    }
     if (section == "toneMapping") {
         return key == "curve" || key == "whiteBalanceTemperature" || key == "whiteBalanceTint" || key == "contrast" ||
                key == "saturation";
     }
     if (section == "colorGrading") {
-        return key == "shadowsTint" || key == "midtonesTint" || key == "highlightsTint" || key == "lut" ||
-               key == "lutIntensity";
+        return key == "shadowsTint" || key == "midtonesTint" || key == "highlightsTint" || key == "lift" ||
+               key == "lut" || key == "lutIntensity";
     }
     return false;
 }
@@ -295,7 +298,7 @@ struct LightingControlGroup {
 constexpr std::string_view kLightSections[] = {"sun", "sky", "shadows"};
 constexpr std::string_view kDetailSections[] = {"ambientOcclusion", "screenSpaceReflections"};
 constexpr std::string_view kAtmosphereSections[] = {"fog", "clouds"};
-constexpr std::string_view kImageSections[] = {"exposure", "bloom", "toneMapping", "colorGrading"};
+constexpr std::string_view kImageSections[] = {"exposure", "bloom", "diffusion", "toneMapping", "colorGrading"};
 constexpr LightingControlGroup kLightingControlGroups[] = {
     {"ui.environment.lightingGroup.light", kLightSections},
     {"ui.environment.lightingGroup.detail", kDetailSections},

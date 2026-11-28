@@ -144,6 +144,14 @@ struct EnvironmentDiagnosticsSnapshot {
     float bloomThreshold = 0.0f;
     float bloomIntensity = 0.0f;
     float bloomRadius = 0.0f;
+    // 柔光（泛光と同じ場面色から作る二つ目の泛光）。
+    bool diffusionEnabled = false;
+    bool diffusionInitialized = false;
+    bool diffusionFailed = false;
+    uint32_t diffusionPassCount = 0;
+    float diffusionThreshold = 0.0f;
+    float diffusionIntensity = 0.0f;
+    float diffusionRadius = 0.0f;
 
     int toneCurve = 0;
     std::string antiAliasingMode{};

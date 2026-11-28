@@ -106,9 +106,10 @@ RenderTarget2D* PostChain::Execute(RenderTarget2D& src, QuadDrawer& quad, const 
     if (effects_.empty()) {
         return &src;
     }
+    // t2 の貼り図は view の形式のまま読む（特性マスクは R32G32_UINT、泛光の先頭の段は屏幕深度层の RGBA16F）。
     if (surfaceFeatureMask &&
         (!surfaceFeatureMask->IsSampleable() || !surfaceFeatureMask->resource ||
-         surfaceFeatureMask->format != DXGI_FORMAT_R32G32_UINT ||
+         surfaceFeatureMask->format == DXGI_FORMAT_UNKNOWN ||
          !(surfaceFeatureMask->state & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) || !context_.device ||
          !context_.srvHeap || !context_.deferredReleaseQueue || context_.currentFrameRetireFenceValue == 0u))
         return &src;

@@ -240,6 +240,9 @@ struct BloomSettings {
     // 着色の類の屏幕深度层 0（類が決める。角色卡通なら角色全体）に面がある画素が泛光へ入る割合。1 で変えない。
     // 低い閾値の柔らかい泛光で場面だけを滲ませ、角色の線と色を保つ（主の視点だけ。層の無い視点では 1）。
     float screenLayerScale = 1.0f;
+    // 閾値の扱い。false：明るさから閾値を引いた分だけ光る（写実の泛光）。true：閾値を超えた画素は色をそのまま光らせる
+    // （アニメの柔光・three.js の UnrealBloom と同じ。閾値の前後 0.01 だけなめらかにつなぐ）。
+    bool thresholdMask = false;
 };
 
 struct FogSettings {
@@ -299,6 +302,9 @@ struct ColorGradingSettings {
     MATH::Vec3 shadowsTint{1.0f, 1.0f, 1.0f};
     MATH::Vec3 midtonesTint{1.0f, 1.0f, 1.0f};
     MATH::Vec3 highlightsTint{1.0f, 1.0f, 1.0f};
+    // 暗部の持ち上げ（線形の光で c + lift (1 - c)）。黒をこの色へ寄せ、白は変えない（アニメの紫がかった黒など）。
+    // 色味（乗算）では黒は黒のままなので、黒そのものに色を付けるのはこれだけ。
+    MATH::Vec3 lift{0.0f, 0.0f, 0.0f};
     std::string lut{};
     float lutIntensity = 1.0f;
 
@@ -324,6 +330,9 @@ struct EnvironmentProfile {
     ToneMappingSettings toneMapping{};
     ColorGradingSettings colorGrading{};
     BloomSettings bloom{};
+    // 柔光：泛光と同じ場面色から作る、低い閾値で広い二つ目の泛光（明るい所の色をそのまま広くにじませ、表示の明るさ c へ
+    // c + d / (1 + c) で足す。既定は無し）。項目は泛光と同じ。既定値は網页の大厅（閾値 0.45、強さ 0.16 × 段の重みの和 3）。
+    BloomSettings diffusion{false, 0.45f, 0.48f, 1.0f, 6u, 0.25f, true};
     SunGlareSettings sunGlare{};
     AmbientOcclusionSettings ambientOcclusion{};
     ScreenSpaceReflectionSettings screenSpaceReflections{};

@@ -166,6 +166,9 @@ bool PostSystem::GetRadialScreenWarp(float& curvature, float& strength) noexcept
     return true;
 }
 void PostSystem::SetBloomSettings(const BloomSettings& settings) { processingStage_.SetBloomSettings(settings); }
+void PostSystem::SetDiffusionSettings(const BloomSettings& settings) {
+    processingStage_.SetDiffusionSettings(settings);
+}
 void PostSystem::SetScreenReadability(const RENDER3D::ScreenReadabilityFrame& frame) {
     quad_.SetScreenReadability(frame);
 }
@@ -199,6 +202,9 @@ void PostSystem::SetActionScreenDistortionAccent(const PostSystem::ActionScreenD
 }
 const PostSystem::FxaaSettings& PostSystem::GetFxaaSettings() { return processingStage_.GetFxaaSettings(); }
 const PostSystem::BloomDebugStats& PostSystem::GetBloomDebugStats() { return processingStage_.GetBloomDebugStats(); }
+const PostSystem::BloomDebugStats& PostSystem::GetDiffusionDebugStats() {
+    return processingStage_.GetDiffusionDebugStats();
+}
 const PostSystem::SunGlareDebugStats& PostSystem::GetSunGlareDebugStats() {
     return processingStage_.GetSunGlareDebugStats();
 }

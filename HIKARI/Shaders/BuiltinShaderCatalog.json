@@ -330,6 +330,40 @@
       ]
     },
     {
+      "assetGuid": "7e6b11c1c84040b89c4560b1caf74eb8",
+      "programId": "HIKARI.EngineShader.Post_DiffusionCompositePS",
+      "source": "Post_DiffusionCompositePS.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Vfx.Post",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Pixel",
+          "entry": "main",
+          "profile": "ps_6_0"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.PostEffect.Common",
+        "engineInterfaceVersion": 3,
+        "engineInterfaceHash": "7082edc805606b1a36f367855cb1465cb11c8729fe94937cb376807ab19ca138",
+        "rootLayoutId": "HIKARI.PostQuad.Root",
+        "rootLayoutVersion": 3,
+        "rootLayoutHash": "293c005f5adefecd38ef51a4ac9ecb2463c573970cd8f4b09632f7593de0d1ad",
+        "requiredCaps": {
+          "minimumShaderModel": 60,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 0
+        }
+      }
+    },
+    {
       "assetGuid": "863e850a0cd73cef6702cdb3f9c4dd67",
       "programId": "HIKARI.EngineShader.Post_FXAA",
       "source": "Post_FXAA.hlsl",

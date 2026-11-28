@@ -98,6 +98,7 @@ public:
     static bool SubmitEffectParameterByKey(std::string_view key, float value, int32_t priority, uint64_t sourceId);
     static bool GetRadialScreenWarp(float& curvature, float& strength) noexcept;
     static void SetBloomSettings(const BloomSettings& settings);
+    static void SetDiffusionSettings(const BloomSettings& settings);
     static void SetScreenReadability(const RENDER3D::ScreenReadabilityFrame& frame);
     // 場景キャプチャを映す面。時間方向の解決（TAA・DLSS）がその画素で履歴を弱める。
     static void SetSceneCaptureSurfaces(const RENDER3D::ScreenReadabilityFrame& frame);
@@ -119,6 +120,7 @@ public:
     static void SetActionScreenDistortionAccent(const ActionScreenDistortionAccent& accent);
     static const FxaaSettings& GetFxaaSettings();
     static const BloomDebugStats& GetBloomDebugStats();
+    static const BloomDebugStats& GetDiffusionDebugStats();
     static const SunGlareDebugStats& GetSunGlareDebugStats();
     static const ActionScreenImpulseDebugState& GetActionScreenImpulseDebugState();
     static const RENDER3D::COLOR::ExposureFrameState& GetExposureState();
