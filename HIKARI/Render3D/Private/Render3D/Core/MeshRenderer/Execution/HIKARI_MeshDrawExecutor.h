@@ -57,6 +57,8 @@ enum class MeshDrawPassKind {
     ScreenLayers,
     // 着色の類の重ね（前向き不透明の後。前向きと同じ束縛で、層も読む）。
     ShadingClassOverlay,
+    // 着色の類の描線の色（引擎の幾何の描線の後。前向きと同じ束縛で、層も読む）。
+    ShadingClassOutline,
 };
 
 struct MeshDrawContext {

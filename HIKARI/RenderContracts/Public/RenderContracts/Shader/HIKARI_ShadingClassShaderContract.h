@@ -31,6 +31,9 @@ enum class ShadingClassPixelVariant : size_t {
     // 重ね（類が重ねを描くと登記した時だけ）：前向き不透明の後、手前の面に隠れた類の面で類の HikariShadeClassOverlay を
     // 呼び、表示参照の色と不透明度を前乗算で返す（眉眼を前髪に透かすなど）。
     Overlay,
+    // 描線の色（類が描線の色を決めると登記した時だけ）：引擎の幾何の描線（裏面の殻、材質の描線の節点が太さを決める）を
+    // 描いた後、類の面の殻をもう一度描き、類の HikariShadeClassOutline の色で塗り替える。
+    Outline,
     Count,
 };
 inline constexpr size_t kShadingClassPixelVariantCount = static_cast<size_t>(ShadingClassPixelVariant::Count);
@@ -51,6 +54,7 @@ inline constexpr std::array<ShadingClassPixelVariantDefines, kShadingClassPixelV
         {L"HIKARI_SURFACE_LIGHTING=4", L"HIKARI_FORWARD_REFLECTION_CAPTURE=1", nullptr},
         {L"HIKARI_SURFACE_LIGHTING=0", nullptr, L"HIKARI_SHADING_CLASS_SCREEN_LAYERS_PASS=1"},
         {L"HIKARI_SURFACE_LIGHTING=0", nullptr, L"HIKARI_SHADING_CLASS_OVERLAY_PASS=1"},
+        {L"HIKARI_SURFACE_LIGHTING=0", nullptr, L"HIKARI_SHADING_CLASS_OUTLINE_PASS=1"},
     }};
 // 屏幕深度层の目标の通道の数（層の数）。
 inline constexpr uint32_t kShadingClassScreenLayerCount = 4u;

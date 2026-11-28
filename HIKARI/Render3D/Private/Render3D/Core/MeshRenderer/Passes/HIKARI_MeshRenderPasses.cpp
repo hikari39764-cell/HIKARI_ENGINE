@@ -382,8 +382,20 @@ bool HasVisibilityOverlayFeatureBackend() {
 bool RenderGeometryOutlineFeaturePass(const GFX::Context& graphics, const MeshPassResources& passResources) {
     GFX::PIX::ScopedGpuEvent event(graphics.cmdList, GFX::PIX::kColorRender, "RenderFeature.GeometryOutline");
     GFX::GPU_PROFILE::ScopedGpuTimer timer(graphics.cmdList, GFX::GPU_PROFILE::Pass::StylizedGeometryOutline);
-    return ExecuteMaterialScopedFeaturePasses(graphics, passResources, MeshDrawPassKind::GeometryOutline,
-                                              RENDER3D::MESHLET::MeshletPipelineKind::GeometryOutline);
+    const bool drawn = ExecuteMaterialScopedFeaturePasses(graphics, passResources, MeshDrawPassKind::GeometryOutline,
+                                                          RENDER3D::MESHLET::MeshletPipelineKind::GeometryOutline);
+    // 着色の類が描線の色を決める時：類の面の同じ殻を類の色で塗り替える（類の面は前向き不透明だけ）。
+    if (drawn && gMeshRendererState.meshletRenderBackend.HasShadingClassOutlinePipelines() &&
+        gMeshRendererState.gpuDrivenSceneSource.moduleShadingLighting != 0u &&
+        HasGpuDrivenPassSource(RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque) &&
+        gMeshRendererState.gpuDrivenLayer.IsMeshShaderConsumable(
+            RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque)) {
+        GFX::PIX::ScopedGpuEvent classEvent(graphics.cmdList, GFX::PIX::kColorRender, "ShadingClass.Outline");
+        (void)ExecuteGeometryBackendPlan(graphics, RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque, passResources,
+                                         MeshDrawPassKind::ShadingClassOutline,
+                                         RENDER3D::MESHLET::MeshletPipelineKind::ShadingClassOutline);
+    }
+    return drawn;
 }
 
 bool RenderVisibilityOverlayFeaturePass(const GFX::Context& graphics, const MeshPassResources& passResources) {

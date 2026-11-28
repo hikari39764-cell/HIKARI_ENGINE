@@ -67,6 +67,7 @@ struct ShadingClassDescription {
     bool anchor = false;                // 槽 36 の xyz を錨点として使う（Float3 の引数を槽 36 の x に置く）
     bool screenLayers = false;          // 類が屏幕深度层を書く（HLSL に HikariShadeClassScreenLayers がある）
     bool overlay = false;               // 類が重ねを描く（HLSL に HikariShadeClassOverlay がある）
+    bool outline = false;               // 類が描線の色を決める（HLSL に HikariShadeClassOutline がある）
     std::string version;                // 中身を変えたら上げる（その類の材質を編訳し直す）
 };
 

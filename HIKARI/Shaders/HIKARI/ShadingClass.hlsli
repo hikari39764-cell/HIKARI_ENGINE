@@ -286,6 +286,14 @@ float HikariShadingScreenLayerDepth(uint layer, float2 uv)
 // 透かす時は、屏幕深度层と場面の深度で手前の面が何かを確かめて不透明度を決める。
 // 静止した網格（蒙皮・形態目標の無いもの）が丸ごと隠れた時は、前向きの可視の判定で外れて重ねも描かれないことがある。
 
+// ---- 描線の色 ----
+// 類が描線の色を決めると登記した時（GameProjectShadingClassDesc::outline）、引擎は幾何の描線（材質の描線の節点がある
+// 面の裏面の殻）を描いた後、類の面の殻をもう一度描いて色を塗り替える。類は次の関数を定義し、表示参照の色を返す
+// （a が 0 ならその画素は引擎の描線の色のまま。描くか・太さは材質の描線の節点が決める）：
+//   float4 HikariShadeClassOutline(HikariShadingSurface surface)
+// 面の値は殻を広げる前の位置のもの（殻は画面の上で広げる）。殻の画素の位置は HikariShadingScreenUv で読む。光・影・環境
+// は読めない（面・材質・相机・物体・時間・屏幕深度层は読める）。前向き不透明の類の面だけが塗り替わる。
+
 // 重ねの変体で：画面の uv にある不透明の面（場面の深度。類の面も他の面も）の視深度。何も無ければ 0。他の変体では 0。
 float HikariShadingSceneDepth(float2 uv)
 {

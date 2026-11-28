@@ -79,11 +79,13 @@ void SdkRegistrationContracts() {
     desc.anchor = 1u;
     desc.screenLayers = 1u;
     desc.overlay = 1u;
+    desc.outline = 1u;
     Require(RegisterThroughSdk("HIKARI.Contract.Sdk", desc), "A well-formed SDK shading class must register");
     const auto registered = FindShadingClass();
     Require(registered && registered->moduleId == "HIKARI.Contract.Sdk" && registered->nodeType == "CharacterToon" &&
                 registered->version == "1" && registered->vertexAmbient && registered->anchor &&
-                registered->screenLayers && registered->overlay && registered->shaderSource.is_absolute(),
+                registered->screenLayers && registered->overlay && registered->outline &&
+                registered->shaderSource.is_absolute(),
             "The SDK description must reach the engine registry with the module id");
     Require(registered->parameters.size() == 3u && registered->parameters[1].type == MaterialValueType::Float3 &&
                 registered->parameters[1].slot == 30u && registered->parameters[0].component == 3u &&
@@ -150,6 +152,16 @@ void SdkRegistrationContracts() {
     next.classVersion = "2";
     Require(RegisterThroughSdk("HIKARI.Contract.Sdk", next) && FindShadingClass()->version == "2",
             "The same module must be able to re-register its class");
+    // outline は version 2 からの欄（構造体の末尾の詰め物）：version 1 の記述では立っていても読まない。
+    {
+        GameProjectShadingClassDesc legacy = next;
+        legacy.version = 1u;
+        Require(RegisterThroughSdk("HIKARI.Contract.Sdk", legacy) && !FindShadingClass()->outline &&
+                    FindShadingClass()->overlay,
+                "A version-1 description must not read the outline flag from its tail padding");
+        Require(RegisterThroughSdk("HIKARI.Contract.Sdk", next) && FindShadingClass()->outline,
+                "Re-registering the version-2 description restores the outline flag");
+    }
 }
 
 MaterialProgramIR Program(std::initializer_list<MaterialProgramCapability> capabilities) {
