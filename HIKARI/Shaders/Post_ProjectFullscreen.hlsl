@@ -1,4 +1,4 @@
-#include "Project/Fullscreen.hlsli"
+#include "HIKARI/Fullscreen.hlsli"
 
 HikariProjectFullscreenVertex FullscreenVS(uint vertexId : SV_VertexID) {
     HikariProjectFullscreenVertex output;

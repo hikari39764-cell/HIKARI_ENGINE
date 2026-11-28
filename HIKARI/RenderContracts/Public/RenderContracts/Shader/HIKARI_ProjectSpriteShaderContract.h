@@ -10,7 +10,7 @@
 
 namespace HIKARI::ASSETS::SHADER {
 
-inline constexpr std::string_view kProjectSpriteShaderInterfaceDependency = "EngineSdk/Project/Sprite.hlsli";
+inline constexpr std::string_view kProjectSpriteShaderInterfaceDependency = "EngineSdk/HIKARI/Sprite.hlsli";
 
 inline ShaderAssetContractExpectation MakeProjectSpriteShaderContract(
     ShaderRuntimeDeviceCapabilities availableCaps) noexcept {

@@ -468,6 +468,8 @@ HIKARI::GFX::ShaderCookOutput Compile() {
     assert(HIKARI::HASH::ComputeSha256("HIKARI.MaterialSurfaceContracts.v1", request.engineInterface.hash));
     request.rootLayout = request.engineInterface;
     request.requiredCaps = {60, 10, 0};
+    // 引擎の内部の材質の头を直接確かめる試験の着色器（項目の着色器ではない）。
+    request.externalSource = false;
     ShaderCookOutput output;
     if (!CompileShaderProgramForCook(request, output))
         std::fprintf(stderr, "%s\n", output.diagnostics.c_str());

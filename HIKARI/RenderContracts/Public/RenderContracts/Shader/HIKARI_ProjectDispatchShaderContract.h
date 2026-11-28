@@ -8,7 +8,7 @@
 
 namespace HIKARI::ASSETS::SHADER {
 
-inline constexpr std::string_view kProjectDispatchInterfaceDependency = "EngineSdk/Project/Dispatch.hlsli";
+inline constexpr std::string_view kProjectDispatchInterfaceDependency = "EngineSdk/HIKARI/Dispatch.hlsli";
 inline constexpr ShaderContractIdentity kProjectDispatchContract{
     kGameProjectDispatchShaderEngineInterfaceId,
     kGameProjectDispatchShaderEngineInterfaceVersion,

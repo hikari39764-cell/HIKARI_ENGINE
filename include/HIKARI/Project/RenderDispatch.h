@@ -12,9 +12,9 @@ inline constexpr uint32_t kGameProjectRenderDispatchVersion = 1u;
 inline constexpr uint32_t kGameProjectComputeShaderProgramRefV1Size = 96u;
 inline constexpr uint32_t kGameProjectComputeDispatchDescV1Size = 128u;
 inline constexpr const char* kGameProjectDispatchShaderEngineInterfaceId = "HIKARI.Project.Dispatch";
-inline constexpr uint32_t kGameProjectDispatchShaderEngineInterfaceVersion = 1u;
+inline constexpr uint32_t kGameProjectDispatchShaderEngineInterfaceVersion = 2u;
 inline constexpr const char* kGameProjectDispatchShaderEngineInterfaceHash =
-    "dfa3e57c0f1fa2cac90fdbbf09ea18781db05ef97246733004f7090e1cf38b8a";
+    "381ca165f931a4dfea35a08a62e5f6e539ce81e5644000facedaa3dbd73af94a";
 inline constexpr const char* kGameProjectDispatchShaderRootLayoutId = "HIKARI.Project.Dispatch.Root";
 inline constexpr uint32_t kGameProjectDispatchShaderRootLayoutVersion = 1u;
 inline constexpr const char* kGameProjectDispatchShaderRootLayoutHash =

@@ -170,7 +170,8 @@ bool CompileShaderProgramForCook(const ShaderCookRequest& request, ShaderCookOut
             return false;
         }
         std::shared_ptr<const INTERNAL::ShaderIncludePlan> includePlan{};
-        if (!INTERNAL::BuildShaderIncludePlan(source, sourceRoot, includeRoots, includePlan, output.diagnostics)) {
+        if (!INTERNAL::BuildShaderIncludePlan(source, sourceRoot, includeRoots, request.externalSource, includePlan,
+                                              output.diagnostics)) {
             outOutput = std::move(output);
             return false;
         }

@@ -153,7 +153,7 @@ constexpr std::array<AssetImporterSemantics, static_cast<size_t>(AssetImporterKi
         AssetImporterKind::Shader,
         AssetType::Shader,
         "ShaderImporter",
-        1u,
+        2u, // 2: 引擎の外の着色器は公开着色层（HIKARI/）だけを include できる。旧い産物を全部烹饪し直して規則を通す
         ".hshader under Assets/Shaders",
     },
     {AssetImporterKind::GameplayCamera, AssetType::GameplayCamera, "GameplayCameraAssetImporter", 1u, ".hcamera"},

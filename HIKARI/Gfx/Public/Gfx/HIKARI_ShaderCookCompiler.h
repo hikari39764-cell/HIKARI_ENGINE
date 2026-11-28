@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Core/Hashing/HIKARI_Sha256.h"
@@ -27,6 +28,10 @@ enum class ShaderCookIncludeRoot : uint8_t {
     EngineSdk,
     Count,
 };
+
+// 引擎の外（項目・模块）の着色器が EngineSdk の根から include してよいのは、この目录の下（公开着色层）だけ。
+// 内部の头には公开层の头を通してしか届かない（公开层から先は引擎の文件どうしの include なので制限しない）。
+inline constexpr std::string_view kEngineSdkPublicShaderDirectory = "HIKARI";
 
 enum class ShaderCookBindingKind : uint8_t {
     ConstantBuffer = 0u,
@@ -79,6 +84,10 @@ struct ShaderCookRequest {
     ShaderCookContractIdentity engineInterface{};
     ShaderCookContractIdentity rootLayout{};
     ShaderCookRequiredCaps requiredCaps{};
+    // 真（既定）：Project の根の原文は引擎の外のもの（項目・模块）で、EngineSdk の根からは公开着色层
+    // （kEngineSdkPublicShaderDirectory）しか include できない。偽にしてよいのは、引擎の内部を直接確かめる
+    // 引擎自身の試験だけ（項目の .hshader から作る依頼は必ず真）。
+    bool externalSource = true;
 };
 
 struct ShaderCookDependency {

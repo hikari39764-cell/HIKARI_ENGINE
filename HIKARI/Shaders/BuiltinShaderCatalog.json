@@ -634,8 +634,8 @@
       ],
       "contract": {
         "engineInterfaceId": "HIKARI.Project.Fullscreen",
-        "engineInterfaceVersion": 2,
-        "engineInterfaceHash": "0da689c9adb81cb84badc2064d9e3068746b1599d8071828641b5a7ddffd5b22",
+        "engineInterfaceVersion": 3,
+        "engineInterfaceHash": "7da0a0641b474cc10a286ba75ce2f757fb37a8b25b658f0061e508f89333911b",
         "rootLayoutId": "HIKARI.Project.Fullscreen.Root",
         "rootLayoutVersion": 2,
         "rootLayoutHash": "7eea12a765e2c8df37ef16230ee0af4c4d662c90c7a0a2975ed074290a18c6a5",

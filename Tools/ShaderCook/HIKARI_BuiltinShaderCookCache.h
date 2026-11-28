@@ -19,7 +19,7 @@ inline bool TryReuseBuiltinShader(const std::filesystem::path& outputRoot, const
         std::shared_ptr<const GFX::INTERNAL::ShaderIncludePlan> plan;
         if (!GFX::INTERNAL::BuildShaderCookRoots(request, roots, primary, error) ||
             !GFX::INTERNAL::ReadShaderCookFile(primary, request.sourcePath, ".hlsl", source, error) ||
-            !GFX::INTERNAL::BuildShaderIncludePlan(source, primary, roots, plan, error))
+            !GFX::INTERNAL::BuildShaderIncludePlan(source, primary, roots, request.externalSource, plan, error))
             return false;
         nlohmann::json resolution = nlohmann::json::object();
         for (const auto& [alias, file] : plan->aliases)

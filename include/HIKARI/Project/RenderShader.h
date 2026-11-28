@@ -18,9 +18,9 @@ inline constexpr uint32_t kGameProjectFullscreenDrawDescV1Size = 132u;
 // pipeline. The project manifest copies these exact values; the engine
 // validates them again together with DXIL reflection before creating PSO.
 inline constexpr const char* kGameProjectFullscreenShaderEngineInterfaceId = "HIKARI.Project.Fullscreen";
-inline constexpr uint32_t kGameProjectFullscreenShaderEngineInterfaceVersion = 2u;
+inline constexpr uint32_t kGameProjectFullscreenShaderEngineInterfaceVersion = 3u;
 inline constexpr const char* kGameProjectFullscreenShaderEngineInterfaceHash =
-    "0da689c9adb81cb84badc2064d9e3068746b1599d8071828641b5a7ddffd5b22";
+    "7da0a0641b474cc10a286ba75ce2f757fb37a8b25b658f0061e508f89333911b";
 inline constexpr const char* kGameProjectFullscreenShaderRootLayoutId = "HIKARI.Project.Fullscreen.Root";
 inline constexpr uint32_t kGameProjectFullscreenShaderRootLayoutVersion = 2u;
 inline constexpr const char* kGameProjectFullscreenShaderRootLayoutHash =

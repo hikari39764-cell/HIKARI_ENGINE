@@ -1,0 +1,191 @@
+// 模块の着色器（RenderSurface の面と計算）を実行時に編む経路の include の規則。
+// 面：模块の根（原文のフォルダ）の头は引用符でも山括弧でも読め、引擎の头は公开着色层（HIKARI/…）だけ。
+// 計算：原文の文字列だけで、include は一切使えない。
+#include <cassert>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include <cstddef>
+
+#include "Core/Content/HIKARI_EngineContentContext.h"
+#include "Gfx/HIKARI_D3DBlobCompat.h"
+#include "Gfx/HIKARI_ShaderCompiler.h"
+#include "RenderContracts/Shader/HIKARI_RenderSurfaceShaderContract.h"
+
+#include <Windows.h>
+#include <d3d12shader.h>
+#include <dxcapi.h>
+#include <wrl/client.h>
+
+namespace {
+
+// 公开着色层の HIKARI_SURFACE_CONSTANTS_BEGIN が宣言する b3 の位置と、引擎が書く C++ の並び
+// （RenderSurfaceDrawConstants）が一致すること。DXC の反射で HLSL 側の位置を読む。
+void CheckSurfaceConstantLayout(ID3DBlob* dxil) {
+    using HIKARI::ASSETS::SHADER::RenderSurfaceDrawConstants;
+    using Microsoft::WRL::ComPtr;
+    const HMODULE compiler = LoadLibraryW(L"dxcompiler.dll");
+    assert(compiler != nullptr);
+    const auto create = reinterpret_cast<DxcCreateInstanceProc>(GetProcAddress(compiler, "DxcCreateInstance"));
+    assert(create != nullptr);
+    ComPtr<IDxcUtils> utils;
+    assert(SUCCEEDED(create(CLSID_DxcUtils, IID_PPV_ARGS(utils.GetAddressOf()))));
+    const DxcBuffer buffer{dxil->GetBufferPointer(), dxil->GetBufferSize(), 0u};
+    ComPtr<ID3D12ShaderReflection> reflection;
+    assert(SUCCEEDED(utils->CreateReflection(&buffer, IID_PPV_ARGS(reflection.GetAddressOf()))));
+    ID3D12ShaderReflectionConstantBuffer* constants = reflection->GetConstantBufferByName("RenderSurfaceConstants");
+    const auto offsetOf = [constants](const char* name) {
+        D3D12_SHADER_VARIABLE_DESC desc{};
+        assert(SUCCEEDED(constants->GetVariableByName(name)->GetDesc(&desc)));
+        return static_cast<size_t>(desc.StartOffset);
+    };
+    assert(offsetOf("HikariSurfaceViewProjection") == offsetof(RenderSurfaceDrawConstants, viewProjection));
+    assert(offsetOf("HikariSurfaceCameraPosition") == offsetof(RenderSurfaceDrawConstants, cameraPosition));
+    assert(offsetOf("HikariSurfacePass") == offsetof(RenderSurfaceDrawConstants, pass));
+    // 模块の値は引擎の分のすぐ後から（最初の模块の値の位置 = C++ の module 配列の位置）。
+    assert(offsetOf("gModuleTint") == offsetof(RenderSurfaceDrawConstants, module));
+}
+
+} // namespace
+
+void CheckModuleShaderIncludeContracts(const std::filesystem::path& testRoot) {
+    using namespace HIKARI;
+    namespace fs = std::filesystem;
+    using Microsoft::WRL::ComPtr;
+    auto& content = CONTENT::GetEngineContentContext();
+    if (!content.IsOpen()) {
+        assert(content.Open(HIKARI_CONTRACT_ENGINE_CONTENT_ROOT));
+    }
+    const fs::path shaders = testRoot / "ModuleShaders" / "Shaders";
+    fs::create_directories(shaders);
+    std::ofstream(shaders / "Local.hlsli") << "float4 ModuleLocalColor() { return float4(1, 0, 0, 1); }\n";
+    std::ofstream(shaders / "Quoted.hlsli") << "float ModuleQuotedScale() { return 0.5f; }\n";
+    std::ofstream(shaders / "Good.hlsl") << R"hlsl(
+#include <Local.hlsli>
+#include "Quoted.hlsli"
+#include "HIKARI/Surface.hlsli"
+HIKARI_SURFACE_CONSTANTS_BEGIN
+    float gModuleTint;
+HIKARI_SURFACE_CONSTANTS_END
+#if defined(HIKARI_BINDLESS_MESH_PASS)
+static const float kModuleBias = 0.0f;
+#endif
+float4 SurfaceForwardPS(float4 position : SV_POSITION) : SV_TARGET
+{
+    // 引擎の内部の宏の本体に出てくる名前（uv、normalWS など）や、二つ目以降の宣言の名前は自分の物として使える。
+    float2 uv0 = position.xy, uv = position.yx;
+    float3 normalWS, tangentWS;
+    normalWS = float3(uv0, uv.x);
+    tangentWS = normalWS.zyx;
+    return HikariSurfacePackGeometry(normalWS + tangentWS, ModuleQuotedScale(), kModuleBias) * gModuleTint +
+           ModuleLocalColor();
+}
+)hlsl";
+    // ShaderLib.hlsli の転出は辿る：転出した头がさらに読み込んだ头（輝度、GGX）の名前も公开。
+    std::ofstream(shaders / "Library.hlsl") << R"hlsl(
+#include "HIKARI/ShaderLib.hlsli"
+float4 SurfaceForwardPS(float4 position : SV_POSITION) : SV_TARGET
+{
+    return float4(HikariLuminance(position.xyz).xxx * HIKARI_PI, 1.0f);
+}
+)hlsl";
+    // 比較の「>」の右の内部の名前は宣言と見ない（以前は型の引数の閉じと取り違えて素通りしていた）。
+    std::ofstream(shaders / "InternalCompare.hlsl") << R"hlsl(
+#include "HIKARI/Surface.hlsli"
+float4 SurfaceForwardPS(float4 position : SV_POSITION) : SV_TARGET
+{
+    return position.x > gDirectionalIntensity ? 1.0f.xxxx : 0.0f.xxxx;
+}
+)hlsl";
+    // 宏で作られる内部の資源の関数（HIKARI_MESH_PASS_RESOURCE の HikariMeshPassSceneColor）も内部の名前。
+    std::ofstream(shaders / "InternalAccessor.hlsl") << R"hlsl(
+#include "HIKARI/Surface.hlsli"
+float4 SurfaceForwardPS(float4 position : SV_POSITION) : SV_TARGET
+{
+    return HikariMeshPassSceneColor().Load(int3(position.xy, 0));
+}
+)hlsl";
+    std::ofstream(shaders / "Internal.hlsl") << R"hlsl(
+#include "Include/Forward/HIKARI_ForwardCommon.hlsli"
+float4 SurfaceForwardPS(float4 position : SV_POSITION) : SV_TARGET { return gAmbientColor; }
+)hlsl";
+    // 公开层の头だけを include しても、それが内部で読み込んだ头の名前（ここでは方向光の大域）は使えない。
+    std::ofstream(shaders / "InternalName.hlsl") << R"hlsl(
+#include "HIKARI/Surface.hlsli"
+float4 SurfaceForwardPS(float4 position : SV_POSITION) : SV_TARGET { return gDirectionalColor; }
+)hlsl";
+    constexpr const wchar_t* defines[] = {L"HIKARI_BINDLESS_MESH_PASS=1"};
+    std::string error;
+    ComPtr<ID3DBlob> blob;
+    if (!GFX::CompileModuleShaderFileSm6(shaders / "Good.hlsl", "SurfaceForwardPS", L"ps_6_6", defines,
+                                         blob.GetAddressOf(), error)) {
+        std::fprintf(stderr, "module surface shader failed: %s\n", error.c_str());
+        assert(false);
+    }
+    assert(blob != nullptr && blob->GetBufferSize() > 0u);
+    CheckSurfaceConstantLayout(blob.Get());
+
+    blob.Reset();
+    assert(!GFX::CompileModuleShaderFileSm6(shaders / "Internal.hlsl", "SurfaceForwardPS", L"ps_6_6", defines,
+                                            blob.GetAddressOf(), error));
+    assert(error.find("public layer HIKARI/") != std::string::npos);
+
+    blob.Reset();
+    assert(!GFX::CompileModuleShaderFileSm6(shaders / "InternalName.hlsl", "SurfaceForwardPS", L"ps_6_6", defines,
+                                            blob.GetAddressOf(), error));
+    assert(error.find("engine-internal names") != std::string::npos &&
+           error.find("gDirectionalColor") != std::string::npos);
+
+    blob.Reset();
+    if (!GFX::CompileModuleShaderFileSm6(shaders / "Library.hlsl", "SurfaceForwardPS", L"ps_6_6", defines,
+                                         blob.GetAddressOf(), error)) {
+        std::fprintf(stderr, "shader library through the public layer failed: %s\n", error.c_str());
+        assert(false);
+    }
+    for (const char* rejected : {"InternalCompare.hlsl", "InternalAccessor.hlsl"}) {
+        blob.Reset();
+        assert(!GFX::CompileModuleShaderFileSm6(shaders / rejected, "SurfaceForwardPS", L"ps_6_6", defines,
+                                                blob.GetAddressOf(), error));
+        assert(error.find("engine-internal names") != std::string::npos);
+    }
+    assert(error.find("HikariMeshPassSceneColor") != std::string::npos);
+
+    const std::string compute = "#include \"HIKARI/ShaderLib.hlsli\"\n[numthreads(1, 1, 1)] void main() {}\n";
+    blob.Reset();
+    assert(!GFX::CompileModuleShaderSourceSm6(compute.data(), compute.size(), L"ModuleComputeContract", "main",
+                                              L"cs_6_6", blob.GetAddressOf(), error));
+    assert(error.find("module compute shaders cannot #include") != std::string::npos);
+
+    // 公开层の头は一つずつ単独で編めること（DXC は呼ばれない関数の本体も検査するので、内部の头の変更で公开の包装が
+    // 壊れたら引擎の試験でここが先に落ちる。模块が編む時まで気付かないことが無いように）。
+    const fs::path publicLayer =
+        fs::path(HIKARI_CONTRACT_ENGINE_CONTENT_ROOT) / "Shaders" / "HIKARI";
+    size_t publicHeaders = 0u;
+    for (const fs::directory_entry& entry : fs::directory_iterator(publicLayer)) {
+        if (entry.path().extension() != ".hlsli") {
+            continue;
+        }
+        const fs::path stub = shaders / ("Public_" + entry.path().stem().string() + ".hlsl");
+        std::ofstream(stub) << "#include \"HIKARI/" << entry.path().filename().string()
+                            << "\"\nfloat4 PublicHeaderPS() : SV_TARGET { return 0.0f.xxxx; }\n";
+        blob.Reset();
+        if (!GFX::CompileModuleShaderFileSm6(stub, "PublicHeaderPS", L"ps_6_6", defines, blob.GetAddressOf(), error)) {
+            std::fprintf(stderr, "public shader header %s does not compile on its own: %s\n",
+                         entry.path().filename().string().c_str(), error.c_str());
+            assert(false);
+        }
+        ++publicHeaders;
+    }
+    assert(publicHeaders >= 12u);
+
+    const std::string plainCompute = "RWStructuredBuffer<uint> o : register(u0);\n"
+                                     "[numthreads(1, 1, 1)] void main() { o[0] = 1u; }\n";
+    blob.Reset();
+    if (!GFX::CompileModuleShaderSourceSm6(plainCompute.data(), plainCompute.size(), L"ModuleComputeContract",
+                                           "main", L"cs_6_6", blob.GetAddressOf(), error)) {
+        std::fprintf(stderr, "module compute shader failed: %s\n", error.c_str());
+        assert(false);
+    }
+}

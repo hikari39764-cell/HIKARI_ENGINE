@@ -7,10 +7,7 @@
 #include "Include/Surface/HIKARI_ScreenSpaceReflectionTrace.hlsli"
 #include "Include/Surface/HIKARI_SurfaceTransmission.hlsli"
 #include "Include/Water/HIKARI_WaterOptics.hlsli"
-
-// 水面は Forward pass 内で全解像度に追跡する。全体 SSR (半解像度) より
-// 1 画素あたりが重いため、同じ距離を半分の歩数で覆い、交差後の二分探索で詰める。
-static const float HIKARI_WATER_SSR_STEP_FRACTION = 0.5f;
+#include "Include/Water/HIKARI_WaterScreenReflection.hlsli"
 
 float HikariSampleLiquidCoverage(
     HikariWaterSurfaceParams p,
@@ -586,73 +583,14 @@ float4 HikariShadeWaterSurface(
             roughness,
             1.0f,
             safeScatteringColor);
-    HikariScreenSpaceReflectionTraceConfig waterSsrConfig;
     // 反射強度 0 の水面は反射 budget の gain が 0 になるため追跡しない。
-    waterSsrConfig.valid =
-        (gScreenSpaceTraceFlags &
-            HIKARI_SCREEN_SPACE_DEPTH_TRACE_VALID) != 0u &&
-        gScreenSpaceReflectionParams0.x > 0.0f &&
-        HikariFiniteOr(p.reflectionStrength, 0.0f) > 0.0f
-            ? 1u
-            : 0u;
-    const float globalSsrSteps = max(
-        HikariFiniteOr(gScreenSpaceReflectionParams1.z, 0.0f),
-        0.0f);
-    waterSsrConfig.maxSteps = (uint)ceil(
-        globalSsrSteps * HIKARI_WATER_SSR_STEP_FRACTION);
-    waterSsrConfig.hzbMipCount =
-        max(gScreenSpaceDepthPyramidMipCount, 1u);
-    waterSsrConfig.maxDistance = HikariFiniteOr(
-        gScreenSpaceReflectionParams0.y,
-        0.0f);
-    waterSsrConfig.thickness = HikariFiniteOr(
-        gScreenSpaceReflectionParams0.z,
-        0.0f);
-    waterSsrConfig.maxRoughness = HikariFiniteOr(
-        gScreenSpaceReflectionParams0.w,
-        0.0f);
-    waterSsrConfig.stride = HikariFiniteOr(
-        gScreenSpaceReflectionParams1.x,
-        1.0f) * (globalSsrSteps / max((float)waterSsrConfig.maxSteps, 1.0f));
-    waterSsrConfig.edgeFade = HikariFiniteOr(
-        gScreenSpaceReflectionParams1.y,
-        0.0f);
     HikariScreenSpaceReflectionTraceResult waterSsr =
-        HikariTraceScreenSpaceReflectionFromSurface(
-            gSceneColorTex,
-            gSceneDepthTex,
-            gScreenSpaceDepthPyramid,
-            gScreenSpacePackedSurface,
-            gLinearClamp,
-            gPointClamp,
-            input.worldPosWS,
-            normalWS,
-            roughness,
-            gCameraPos.xyz,
-            gViewProj,
-            gInvViewProj,
-            waterSsrConfig);
-    // 追跡結果は場面色（Pre-Exposure 済み）。書かれた値で検査してから絶対量へ戻す。
-    if (waterSsr.hit != 0u && HikariIsValidScreenSpaceReflectionRadiance(waterSsr.radiance))
-    {
-        waterSsr.radiance = HikariRemovePreExposure(waterSsr.radiance, gViewExposure);
-    }
-    else
-    {
-        waterSsr.hit = 0u;
-    }
+        HikariTraceWaterScreenSpaceReflection(input.worldPosWS, normalWS, roughness, p.reflectionStrength);
     // Preserve the existing SSR -> probe/IBL -> sky order. An invalid SSR
     // hit cannot replace a valid provider with black; the helper also uses a
     // max() sky fallback rather than adding a second reflection lobe.
     const float3 resolvedEnvironmentReflection =
-        HikariWaterResolveSsrReplacement(
-            providerEnvironmentReflection,
-            waterSsr,
-            fresnel,
-            max(HikariFiniteOr(
-                gScreenSpaceReflectionParams0.x,
-                0.0f),
-                0.0f));
+        HikariResolveWaterReflection(providerEnvironmentReflection, waterSsr, fresnel);
 
     if (gDebugView == HIKARI_DEBUG_VIEW_SSR_CONFIDENCE)
     {

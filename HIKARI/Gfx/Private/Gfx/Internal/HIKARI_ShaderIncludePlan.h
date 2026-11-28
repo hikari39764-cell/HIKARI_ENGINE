@@ -18,8 +18,10 @@ struct ShaderIncludePlan {
     std::unordered_map<std::string, std::shared_ptr<const ShaderCookFile>> aliases{};
 };
 
+// externalSource が真なら、EngineSdk 以外の根の文件から EngineSdk の根への include は公开着色层だけを通す
+// （ShaderCookRequest::externalSource）。
 bool BuildShaderIncludePlan(const ShaderCookFile& source, const ShaderCookRoot& sourceRoot,
-                            const std::vector<ShaderCookRoot>& includeRoots,
+                            const std::vector<ShaderCookRoot>& includeRoots, bool externalSource,
                             std::shared_ptr<const ShaderIncludePlan>& outPlan, std::string& outError);
 
 class TrackingDxcIncludeHandler final : public IDxcIncludeHandler {

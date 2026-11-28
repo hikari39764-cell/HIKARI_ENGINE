@@ -8,12 +8,16 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <mutex>
+#include <new>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <d3dcompiler.h>
@@ -25,7 +29,10 @@
 #include "Core/HIKARI_Logger.h"
 #include "Diagnostics/HIKARI_DebugLogBuffer.h"
 #include "Gfx/HIKARI_DXCheck.h"
+#include "Gfx/HIKARI_ShaderCookCompiler.h"
 #include "Gfx/Internal/HIKARI_DxcRuntime.h"
+#include "Gfx/Internal/HIKARI_ShaderCookFileSystem.h"
+#include "Gfx/Internal/HIKARI_ShaderIncludePlan.h"
 #include "Core/Paths/HIKARI_UserDataPath.h"
 
 #pragma comment(lib, "d3dcompiler.lib")
@@ -97,9 +104,11 @@ void ReportCompileError(const std::string& message) {
     }
 }
 
+// sourceDirectoryFirst：原文のフォルダを引擎の着色器フォルダより先に探す（include 計画で編む模块の着色器。計画の根の
+// 順（模块の根 → EngineSdk）と同じにしないと、<Local.hlsli> の候補を DXC が先に引擎側で問い、計画の外として断られる）。
 void AppendCommonArgs(std::vector<LPCWSTR>& args, std::vector<std::wstring>& owned, const wchar_t* sourceName,
                       const char* entry, const wchar_t* profile, const wchar_t* filePath,
-                      std::span<const wchar_t* const> defines) {
+                      std::span<const wchar_t* const> defines, bool sourceDirectoryFirst) {
     const std::wstring entryW = WidenAscii(entry);
     owned.push_back(sourceName != nullptr ? std::wstring(sourceName) : L"HIKARI_RuntimeShader");
     owned.push_back(entryW);
@@ -109,6 +118,9 @@ void AppendCommonArgs(std::vector<LPCWSTR>& args, std::vector<std::wstring>& own
         const std::filesystem::path sourcePath(filePath);
         if (sourcePath.has_parent_path()) {
             owned.push_back(sourcePath.parent_path().wstring());
+            if (sourceDirectoryFirst) {
+                std::swap(owned[3], owned[4]);
+            }
         }
     }
 
@@ -165,8 +177,8 @@ bool CopyDxcBlobToD3DBlob(IDxcBlob* shaderBlob, ID3DBlob** outBlob) {
 
 // 実行時に原文から作ったシェーダーを利用者フォルダーに残し、次の起動では読み直すだけにする（原文の翻訳と
 // dxcompiler の読み込みを省く）。鍵には実行ファイルの大きさと更新時刻を含める。
-// 出荷ビルド：引擎に同梱の原文と翻訳器は実行ファイルと一緒にしか変わらないので、それで足りる。モジュールの着色器は
-// 実行ファイルと別に入れ替わるので、同じフォルダの原文（取り込まれる .hlsli を含む）の大きさと更新時刻も鍵に含める。
+// 出荷ビルド：引擎に同梱の原文と翻訳器は実行ファイルと一緒にしか変わらないので、それで足りる。模块の着色器は
+// 実行ファイルと別に入れ替わるので、include 計画に入った全部の文件の中身の哈希を鍵に含める（CompileSourceCached）。
 // 開発用のビルド：引擎の着色器の原文も直されるので、引擎の着色器フォルダ全体の印を全部の鍵に含める（取り込まれる
 // .hlsli を直しても古い結果を拾わない）。これが無い間は起動のたびに 1〜5 秒かけて編み直していた。
 const std::string& ExecutableStamp() {
@@ -182,7 +194,8 @@ const std::string& ExecutableStamp() {
     return stamp;
 }
 
-// フォルダ（下位を含む）の .hlsl / .hlsli 全部の印（パス・大きさ・更新時刻）。
+#if !defined(HIKARI_SHIPPING)
+// フォルダ（下位を含む）の .hlsl / .hlsli 全部の印（パス・大きさ・更新時刻）。開発用のビルドの引擎の着色器の印だけが使う。
 std::wstring ShaderFolderStamp(const std::filesystem::path& folder) {
     std::vector<std::wstring> entries{};
     std::error_code error{};
@@ -202,6 +215,7 @@ std::wstring ShaderFolderStamp(const std::filesystem::path& folder) {
     }
     return stamp;
 }
+#endif
 
 #if defined(HIKARI_SHIPPING)
 std::filesystem::path RuntimeShaderCacheDirectory() {
@@ -324,31 +338,50 @@ void StoreRuntimeShaderCache(uint64_t key, ID3DBlob* blob) {
         std::filesystem::remove(temporary, error);
 }
 
+// includePlan が有れば、include はその計画の文件だけを渡す（計画の外は拒否し、理由を報告に足す）。
+// 無ければ DXC の既定の処理（引擎の着色器）。失敗の文面は outError にも入れる。
 bool CompileDxcBuffer(const DxcBuffer& source, const wchar_t* sourceName, const char* entry, const wchar_t* profile,
-                      const wchar_t* filePath, std::span<const wchar_t* const> defines, ID3DBlob** outBlob) {
+                      const wchar_t* filePath, std::span<const wchar_t* const> defines, ID3DBlob** outBlob,
+                      const std::shared_ptr<const INTERNAL::ShaderIncludePlan>& includePlan = {},
+                      std::string* outError = nullptr) {
     if (outBlob == nullptr) {
         return false;
     }
     *outBlob = nullptr;
+    const auto fail = [outError](const std::string& message) {
+        ReportCompileError(message);
+        if (outError != nullptr) {
+            *outError = message;
+        }
+        return false;
+    };
     INTERNAL::DxcRuntimeSnapshot runtime{};
     std::string runtimeError{};
     if (!INTERNAL::AcquireDxcRuntime(INTERNAL::DxcRuntimePurpose::RuntimeSourceFallback, runtime, runtimeError)) {
-        ReportCompileError("[ShaderCompiler][ERROR] " + runtimeError);
-        return false;
+        return fail("[ShaderCompiler][ERROR] " + runtimeError);
     }
+    ComPtr<INTERNAL::TrackingDxcIncludeHandler> planHandler{};
+    if (includePlan) {
+        planHandler.Attach(new (std::nothrow) INTERNAL::TrackingDxcIncludeHandler(runtime.utils.Get(), includePlan));
+        if (planHandler == nullptr) {
+            return fail("[ShaderCompiler][ERROR] could not allocate the shader include handler");
+        }
+    }
+    IDxcIncludeHandler* const includeHandler =
+        planHandler != nullptr ? static_cast<IDxcIncludeHandler*>(planHandler.Get()) : runtime.defaultIncludeHandler.Get();
 
     std::vector<LPCWSTR> args;
     std::vector<std::wstring> owned;
     owned.reserve(5);
     args.reserve(16 + defines.size() * 2u);
-    AppendCommonArgs(args, owned, sourceName, entry, profile, filePath, defines);
+    AppendCommonArgs(args, owned, sourceName, entry, profile, filePath, defines, includePlan != nullptr);
 
     std::scoped_lock invocationLock(INTERNAL::GetDxcInvocationMutex());
     ComPtr<IDxcResult> result;
-    HRESULT hr = runtime.compiler->Compile(&source, args.data(), static_cast<UINT32>(args.size()),
-                                           runtime.defaultIncludeHandler.Get(), IID_PPV_ARGS(result.GetAddressOf()));
+    HRESULT hr = runtime.compiler->Compile(&source, args.data(), static_cast<UINT32>(args.size()), includeHandler,
+                                           IID_PPV_ARGS(result.GetAddressOf()));
     if (!HIKARI_DX_CHECK(hr, "ShaderCompiler::Compile")) {
-        return false;
+        return fail("[ShaderCompiler][ERROR] DXC could not run for " + NarrowUtf8(sourceName));
     }
 
     ComPtr<IDxcBlobUtf8> errors;
@@ -357,13 +390,15 @@ bool CompileDxcBuffer(const DxcBuffer& source, const wchar_t* sourceName, const 
 
     HRESULT status = S_OK;
     result->GetStatus(&status);
-    if (FAILED(status)) {
+    if (FAILED(status) || (planHandler != nullptr && !planHandler->LastError().empty())) {
         std::ostringstream oss;
         oss << "[ShaderCompiler][ERROR] SM6 compile failed. source=" << NarrowUtf8(sourceName)
             << " entry=" << (entry ? entry : "") << " profile=" << NarrowUtf8(profile) << "\n"
             << errorText;
-        ReportCompileError(oss.str());
-        return false;
+        if (planHandler != nullptr && !planHandler->LastError().empty()) {
+            oss << "\ninclude: " << planHandler->LastError();
+        }
+        return fail(oss.str());
     }
 
     if (!errorText.empty()) {
@@ -373,10 +408,10 @@ bool CompileDxcBuffer(const DxcBuffer& source, const wchar_t* sourceName, const 
 
     ComPtr<IDxcBlob> shaderBlob;
     hr = result->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(shaderBlob.GetAddressOf()), nullptr);
-    if (!HIKARI_DX_CHECK(hr, "ShaderCompiler::GetObject")) {
-        return false;
+    if (!HIKARI_DX_CHECK(hr, "ShaderCompiler::GetObject") || !CopyDxcBlobToD3DBlob(shaderBlob.Get(), outBlob)) {
+        return fail("[ShaderCompiler][ERROR] DXC produced no shader object for " + NarrowUtf8(sourceName));
     }
-    return CopyDxcBlobToD3DBlob(shaderBlob.Get(), outBlob);
+    return true;
 }
 } // namespace
 
@@ -440,10 +475,6 @@ bool CompileShaderFileSm6(const wchar_t* path, const char* entry, const wchar_t*
         std::ifstream file(source, std::ios::binary);
         std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         if (!text.empty()) {
-            if (!IsEngineShaderLogicalPath(std::filesystem::path(path).lexically_normal())) {
-                const std::wstring siblings = ShaderFolderStamp(source.parent_path());
-                text.append(reinterpret_cast<const char*>(siblings.data()), siblings.size() * sizeof(wchar_t));
-            }
             AppendDefinesToKeyText(text, defines);
             cacheKey = RuntimeShaderKey(text.data(), text.size(), path, entry, profile);
             if (LoadRuntimeShaderCache(cacheKey, outBlob))
@@ -486,35 +517,126 @@ bool CompileShaderFileSm6(const wchar_t* path, const char* entry, ShaderStage st
     return CompileShaderFileSm6(path, entry, ShaderModel6Profile(stage), outBlob);
 }
 
-bool CompileShaderSourceSm6(const char* source, size_t sourceBytes, const wchar_t* virtualName, const char* entry,
-                            const wchar_t* profile, ID3DBlob** outBlob, std::span<const wchar_t* const> defines) {
-    if (source == nullptr || sourceBytes == 0) {
+namespace {
+// 原文（とその include の閉包）を鍵にして、残しておいた結果があれば使い、無ければ編んで残す。
+// closure は include 計画に入った文件（無ければ原文だけが鍵）。
+bool CompileSourceCached(const char* source, size_t sourceBytes, const wchar_t* sourceName, const wchar_t* filePath,
+                         const char* entry, const wchar_t* profile, std::span<const wchar_t* const> defines,
+                         const std::shared_ptr<const INTERNAL::ShaderIncludePlan>& includePlan, ID3DBlob** outBlob,
+                         std::string* outError) {
+    if (source == nullptr || sourceBytes == 0 || outBlob == nullptr) {
+        if (outError != nullptr) {
+            *outError = "shader source is empty";
+        }
         return false;
     }
-
-    const bool cacheable = outBlob != nullptr && !RuntimeShaderCacheDirectory().empty();
     uint64_t cacheKey = 0;
-    if (cacheable) {
+    if (!RuntimeShaderCacheDirectory().empty()) {
         std::string keyText(source, sourceBytes);
+        if (includePlan) {
+            // 計画に入った文件の中身の哈希も鍵に入れる（模块の头や公开层を直しても古い結果を拾わない）。
+            std::vector<const ShaderCookDependency*> closure{};
+            closure.reserve(includePlan->aliases.size());
+            for (const auto& planned : includePlan->aliases) {
+                closure.push_back(&planned.second->dependency);
+            }
+            const auto byPath = [](const ShaderCookDependency* lhs, const ShaderCookDependency* rhs) {
+                return lhs->logicalPath < rhs->logicalPath;
+            };
+            std::sort(closure.begin(), closure.end(), byPath);
+            closure.erase(std::unique(closure.begin(), closure.end(),
+                                      [](const ShaderCookDependency* lhs, const ShaderCookDependency* rhs) {
+                                          return lhs->logicalPath == rhs->logicalPath;
+                                      }),
+                          closure.end());
+            for (const ShaderCookDependency* dependency : closure) {
+                keyText.push_back('\n');
+                keyText.append(dependency->logicalPath);
+                keyText.append(reinterpret_cast<const char*>(dependency->contentHash.bytes.data()),
+                               dependency->contentHash.bytes.size());
+            }
+        }
         AppendDefinesToKeyText(keyText, defines);
-        cacheKey = RuntimeShaderKey(keyText.data(), keyText.size(), virtualName, entry, profile);
+        cacheKey = RuntimeShaderKey(keyText.data(), keyText.size(), sourceName, entry, profile);
+        if (LoadRuntimeShaderCache(cacheKey, outBlob)) {
+            return true;
+        }
     }
-    if (cacheable && LoadRuntimeShaderCache(cacheKey, outBlob))
-        return true;
     DxcBuffer buffer{};
     buffer.Ptr = source;
     buffer.Size = sourceBytes;
     buffer.Encoding = DXC_CP_UTF8;
-    if (!CompileDxcBuffer(buffer, virtualName, entry, profile, nullptr, defines, outBlob))
+    if (!CompileDxcBuffer(buffer, sourceName, entry, profile, filePath, defines, outBlob, includePlan, outError)) {
         return false;
-    if (cacheable)
+    }
+    if (cacheKey != 0) {
         StoreRuntimeShaderCache(cacheKey, *outBlob);
+    }
     return true;
+}
+} // namespace
+
+bool CompileShaderSourceSm6(const char* source, size_t sourceBytes, const wchar_t* virtualName, const char* entry,
+                            const wchar_t* profile, ID3DBlob** outBlob, std::span<const wchar_t* const> defines) {
+    return CompileSourceCached(source, sourceBytes, virtualName, nullptr, entry, profile, defines, {}, outBlob,
+                               nullptr);
 }
 
 bool CompileShaderSourceSm6(const char* source, size_t sourceBytes, const wchar_t* virtualName, const char* entry,
                             ShaderStage stage, ID3DBlob** outBlob) {
     return CompileShaderSourceSm6(source, sourceBytes, virtualName, entry, ShaderModel6Profile(stage), outBlob);
+}
+
+bool CompileModuleShaderFileSm6(const std::filesystem::path& sourcePath, const char* entry, const wchar_t* profile,
+                                std::span<const wchar_t* const> defines, ID3DBlob** outBlob, std::string& outError) {
+    outError.clear();
+    if (outBlob == nullptr || entry == nullptr || profile == nullptr || !sourcePath.is_absolute()) {
+        outError = "module shader compile request is invalid";
+        return false;
+    }
+    *outBlob = nullptr;
+    try {
+        // 項目の着色器の烹饪と同じ根の組（模块の根 = 原文のフォルダ、引擎 = EngineSdk）と同じ include 計画を使う。
+        ShaderCookRequest roots{};
+        roots.projectShaderRoot = sourcePath.parent_path();
+        roots.engineSdkIncludeRoot = ResolveShaderSourcePath(L"HIKARI/Shaders");
+        roots.primarySourceRoot = ShaderCookIncludeRoot::Project;
+        roots.includeRoots = {ShaderCookIncludeRoot::Project, ShaderCookIncludeRoot::EngineSdk};
+        INTERNAL::ShaderCookRoot sourceRoot{};
+        std::vector<INTERNAL::ShaderCookRoot> includeRoots{};
+        INTERNAL::ShaderCookFile source{};
+        std::shared_ptr<const INTERNAL::ShaderIncludePlan> includePlan{};
+        if (!INTERNAL::BuildShaderCookRoots(roots, includeRoots, sourceRoot, outError) ||
+            !INTERNAL::ReadShaderCookFile(sourceRoot, sourcePath.filename(), ".hlsl", source, outError) ||
+            !INTERNAL::BuildShaderIncludePlan(source, sourceRoot, includeRoots, true, includePlan, outError)) {
+            outError = "[ShaderCompiler][ERROR] module shader " + NarrowUtf8(sourcePath.c_str()) + ": " + outError;
+            ReportCompileError(outError);
+            return false;
+        }
+        return CompileSourceCached(reinterpret_cast<const char*>(source.bytes.data()), source.bytes.size(),
+                                   sourcePath.c_str(), sourcePath.c_str(), entry, profile, defines, includePlan,
+                                   outBlob, &outError);
+    } catch (const std::exception& error) {
+        outError = std::string("[ShaderCompiler][ERROR] module shader compile failed: ") + error.what();
+        ReportCompileError(outError);
+        return false;
+    }
+}
+
+bool CompileModuleShaderSourceSm6(const char* source, size_t sourceBytes, const wchar_t* virtualName, const char* entry,
+                                  const wchar_t* profile, ID3DBlob** outBlob, std::string& outError) {
+    outError.clear();
+    // 空の計画：include は全部「計画の外」として拒否される。
+    static const std::shared_ptr<const INTERNAL::ShaderIncludePlan> noIncludes =
+        std::make_shared<const INTERNAL::ShaderIncludePlan>();
+    if (CompileSourceCached(source, sourceBytes, virtualName, nullptr, entry, profile, {}, noIncludes, outBlob,
+                            &outError)) {
+        return true;
+    }
+    if (outError.find("include") != std::string::npos) {
+        outError += "\nmodule compute shaders cannot #include: pass the whole HLSL in the source string";
+    }
+    return false;
 }
 
 } // namespace HIKARI::GFX

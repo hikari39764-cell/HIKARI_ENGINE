@@ -8,7 +8,7 @@
 
 namespace HIKARI::ASSETS::SHADER {
 
-inline constexpr std::string_view kProjectFullscreenInterfaceDependency = "EngineSdk/Project/Fullscreen.hlsli";
+inline constexpr std::string_view kProjectFullscreenInterfaceDependency = "EngineSdk/HIKARI/Fullscreen.hlsli";
 inline constexpr ShaderContractIdentity kProjectFullscreenContract{
     kGameProjectFullscreenShaderEngineInterfaceId,
     kGameProjectFullscreenShaderEngineInterfaceVersion,

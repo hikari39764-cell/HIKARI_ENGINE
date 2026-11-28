@@ -27,6 +27,7 @@
 #include "Gfx/RayTracing/HIKARI_DxrAccelerationStructure.h"
 #include "Render3D/Core/MeshRenderer/Pipeline/HIKARI_MeshRootParameters.h"
 #include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorPool.h"
+#include "RenderContracts/Shader/HIKARI_RenderSurfaceShaderContract.h"
 #include "RenderCore/Resources/HIKARI_TextureResourceSystem.h"
 
 namespace HIKARI::RENDER3D::SURFACE_EXTENSIONS {
@@ -40,14 +41,6 @@ constexpr uint64_t kRayProxyMaximumBytes = 256ull * 1024ull * 1024ull;
 constexpr DXGI_FORMAT kSceneColorFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 constexpr D3D12_RESOURCE_STATES kShaderReadState =
     D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-
-// 着色器の RenderSurfaceConstants（b3）と同じ並び。
-struct DrawConstants {
-    MATH::Mat4 viewProjection{};
-    MATH::Vec3 cameraPosition{};
-    uint32_t pass = 0u;
-    std::array<uint8_t, kRenderSurfaceMaximumConstantBytes> module{};
-};
 
 struct SurfaceResource {
     ComPtr<ID3D12Resource> resource{};
@@ -353,9 +346,10 @@ public:
         }
         const std::string entryName(entry);
         ComPtr<ID3DBlob> shader{};
-        if (!GFX::CompileShaderSourceSm6(hlslSource.data(), hlslSource.size(), L"ModuleCompute", entryName.c_str(),
-                                         L"cs_6_6", shader.GetAddressOf())) {
-            HIKARI_LOG_ERROR("[RenderSurface] Module compute shader did not compile: " + entryName);
+        std::string error{};
+        if (!GFX::CompileModuleShaderSourceSm6(hlslSource.data(), hlslSource.size(), L"ModuleCompute",
+                                               entryName.c_str(), L"cs_6_6", shader.GetAddressOf(), error)) {
+            HIKARI_LOG_ERROR("[RenderSurface] Module compute shader did not compile: " + entryName + "\n" + error);
             return 0u;
         }
         D3D12_COMPUTE_PIPELINE_STATE_DESC description{};
@@ -674,7 +668,7 @@ void PublishRayProxies(RuntimeState& state) {
     ++state.rayProxyVersion;
 }
 
-// モジュールの着色器の入口を原文から編訳する（#include はそのファイルのフォルダと引擎の着色器フォルダ）。
+// モジュールの着色器の入口を原文から編訳する（#include はそのファイルのフォルダと引擎の公开着色层 HIKARI/…）。
 // 同じ入口は一度だけ編訳する（頂点側の入口は深度・面・前向きの PSO が共有する）。失敗は nullptr。
 // 束縛が面の root signature に収まるかは、PSO を作る時に D3D12 が確かめる。
 // 模块の面は網格の通路の索引表で場面の資源を引く（MeshGraphics の内置着色器と同じ頭文件）。
@@ -685,10 +679,11 @@ ID3DBlob* CompileEntry(SurfaceProgram& program, const char* entry, const wchar_t
         return found->second.Get();
     }
     ComPtr<ID3DBlob> shader{};
-    if (!GFX::CompileShaderFileSm6(program.source.c_str(), entry, profile, shader.GetAddressOf(),
-                                   kSurfaceShaderDefines)) {
+    std::string error{};
+    if (!GFX::CompileModuleShaderFileSm6(program.source, entry, profile, kSurfaceShaderDefines,
+                                         shader.GetAddressOf(), error)) {
         HIKARI_LOG_ERROR("[RenderSurface] Module surface shader did not compile: " + TEXT::PathToUtf8(program.source) +
-                         " " + entry);
+                         " " + entry + "\n" + error);
         return nullptr;
     }
     return program.entries.emplace(entry, std::move(shader)).first->second.Get();
@@ -875,7 +870,7 @@ public:
             return false;
         }
         DX::DynamicUploadBuffer& upload = state_.uploads[state_.slot];
-        DrawConstants constants{};
+        ASSETS::SHADER::RenderSurfaceDrawConstants constants{};
         constants.viewProjection = input_.viewProjection;
         constants.cameraPosition = input_.cameraPosition;
         constants.pass = static_cast<uint32_t>(input_.pass);
