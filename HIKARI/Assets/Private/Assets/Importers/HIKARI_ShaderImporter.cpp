@@ -174,7 +174,7 @@ AssetImportResult ShaderImporter::Import(const AssetRecord& record, const AssetI
                                                                                   manifestHash, message);
             });
     }
-    ASSETS::IMPORTERS::INTERNAL::AppendShaderProjectDependencies(
+    ASSETS::IMPORTERS::INTERNAL::AppendShaderImportDependencies(
         artifact, "Project/" + manifest.sourcePath.generic_string(), result);
     result.artifacts.push_back(ASSETS::SEMANTICS::MakeAssetArtifact(
         ASSETS::SEMANTICS::AssetArtifactKind::ShaderProgram,

@@ -11,6 +11,7 @@
 #include <DirectXPackedVector.h>
 
 #include "Assets/HIKARI_AssetDatabase.h"
+#include "Assets/HIKARI_AssetImportInputs.h"
 #include "Assets/HIKARI_AssetRegistryBuilder.h"
 #include "Scene/Assets/HIKARI_AssetUsageAnalyzer.h"
 #include "Editor/Export/Cooking/HIKARI_AssetCooker.h"
@@ -601,6 +602,21 @@ float4 main(HikariPostEffectInput input) : SV_TARGET {
         std::fprintf(stderr, "Project Post shader import failed: %s\n",
                      database.FindByGuid(shaderGuid)->lastImportMessage.c_str());
         assert(false);
+    }
+    // 読んだ引擎の頭は取り込みの入力（記録名 EngineSdk/…、今の引擎の着色器の中で解決）。中身が違えば取り込みが古い。
+    {
+        const auto& inputs = database.FindByGuid(shaderGuid)->artifactManifest.inputs;
+        const std::string publicHeader = "EngineSdk/HIKARI/PostEffect.hlsli";
+        assert(std::any_of(inputs.files.begin(), inputs.files.end(),
+                           [&](const AssetImportInputFile& file) { return file.path == publicHeader; }));
+        std::string reason;
+        assert(CheckAssetImportInputs(root, inputs, reason));
+        AssetImportInputs engineChanged = inputs;
+        for (AssetImportInputFile& file : engineChanged.files) {
+            if (file.path == publicHeader)
+                file.digest = std::string(64u, '0');
+        }
+        assert(!CheckAssetImportInputs(root, engineChanged, reason) && reason == "Input changed: " + publicHeader);
     }
     // 引擎の外の着色器は公开着色层（HIKARI/…）しか include できない：内部の头を直接 include すると取り込みが断られる。
     {
