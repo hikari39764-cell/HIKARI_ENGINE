@@ -1,6 +1,7 @@
 #ifndef HIKARI_WATER_OPTICS_INCLUDED
 #define HIKARI_WATER_OPTICS_INCLUDED
 #include "../Color/HIKARI_Luminance.hlsli"
+#include "../Surface/HIKARI_WaterSpectralSlope.hlsli"
 
 // Shared water optical helpers.
 //

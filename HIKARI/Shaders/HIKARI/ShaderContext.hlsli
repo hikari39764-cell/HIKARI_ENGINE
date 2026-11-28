@@ -10,11 +10,13 @@
 //   Dispatch.hlsli    項目の計算通路（RenderDispatch）
 //   Sprite.hlsli      項目の精灵の材質
 //   Playground.hlsli  着色器の試験場
+//   Surface.hlsli     模块の面（RenderSurface）。Lighting / Sky / RayScene / Water.hlsli はこの文脈の上に乗る
 // 文脈を持たない头（ShaderLib.hlsli：引数だけで計算する関数）はどの文脈とも一緒に使える。
 #define HIKARI_SHADER_CONTEXT_POST_EFFECT 1
 #define HIKARI_SHADER_CONTEXT_FULLSCREEN 2
 #define HIKARI_SHADER_CONTEXT_DISPATCH 3
 #define HIKARI_SHADER_CONTEXT_SPRITE 4
 #define HIKARI_SHADER_CONTEXT_PLAYGROUND 5
+#define HIKARI_SHADER_CONTEXT_SURFACE 6
 
 #endif
