@@ -182,6 +182,11 @@ struct Color {
     float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;
     constexpr bool operator==(const Color&) const = default;
 };
+// 三チャンネルの色（不透明度なし）。FIELD に使うと検査器の色の選択が出て、保存は [r, g, b]。
+struct Color3 {
+    float r = 1.0f, g = 1.0f, b = 1.0f;
+    constexpr bool operator==(const Color3&) const = default;
+};
 
 inline constexpr float kPi = 3.14159265358979f;
 inline constexpr float kDegToRad = kPi / 180.0f;
@@ -334,6 +339,10 @@ struct PostProfile { // 後処理の効果のプロファイル（検査器の�
     bool IsSet() const { return guid[0] != 0; }
 };
 struct Sequence { // 演出の資産（時計・カメラ・片段・部品・効果の拍。検査器の選択は Sequence の資産だけ）
+    char guid[40]{};
+    bool IsSet() const { return guid[0] != 0; }
+};
+struct SceneAsset { // 場面の資産（検査器の選択は場面だけ。Scene は引擎のサービスの名前空間なので、型は SceneAsset）
     char guid[40]{};
     bool IsSet() const { return guid[0] != 0; }
 };
@@ -853,18 +862,22 @@ HIKARI_GAME_API void Text(Vec3 position, std::string_view text, Color c, float s
 //
 // FIELD(type, name, default, options...)   メンバー + 保存 + 検査器。options：
 //     "表示名"        検査器の名前（最初の文字列）
-//     Range(lo, hi)   数値の範囲（読む時も収める）
+//     Range(lo, hi)   数値の範囲（読む時も収める）。両端は double で持つので、int の上限 2147483647 もそのまま書ける
+//                     （int・float の項目は、それぞれの型の範囲に収めて使う）
+//     Step(s)         float の項目をドラッグする時の一回の幅（書かなければ 0.1）。float だけに効く
 //     Tip("説明")     ポインタを置いた時の説明
-//     Group("組")     折り畳みの組
+//     Group("組")     折り畳みの組。書いた項目から、次に Group を書く項目の手前まで同じ組が続く（組の中の二つ目以降の
+//                     項目には書かなくてよい。旧い Section と同じ）。Group("") でそこから組なしに戻る。
+//     Group("組", false)  同じだが、検査器で最初は閉じておく（既定は開く）
 // FIELD_AS("旧ID", type, name, default, options...)  名前を変えた項目：保存に無ければ旧 ID から読む。
 // STATE(type, name, default)               動いている間の状態：保存しない。Play 中は検査器に読むだけで出る。
 //                                          FIELD の型に加え、uint64_t・int64_t・double なども使える（保存しないので）。
 // NOTE("説明")                             検査器のその位置（直前の項目と同じ組の中）に読むだけの説明を一行出す。保存しない。
 //                                          部品とデータの class の中、FIELD と同じ並びに書く。
 // 既定値に , を含む時は括弧で包む：FIELD(Vec3, offset, (Vec3{0, 1, 0}), "ずれ")
-// FIELD の型：bool int float Vec3 Color std::string Entity Prefab VfxAsset Sound Texture DataAsset PostProfile Sequence
-//            AnimClip Action、HIKARI_ENUM で名前を付けた列挙。資産の型（DataAsset 以外）は検査器の選択をその種類の
-//            資産だけに絞り、保存は同じ形（{"$hikari.assetGuid": GUID}）。
+// FIELD の型：bool int float Vec3 Color Color3 std::string Entity Prefab VfxAsset Sound Texture DataAsset PostProfile Sequence
+//            SceneAsset AnimClip Action、HIKARI_ENUM で名前を付けた列挙。資産の型（DataAsset 以外）は検査器の選択をその種類の
+//            資産だけに絞り、保存は同じ形（{"$hikari.assetGuid": GUID}）。Color は [r, g, b, a]、Color3 は [r, g, b]。
 //
 // 例：
 //   struct Enemy : Component {
@@ -930,16 +943,21 @@ HIKARI_GAME_API void Text(Vec3 position, std::string_view text, Color c, float s
 struct Range {
     template <class Lo, class Hi>
         requires std::is_arithmetic_v<Lo> && std::is_arithmetic_v<Hi>
-    constexpr Range(Lo lo_, Hi hi_) : lo(static_cast<float>(lo_)), hi(static_cast<float>(hi_)) {}
-    float lo, hi;
+    constexpr Range(Lo lo_, Hi hi_) : lo(static_cast<double>(lo_)), hi(static_cast<double>(hi_)) {}
+    double lo, hi; // double なので int の上限（2147483647）も float の丸めで溢れない
+};
+struct Step {
+    constexpr explicit Step(float value_) : value(value_) {}
+    float value;
 };
 struct Tip {
     constexpr explicit Tip(std::string_view text_) : text(text_) {}
     std::string_view text;
 };
 struct Group {
-    constexpr explicit Group(std::string_view name_) : name(name_) {}
+    constexpr explicit Group(std::string_view name_, bool open_ = true) : name(name_), open(open_) {}
     std::string_view name;
+    bool open; // 検査器で最初に開いておく
 };
 enum class RunIn : uint8_t { Play, PlayAndEditor };
 

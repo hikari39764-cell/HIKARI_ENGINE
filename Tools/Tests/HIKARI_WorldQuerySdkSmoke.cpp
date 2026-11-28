@@ -31,6 +31,7 @@
 #include "Tools/Tests/Internal/HIKARI_ContractAssert.h"
 #include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 // HIKARI/Game.h の Range・Group・Color は引擎の項目表（JSONFIELDS）の名前とぶつかるので、引擎のヘッダーの後に読む。
+#include "Authoring/HIKARI_IInspectorBuilder.h"
 #include "Runtime/Game/HIKARI_GameDiagnostics.h"
 #include "Runtime/Game/HIKARI_GameHost.h"
 #include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
@@ -1520,6 +1521,255 @@ void VerifyGameDiagnosticsExtras() {
 }
 
 // ------------------------------------------------------------------------------------------------
+// FIELD の選択肢：Group の延続（書いた項目から次の Group まで）・Group("") で組なしへ・Group(名, false) で閉じて始める・Step・
+// int の上限（Range は double で持つ）・SceneAsset と Color3 の往復。FieldInfo は DLL の中だけの構造体で、検査器への呼び出しの
+// 並びを記録する受け手で確かめる。
+// ------------------------------------------------------------------------------------------------
+struct Grouped : HIKARI::Component {
+    HIKARI_COMPONENT(Grouped)
+    HIKARI_FIELD(int, a, 0, "a")                                 // 組なし
+    HIKARI_FIELD(int, b, 0, "b", HIKARI::Group("移動"))          // 組の始め
+    HIKARI_FIELD(int, c, 0, "c")                                 // 続く
+    HIKARI_NOTE("c の説明")                                      // 組の中に出る
+    HIKARI_FIELD(int, d, 0, "d", HIKARI::Group("見た目", false)) // 閉じて始まる
+    HIKARI_FIELD(int, e, 0, "e")                                 // 続く（閉じたまま）
+    HIKARI_FIELD(int, f, 0, "f", HIKARI::Group(""))              // 組なしに戻る
+    HIKARI_FIELD(int, g, 0, "g")
+    HIKARI_FIELD(float, h, 1.0f, "h", HIKARI::Step(0.5f)) // 範囲なしの Step
+    HIKARI_FIELD(float, i, 1.0f, "i", HIKARI::Range(0, 10), HIKARI::Step(0.25f))
+    HIKARI_FIELD(float, j, 1.0f, "j", HIKARI::Range(0, 10)) // Step なしは 0.1
+    HIKARI_FIELD(int, big, 0, "big", HIKARI::Range(0, 2147483647))
+    HIKARI_FIELD(int, small, 5, "small", HIKARI::Range(1, 9))
+    HIKARI_FIELD(HIKARI::SceneAsset, next, {}, "next")
+    HIKARI_FIELD(HIKARI::Color3, tint, (HIKARI::Color3{0.2f, 0.4f, 0.6f}), "tint")
+    HIKARI_STATE(int, running, 0)
+};
+
+// 検査器への呼び出しを文字の列に記録する受け手。Section は defaultOpen のとおり開く・閉じる。
+class RecordingInspector final : public HIKARI::IInspectorBuilder {
+public:
+    void SetContext(const HIKARI::InspectorContext& context) override { context_ = context; }
+    const HIKARI::InspectorContext& GetContext() const noexcept override { return context_; }
+    void Text(std::string_view text) override { calls.push_back("Text:" + std::string(text)); }
+    bool Section(std::string_view label, bool defaultOpen) override {
+        calls.push_back("Section:" + std::string(label) + (defaultOpen ? ":open" : ":closed"));
+        return defaultOpen;
+    }
+    bool Button(std::string_view) override { return false; }
+    bool Bool(const HIKARI::AuthoringFieldDescriptor& field, bool&) override { return Note("Bool", field); }
+    bool Int(const HIKARI::AuthoringFieldDescriptor& field, int&) override { return Note("Int", field); }
+    bool Float(const HIKARI::AuthoringFieldDescriptor& field, float&) override { return Note("Float", field); }
+    bool FloatRange(const HIKARI::AuthoringFieldDescriptor& field, float&, float minimum, float maximum,
+                    float speed) override {
+        calls.push_back("FloatRange:" + std::string(field.id));
+        ranges.push_back({std::string(field.id), minimum, maximum, speed});
+        return false;
+    }
+    bool TypedValue(const HIKARI::AuthoringFieldDescriptor&, HIKARI::BINDING::Value&, bool, float, float,
+                    float) override {
+        return false;
+    }
+    bool Color3(const HIKARI::AuthoringFieldDescriptor& field, float&, float&, float&) override {
+        return Note("Color3", field);
+    }
+    bool Vec2(const HIKARI::AuthoringFieldDescriptor&, float&, float&) override { return false; }
+    bool Vec3(const HIKARI::AuthoringFieldDescriptor&, float&, float&, float&) override { return false; }
+    bool String(const HIKARI::AuthoringFieldDescriptor& field, std::string&) override { return Note("String", field); }
+    bool InputActionIdPicker(const HIKARI::AuthoringFieldDescriptor&, HIKARI::INPUT::InputActionValueType,
+                             std::string&) override {
+        return false;
+    }
+    bool RuntimeVariableIdPicker(const HIKARI::AuthoringFieldDescriptor&, std::span<const HIKARI::BINDING::ValueType>,
+                                 std::string&) override {
+        return false;
+    }
+    bool RuntimeEventIdPicker(const HIKARI::AuthoringFieldDescriptor&, bool, HIKARI::BINDING::ValueType,
+                              std::string&) override {
+        return false;
+    }
+    bool RuntimeEventIdPicker(const HIKARI::AuthoringFieldDescriptor&, HIKARI::AuthoringEventPayloadPolicy,
+                              HIKARI::BINDING::ValueType, std::string&) override {
+        return false;
+    }
+    bool Choice(const HIKARI::AuthoringFieldDescriptor&, int&, std::span<const HIKARI::AuthoringChoice>) override {
+        return false;
+    }
+    bool AssetIdPicker(const HIKARI::AuthoringFieldDescriptor& field, HIKARI::AssetType, std::string&) override {
+        return Note("Asset", field);
+    }
+    bool SceneIdPicker(const HIKARI::AuthoringFieldDescriptor& field, std::string&) override {
+        return Note("Scene", field);
+    }
+    bool SceneObjectIdPicker(const HIKARI::AuthoringFieldDescriptor&, HIKARI::SceneObjectId&) override { return false; }
+
+    struct RangeCall {
+        std::string id{};
+        float minimum = 0.0f;
+        float maximum = 0.0f;
+        float speed = 0.0f;
+    };
+    std::vector<std::string> calls{};
+    std::vector<RangeCall> ranges{};
+
+private:
+    bool Note(const char* kind, const HIKARI::AuthoringFieldDescriptor& field) {
+        calls.push_back(std::string(kind) + ":" + std::string(field.id));
+        return false;
+    }
+    HIKARI::InspectorContext context_{};
+};
+
+void VerifyFieldOptions() {
+    using namespace HIKARI;
+    GameFixture fixture{};
+    // FieldInfo の組：書いた所から次の Group まで続き、NOTE も直前の項目と同じ組。Group("") で組なしに戻る。
+    struct Expected {
+        const char* id;
+        const char* group;
+        bool open;
+    };
+    const Expected expected[] = {
+        {"a", "", true},        {"b", "移動", true},    {"c", "移動", true}, {"", "移動", true},
+        {"d", "見た目", false}, {"e", "見た目", false}, {"f", "", true},     {"g", "", true},
+        {"h", "", true},        {"i", "", true},        {"j", "", true},     {"big", "", true},
+        {"small", "", true},    {"next", "", true},     {"tint", "", true},  {"running", "", true}};
+    size_t index = 0u;
+    for (const detail::FieldInfo* field = Grouped::HikariFieldList().head; field != nullptr; field = field->next) {
+        assert(index < std::size(expected));
+        assert(field->id == expected[index].id);
+        assert(field->options.group == expected[index].group && field->options.groupOpen == expected[index].open);
+        ++index;
+    }
+    assert(index == std::size(expected));
+    // Step は書いた float だけ。Range と一緒でも、Range だけでも（既定 0.1）。
+    const detail::FieldInfo* stepField = nullptr;
+    for (const detail::FieldInfo* field = Grouped::HikariFieldList().head; field != nullptr; field = field->next) {
+        if (field->id == "h") {
+            stepField = field;
+            assert(field->options.hasStep && field->options.step == 0.5f && !field->options.hasRange);
+        } else if (field->id == "i") {
+            assert(field->options.hasStep && field->options.step == 0.25f && field->options.hasRange);
+        } else if (field->id == "j") {
+            assert(!field->options.hasStep && field->options.step == 0.1f);
+        } else if (field->id == "big") {
+            assert(field->options.hi == 2147483647.0 && field->options.lo == 0.0);
+        }
+    }
+    assert(stepField != nullptr);
+
+    // 検査器へ：閉じて始まる組の中（d・e）は呼ばれず、Group("") の後（f・g）は組の外。組の見出しは Section(名, 開くか)。
+    GameObject* object = fixture.world.CreateObject("Grouped");
+    assert(object != nullptr);
+    AddGameComponent(*object, fixture.components, "Test.Grouped");
+    GAME::GameComponentAdapter* adapter = nullptr;
+    Grouped* grouped = ComponentOf<Grouped>(*object, &adapter);
+    assert(grouped != nullptr && adapter != nullptr);
+    RecordingInspector inspector{};
+    adapter->BuildInspector(inspector);
+    assert((inspector.calls == std::vector<std::string>{"Int:a", "Section:移動:open", "Int:b", "Int:c", "Text:c の説明",
+                                                        "Section:見た目:closed", "Int:f", "Int:g", "FloatRange:h",
+                                                        "FloatRange:i", "FloatRange:j", "Int:big", "Int:small",
+                                                        "Scene:next", "Color3:tint"}));
+    // h：Step だけ → 範囲は float の端、幅 0.5。i：範囲 0..10、幅 0.25。j：範囲 0..10、幅は既定の 0.1。
+    assert(inspector.ranges.size() == 3u);
+    assert(inspector.ranges[0].id == "h" && inspector.ranges[0].speed == 0.5f &&
+           inspector.ranges[0].minimum < -3.0e38f && inspector.ranges[0].maximum > 3.0e38f);
+    assert(inspector.ranges[1].id == "i" && inspector.ranges[1].speed == 0.25f && inspector.ranges[1].minimum == 0.0f &&
+           inspector.ranges[1].maximum == 10.0f);
+    assert(inspector.ranges[2].id == "j" && inspector.ranges[2].speed == 0.1f);
+
+    // 保存と読込：int の上限・範囲への収め・SceneAsset・Color3 の往復。Color3 は [r, g, b]。
+    nlohmann::json saved{};
+    adapter->Serialize(saved);
+    assert(!saved.contains("running") && saved.at("tint") == nlohmann::json::array({0.2f, 0.4f, 0.6f}));
+    assert(saved.at("next").contains("$hikari.assetGuid") && saved.at("next").at("$hikari.assetGuid") == "");
+    const nlohmann::json stored = {{"big", 2147483647},
+                                   {"small", 99},
+                                   {"next", {{"$hikari.assetGuid", "0123456789abcdef0123456789abcdef"}}},
+                                   {"tint", {0.9f, 0.8f, 0.7f}}};
+    std::string diagnostic{};
+    assert(adapter->TryDeserialize(stored, diagnostic));
+    assert(grouped->big == 2147483647 && grouped->small == 9);
+    assert(grouped->next.IsSet() && std::string(grouped->next.guid) == "0123456789abcdef0123456789abcdef");
+    assert(grouped->tint.r == 0.9f && grouped->tint.g == 0.8f && grouped->tint.b == 0.7f);
+    nlohmann::json resaved{};
+    adapter->Serialize(resaved);
+    assert(resaved.at("big") == 2147483647 && resaved.at("small") == 9 && resaved.at("next") == stored.at("next") &&
+           resaved.at("tint") == stored.at("tint"));
+    // 範囲外の大きな値（int の上限を超える）も、型の範囲に収まる。
+    assert(adapter->TryDeserialize(nlohmann::json{{"big", 4000000000ll}}, diagnostic));
+    assert(grouped->big == 2147483647);
+    assert(adapter->TryDeserialize(nlohmann::json{{"big", -5}}, diagnostic) && grouped->big == 0);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 部品を回る順：ForEach<T> は、引擎の旧い走査（WorldView::ForEachComponent が使う世界の部品の索引、AnchorAttachment）と同じ
+// 付いた順。場面の物体の順 → 物体の中の部品の順で、後から足した部品・湧いた物体は最後。Entity::Get は物体の部品の並びの先頭。
+// 違うのは、Destroy() を呼んだ物体の部品はこのフレームの残りの ForEach から外れる（索引はフレーム末まで残す）ことだけ。
+// ------------------------------------------------------------------------------------------------
+void VerifyForEachOrder() {
+    using namespace HIKARI;
+    GameFixture fixture{};
+    GameObject* first = fixture.world.CreateObject("First");
+    GameObject* second = fixture.world.CreateObject("Second");
+    GameObject* third = fixture.world.CreateObject("Third");
+    assert(first != nullptr && second != nullptr && third != nullptr);
+    // 付ける順は第三 → 第一 → 第二（物体を作った順とは違う）。第二には先に別の部品を付ける。
+    GAME::GameComponentAdapter* anyAdapter = nullptr;
+    AddGameComponent(*third, fixture.components, "Test.Probe");
+    AddGameComponent(*first, fixture.components, "Test.Probe");
+    AddGameComponent(*second, fixture.components, "Test.Other");
+    AddGameComponent(*second, fixture.components, "Test.Probe");
+    (void)ComponentOf<Probe>(*first, &anyAdapter);
+    assert(anyAdapter != nullptr);
+    fixture.Step();
+    // 実行中に足す：湧いた物体と、部品を足した物体は最後に付く。
+    GameObject* fourth = fixture.world.CreateObject("Fourth");
+    GameObject* fifth = fixture.world.CreateObject("Fifth");
+    assert(fourth != nullptr && fifth != nullptr);
+    AddGameComponent(*fourth, fixture.components, "Test.Probe");
+    AddGameComponent(*fifth, fixture.components, "Test.Other");
+    InScope(fixture.host, anyAdapter,
+            [&] { assert(SdkAccess::MakeEntity(fifth->GetRuntimeHandle().ToValue()).Add<Probe>() != nullptr); });
+    fixture.Step();
+
+    const auto byIndex = [&fixture] {
+        std::vector<uint64_t> handles{};
+        const std::array typeIds{fixture.components.Find("Test.Probe")->typeId};
+        assert(GameProjectSdkAccess::VisitIndexedComponents(
+            fixture.world, typeIds, WorldComponentQueryCardinality::AllEntries,
+            WorldComponentQueryAnchor::FirstRequiredType, &handles,
+            [](void* context, RuntimeObjectHandle object, IComponent* const*, uint32_t) noexcept {
+                static_cast<std::vector<uint64_t>*>(context)->push_back(object.ToValue());
+                return true;
+            }));
+        return handles;
+    };
+    const auto byForEach = [&fixture, anyAdapter] {
+        std::vector<uint64_t> handles{};
+        InScope(fixture.host, anyAdapter,
+                [&handles] { ForEach<Probe>([&handles](Entity entity, Probe&) { handles.push_back(entity.Raw()); }); });
+        return handles;
+    };
+    const std::vector<uint64_t> expected{third->GetRuntimeHandle().ToValue(), first->GetRuntimeHandle().ToValue(),
+                                         second->GetRuntimeHandle().ToValue(), fourth->GetRuntimeHandle().ToValue(),
+                                         fifth->GetRuntimeHandle().ToValue()};
+    assert(byIndex() == expected && byForEach() == expected);
+    // Entity::Get は物体の部品の並びの先頭（第二は Other が先でも、Probe を型で探す）。
+    InScope(fixture.host, anyAdapter, [&] {
+        const Entity secondEntity = SdkAccess::MakeEntity(second->GetRuntimeHandle().ToValue());
+        assert(secondEntity.Get<Probe>() == ComponentOf<Probe>(*second) && secondEntity.Get<Other>() != nullptr);
+    });
+
+    // 違い：Destroy() を呼んだ物体の部品は、このフレームの残りの ForEach から外れる。索引はフレーム末まで残す。
+    InScope(fixture.host, anyAdapter, [&] { SdkAccess::MakeEntity(first->GetRuntimeHandle().ToValue()).Destroy(); });
+    assert(byForEach().size() == 4u && byIndex() == expected);
+    fixture.Step(); // フレーム末で消える：どちらも同じ並びで四つ
+    const std::vector<uint64_t> after{expected[0], expected[2], expected[3], expected[4]};
+    assert(byIndex() == after && byForEach() == after);
+}
+
+// ------------------------------------------------------------------------------------------------
 // System の LateUpdate・PreRender：PostUpdate → LateUpdate → PreRender の順に呼ばれる。後の二つは HIKARI_LATE_ORDER（既定 100）の
 // 実行順ごとの入口（予定表のシステム）から呼ばれ、引擎のシステムと実行順の順に交ざる。同じ実行順なら引擎が先、同じ実行順の
 // 新しい層のシステムどうしは HIKARI_AFTER の順（場面をまたぐシステムも）。出錯の隔離と耗時も PostUpdate と同じ。
@@ -1696,6 +1946,8 @@ int main() {
     GameLayerTest::VerifyExtendWorld();
     GameLayerTest::VerifyComponentStateLines();
     GameLayerTest::VerifyGameDiagnosticsExtras();
+    GameLayerTest::VerifyFieldOptions();
+    GameLayerTest::VerifyForEachOrder();
     GameLayerTest::VerifyGameSystemPhases();
     return 0;
 }

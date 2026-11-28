@@ -5,6 +5,7 @@
 #include <array>
 #include <concepts>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <new>
 #include <string>
@@ -420,10 +421,15 @@ concept DataType = requires(T& value, PropertyFields& fields) {
 struct FieldOptions {
     std::string_view label{};
     std::string_view tip{};
+    // 組の名前（空 = 組なし）。Group を書かない項目は、FieldNode / NoteNode を作る時に直前の項目の組を引き継ぐ（InheritGroup）。
     std::string_view group{};
-    float lo = 0.0f;
-    float hi = 0.0f;
+    double lo = 0.0;
+    double hi = 0.0;
+    float step = 0.1f; // Step（float のドラッグの幅）
     bool hasRange = false;
+    bool hasStep = false;
+    bool hasGroup = false; // Group を書いた（Group("") も含む）。書かなかったと区別するため
+    bool groupOpen = true; // 組を最初は開いておく
 };
 constexpr void ApplyFieldOption(FieldOptions& options, const char* label) noexcept {
     if (options.label.empty() && label != nullptr) {
@@ -441,7 +447,17 @@ constexpr void ApplyFieldOption(FieldOptions& options, const Range& range) noexc
     options.hasRange = range.lo <= range.hi;
 }
 constexpr void ApplyFieldOption(FieldOptions& options, const Tip& tip) noexcept { options.tip = tip.text; }
-constexpr void ApplyFieldOption(FieldOptions& options, const Group& group) noexcept { options.group = group.name; }
+constexpr void ApplyFieldOption(FieldOptions& options, const Step& step) noexcept {
+    if (step.value > 0.0f && step.value <= (std::numeric_limits<float>::max)()) {
+        options.step = step.value;
+        options.hasStep = true;
+    }
+}
+constexpr void ApplyFieldOption(FieldOptions& options, const Group& group) noexcept {
+    options.group = group.name;
+    options.hasGroup = true;
+    options.groupOpen = group.open;
+}
 template <class... Options>
 constexpr FieldOptions MakeFieldOptions(const Options&... options) noexcept {
     FieldOptions result{};
@@ -450,6 +466,7 @@ constexpr FieldOptions MakeFieldOptions(const Options&... options) noexcept {
 }
 
 struct FieldInfo;
+struct FieldList;
 using DescribeFieldFn = void (*)(PropertyFields& fields, const FieldInfo& info, std::string_view id, void* self);
 
 struct FieldInfo {
@@ -477,6 +494,14 @@ struct FieldList {
         ++count;
     }
 };
+
+// Group を書かなかった項目は、直前の項目の組（と開き具合）を引き継ぐ。Group("") と書けば、そこから組なしに戻る。
+inline void InheritGroup(const FieldList& list, FieldOptions& options) noexcept {
+    if (!options.hasGroup && list.tail != nullptr) {
+        options.group = list.tail->options.group;
+        options.groupOpen = list.tail->options.groupOpen;
+    }
+}
 
 // 列挙の保存名（HIKARI_ENUM が ADL で引ける HikariEnumNameList(Enum*) を定義する）。
 template <class E>
@@ -531,6 +556,20 @@ inline bool DescribeAssetGuid(PropertyFields& fields, std::string_view id, std::
     return fields.Asset(id, label, kind, GameProjectTextBuffer(guid));
 }
 
+// double の範囲の端を、項目の型 T の範囲に収める（T の端より外はその端）。
+template <class T>
+T RangeBound(double bound) noexcept {
+    constexpr double lowest = static_cast<double>((std::numeric_limits<T>::lowest)());
+    constexpr double highest = static_cast<double>((std::numeric_limits<T>::max)());
+    if (!(bound > lowest)) {
+        return (std::numeric_limits<T>::lowest)();
+    }
+    if (!(bound < highest)) {
+        return (std::numeric_limits<T>::max)();
+    }
+    return static_cast<T>(bound);
+}
+
 // 保存する項目：型ごとに PropertyFields の一つの呼び出しへ。
 template <class T>
 void DescribeValue(PropertyFields& fields, const FieldInfo& info, std::string_view id, T& value) {
@@ -539,13 +578,20 @@ void DescribeValue(PropertyFields& fields, const FieldInfo& info, std::string_vi
         fields.Bool(id, label, value);
     } else if constexpr (std::is_same_v<T, int>) {
         if (info.options.hasRange) {
-            fields.Int(id, label, value, static_cast<int>(info.options.lo), static_cast<int>(info.options.hi));
+            // 両端は double：int の範囲に収めてから使う（int の上限 2147483647 が float の丸めで溢れない）。
+            fields.Int(id, label, value, RangeBound<int>(std::ceil(info.options.lo)),
+                       RangeBound<int>(std::floor(info.options.hi)));
         } else {
             fields.Int(id, label, value);
         }
     } else if constexpr (std::is_same_v<T, float>) {
         if (info.options.hasRange) {
-            fields.Float(id, label, value, info.options.lo, info.options.hi, 0.1f);
+            fields.Float(id, label, value, RangeBound<float>(info.options.lo), RangeBound<float>(info.options.hi),
+                         info.options.step);
+        } else if (info.options.hasStep) {
+            // 範囲の無い float に Step だけ書いた：幅だけ渡すので、範囲は float の端（実際には収めない）にする。
+            fields.Float(id, label, value, (std::numeric_limits<float>::lowest)(), (std::numeric_limits<float>::max)(),
+                         info.options.step);
         } else {
             fields.Float(id, label, value);
         }
@@ -557,6 +603,12 @@ void DescribeValue(PropertyFields& fields, const FieldInfo& info, std::string_vi
         GameProjectFloat4 stored{value.r, value.g, value.b, value.a};
         fields.Color4(id, label, stored);
         value = {stored.x, stored.y, stored.z, stored.w};
+    } else if constexpr (std::is_same_v<T, Color3>) {
+        GameProjectFloat3 stored{value.r, value.g, value.b};
+        fields.Color3(id, label, stored);
+        value.r = stored.x;
+        value.g = stored.y;
+        value.b = stored.z;
     } else if constexpr (std::is_same_v<T, std::string>) {
         fields.Text(id, label, value);
     } else if constexpr (std::is_same_v<T, Entity>) {
@@ -576,6 +628,8 @@ void DescribeValue(PropertyFields& fields, const FieldInfo& info, std::string_vi
         DescribeAssetGuid(fields, id, label, GameProjectAssetKind::PostProfile, value.guid);
     } else if constexpr (std::is_same_v<T, Sequence>) {
         DescribeAssetGuid(fields, id, label, GameProjectAssetKind::Sequence, value.guid);
+    } else if constexpr (std::is_same_v<T, SceneAsset>) {
+        DescribeAssetGuid(fields, id, label, GameProjectAssetKind::Scene, value.guid);
     } else if constexpr (std::is_same_v<T, DataAsset>) {
         fields.Text(id, label, GameProjectTextBuffer(value.guid)); // 資産の種類の登録は次の卡（HIKARI_DATA の資産）
     } else if constexpr (std::is_same_v<T, AnimClip> || std::is_same_v<T, Action>) {
@@ -588,9 +642,9 @@ void DescribeValue(PropertyFields& fields, const FieldInfo& info, std::string_vi
             value = static_cast<T>(index);
         }
     } else {
-        static_assert(sizeof(T) == 0u, "FIELD に使えない型（bool int float Vec3 Color std::string Entity Prefab "
-                                       "VfxAsset Sound Texture DataAsset PostProfile Sequence AnimClip Action、"
-                                       "HIKARI_ENUM の列挙）");
+        static_assert(sizeof(T) == 0u, "FIELD に使えない型（bool int float Vec3 Color Color3 std::string Entity "
+                                       "Prefab VfxAsset Sound Texture DataAsset PostProfile Sequence SceneAsset "
+                                       "AnimClip Action、HIKARI_ENUM の列挙）");
     }
 }
 
@@ -609,6 +663,8 @@ void WatchValue(PropertyFields& fields, std::string_view label, const T& value) 
         fields.WatchFloat(label, static_cast<float>(value));
     } else if constexpr (std::is_same_v<T, Vec3>) {
         fields.WatchFloat3(label, GameProjectFloat3{value.x, value.y, value.z});
+    } else if constexpr (std::is_same_v<T, Color3>) {
+        fields.WatchFloat3(label, GameProjectFloat3{value.r, value.g, value.b});
     } else if constexpr (std::is_same_v<T, std::string>) {
         fields.WatchText(label, value);
     } else if constexpr (std::is_same_v<T, Entity>) {
@@ -639,6 +695,7 @@ struct FieldNode : FieldInfo {
         id = fieldId;
         oldId = fieldOldId;
         options = fieldOptions;
+        InheritGroup(list, options);
         isState = state;
         member = pointer;
         describe = &Describe;
@@ -666,7 +723,7 @@ struct NoteNode : FieldInfo {
 
     NoteNode(FieldList& list, std::string_view noteText) noexcept {
         text = noteText;
-        options.group = list.tail != nullptr ? list.tail->options.group : std::string_view{};
+        InheritGroup(list, options);
         describe = &Describe;
         list.Append(*this);
     }
@@ -685,7 +742,7 @@ inline void DescribeFields(PropertyFields& fields, const FieldList& list, void* 
     for (const FieldInfo* field = list.head; field != nullptr; field = field->next) {
         if (field->options.group != group) {
             group = field->options.group;
-            groupOpen = group.empty() || fields.Section(group, true);
+            groupOpen = group.empty() || fields.Section(group, field->options.groupOpen);
         }
         if (!groupOpen) {
             continue;
