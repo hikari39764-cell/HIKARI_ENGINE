@@ -106,7 +106,10 @@ bool ExtractIncludeDirectives(const std::vector<uint8_t>& bytes, std::vector<Inc
                     outError = "shader include directive path is invalid";
                     return false;
                 }
-                directives.push_back({path, quoted, line.find("HIKARI_PUBLIC") != std::string_view::npos});
+                const size_t comment = line.find("//");
+                const bool publicExport = comment != std::string_view::npos &&
+                                          line.find("HIKARI_PUBLIC", comment) != std::string_view::npos;
+                directives.push_back({path, quoted, publicExport});
             }
         }
         if (lineEnd == std::string_view::npos) {
@@ -164,8 +167,6 @@ private:
         for (const auto& alias : plan_->aliases) {
             files.emplace(MakeAliasKey(alias.second->physicalPath), alias.second.get());
         }
-        std::unordered_set<std::string> publicNames{};
-        std::unordered_set<std::string> internalNames{};
         std::unordered_set<std::string> externalDeclared{};
         std::vector<std::pair<const ShaderCookFile*, ShaderNameUse>> externalFiles{};
         for (const auto& [key, file] : files) {
@@ -174,10 +175,32 @@ private:
                 CollectShaderNameUse(file->bytes, use);
                 externalDeclared.insert(use.declared.begin(), use.declared.end());
                 externalFiles.emplace_back(file, std::move(use));
+            }
+        }
+        if (externalFiles.empty()) {
+            return true;
+        }
+        // 転出は辿る：公开层の头が // HIKARI_PUBLIC で読み込んだ头と、その头がさらに読み込んだ头はすべて公开。
+        std::unordered_set<std::string> exported{};
+        std::vector<std::string> pending(exportRoots_.begin(), exportRoots_.end());
+        while (!pending.empty()) {
+            const std::string key = std::move(pending.back());
+            pending.pop_back();
+            if (!exported.insert(key).second) {
                 continue;
             }
-            CollectDeclaredShaderNames(file->bytes, IsPublicEngineFile(*file) || exported_.contains(key) ? publicNames
-                                                                                                           : internalNames);
+            if (const auto children = includes_.find(key); children != includes_.end()) {
+                pending.insert(pending.end(), children->second.begin(), children->second.end());
+            }
+        }
+        std::unordered_set<std::string> publicNames{};
+        std::unordered_set<std::string> internalNames{};
+        for (const auto& [key, file] : files) {
+            if (PATHS::IsCanonicalDescendant(engine->physicalRoot, file->physicalPath)) {
+                CollectDeclaredShaderNames(file->bytes, IsPublicEngineFile(*file) || exported.contains(key)
+                                                            ? publicNames
+                                                            : internalNames);
+            }
         }
         std::vector<std::string> violations{};
         for (const auto& [file, use] : externalFiles) {
@@ -342,8 +365,9 @@ private:
             if (!AddFileAliases(file, directive, childRoot, shared, outError)) {
                 return false;
             }
+            includes_[key].push_back(MakeAliasKey(shared->physicalPath));
             if (directive.publicExport && IsPublicEngineFile(file)) {
-                exported_.insert(MakeAliasKey(shared->physicalPath));
+                exportRoots_.insert(MakeAliasKey(shared->physicalPath));
             }
             if (!ownedFiles_.contains(MakeAliasKey(shared->physicalPath))) {
                 if (shared->dependency.byteSize > kMaximumShaderCookClosureBytes - totalBytes_) {
@@ -368,7 +392,8 @@ private:
     std::unordered_set<std::string> visiting_{};
     std::unordered_set<std::string> visited_{};
     std::unordered_set<std::string> ownedFiles_{};
-    std::unordered_set<std::string> exported_{};
+    std::unordered_set<std::string> exportRoots_{};
+    std::unordered_map<std::string, std::vector<std::string>> includes_{};
     uint64_t totalBytes_ = 0u;
 };
 bool SameDependency(const ShaderCookDependency& lhs, const ShaderCookDependency& rhs) noexcept {

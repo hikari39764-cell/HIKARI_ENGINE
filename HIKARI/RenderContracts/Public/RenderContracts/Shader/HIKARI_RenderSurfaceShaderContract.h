@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <type_traits>
 
 #include "Core/Math/HIKARI_Math3D.h"
 #include "HIKARI/Project/RenderSurface.h"
@@ -17,5 +18,6 @@ struct RenderSurfaceDrawConstants {
     uint32_t pass = 0u;
     std::array<uint8_t, kRenderSurfaceMaximumConstantBytes> module{};
 };
+static_assert(std::is_standard_layout_v<RenderSurfaceDrawConstants>, "offsetof must be well-defined for the b3 layout");
 
 } // namespace HIKARI::ASSETS::SHADER
