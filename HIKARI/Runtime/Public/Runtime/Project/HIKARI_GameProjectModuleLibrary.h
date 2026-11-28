@@ -18,6 +18,10 @@ struct ModuleManifest;
 
 namespace HIKARI::RUNTIME {
 
+// moduleId が、項目に入れた追加モジュール（LoadInstalledModule）として今読み込まれているか。項目のモジュール
+// （LoadForLaunch）・読み込んでいない ID は false。ゲーム層の部品の分類（「部品を足す」の見出し）を分けるのに使う。
+bool IsInstalledGameProjectModule(std::string_view moduleId) noexcept;
+
 class GameProjectModuleLibrary {
 public:
     GameProjectModuleLibrary() = default;

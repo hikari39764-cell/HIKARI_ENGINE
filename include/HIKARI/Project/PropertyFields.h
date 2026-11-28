@@ -69,7 +69,11 @@ struct GameProjectTextFieldDesc {
     GameProjectTextFieldKind kind = GameProjectTextFieldKind::Plain;
     GameProjectAssetKind assetKind = GameProjectAssetKind::Scene;
     GameProjectInputValueType inputType = GameProjectInputValueType::Button;
-    // kind が Asset で空でない時、assetKind の代わりに、モジュールが清単に登記した資産の種類（typeId）で候補を絞る。
+    // kind が InputAction で真の時、inputType を見ずに全部の値型（ボタン・1D・2D 軸）の動作から選ばせる。
+    bool anyInputType = false;
+    // kind が Asset で真の時、assetKind の代わりにモジュールが清単に登記した資産から選ばせる。moduleAssetTypeId（typeId）が
+    // 空でなければその種類に絞り、空ならモジュールの資産すべて。
+    bool moduleAsset = false;
     std::string_view moduleAssetTypeId{};
 };
 
@@ -141,16 +145,19 @@ public:
     bool Asset(std::string_view id, std::string_view label, GameProjectAssetKind kind, std::string& guid) {
         return TextString({id, label, GameProjectTextFieldKind::Asset, kind}, guid);
     }
-    // モジュールが清単に登記した種類（assetTypes の typeId）の資産。保存形式は Asset と同じ。
+    // モジュールが清単に登記した種類（assetTypes の typeId）の資産。typeId が空ならモジュールの資産すべてから選ぶ。
+    // 保存形式は Asset と同じ。
     bool ModuleAsset(std::string_view id, std::string_view label, std::string_view moduleAssetTypeId,
                      GameProjectTextBuffer guid) {
         GameProjectTextFieldDesc field{id, label, GameProjectTextFieldKind::Asset};
+        field.moduleAsset = true;
         field.moduleAssetTypeId = moduleAssetTypeId;
         return TextField(field, guid.Data(), guid.Capacity());
     }
     bool ModuleAsset(std::string_view id, std::string_view label, std::string_view moduleAssetTypeId,
                      std::string& guid) {
         GameProjectTextFieldDesc field{id, label, GameProjectTextFieldKind::Asset};
+        field.moduleAsset = true;
         field.moduleAssetTypeId = moduleAssetTypeId;
         return TextString(field, guid);
     }
@@ -171,6 +178,17 @@ public:
                      std::string& actionId) {
         GameProjectTextFieldDesc field{id, label, GameProjectTextFieldKind::InputAction};
         field.inputType = type;
+        return TextString(field, actionId);
+    }
+    // 値型を問わない入力の動作（ボタン・1D・2D 軸のどれでも選べる）。保存は動作の名前の素の文字。
+    bool InputAction(std::string_view id, std::string_view label, GameProjectTextBuffer actionId) {
+        GameProjectTextFieldDesc field{id, label, GameProjectTextFieldKind::InputAction};
+        field.anyInputType = true;
+        return TextField(field, actionId.Data(), actionId.Capacity());
+    }
+    bool InputAction(std::string_view id, std::string_view label, std::string& actionId) {
+        GameProjectTextFieldDesc field{id, label, GameProjectTextFieldKind::InputAction};
+        field.anyInputType = true;
         return TextString(field, actionId);
     }
 

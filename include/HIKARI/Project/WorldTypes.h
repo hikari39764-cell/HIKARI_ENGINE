@@ -45,7 +45,6 @@ enum class GameProjectWorldQueryResultCode : uint32_t {
     InvalidWorld,
     WrongThread,
     InvalidRequest,
-    TooManyTerms,
     InvalidTerm,
     Unsupported,
     WorldClosing,

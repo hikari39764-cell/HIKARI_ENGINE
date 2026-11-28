@@ -177,7 +177,8 @@ bool ImGuiInspectorBuilder::String(const AuthoringFieldDescriptor& field, std::s
 }
 
 bool ImGuiInspectorBuilder::InputActionIdPicker(const AuthoringFieldDescriptor& field,
-                                                INPUT::InputActionValueType expectedType, std::string& value) {
+                                                std::span<const INPUT::InputActionValueType> allowedTypes,
+                                                std::string& value) {
     const FieldIdScope scope(field);
     const auto* inputService =
         context_.worldServices != nullptr ? context_.worldServices->Find<INPUT::InputService>() : nullptr;
@@ -189,7 +190,7 @@ bool ImGuiInspectorBuilder::InputActionIdPicker(const AuthoringFieldDescriptor& 
         ImGui::TextDisabled(TEXT::Localize("editor.ui.input.action.map.unavailable.2edb89").c_str());
         return false;
     }
-    return EDITOR::DrawInputActionField(inputService->GetActionMap(), "##Value", expectedType, value);
+    return EDITOR::DrawInputActionField(inputService->GetActionMap(), "##Value", allowedTypes, value);
 }
 
 bool ImGuiInspectorBuilder::RuntimeVariableIdPicker(const AuthoringFieldDescriptor& field,
@@ -203,19 +204,6 @@ bool ImGuiInspectorBuilder::RuntimeVariableIdPicker(const AuthoringFieldDescript
     }
     const auto row = FieldRow(field);
     return row.IsVisible() && EDITOR::DrawRuntimeVariableField(store->GetCatalog(), "##Value", allowedTypes, value);
-}
-
-bool ImGuiInspectorBuilder::RuntimeEventIdPicker(const AuthoringFieldDescriptor& field, bool hasPayload,
-                                                 BINDING::ValueType payloadType, std::string& value) {
-    const FieldIdScope scope(field);
-    const auto* store =
-        context_.worldServices != nullptr ? context_.worldServices->Find<BINDING::RuntimeBindingStore>() : nullptr;
-    if (store == nullptr) {
-        return String(field, value);
-    }
-    const auto row = FieldRow(field);
-    return row.IsVisible() &&
-           EDITOR::DrawRuntimeEventField(store->GetCatalog(), "##Value", hasPayload, payloadType, value);
 }
 
 bool ImGuiInspectorBuilder::RuntimeEventIdPicker(const AuthoringFieldDescriptor& field,

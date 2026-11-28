@@ -658,7 +658,6 @@ set(HIKARI_RUNTIME_SOURCES
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectModuleShadowCopy.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectPropertyFieldsBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectMassBridge.cpp"
-    "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectQueryBridge.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Project/HIKARI_GameProjectRegistration.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameDebugDraw.cpp"
     "${HIKARI_SOURCE_ROOT}/HIKARI/Runtime/Private/Runtime/Game/HIKARI_GameEntityBridge.cpp"

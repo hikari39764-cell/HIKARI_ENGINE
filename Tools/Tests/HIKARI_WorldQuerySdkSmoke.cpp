@@ -29,10 +29,12 @@
 #include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 // HIKARI/Game.h の Range・Group・Color は引擎の項目表（JSONFIELDS）の名前とぶつかるので、引擎のヘッダーの後に読む。
 #include "Authoring/HIKARI_IInspectorBuilder.h"
+#include "Input/Assets/HIKARI_InputActionMap.h"
 #include "Input/Runtime/HIKARI_InputTypes.h"
 #include "Runtime/Game/HIKARI_GameDiagnostics.h"
 #include "Runtime/Game/HIKARI_GameHost.h"
 #include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
+#include "Runtime/Project/HIKARI_GameProjectModuleLibrary.h"
 #include "HIKARI/Extend/World.h"
 
 namespace {
@@ -1377,18 +1379,17 @@ public:
     bool Vec3(const HIKARI::AuthoringFieldDescriptor&, float&, float&, float&) override { return false; }
     bool String(const HIKARI::AuthoringFieldDescriptor& field, std::string&) override { return Note("String", field); }
     // 編集器の component.type.describe はこの呼び出しを型 inputActionId として出す。
-    bool InputActionIdPicker(const HIKARI::AuthoringFieldDescriptor& field, HIKARI::INPUT::InputActionValueType type,
-                             std::string&) override {
-        calls.push_back("InputAction:" + std::string(field.id) +
-                        (type == HIKARI::INPUT::InputActionValueType::Button ? ":Button" : ":Axis"));
+    bool InputActionIdPicker(const HIKARI::AuthoringFieldDescriptor& field,
+                             std::span<const HIKARI::INPUT::InputActionValueType> types, std::string&) override {
+        std::string call = "InputAction:" + std::string(field.id);
+        for (const HIKARI::INPUT::InputActionValueType type : types) {
+            call += ":" + std::string(HIKARI::INPUT::ToString(type));
+        }
+        calls.push_back(std::move(call));
         return false;
     }
     bool RuntimeVariableIdPicker(const HIKARI::AuthoringFieldDescriptor&, std::span<const HIKARI::BINDING::ValueType>,
                                  std::string&) override {
-        return false;
-    }
-    bool RuntimeEventIdPicker(const HIKARI::AuthoringFieldDescriptor&, bool, HIKARI::BINDING::ValueType,
-                              std::string&) override {
         return false;
     }
     bool RuntimeEventIdPicker(const HIKARI::AuthoringFieldDescriptor&, HIKARI::AuthoringEventPayloadPolicy,
@@ -1538,30 +1539,88 @@ void VerifyDataAssetKind() {
     assert(user != nullptr && adapter != nullptr);
     RecordingInspector inspector{};
     adapter->BuildInspector(inspector);
-    assert((inspector.calls == std::vector<std::string>{"ModuleAsset:tree:BehaviorKit.Tree", "String:table",
-                                                        "InputAction:advance:Button", "String:clip"}));
+    // Kind の無い DataAsset はモジュールの資産すべて（種類 ID が空）。Action は全部の値型の動作から選ぶ。
+    assert((inspector.calls ==
+            std::vector<std::string>{"ModuleAsset:tree:BehaviorKit.Tree", "ModuleAsset:table:",
+                                     "InputAction:advance:Button:Axis1D:Axis2D", "String:clip"}));
 
-    // 旧い場面の値（ModuleAsset・InputAction の保存の形）をそのまま読み、同じ形で書き戻す。
+    // 旧い場面の値（ModuleAsset・InputAction の保存の形）をそのまま読み、同じ形で書き戻す。Kind の有無に依らず DataAsset は
+    // {"$hikari.assetGuid": GUID}。Action は "Gameplay." を省いた名前も書いたままの文字で残す。
     const nlohmann::json stored = {{"tree", {{"$hikari.assetGuid", "fedcba9876543210fedcba9876543210"}}},
-                                   {"table", "0123456789abcdef0123456789abcdef"},
-                                   {"advance", "Gameplay.Interact"},
+                                   {"table", {{"$hikari.assetGuid", "0123456789abcdef0123456789abcdef"}}},
+                                   {"advance", "Move"},
                                    {"clip", "Run"}};
     std::string diagnostic{};
     assert(adapter->TryDeserialize(stored, diagnostic));
     assert(std::string(user->tree.guid) == "fedcba9876543210fedcba9876543210" &&
            std::string(user->table.guid) == "0123456789abcdef0123456789abcdef");
-    assert(user->advance.name == "Gameplay.Interact" && user->clip.name == "Run");
+    assert(user->advance.name == "Move" && user->clip.name == "Run");
     nlohmann::json resaved{};
     adapter->Serialize(resaved);
     assert(resaved == stored);
-    // 既定値：Kind のある項目は空の印、無い項目は空の文字。Action・AnimClip は名前の素の文字。
+    // 読むのは印の形だけ：素の文字の GUID は読まない（今の値のまま）。
+    assert(adapter->TryDeserialize(nlohmann::json{{"table", "00000000000000000000000000000001"}}, diagnostic));
+    assert(std::string(user->table.guid) == "0123456789abcdef0123456789abcdef");
+    // 既定値：DataAsset は空の印。Action・AnimClip は名前の素の文字。
     const ComponentTypeInfo* info = fixture.components.Find("Test.TreeUser");
+    // 追加モジュールとして読み込んでいないモジュール（項目のゲーム本体と同じ扱い）の部品の分類は "Game"。
+    assert(info != nullptr && info->presentation.category == "Game" &&
+           !RUNTIME::IsInstalledGameProjectModule("Test"));
     nlohmann::json defaults{};
     info->initializeDefaults({}, defaults);
     assert(defaults == nlohmann::json({{"tree", {{"$hikari.assetGuid", ""}}},
-                                       {"table", ""},
+                                       {"table", {{"$hikari.assetGuid", ""}}},
                                        {"advance", "Gameplay.Jump"},
                                        {"clip", "Idle"}}));
+}
+
+// ------------------------------------------------------------------------------------------------
+// 事件の写しと後片付けは対：同じ型 ID でも、出した側（DLL か引擎）の記述子の copy で写した物は、同じ記述子の destroy で
+// 壊す（型の記録に最後に登録された側の destroy ではない）。引擎が出した Signal を DLL が壊す、の逆も起きない。
+// ------------------------------------------------------------------------------------------------
+struct PairedEvent {
+    int value = 0;
+};
+int gCopiedA = 0;
+int gDestroyedA = 0;
+int gCopiedB = 0;
+int gDestroyedB = 0;
+void CopyPairedA(void* destination, const void* source) {
+    ::new (destination) PairedEvent(*static_cast<const PairedEvent*>(source));
+    ++gCopiedA;
+}
+void DestroyPairedA(void* event) noexcept {
+    static_cast<PairedEvent*>(event)->~PairedEvent();
+    ++gDestroyedA;
+}
+void CopyPairedB(void* destination, const void* source) {
+    ::new (destination) PairedEvent(*static_cast<const PairedEvent*>(source));
+    ++gCopiedB;
+}
+void DestroyPairedB(void* event) noexcept {
+    static_cast<PairedEvent*>(event)->~PairedEvent();
+    ++gDestroyedB;
+}
+
+void VerifyEventCopyDestroyPairs() {
+    using namespace HIKARI;
+    constexpr std::string_view kName = "GameLayerTest::PairedEvent";
+    const detail::EventTypeDesc first{detail::Fnv1a64(kName),
+                                      kName,
+                                      static_cast<uint32_t>(sizeof(PairedEvent)),
+                                      static_cast<uint32_t>(alignof(PairedEvent)),
+                                      &CopyPairedA,
+                                      &DestroyPairedA};
+    detail::EventTypeDesc second = first;
+    second.copy = &CopyPairedB;
+    second.destroy = &DestroyPairedB;
+    GAME::GameEventBus bus{};
+    const PairedEvent event{7};
+    assert(bus.Emit(first, &event, 0u, 0u, false, 1u));
+    assert(bus.Emit(second, &event, 0u, 0u, false, 1u)); // 型の記録はもう first で在る
+    assert(bus.Emit(first, &event, 0u, 0u, false, 1u));
+    bus.Clear();
+    assert(gCopiedA == 2 && gDestroyedA == 2 && gCopiedB == 1 && gDestroyedB == 1);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1592,6 +1651,12 @@ void VerifySignalsAndParams() {
     open.id = "door.open";
     open.name = "Door Open";
     catalog.events.push_back(open);
+    BINDING::EventDefinition scored{};
+    scored.id = "door.scored";
+    scored.name = "Door Scored";
+    scored.hasPayload = true;
+    scored.payloadType = BINDING::ValueType::Int;
+    catalog.events.push_back(scored);
     BINDING::VariableDefinition armed{};
     armed.id = "Trap.Armed";
     armed.name = "Armed";
@@ -1617,25 +1682,27 @@ void VerifySignalsAndParams() {
     InScope(fixture.host, doorAdapter, [&] {
         door->Emit(Signal{"door.open"});
         door->Emit(Signal{"door.unknown"}); // 目録に無い名前はゲーム層だけに届く
+        door->Emit(Signal{"door.scored"});  // 載荷ありと宣言した名前も、結び付けの事件の流れには入らない
     });
     fixture.host.Update(fixture.frame);
     fixture.host.DeliverEvents();
-    assert((listener->names == std::vector<std::string>{"door.open", "door.unknown"}));
-    assert(listener->froms.size() == 2u && listener->froms[0] == doorEntity);
+    assert((listener->names == std::vector<std::string>{"door.open", "door.unknown", "door.scored"}));
+    assert(listener->froms.size() == 3u && listener->froms[0] == doorEntity);
     const std::vector<const BINDING::EventRecord*> recorded = fixture.bindings.FindEvents("door.open");
     assert(recorded.size() == 1u && recorded[0]->sourceObject == doorObject->GetRuntimeHandle() &&
            !recorded[0]->hasPayload);
-    assert(fixture.bindings.FindEvents("door.unknown").empty());
+    assert(fixture.bindings.FindEvents("door.unknown").empty() && fixture.bindings.FindEvents("door.scored").empty());
 
     // 部品・システムの外（呼び出しの場だけがある所）から：Extend::EmitSignal。消えた物体・空の来源は来源なし。
     InScope(fixture.host, nullptr, [&] {
         assert(Extend::EmitSignal("door.open", doorEntity));
         assert(Extend::EmitSignal("door.open"));
         assert(!Extend::EmitSignal(""));
+        assert(Extend::EmitSignal("door.unknown")); // 結び付けの事件の流れに入らなくても、ゲーム層へ入れば true
     });
     fixture.host.DeliverEvents();
-    assert(listener->names.size() == 4u && listener->names[2] == "door.open" && listener->froms[2] == doorEntity &&
-           listener->froms[3] == Entity{});
+    assert(listener->names.size() == 6u && listener->names[3] == "door.open" && listener->froms[3] == doorEntity &&
+           listener->froms[4] == Entity{} && listener->names[5] == "door.unknown");
     const std::vector<const BINDING::EventRecord*> all = fixture.bindings.FindEvents("door.open");
     assert(all.size() == 3u && all[1]->sourceObject == doorObject->GetRuntimeHandle() &&
            !all[2]->sourceObject.IsValid());
@@ -1654,7 +1721,16 @@ void VerifySignalsAndParams() {
         assert(Params::GetVec3("Spawn.Point") == (Vec3{1.0f, 2.0f, 3.0f}));
         assert(Params::GetVec3("Wave", Vec3{9.0f, 9.0f, 9.0f}) == (Vec3{9.0f, 9.0f, 9.0f}));
         assert(Params::GetInt("Wave") == 7 && Params::GetText("Trap.Armed") == "true");
-        assert(Params::GetFloat("Trap.Armed", -1.0f) == -1.0f);
+        // GetInt / GetFloat は bool を 0 / 1 で読む（GetBool が int・float を読むのと対称）。文字・Vec3 は fallback。
+        assert(Params::GetInt("Trap.Armed", -1) == 1 && Params::GetFloat("Trap.Armed", -1.0f) == 1.0f);
+        Params::Set("Trap.Armed", false);
+        assert(Params::GetInt("Trap.Armed", -1) == 0 && Params::GetFloat("Trap.Armed", -1.0f) == 0.0f);
+        Params::Set("Trap.Armed", true);
+        assert(Params::GetInt("Spawn.Point", -1) == -1 && Params::GetFloat("Spawn.Point", -1.0f) == -1.0f);
+        // Has：型を問わず Set した鍵なら true。
+        Params::Set("Player.Title", "Hikari");
+        assert(Params::Has("Trap.Armed") && Params::Has("Spawn.Point") && Params::Has("Wave") &&
+               Params::Has("Player.Title") && !Params::Has("Missing"));
     });
     const std::shared_ptr<const BINDING::Snapshot> snapshot = fixture.bindings.PublishSnapshot();
     const BINDING::Value* armedValue = snapshot->Find("Trap.Armed");
@@ -1697,18 +1773,6 @@ void VerifyForEachOrder() {
             [&] { assert(SdkAccess::MakeEntity(fifth->GetRuntimeHandle().ToValue()).Add<Probe>() != nullptr); });
     fixture.Step();
 
-    const auto byIndex = [&fixture] {
-        std::vector<uint64_t> handles{};
-        const std::array typeIds{fixture.components.Find("Test.Probe")->typeId};
-        assert(GameProjectSdkAccess::VisitIndexedComponents(
-            fixture.world, typeIds, WorldComponentQueryCardinality::AllEntries,
-            WorldComponentQueryAnchor::FirstRequiredType, &handles,
-            [](void* context, RuntimeObjectHandle object, IComponent* const*, uint32_t) noexcept {
-                static_cast<std::vector<uint64_t>*>(context)->push_back(object.ToValue());
-                return true;
-            }));
-        return handles;
-    };
     const auto byForEach = [&fixture, anyAdapter] {
         std::vector<uint64_t> handles{};
         InScope(fixture.host, anyAdapter,
@@ -1718,7 +1782,8 @@ void VerifyForEachOrder() {
     const std::vector<uint64_t> expected{third->GetRuntimeHandle().ToValue(), first->GetRuntimeHandle().ToValue(),
                                          second->GetRuntimeHandle().ToValue(), fourth->GetRuntimeHandle().ToValue(),
                                          fifth->GetRuntimeHandle().ToValue()};
-    assert(byIndex() == expected && byForEach() == expected);
+    // 付けた順（世界の部品の索引の順）：第三 → 第一 → 第二 → 実行中に足した第四・第五。
+    assert(byForEach() == expected);
     // Entity::Get は物体の部品の並びの先頭（第二は Other が先でも、Probe を型で探す）。
     InScope(fixture.host, anyAdapter, [&] {
         const Entity secondEntity = SdkAccess::MakeEntity(second->GetRuntimeHandle().ToValue());
@@ -1726,11 +1791,12 @@ void VerifyForEachOrder() {
     });
 
     // 違い：Destroy() を呼んだ物体の部品は、このフレームの残りの ForEach から外れる。索引はフレーム末まで残す。
-    InScope(fixture.host, anyAdapter, [&] { SdkAccess::MakeEntity(first->GetRuntimeHandle().ToValue()).Destroy(); });
-    assert(byForEach().size() == 4u && byIndex() == expected);
-    fixture.Step(); // フレーム末で消える：どちらも同じ並びで四つ
+    const RuntimeObjectHandle firstHandle = first->GetRuntimeHandle();
+    InScope(fixture.host, anyAdapter, [&] { SdkAccess::MakeEntity(firstHandle.ToValue()).Destroy(); });
+    assert(byForEach().size() == 4u && fixture.world.FindObject(firstHandle) != nullptr);
+    fixture.Step(); // フレーム末で消える：残りの四つは同じ並び
     const std::vector<uint64_t> after{expected[0], expected[2], expected[3], expected[4]};
-    assert(byIndex() == after && byForEach() == after);
+    assert(byForEach() == after && fixture.world.FindObject(firstHandle) == nullptr);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1911,6 +1977,7 @@ int main() {
     GameLayerTest::VerifyFieldOptions();
     GameLayerTest::VerifyDataAssetKind();
     GameLayerTest::VerifySignalsAndParams();
+    GameLayerTest::VerifyEventCopyDestroyPairs();
     GameLayerTest::VerifyForEachOrder();
     GameLayerTest::VerifyGameSystemPhases();
     return 0;

@@ -1030,6 +1030,7 @@ void GizmoInteractions() {
 
 void VerifyComponentInspectorProject(const std::filesystem::path& root);
 void VerifySceneObjectMenuLifetime();
+void VerifyInputActionFieldChoices();
 
 void SequenceCameraEditingContracts();
 
@@ -1052,6 +1053,7 @@ int main(int argc, char** argv) {
         DirectorNavigationDuringPlay();
         SceneObservationAndCaptureContracts();
         VerifySceneObjectMenuLifetime();
+        VerifyInputActionFieldChoices();
         ToolReopenContracts();
         GizmoInteractions();
         MirroredRotation(false);

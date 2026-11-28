@@ -26,7 +26,8 @@ template <auto Type>
 struct InputActionPicker {
     template <class Builder, class Field, class Owner>
     bool operator()(Builder& builder, const Field& field, std::string& value, const Owner&) const {
-        return builder.InputActionIdPicker(field, Type, value);
+        static constexpr std::array kTypes{Type};
+        return builder.InputActionIdPicker(field, kTypes, value);
     }
 };
 

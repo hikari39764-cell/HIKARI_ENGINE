@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -18,6 +19,8 @@
 #include "Editor/Commands/HIKARI_SceneObjectCommandService.h"
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
 #include "Editor/Scene/Inspector/HIKARI_SceneInspectorPanel.h"
+#include "Editor/Widgets/HIKARI_InputActionFieldWidget.h"
+#include "Input/Assets/HIKARI_InputActionMap.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/Components/Rendering/WorldSprite/HIKARI_WorldSpriteComponent.h"
 #include "Scene/HIKARI_ComponentRegistry.h"
@@ -101,17 +104,13 @@ public:
     bool String(const AuthoringFieldDescriptor& field, std::string& value) override {
         return widgets.String(field, value);
     }
-    bool InputActionIdPicker(const AuthoringFieldDescriptor& field, INPUT::InputActionValueType type,
+    bool InputActionIdPicker(const AuthoringFieldDescriptor& field, std::span<const INPUT::InputActionValueType> types,
                              std::string& value) override {
-        return widgets.InputActionIdPicker(field, type, value);
+        return widgets.InputActionIdPicker(field, types, value);
     }
     bool RuntimeVariableIdPicker(const AuthoringFieldDescriptor& field, std::span<const BINDING::ValueType> types,
                                  std::string& value) override {
         return widgets.RuntimeVariableIdPicker(field, types, value);
-    }
-    bool RuntimeEventIdPicker(const AuthoringFieldDescriptor& field, bool payload, BINDING::ValueType type,
-                              std::string& value) override {
-        return widgets.RuntimeEventIdPicker(field, payload, type, value);
     }
     bool RuntimeEventIdPicker(const AuthoringFieldDescriptor& field, AuthoringEventPayloadPolicy policy,
                               BINDING::ValueType type, std::string& value) override {
@@ -151,6 +150,38 @@ struct ImGuiSession {
     ~ImGuiSession() { ImGui::DestroyContext(); }
 };
 } // namespace
+
+// 入力動作の選択欄：全部の値型を許すと軸の動作も並び、"Gameplay." を省いた名前（ゲーム層の Input と同じ引き方）も
+// 今の値として認める。許していない型の動作は Wrong type、無い名前は Missing のまま。
+void VerifyInputActionFieldChoices() {
+    using namespace HIKARI;
+    INPUT::InputActionMap map{};
+    map.actions = {{"Gameplay.Jump", "Jump", INPUT::InputActionValueType::Button},
+                   {"Gameplay.Move", "Move", INPUT::InputActionValueType::Axis2D},
+                   {"Gameplay.Zoom", "Zoom", INPUT::InputActionValueType::Axis1D},
+                   {"Menu.Confirm", "Confirm", INPUT::InputActionValueType::Button}};
+    constexpr std::array kAllTypes{INPUT::InputActionValueType::Button, INPUT::InputActionValueType::Axis1D,
+                                   INPUT::InputActionValueType::Axis2D};
+    constexpr std::array kButtons{INPUT::InputActionValueType::Button};
+
+    CHECK(map.FindGameAction("Jump") == map.FindAction("Gameplay.Jump"));
+    CHECK(map.FindGameAction("Gameplay.Move") == map.FindAction("Gameplay.Move"));
+    CHECK(map.FindGameAction("Confirm") == nullptr && map.FindGameAction("Other.Jump") == nullptr);
+
+    const EDITOR::InputActionFieldModel any = EDITOR::BuildInputActionFieldModel(map, kAllTypes, "Jump");
+    CHECK(any.choices.size() == 4u);
+    CHECK(std::find(any.choices.begin(), any.choices.end(), map.FindAction("Gameplay.Move")) != any.choices.end());
+    CHECK(std::find(any.choices.begin(), any.choices.end(), map.FindAction("Gameplay.Zoom")) != any.choices.end());
+    CHECK(any.selected == map.FindAction("Gameplay.Jump") && any.preview == "Jump");
+    const EDITOR::InputActionFieldModel axis = EDITOR::BuildInputActionFieldModel(map, kAllTypes, "Move");
+    CHECK(axis.selected == map.FindAction("Gameplay.Move") && axis.preview == "Move");
+
+    const EDITOR::InputActionFieldModel buttons = EDITOR::BuildInputActionFieldModel(map, kButtons, "Move");
+    CHECK(buttons.choices.size() == 2u && buttons.preview == "Wrong type: Move");
+    CHECK(EDITOR::BuildInputActionFieldModel(map, kAllTypes, "Fly").preview == "Missing: Fly");
+    CHECK(EDITOR::BuildInputActionFieldModel(map, kAllTypes, "").preview == "<select action>");
+    std::cout << "Input action field: every value type listed, short Gameplay names resolved: PASS\n";
+}
 
 void VerifySceneObjectMenuLifetime() {
     using namespace HIKARI;

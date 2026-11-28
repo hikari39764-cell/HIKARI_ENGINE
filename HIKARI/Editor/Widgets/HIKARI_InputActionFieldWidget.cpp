@@ -13,50 +13,62 @@
 
 namespace HIKARI::EDITOR {
 
-bool DrawInputActionField(const INPUT::InputActionMap& actionMap, std::string_view label,
-                          INPUT::InputActionValueType expectedType, std::string& inOutActionId) {
-#if defined(HIKARI_ENABLE_IMGUI)
-    std::vector<const INPUT::InputActionDefinition*> actions{};
-    actions.reserve(actionMap.actions.size());
+InputActionFieldModel BuildInputActionFieldModel(const INPUT::InputActionMap& actionMap,
+                                                 std::span<const INPUT::InputActionValueType> allowedTypes,
+                                                 std::string_view actionId) {
+    const auto allowed = [allowedTypes](INPUT::InputActionValueType type) {
+        return std::find(allowedTypes.begin(), allowedTypes.end(), type) != allowedTypes.end();
+    };
+    InputActionFieldModel model{};
+    model.choices.reserve(actionMap.actions.size());
     for (const INPUT::InputActionDefinition& action : actionMap.actions) {
-        if (action.valueType == expectedType) {
-            actions.push_back(&action);
+        if (allowed(action.valueType)) {
+            model.choices.push_back(&action);
         }
     }
-    std::sort(actions.begin(), actions.end(), [](const auto* lhs, const auto* rhs) {
+    std::sort(model.choices.begin(), model.choices.end(), [](const auto* lhs, const auto* rhs) {
         if (lhs->displayName != rhs->displayName) {
             return lhs->displayName < rhs->displayName;
         }
         return lhs->actionId < rhs->actionId;
     });
 
-    const INPUT::InputActionDefinition* selected = actionMap.FindAction(inOutActionId);
-    std::string preview{};
-    if (selected == nullptr) {
-        preview = inOutActionId.empty() ? "<select action>" : "Missing: " + inOutActionId;
-    } else if (selected->valueType != expectedType) {
-        preview = "Wrong type: " + selected->displayName;
+    model.selected = actionMap.FindGameAction(actionId);
+    if (model.selected == nullptr) {
+        model.preview = actionId.empty() ? "<select action>" : "Missing: " + std::string(actionId);
+    } else if (!allowed(model.selected->valueType)) {
+        model.preview = "Wrong type: " + model.selected->displayName;
     } else {
-        preview = selected->displayName.empty() ? selected->actionId : selected->displayName;
+        model.preview = model.selected->displayName.empty() ? model.selected->actionId : model.selected->displayName;
     }
+    return model;
+}
 
+bool DrawInputActionField(const INPUT::InputActionMap& actionMap, std::string_view label,
+                          std::span<const INPUT::InputActionValueType> allowedTypes, std::string& inOutActionId) {
+#if defined(HIKARI_ENABLE_IMGUI)
+    const InputActionFieldModel model = BuildInputActionFieldModel(actionMap, allowedTypes, inOutActionId);
     bool changed = false;
     const std::string labelText(label);
-    if (ImGui::BeginCombo(labelText.c_str(), preview.c_str())) {
-        for (const INPUT::InputActionDefinition* action : actions) {
-            const bool isSelected = action->actionId == inOutActionId;
+    if (ImGui::BeginCombo(labelText.c_str(), model.preview.c_str())) {
+        for (const INPUT::InputActionDefinition* action : model.choices) {
+            const bool isSelected = action == model.selected;
             const std::string itemLabel = (action->displayName.empty() ? action->actionId : action->displayName) +
                                           "  [" + action->actionId + "]##" + action->actionId;
             if (ImGui::Selectable(itemLabel.c_str(), isSelected)) {
+                changed = inOutActionId != action->actionId;
                 inOutActionId = action->actionId;
-                changed = true;
             }
             if (isSelected) {
                 ImGui::SetItemDefaultFocus();
             }
         }
-        if (actions.empty()) {
-            ImGui::TextDisabled(TEXT::Localize("editor.ui.no.s.actions.7da3c1").c_str(), INPUT::ToString(expectedType));
+        if (model.choices.empty()) {
+            std::string typeNames{};
+            for (const INPUT::InputActionValueType type : allowedTypes) {
+                typeNames += (typeNames.empty() ? "" : "/") + std::string(INPUT::ToString(type));
+            }
+            ImGui::TextDisabled(TEXT::Localize("editor.ui.no.s.actions.7da3c1").c_str(), typeNames.c_str());
         }
         ImGui::EndCombo();
     }
@@ -64,7 +76,7 @@ bool DrawInputActionField(const INPUT::InputActionMap& actionMap, std::string_vi
 #else
     (void)actionMap;
     (void)label;
-    (void)expectedType;
+    (void)allowedTypes;
     (void)inOutActionId;
     return false;
 #endif

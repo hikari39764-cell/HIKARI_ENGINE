@@ -69,16 +69,12 @@ public:
     virtual bool MultilineString(const AuthoringFieldDescriptor& field, std::string& value) {
         return String(field, value);
     }
-    virtual bool InputActionIdPicker(const AuthoringFieldDescriptor& field, INPUT::InputActionValueType expectedType,
+    // allowedTypes のどれかの値型の入力動作を選ぶ（空は渡さない）。ゲーム層の Action のように型を問わない項目は全部の型を渡す。
+    virtual bool InputActionIdPicker(const AuthoringFieldDescriptor& field,
+                                     std::span<const INPUT::InputActionValueType> allowedTypes,
                                      std::string& value) = 0;
-    virtual bool RuntimeVariableIdPicker(const AuthoringFieldDescriptor& field, BINDING::ValueType expectedType,
-                                         std::string& value) {
-        return RuntimeVariableIdPicker(field, std::span<const BINDING::ValueType>(&expectedType, 1u), value);
-    }
     virtual bool RuntimeVariableIdPicker(const AuthoringFieldDescriptor& field,
                                          std::span<const BINDING::ValueType> allowedTypes, std::string& value) = 0;
-    virtual bool RuntimeEventIdPicker(const AuthoringFieldDescriptor& field, bool hasPayload,
-                                      BINDING::ValueType payloadType, std::string& value) = 0;
     virtual bool RuntimeEventIdPicker(const AuthoringFieldDescriptor& field, AuthoringEventPayloadPolicy policy,
                                       BINDING::ValueType payloadType, std::string& value) = 0;
     virtual bool Choice(const AuthoringFieldDescriptor& field, int& selectedIndex,

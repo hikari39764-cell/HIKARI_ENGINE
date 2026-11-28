@@ -635,15 +635,13 @@ void DescribeValue(PropertyFields& fields, const FieldInfo& info, std::string_vi
     } else if constexpr (std::is_same_v<T, SceneAsset>) {
         DescribeAssetGuid(fields, id, label, GameProjectAssetKind::Scene, value.guid);
     } else if constexpr (std::is_same_v<T, DataAsset>) {
-        // Kind を書けばその種類のモジュール資産の選択（保存は {"$hikari.assetGuid": GUID}）、無ければ GUID の文字。
-        if (info.options.assetKind.empty()) {
-            fields.Text(id, label, GameProjectTextBuffer(value.guid));
-        } else {
-            fields.ModuleAsset(id, label, info.options.assetKind, GameProjectTextBuffer(value.guid));
-        }
+        // モジュール資産の選択（Kind を書けばその種類だけ、無ければモジュールの資産すべて）。保存は他の資産と同じ
+        // {"$hikari.assetGuid": GUID}。
+        fields.ModuleAsset(id, label, info.options.assetKind, GameProjectTextBuffer(value.guid));
     } else if constexpr (std::is_same_v<T, Action>) {
-        // 検査器は入力の動作（ボタン）の選択、保存は動作の名前の素の文字（"Gameplay.Jump"）。
-        fields.InputAction(id, label, GameProjectInputValueType::Button, value.name);
+        // 検査器は入力の動作の選択（ボタン・1D・2D 軸のどれでも。"Jump" のような "Gameplay." を省いた名前も引ける）、
+        // 保存は動作の名前の素の文字（"Gameplay.Jump"）。
+        fields.InputAction(id, label, value.name);
     } else if constexpr (std::is_same_v<T, AnimClip>) {
         fields.Text(id, label, value.name); // PropertyFields に動画の片の選択は無い（文字の欄）
     } else if constexpr (NamedEnum<T>) {

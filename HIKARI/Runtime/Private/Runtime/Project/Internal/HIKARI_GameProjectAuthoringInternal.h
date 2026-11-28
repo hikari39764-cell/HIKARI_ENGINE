@@ -40,12 +40,8 @@ class VfxView;
 class World;
 struct WorldMassMutableRow;
 enum class RuntimeWorldAccessResult : uint8_t;
-enum class WorldComponentQueryAnchor : uint8_t;
-enum class WorldComponentQueryCardinality : uint8_t;
 
 struct GameProjectSdkAccess {
-    using IndexedComponentVisitorFn = bool (*)(void* context, RuntimeObjectHandle object, IComponent* const* components,
-                                               uint32_t componentCount) noexcept;
     using MassObjectVisitorFn = bool (*)(void* context, WorldMassMutableRow& row) noexcept;
 
     static PropertyFields MakePropertyFields(PropertyFieldsMode mode, const nlohmann::json* loadArchive,
@@ -82,9 +78,6 @@ struct GameProjectSdkAccess {
     static World* GetWorld(const WorldView& view, RuntimeWorldAccessResult* outAccess = nullptr) noexcept;
     static World* GetWorld(const PresentationModelView& view) noexcept;
     static bool IsWorldClosing(const World& world) noexcept;
-    static bool VisitIndexedComponents(World& world, std::span<const ComponentTypeId> typeIds,
-                                       WorldComponentQueryCardinality cardinality, WorldComponentQueryAnchor anchor,
-                                       void* context, IndexedComponentVisitorFn visitor) noexcept;
     static bool VisitMassObjects(World& world, ComponentTypeId typeId, void* context,
                                  MassObjectVisitorFn visitor) noexcept;
 };

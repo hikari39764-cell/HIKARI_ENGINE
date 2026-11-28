@@ -20,7 +20,7 @@
 namespace HIKARI::GAME {
 namespace {
 
-// 結び付けの値に書く時の書き手（旧い部品の書き手と分ける）。
+// 結び付けの値に書く時の書き手（編集器の下見・調試台など他の書き手と分ける）。
 constexpr std::string_view kParamsWriter = "Game.Params";
 
 // Params は場面をまたいで残る（引擎の中で一つ）。Play が終わる時に空にする。
@@ -309,9 +309,12 @@ float GetFloat(std::string_view key, float fallback) {
     if (value == nullptr) {
         return fallback;
     }
-    return value->kind == GAME::GameParamValue::Kind::Float ? value->number
-           : value->kind == GAME::GameParamValue::Kind::Int ? static_cast<float>(value->integer)
-                                                            : fallback;
+    switch (value->kind) {
+    case GAME::GameParamValue::Kind::Float: return value->number;
+    case GAME::GameParamValue::Kind::Int: return static_cast<float>(value->integer);
+    case GAME::GameParamValue::Kind::Bool: return value->flag ? 1.0f : 0.0f;
+    default: return fallback;
+    }
 }
 
 int GetInt(std::string_view key, int fallback) {
@@ -320,9 +323,17 @@ int GetInt(std::string_view key, int fallback) {
     if (value == nullptr) {
         return fallback;
     }
-    return value->kind == GAME::GameParamValue::Kind::Int     ? value->integer
-           : value->kind == GAME::GameParamValue::Kind::Float ? static_cast<int>(value->number)
-                                                              : fallback;
+    switch (value->kind) {
+    case GAME::GameParamValue::Kind::Int: return value->integer;
+    case GAME::GameParamValue::Kind::Float: return static_cast<int>(value->number);
+    case GAME::GameParamValue::Kind::Bool: return value->flag ? 1 : 0;
+    default: return fallback;
+    }
+}
+
+bool Has(std::string_view key) {
+    GameHost* host = CurrentHost("Params::Has");
+    return host != nullptr && host->FindParam(key) != nullptr;
 }
 
 std::string GetText(std::string_view key) {

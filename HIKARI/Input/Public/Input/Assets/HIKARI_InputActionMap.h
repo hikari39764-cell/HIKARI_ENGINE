@@ -50,6 +50,9 @@ public:
     // 入力アクションの定義を検索する
     const InputActionDefinition* FindAction(std::string_view actionId) const;
     InputActionDefinition* FindAction(std::string_view actionId);
+    // ゲーム層の名前の引き方（Input::Down("Jump") などと同じ）：まず actionId そのもの、無くて名前に '.' が無ければ
+    // "Gameplay.<名前>"。
+    const InputActionDefinition* FindGameAction(std::string_view name) const;
     const InputContextDefinition* FindContext(std::string_view contextId) const;
     InputContextDefinition* FindContext(std::string_view contextId);
     bool RemoveAction(std::string_view actionId);

@@ -11,6 +11,7 @@
 #include "Core/HIKARI_Logger.h"
 #include "HIKARI/Runtime/ComponentTypeId.h"
 #include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
+#include "Runtime/Project/HIKARI_GameProjectModuleLibrary.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
 #include "Scene/HIKARI_ComponentRegistry.h"
 #include "Scene/HIKARI_ComponentSystemPolicy.h"
@@ -43,6 +44,18 @@ std::vector<std::string> SplitTypeNames(std::string_view list) {
         list.remove_prefix(comma + 1u);
     }
     return names;
+}
+
+// 「部品を足す」の分類：項目のモジュール（ゲーム本体）の部品は "Game"、項目に入れた追加モジュールの部品はモジュール ID
+// （頭の "HIKARI." を除く。"HIKARI.TerrainKit" → "TerrainKit"）。どちらかは引擎が読み込んだ時の区別で決める。
+std::string ComponentCategory(const std::string& moduleId) {
+    if (!RUNTIME::IsInstalledGameProjectModule(moduleId)) {
+        return "Game";
+    }
+    constexpr std::string_view kEnginePrefix = "HIKARI.";
+    const std::string_view id(moduleId);
+    return std::string(id.starts_with(kEnginePrefix) && id.size() > kEnginePrefix.size() ? id.substr(kEnginePrefix.size())
+                                                                                         : id);
 }
 
 bool RegisterComponentType(ComponentRegistry& components, const std::string& moduleId, std::string_view featureId,
@@ -97,7 +110,7 @@ bool RegisterComponentType(ComponentRegistry& components, const std::string& mod
     info.gameProjectTypeToken = type->token;
     // 表示名（HIKARI_COMPONENT の第二引数）は検査器の見出しと「部品を足す」の一覧が使う。無ければ型名。
     info.presentation.displayName = std::string(desc.displayName.empty() ? desc.name : desc.displayName);
-    info.presentation.category = "Game";
+    info.presentation.category = ComponentCategory(moduleId);
     info.presentation.featureId = std::string(featureId);
     return components.Register(std::move(info));
 }

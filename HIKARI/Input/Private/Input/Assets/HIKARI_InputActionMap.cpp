@@ -25,6 +25,14 @@ InputActionDefinition* InputActionMap::FindAction(std::string_view actionId) {
     return const_cast<InputActionDefinition*>(std::as_const(*this).FindAction(actionId));
 }
 
+const InputActionDefinition* InputActionMap::FindGameAction(std::string_view name) const {
+    if (const InputActionDefinition* exact = FindAction(name); exact != nullptr || name.empty() ||
+                                                               name.find('.') != std::string_view::npos) {
+        return exact;
+    }
+    return FindAction("Gameplay." + std::string(name));
+}
+
 const InputContextDefinition* InputActionMap::FindContext(std::string_view contextId) const {
     const auto it = std::find_if(contexts.begin(), contexts.end(), [contextId](const InputContextDefinition& context) {
         return context.contextId == contextId;

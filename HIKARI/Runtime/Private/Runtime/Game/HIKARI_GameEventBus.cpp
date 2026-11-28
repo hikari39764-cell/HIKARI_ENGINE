@@ -29,11 +29,9 @@ const GameEventBus::TypeRecord* GameEventBus::RegisterType(const detail::EventTy
             HIKARI_LOG_ERROR(stats_.lastError);
             return nullptr;
         }
-        record.copy = desc.copy;
-        record.destroy = desc.destroy;
         return &record;
     }
-    TypeRecord record{desc.id, std::string(desc.name), desc.size, desc.align, desc.copy, desc.destroy};
+    TypeRecord record{desc.id, std::string(desc.name), desc.size, desc.align};
     return &types_.emplace(desc.id, std::move(record)).first->second;
 }
 
@@ -73,13 +71,16 @@ bool GameEventBus::Emit(const detail::EventTypeDesc& desc, const void* event, ui
         } catch (...) {
         }
     }
+    // 写した側（この Emit の記述子：DLL か引擎）が壊す。同じ型 ID でも記述子は出した側ごとに違うので、型の記録に一つだけ
+    // 持たせると、引擎が確保した Signal を DLL の関数で壊す（その逆も）ことになる。
     queued.data = ::operator new(type->size, std::align_val_t(type->align));
     try {
-        type->copy(queued.data, event);
+        desc.copy(queued.data, event);
     } catch (...) {
         ::operator delete(queued.data, std::align_val_t(type->align));
         throw;
     }
+    queued.destroy = desc.destroy;
     try {
         queue_.push_back(queued);
     } catch (...) {
@@ -167,10 +168,10 @@ void GameEventBus::CollectGarbage() noexcept {
 }
 
 void GameEventBus::DestroyEvent(QueuedEvent& event) noexcept {
-    if (event.data == nullptr || event.type == nullptr) {
+    if (event.data == nullptr || event.type == nullptr || event.destroy == nullptr) {
         return;
     }
-    event.type->destroy(event.data);
+    event.destroy(event.data);
     ::operator delete(event.data, std::align_val_t(event.type->align));
     event.data = nullptr;
 }

@@ -1,11 +1,13 @@
 #include "HIKARI/Project/PropertyFields.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -135,15 +137,22 @@ bool InspectText(IInspectorBuilder& builder, const GameProjectTextFieldDesc& des
     case GameProjectTextFieldKind::Plain: return builder.String(field, editable);
     case GameProjectTextFieldKind::Asset:
     case GameProjectTextFieldKind::AssetId:
-        if (!desc.moduleAssetTypeId.empty()) {
+        if (desc.moduleAsset) {
             return builder.ModuleAssetIdPicker(field, desc.moduleAssetTypeId, editable);
         }
         return desc.assetKind == GameProjectAssetKind::Scene
                    ? builder.SceneIdPicker(field, editable)
                    : builder.AssetIdPicker(field, ToAssetType(desc.assetKind), editable);
     case GameProjectTextFieldKind::InputAction: {
+        static constexpr std::array kAllInputTypes{INPUT::InputActionValueType::Button,
+                                                   INPUT::InputActionValueType::Axis1D,
+                                                   INPUT::InputActionValueType::Axis2D};
+        if (desc.anyInputType) {
+            return builder.InputActionIdPicker(field, kAllInputTypes, editable);
+        }
         INPUT::InputActionValueType type{};
-        return ToInputValueType(desc.inputType, type) && builder.InputActionIdPicker(field, type, editable);
+        return ToInputValueType(desc.inputType, type) &&
+               builder.InputActionIdPicker(field, std::span<const INPUT::InputActionValueType>(&type, 1u), editable);
     }
     }
     return false;

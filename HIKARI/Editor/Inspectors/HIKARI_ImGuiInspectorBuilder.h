@@ -24,13 +24,10 @@ public:
     bool Vec3(const AuthoringFieldDescriptor& field, float& x, float& y, float& z) override;
     bool String(const AuthoringFieldDescriptor& field, std::string& value) override;
     bool MultilineString(const AuthoringFieldDescriptor& field, std::string& value) override;
-    bool InputActionIdPicker(const AuthoringFieldDescriptor& field, INPUT::InputActionValueType expectedType,
-                             std::string& value) override;
-    using IInspectorBuilder::RuntimeVariableIdPicker;
+    bool InputActionIdPicker(const AuthoringFieldDescriptor& field,
+                             std::span<const INPUT::InputActionValueType> allowedTypes, std::string& value) override;
     bool RuntimeVariableIdPicker(const AuthoringFieldDescriptor& field,
                                  std::span<const BINDING::ValueType> allowedTypes, std::string& value) override;
-    bool RuntimeEventIdPicker(const AuthoringFieldDescriptor& field, bool hasPayload, BINDING::ValueType payloadType,
-                              std::string& value) override;
     bool RuntimeEventIdPicker(const AuthoringFieldDescriptor& field, AuthoringEventPayloadPolicy policy,
                               BINDING::ValueType payloadType, std::string& value) override;
     bool Choice(const AuthoringFieldDescriptor& field, int& selectedIndex,

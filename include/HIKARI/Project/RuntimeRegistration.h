@@ -1,6 +1,5 @@
 #pragma once
 
-#include <span>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -32,7 +31,8 @@ struct ExtensionSystemDescriptor {
 
 // Feature の Register に渡る登録の窓口。ゲームの部品・システムは HIKARI/Game.h（HIKARI_COMPONENT / HIKARI_SYSTEM）が
 // 登録するので、ここに残るのは引擎を広げる扩展系统（描画の入口・Mass の並列処理）と Mass のデータの型だけ。
-// 扩展系统は登録しただけでは走らない：IRuntimeFeature::GetDefaultSystems() に入れるか、場面の系统の項目で有効にする。
+// 扩展系统は登録しただけでは走らない：場面の系统の一覧に項目が要る。IRuntimeFeature::GetDefaultSystems() に入れた物は、
+// 場面の系统の一覧が空の時（新しい場面）にだけ一覧へ入る。既に保存した場面では、その場面の一覧に項目を足す。
 class RuntimeFeatureContext {
 public:
     // Opt-in Mass partition system. The schedule phase's ordinary
@@ -101,8 +101,10 @@ public:
     }
 
     // Registers one graph-owned custom pass. The System must also be
-    // activated in the World schedule (GetDefaultSystems or a scene system
-    // entry). Its callback runs synchronously on the render owner thread and
+    // activated in the World schedule through a scene system entry;
+    // GetDefaultSystems only fills the system list of a scene that has no
+    // system entries yet (a new scene), so a saved scene needs its own entry.
+    // Its callback runs synchronously on the render owner thread and
     // may not retain context or encoder data. Once engine admission
     // succeeds, false/exception is reported and isolated to this pass;
     // already submitted target writes are not rolled back.
