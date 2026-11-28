@@ -245,6 +245,14 @@ EnvironmentDiagnosticsSnapshot CaptureEnvironmentSnapshot(const SceneEnvironment
     snapshot.bloomThreshold = bloom.threshold;
     snapshot.bloomIntensity = bloom.intensity;
     snapshot.bloomRadius = bloom.radius;
+    const POST::PostSystem::BloomDebugStats& diffusion = POST::PostSystem::GetDiffusionDebugStats();
+    snapshot.diffusionEnabled = diffusion.enabled;
+    snapshot.diffusionInitialized = diffusion.initialized;
+    snapshot.diffusionFailed = diffusion.failed;
+    snapshot.diffusionPassCount = diffusion.passCount;
+    snapshot.diffusionThreshold = diffusion.threshold;
+    snapshot.diffusionIntensity = diffusion.intensity;
+    snapshot.diffusionRadius = diffusion.radius;
 
     if (environment) {
         snapshot.toneCurve = static_cast<int>(environment->toneMapping.curve);
@@ -407,6 +415,16 @@ void LogEnvironmentSnapshot(const char* reason, const SceneEnvironment* environm
     }
     {
         std::ostringstream oss;
+        oss << "[EnvironmentDiagnostics][Diffusion]"
+            << " enabled=" << BoolText(snapshot.diffusionEnabled)
+            << " initialized=" << BoolText(snapshot.diffusionInitialized)
+            << " failed=" << BoolText(snapshot.diffusionFailed) << " passes=" << snapshot.diffusionPassCount
+            << " threshold=" << snapshot.diffusionThreshold << " intensity=" << snapshot.diffusionIntensity
+            << " radius=" << snapshot.diffusionRadius;
+        LogInfoLine(oss.str());
+    }
+    {
+        std::ostringstream oss;
         oss << "[EnvironmentDiagnostics][Post]"
             << " toneCurve=" << snapshot.toneCurve << " aaMode=" << snapshot.antiAliasingMode
             << " fxaa=" << BoolText(snapshot.fxaaEnabled) << " fxaaEdge=" << snapshot.fxaaEdgeThreshold
@@ -449,6 +467,9 @@ void LogEnvironmentSnapshot(const char* reason, const SceneEnvironment* environm
     }
     if (snapshot.bloomFailed) {
         LogWarnLine("[EnvironmentDiagnostics][Bloom] bloom is in failed state.");
+    }
+    if (snapshot.diffusionFailed) {
+        LogWarnLine("[EnvironmentDiagnostics][Diffusion] diffusion is in failed state.");
     }
     if (snapshot.recentRenderErrorCount > 0) {
         LogWarnLine("[EnvironmentDiagnostics][Errors] recent render errors exist.");

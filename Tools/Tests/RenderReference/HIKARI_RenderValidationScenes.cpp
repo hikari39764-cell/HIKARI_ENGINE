@@ -63,6 +63,7 @@ AssetGuid Environment(const std::filesystem::path& root, AssetDatabase& database
     env.clouds.enabled = false;
     env.fog.enabled = false;
     env.bloom.enabled = false;
+    env.diffusion.enabled = false;
     env.ambientOcclusion.enabled = reflections;
     env.screenSpaceReflections.enabled = reflections;
     env.screenSpaceReflections.intensity = 1.0f;

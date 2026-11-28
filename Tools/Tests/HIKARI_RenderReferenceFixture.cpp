@@ -270,6 +270,7 @@ void Generate(const std::filesystem::path& root, unsigned count, Workload worklo
         environment.clouds.enabled = false;
         environment.fog.enabled = false;
         environment.bloom.enabled = false;
+        environment.diffusion.enabled = false;
         environment.screenSpaceReflections.enabled = false;
     }
     for (unsigned i = 0; !staged && i < count; ++i) {

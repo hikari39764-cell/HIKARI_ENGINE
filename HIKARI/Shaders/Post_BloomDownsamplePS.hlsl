@@ -6,6 +6,7 @@
 // 先頭の段だけが閾値と上限を掛け、明るさで重みを下げる Karis 平均で明るい 1 点が点滅する光の輪になるのを防ぐ。
 // gUser[0]: x 閾値（表示の明るさ、0 で全体）、y 先頭の段で掛ける明るさ、z 1 なら先頭の段、w 屏幕深度层 0 の画素の割合
 // gUser[1]: xy 入力の texel、z 表示から場面色（Pre-Exposure 済み）へ戻す P/E、w 1 なら t2 に屏幕深度层がある（先頭の段）
+// gUser[2]: x 1 なら閾値を超えた画素の色をそのまま使う（引かない。柔光）
 Texture2D gSourceTex : register(t0);
 // 着色の類の屏幕深度层（各通道 = 層の 1/視深度、0 = 面が無い）。層 0 に面がある画素は泛光へ gUser[0].w だけ入る。
 Texture2D<float4> gScreenLayers : register(t2);
@@ -39,8 +40,13 @@ float3 Prefilter(float3 color, float displayToScene)
     {
         return color;
     }
-    // 閾値の前後を半分の幅でなめらかにつなぐ。
     const float luminance = HikariLuminance(color);
+    if (gUser[2].x > 0.5f)
+    {
+        // 閾値を超えた所は色をそのまま、前後は表示の明るさで 0.01 の幅でつなぐ。
+        return color * smoothstep(threshold, threshold + 0.01f * displayToScene, luminance);
+    }
+    // 閾値の前後を半分の幅でなめらかにつなぐ。
     const float knee = threshold * 0.5f;
     float soft = clamp(luminance - threshold + knee, 0.0f, 2.0f * knee);
     soft = soft * soft / (4.0f * knee + 1.0e-4f);

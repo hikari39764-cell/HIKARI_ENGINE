@@ -71,6 +71,8 @@ public:
     bool RequiresActionSurfaceFeatureMask() const noexcept;
     void GetRadialScreenWarp(float& curvature, float& strength) const noexcept;
     void SetBloomSettings(const BloomSettings& settings);
+    // 柔光（泛光と同じ場面色から作る、低い閾値で広い二つ目の泛光。項目は泛光と同じ）。主の視点の HDR 解決だけが描く。
+    void SetDiffusionSettings(const BloomSettings& settings);
     void SetToneMappingSettings(const ToneMappingSettings& settings);
     void SetColorGrading(const ColorGradingSettings& settings, std::shared_ptr<const ASSETS::COLOR::ColorLutAsset> lut);
     ID3D12Resource* GetColorGradingLut() const noexcept { return colorGradingLut_.GetCurrent(); }
@@ -92,6 +94,7 @@ public:
 
     const FxaaSettings& GetFxaaSettings() const;
     const BloomDebugStats& GetBloomDebugStats() const;
+    const BloomDebugStats& GetDiffusionDebugStats() const { return diffusionDebugStats_; }
     const SunGlareDebugStats& GetSunGlareDebugStats() const;
     const ActionScreenImpulseProvider::DebugState& GetActionScreenImpulseDebugState() const;
     const RENDER3D::COLOR::ExposureFrameState& GetExposureState() const;
@@ -150,7 +153,14 @@ private:
     std::string effectOverrideId_;
     bool EnsureToneMappingEffect();
     bool EnsureFxaaEffect();
-    bool EnsureBloomEffects(uint32_t levelCount);
+    // 縮小・拡大の効果は泛光と柔光で別（PostEffect の draw ごとの定数は一帧に効果ごと 32 回まで）。
+    struct BloomPassEffects {
+        std::unique_ptr<PostEffect> downsample{};
+        std::unique_ptr<PostEffect> upsample{};
+        // 描けなかった時の警告に出す名前。
+        const char* label = "bloom";
+    };
+    bool EnsureBloomEffects(uint32_t levelCount, BloomPassEffects& effects);
     bool EnsureSunGlareEffect();
     bool EnsureActionScreenImpulseEffect();
     bool EnsureSunGlareTarget(int width, int height);
@@ -158,8 +168,14 @@ private:
     bool EnsureTemporalOutput(int width, int height, DXGI_FORMAT format);
     bool ApplySunGlare(RenderTarget2D& source, RenderTarget2D& sceneDepthOwner, QuadDrawer& quad);
     RenderTarget2D* ApplyActionScreenImpulse(RenderTarget2D& source, QuadDrawer& quad);
-    RenderTarget2D* ApplyBloom(RenderTarget2D& source, QuadDrawer& quad,
+    // settings の泛光の金字塔を作って一番上の段を返す（段の目標は泛光と柔光で共用：返した段を使い終えてから次を呼ぶ）。
+    RenderTarget2D* ApplyBloom(RenderTarget2D& source, QuadDrawer& quad, const BloomSettings& settings,
+                               BloomDebugStats& stats, BloomPassEffects& effects,
                                const RENDER3D::RenderTextureView* screenLayers = nullptr);
+    BloomSettings SanitizeBloomSettings(const BloomSettings& settings) const;
+    // 柔光を場面色へ合成した色を diffusionComposite_ に書いて返す（場面色は読むだけ）。失敗したら nullptr。
+    RenderTarget2D* CompositeDiffusion(RenderTarget2D& scene, RenderTarget2D& diffusion, QuadDrawer& quad,
+                                       float readabilityCurvature);
     RenderTarget2D* ApplyFxaa(RenderTarget2D& source, QuadDrawer& quad);
     void LogState(const char* reason) const;
 
@@ -203,9 +219,14 @@ private:
     const RENDER3D::RenderTextureView* displaySurfaceFeatureMask_ = nullptr;
     uint64_t activeGlobalRegistryId_ = 0u;
     uint64_t activeGlobalRegistryRevision_ = 0u;
-    std::unique_ptr<PostEffect> bloomDownsampleEffect_{};
-    std::unique_ptr<PostEffect> bloomUpsampleEffect_{};
+    BloomPassEffects bloomEffects_{};
+    BloomPassEffects diffusionEffects_{{}, {}, "diffusion"};
+    // いま段の鎖に載っている縮小の効果（泛光と柔光で入れ替える）。
+    PostEffect* activeBloomDownsample_ = nullptr;
+    std::unique_ptr<PostEffect> diffusionCompositeEffect_{};
+    RenderTarget2D diffusionComposite_{};
     BloomSettings bloomSettings_{};
+    BloomSettings diffusionSettings_{false, 0.45f, 0.48f, 1.0f, 6u, 0.25f, true};
     ToneMappingSettings toneMappingSettings_{};
     RENDER3D::COLOR::ExposureSettings exposureSettings_{};
     RENDER3D::COLOR::AutomaticExposureMeter automaticExposureMeter_{};
@@ -213,6 +234,7 @@ private:
     bool meterScene_ = true;
     FxaaSettings fxaaSettings_{};
     BloomDebugStats bloomDebugStats_{};
+    BloomDebugStats diffusionDebugStats_{};
     SunGlareFrame sunGlareFrame_{};
     SunGlareDebugStats sunGlareDebugStats_{};
     uint32_t activeBloomLevelCount_ = 0;

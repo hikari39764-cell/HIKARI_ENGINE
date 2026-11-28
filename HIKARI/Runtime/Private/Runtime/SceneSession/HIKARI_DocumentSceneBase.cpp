@@ -532,6 +532,7 @@ void DocumentSceneBase::Render() {
         tone.saturation = 0.0f;
     }
     POST::PostSystem::SetBloomSettings(bloom);
+    POST::PostSystem::SetDiffusionSettings(state_->lighting.environment.diffusion);
     POST::PostSystem::SetToneMappingSettings(tone);
     POST::PostSystem::SetCameraMotionBlur(viewFrame.camera.GetMotionBlurSettings(), viewFrame.camera.IsOrthographic());
     POST::PostSystem::SetColorGrading(state_->lighting.environment.colorGrading,
