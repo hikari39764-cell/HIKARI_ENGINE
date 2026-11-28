@@ -452,6 +452,7 @@ constexpr PassInfo kPassInfo[] = {
     {Pass::MeshletForwardStandard, "Meshlet Forward Standard PBR", "Render3D"},
     {Pass::MeshletForwardMaterialProgram, "Meshlet Forward Material Program", "Render3D"},
     {Pass::MeshletForwardShadingClass, "Meshlet Forward Shading Class", "Render3D"},
+    {Pass::MeshletScreenLayers, "Meshlet Screen Layers", "Render3D"},
     {Pass::GameUi, "Game UI", "Render3D"},
     {Pass::FluidSolveActivity, "Fluid Solve Activity", "Vfx"},
     {Pass::FluidSolveAdvect, "Fluid Solve Advect", "Vfx"},

@@ -12,6 +12,7 @@
 #include "Render3D/Core/MeshRenderer/Internal/HIKARI_MeshRendererInternal.h"
 #include "Render3D/Extensions/HIKARI_RenderSurfaceRuntime.h"
 #include "Render3D/GpuDriven/HIKARI_GpuDepthVisibilityLayer.h"
+#include "Render3D/Surface/HIKARI_SceneScreenLayerBuffer.h"
 #include "Render3D/Surface/HIKARI_SceneSurfaceBuffer.h"
 
 namespace HIKARI::MESHRENDERER {
@@ -314,6 +315,35 @@ bool RenderGeometryAuxSecondPhase(const GFX::Context& graphics, RENDER3D::SURFAC
                                                     : RENDER3D::MESHLET::MeshletPipelineKind::GeometryAux)
             .gpuBackendExecuted;
     surfaceBuffer.EndWrite(graphics.cmdList);
+    return written;
+}
+
+bool HasScreenLayerWork() {
+    return gMeshRendererState.meshletRenderBackend.HasScreenLayerPipelines() &&
+           HasGpuDrivenPassSource(RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque) &&
+           gMeshRendererState.gpuDrivenLayer.IsMeshShaderConsumable(
+               RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque);
+}
+
+bool RenderScreenLayersPass(const GFX::Context& graphics, RENDER3D::SURFACE::SceneScreenLayerBuffer& layers) {
+    if (graphics.cmdList == nullptr || !layers.BeginWrite(graphics.cmdList))
+        return false;
+    GFX::PIX::ScopedGpuEvent pix(graphics.cmdList, GFX::PIX::kColorRender, "ShadingClass.ScreenLayers");
+    const D3D12_CPU_DESCRIPTOR_HANDLE rtv = layers.GetRtv();
+    graphics.cmdList->OMSetRenderTargets(1u, &rtv, FALSE, nullptr);
+    D3D12_VIEWPORT viewport{};
+    viewport.Width = static_cast<float>(layers.GetWidth());
+    viewport.Height = static_cast<float>(layers.GetHeight());
+    viewport.MaxDepth = 1.0f;
+    const D3D12_RECT scissor{0, 0, static_cast<LONG>(layers.GetWidth()), static_cast<LONG>(layers.GetHeight())};
+    graphics.cmdList->RSSetViewports(1, &viewport);
+    graphics.cmdList->RSSetScissorRects(1, &scissor);
+    // 前向き不透明の可視範囲を使う（類の AS が模块の類の面だけを残す）。
+    const bool written =
+        ExecuteGeometryBackendPlan(graphics, RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque, MeshPassResources{},
+                                   MeshDrawPassKind::ScreenLayers, RENDER3D::MESHLET::MeshletPipelineKind::ScreenLayers)
+            .gpuBackendExecuted;
+    layers.EndWrite(graphics.cmdList, written);
     return written;
 }
 

@@ -110,6 +110,7 @@ void BindSceneColor(const MeshBindingContext& ctx);
 void BindIblResources(const MeshBindingContext& ctx);
 void BindReflectionProbeResources(const MeshBindingContext& ctx);
 void BindSsao(const MeshBindingContext& ctx);
+void BindScreenLayers(const MeshBindingContext& ctx);
 void BindLightProbeResources(const MeshBindingContext& ctx);
 
 D3D12_GPU_DESCRIPTOR_HANDLE ResolveSkyCubeSrv(int fallbackTextureHandle);

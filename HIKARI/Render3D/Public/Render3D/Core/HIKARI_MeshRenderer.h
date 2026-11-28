@@ -28,6 +28,7 @@ struct GpuDepthVisibilityStats;
 struct MassGpuSceneFrameBufferStats;
 } // namespace GPUDRIVEN
 namespace SURFACE {
+class SceneScreenLayerBuffer;
 class SceneSurfaceBuffer;
 }
 namespace MATERIAL {
@@ -121,6 +122,10 @@ bool RenderGeometryAuxSecondPhase(const GFX::Context& graphics, RENDER3D::SURFAC
                                   D3D12_CPU_DESCRIPTOR_HANDLE sceneDsv, bool writeFeatureMask,
                                   const RENDER3D::DEPTH::DepthPyramidView& historyDepth,
                                   const RENDER3D::DEPTH::DepthPyramidView& currentDepth);
+// 着色の類の屏幕深度层：類が層を書くと登記し、その PSO が出来ていて、前向き不透明に類の面がある。
+bool HasScreenLayerWork();
+// 前向き不透明の前に、類の面だけを層の目标へ描く（0 で消し、各通道 MAX）。描けたら true。
+bool RenderScreenLayersPass(const GFX::Context& graphics, RENDER3D::SURFACE::SceneScreenLayerBuffer& layers);
 bool HasStylizedFeatureMaskBackend();
 bool HasGeometryOutlineFeatureBackend();
 bool HasVisibilityOverlayFeatureBackend();

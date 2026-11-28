@@ -4,7 +4,8 @@
 // 項目の後処理（.hposteffect の着色器）の入口。束縛の合同は ../Include/Post/HIKARI_PostEffectInterface.hlsli で、
 // その中身の哈希が .hshader の engineInterface.hash（HIKARI_PostEffectShaderContract.h）。
 // 使えるもの：b0 の共通値（gTime、gIntensity、gUser など）と入力の構造体 HikariPostEffectInput、哈希関数
-// （HikariHash12、IGN）、.hposteffect で inputs:["SurfaceFeatureMask"] を宣言した時の面の分類（HikariPostHasGroup など、t2）。
+// （HikariHash12、IGN）、.hposteffect で inputs:["SurfaceFeatureMask"] を宣言した時の面の分類（HikariPostHasGroup など、t2）、
+// inputs:["SceneDepth"] を宣言した時の不透明の深度（HikariPostSceneDepth・HikariPostReadInverseDepth、t1）。
 // 場面の色（t0）と標本器（s0）は着色器が自分で宣言して必ず使う（使わないと外され、合同の「b0・t0・s0」を満たさない）。
 #include "ShaderContext.hlsli"
 #if defined(HIKARI_SHADER_CONTEXT) && HIKARI_SHADER_CONTEXT != HIKARI_SHADER_CONTEXT_POST_EFFECT
@@ -15,5 +16,6 @@
 #include "../Include/Post/HIKARI_PostEffectInterface.hlsli" // HIKARI_PUBLIC
 #include "../Include/Post/HIKARI_PostHash.hlsli" // HIKARI_PUBLIC
 #include "../Include/Post/HIKARI_PostSurfaceMask.hlsli" // HIKARI_PUBLIC
+#include "../Include/Post/HIKARI_PostSurfaceInputs.hlsli" // HIKARI_PUBLIC
 
 #endif

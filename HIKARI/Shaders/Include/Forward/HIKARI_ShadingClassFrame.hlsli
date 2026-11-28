@@ -30,9 +30,32 @@ struct HikariShadingClassFrame
     float3 characterRight;
     float3 characterForward;
     float3 anchor;
+    uint objectDataIndex;      // 物体の行列を引く（HikariGetMeshObjectDataForPixel）
+    uint surfaceGpuSceneIndex;
+    float2 uv;                 // 頂点の UV（材質の UV の変換の前）
+    float2 uv1;
 };
 
 static HikariShadingClassFrame gHikariShadingClassFrame;
+
+// 材質の貼り図（前向きは SRV の池から引く）を mip を決めて引く・大きさを読む。
+float4 HikariShadingClassSampleLevel(uint descriptorIndex, SamplerState samplerState, float2 uv, float lod,
+    float4 fallbackValue)
+{
+    if (!HikariHasMaterialTexture(descriptorIndex))
+        return fallbackValue;
+    return gMaterialTexturePool[NonUniformResourceIndex(descriptorIndex)].SampleLevel(samplerState, uv, lod);
+}
+float2 HikariShadingClassTextureSize(uint descriptorIndex)
+{
+    if (!HikariHasMaterialTexture(descriptorIndex))
+        return 0.0f.xx;
+    uint width;
+    uint height;
+    uint levels;
+    gMaterialTexturePool[NonUniformResourceIndex(descriptorIndex)].GetDimensions(0u, width, height, levels);
+    return float2(width, height);
+}
 
 void HikariBeginShadingClassFrame(HikariShadingClassFrame frame)
 {

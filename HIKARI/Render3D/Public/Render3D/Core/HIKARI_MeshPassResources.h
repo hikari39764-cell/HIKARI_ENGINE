@@ -17,6 +17,8 @@ struct MeshPassResources {
     RENDER3D::RenderTextureView ambientOcclusion{};
     // 光線追跡の太陽の可視率（現フレーム、描画解像度）。無効なら shader はカスケード影を使う。
     RENDER3D::RenderTextureView rayTracedShadow{};
+    // 着色の類の屏幕深度层（主の視点で前向き不透明の前に描いた。無効なら類は空の層を読む）。
+    RENDER3D::RenderTextureView screenLayers{};
     // 場面の加速構造の SRV（無ければ ptr = 0）。モジュールの面の shader が影の光線を飛ばす。
     D3D12_GPU_DESCRIPTOR_HANDLE rayScene{};
     RENDER3D::DEPTH::DepthPyramidView depthPyramid{};

@@ -78,6 +78,19 @@ HIKARI_MESH_PASS_RESOURCE(Texture2D<float>, HikariMeshPassScreenSpaceDepthPyrami
 HIKARI_MESH_PASS_RESOURCE(Texture2D<float4>, HikariMeshPassScreenSpacePackedSurface, screenSpacePackedSurface)
 // 光線追跡の太陽の可視率（現フレーム・描画解像度、1 = 照らされる）。HIKARI_SCREEN_SPACE_RAY_SHADOW_VALID の時だけ読む。
 HIKARI_MESH_PASS_RESOURCE(Texture2D<float>, HikariMeshPassRayTracedShadow, rayTracedShadow)
+// 着色の類の屏幕深度层（各通道 = 層の最も近い面の 1/視深度、0 = 空）。screenLayersValid の時だけ読む。
+HIKARI_MESH_PASS_RESOURCE(Texture2D<float4>, HikariMeshPassScreenLayers, screenLayers)
+// 画素 pixel（描画の解像度、範囲外は端へ寄せる）の層の 1/視深度。層が無い視点・帧は 0。
+float4 HikariLoadScreenLayers(int2 pixel)
+{
+    if (gHikariMeshPass.screenLayersValid == 0u)
+        return 0.0f.xxxx;
+    const Texture2D<float4> layers = HikariMeshPassScreenLayers();
+    uint width;
+    uint height;
+    layers.GetDimensions(width, height);
+    return layers.Load(int3(clamp(pixel, int2(0, 0), int2(width, height) - 1), 0));
+}
 #define gShadowMap HikariMeshPassShadowMap()
 #define gSceneDepthTex HikariMeshPassSceneDepth()
 #define gSceneColorTex HikariMeshPassSceneColor()

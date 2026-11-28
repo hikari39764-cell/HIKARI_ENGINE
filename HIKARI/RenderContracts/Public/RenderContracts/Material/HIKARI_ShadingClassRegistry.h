@@ -64,6 +64,7 @@ struct ShadingClassDescription {
     std::filesystem::path shaderSource; // 類の HLSL（模块の中の絶対パス）
     bool vertexAmbient = false;         // 環境の拡散光を頂点ごとに読む（前向きの VertexGi の分割で描く）
     bool anchor = false;                // 槽 36 の xyz を錨点として使う（Float3 の引数を槽 36 の x に置く）
+    bool screenLayers = false;          // 類が屏幕深度层を書く（HLSL に HikariShadeClassScreenLayers がある）
     std::string version;                // 中身を変えたら上げる（その類の材質を編訳し直す）
 };
 

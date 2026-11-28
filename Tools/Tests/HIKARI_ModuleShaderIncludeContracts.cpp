@@ -190,7 +190,40 @@ HikariShadingResponse HikariShadeClass(HikariShadingSurface surface)
     response.additive = HikariShadingParameter(30u, 0.0f.xxxx).rgb * HikariShadingTextureWrap(4u, surface.uv, 1.0f.xxxx).b;
     if ((HikariShadingFeatures() & 1u) != 0u)
         response.additive += HikariShadingRadianceToDisplay(HikariShadingDisplayToRadiance(sdf.xxx));
+    // 画面・相机・物体・時間（NPR の入力）。
+    float2 projected;
+    float projectedDepth;
+    const float3 offset = HikariShadingViewToWorldDirection(float3(1.0f, 0.0f, 0.0f)) * 0.01f;
+    if (HikariShadingWorldToScreenUv(surface.worldPosition + offset, projected, projectedDepth))
+        response.additive += (projected - HikariShadingScreenUv()).xyx * HikariShadingRenderSize().x * 1.0e-3f;
+    const float3 viewLight = HikariShadingWorldToViewDirection(HikariShadingSunDirection());
+    const float ppu = HikariShadingPixelsPerUnit(HikariShadingViewDepth()) * HikariShadingTexelSize().y;
+    response.additive += viewLight * ppu * (HikariShadingIsOrthographic() ? 0.0f : 1.0f) *
+        HikariShadingHalfExtent().x * dot(HikariShadingCameraForward(), surface.view) * 1.0e-3f;
+    response.additive += mul(HikariShadingObjectAxes(), surface.tangent.xyz) * surface.tangent.w * 1.0e-3f +
+        (HikariShadingObjectPosition() - HikariShadingCameraPosition()) * HikariShadingObjectScale() * 1.0e-6f;
+    // 貼り図の mip と大きさ、基本色の貼り図そのもの、遮蔽。
+    const float2 baseUv = HikariShadingBaseColorUv();
+    const float baseLod = log2(max(HikariShadingBaseColorTextureSize().x, 1.0f) / 64.0f);
+    response.additive += HikariShadingHasBaseColorTexture()
+        ? HikariShadingBaseColorTextureLevel(baseUv, baseLod).rgb * HikariShadingBaseColorFactor().rgb * 1.0e-3f
+        : 0.0f.xxx;
+    response.additive += (HikariShadingTextureWrapLevel(3u, surface.uv, 2.0f, 0.0f.xxxx).rgb +
+        HikariShadingTextureClampLevel(4u, surface.uv, 3.0f, 0.0f.xxxx).rgb) * HikariShadingTextureSize(3u).x * 1.0e-6f +
+        HikariShadingOcclusionTexture() * 1.0e-3f;
+    response.additive += frac(HikariShadingTime() + HikariShadingTimeStep() + HikariShadingRealTime() +
+        HikariShadingRealDeltaTime()) * (surface.isFrontFace ? 1.0e-3f : 2.0e-3f) + surface.uv1.xyx * 1.0e-3f;
+    // 屏幕深度层（偏移した所の角色の層の深度と比べる）。
+    const float layerDepth = HikariShadingScreenLayerDepth(0u, HikariShadingScreenUv() + HikariShadingTexelSize() * 3.5f);
+    response.additive += (layerDepth > 0.0f ? saturate(layerDepth - HikariShadingViewDepth()) : 1.0f) *
+        HikariShadingScreenLayers(HikariShadingScreenUv()).yzw * 1.0e-3f;
     return response;
+}
+// 層を描く変体で呼ばれる（面・材質・相机・物体・時間は読める）。
+uint HikariShadeClassScreenLayers(HikariShadingSurface surface)
+{
+    const uint face = HikariShadingParameter(29u, 0.0f.xxxx).x > 0.5f ? 4u : 0u;
+    return 1u | face | (surface.isFrontFace ? 0u : 8u) | (HikariShadingHasBaseColorTexture() ? 2u : 0u);
 }
 #include "HIKARI/ShadingClassForward.hlsli"
 )hlsl";

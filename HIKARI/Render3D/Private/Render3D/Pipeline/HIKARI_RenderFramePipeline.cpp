@@ -580,6 +580,19 @@ bool RenderMeshLightingFrame(const GFX::Context& graphics, const RenderViewConte
             RENDER3D::SCREENSPACE::GetScreenSpaceRuntimeState(), screenSpaceContext, shadowInputs, screenResult);
     }
 
+    // 着色の類の屏幕深度层：前向き不透明の前に、類が層を書くと登記した類の面だけを描く（無い帧は保管を手放す）。
+    RenderTextureView screenLayers{};
+    {
+        SURFACE::SceneScreenLayerBuffer& layerBuffer =
+            RENDER3D::SCREENSPACE::GetScreenSpaceRuntimeState().screenLayerBuffer;
+        const bool layersWanted = MESHRENDERER::HasScreenLayerWork();
+        if (layerBuffer.Ensure(frame.graphics, frame.renderWidth, frame.renderHeight, layersWanted)) {
+            if (MESHRENDERER::RenderScreenLayersPass(frame.graphics, layerBuffer))
+                screenLayers = layerBuffer.GetView();
+            frame.targetAccess.Rebind();
+        }
+    }
+
     if (!MESHRENDERER::SetAmbientOcclusionRuntimeEnabled(screenResult.ssaoRendered)) {
         MESHRENDERER::EndFrame();
         return false;
@@ -606,6 +619,7 @@ bool RenderMeshLightingFrame(const GFX::Context& graphics, const RenderViewConte
     opaqueResources.visibilityDepthPyramid = screenResult.visibilityDepthPyramid;
     opaqueResources.rayTracedShadow = screenResult.rayTracedShadow;
     opaqueResources.rayScene = raySceneView;
+    opaqueResources.screenLayers = screenLayers;
     // 診断（環境変数 HIKARI_GPUSCENE_TRACE）：モジュールの面へ渡す加速構造と光線追跡の影がこのフレームに有効か。
     // 変わったフレームだけ記録する（草などモジュールの面が飛ばす光線の費用がフレームで変わる原因を探す）。
     if (static const bool trace = std::getenv("HIKARI_GPUSCENE_TRACE") != nullptr; trace) {

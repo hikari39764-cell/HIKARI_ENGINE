@@ -53,6 +53,8 @@ enum class MeshDrawPassKind {
     VisibilityOverlay,
     DepthPrepass,
     WaterVisibility,
+    // 着色の類の屏幕深度层（前向き不透明の前。前向きと同じ束縛で、層そのものは読まない）。
+    ScreenLayers,
 };
 
 struct MeshDrawContext {

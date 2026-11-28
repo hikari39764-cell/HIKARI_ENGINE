@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 namespace HIKARI::ASSETS::SHADER {
 
@@ -24,6 +25,9 @@ enum class ShadingClassPixelVariant : size_t {
     Capture,
     CaptureLightmap,
     CaptureVertexGi,
+    // 屏幕深度层（類が層を書くと登記した時だけ）：前向きの本体が法線まで求めて類の HikariShadeClassScreenLayers を呼び、
+    // 層の通道へ 1/視深度を返す。
+    ScreenLayers,
     Count,
 };
 inline constexpr size_t kShadingClassPixelVariantCount = static_cast<size_t>(ShadingClassPixelVariant::Count);
@@ -32,15 +36,19 @@ inline constexpr size_t kShadingClassPixelVariantCount = static_cast<size_t>(Sha
 struct ShadingClassPixelVariantDefines {
     const wchar_t* lighting;
     const wchar_t* capture;
+    const wchar_t* pass;
 };
 inline constexpr std::array<ShadingClassPixelVariantDefines, kShadingClassPixelVariantCount>
     kShadingClassVariantDefines{{
-        {L"HIKARI_SURFACE_LIGHTING=0", nullptr},
-        {L"HIKARI_SURFACE_LIGHTING=2", nullptr},
-        {L"HIKARI_SURFACE_LIGHTING=4", nullptr},
-        {L"HIKARI_SURFACE_LIGHTING=0", L"HIKARI_FORWARD_REFLECTION_CAPTURE=1"},
-        {L"HIKARI_SURFACE_LIGHTING=2", L"HIKARI_FORWARD_REFLECTION_CAPTURE=1"},
-        {L"HIKARI_SURFACE_LIGHTING=4", L"HIKARI_FORWARD_REFLECTION_CAPTURE=1"},
+        {L"HIKARI_SURFACE_LIGHTING=0", nullptr, nullptr},
+        {L"HIKARI_SURFACE_LIGHTING=2", nullptr, nullptr},
+        {L"HIKARI_SURFACE_LIGHTING=4", nullptr, nullptr},
+        {L"HIKARI_SURFACE_LIGHTING=0", L"HIKARI_FORWARD_REFLECTION_CAPTURE=1", nullptr},
+        {L"HIKARI_SURFACE_LIGHTING=2", L"HIKARI_FORWARD_REFLECTION_CAPTURE=1", nullptr},
+        {L"HIKARI_SURFACE_LIGHTING=4", L"HIKARI_FORWARD_REFLECTION_CAPTURE=1", nullptr},
+        {L"HIKARI_SURFACE_LIGHTING=0", nullptr, L"HIKARI_SHADING_CLASS_SCREEN_LAYERS_PASS=1"},
     }};
+// 屏幕深度层の目标の通道の数（層の数）。
+inline constexpr uint32_t kShadingClassScreenLayerCount = 4u;
 
 } // namespace HIKARI::ASSETS::SHADER

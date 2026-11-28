@@ -35,6 +35,42 @@ typedef HikariForwardPixelInput PSInput;
 #define HIKARI_FORWARD_REFLECTION_CAPTURE 0
 #endif
 
+#if HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_MODULE
+// 模块の着色の類へ渡す帧状態と面のうち、光に依らない欄（前向きの着色と屏幕深度层の変体で同じ）。
+void HikariBuildShadingClassInputs(PSInput input, HikariMeshMaterialData materialData, float4 albedo, float3 n,
+    float3 surfaceGeometricNormal, float3 v, float3 l, out HikariShadingClassFrame frame,
+    out HikariShadingSurface shadingSurface)
+{
+    frame = (HikariShadingClassFrame)0;
+    frame.material = materialData;
+    frame.worldPosition = input.worldPosWS;
+    frame.view = v;
+    frame.pixelPosition = input.position.xy;
+    frame.geometricNormal = surfaceGeometricNormal;
+    frame.receiveShadow = HikariForwardVertexMetaReceiveShadow(input.forwardMeta);
+    frame.sunDirection = l;
+    frame.characterRight = input.characterRightWS;
+    frame.characterForward = input.characterForwardWS;
+    frame.anchor = input.characterCenterWS;
+    frame.objectDataIndex = input.objectDataIndex;
+    frame.surfaceGpuSceneIndex = input.surfaceGpuSceneIndex;
+    frame.uv = input.uv;
+    frame.uv1 = input.uv1;
+    shadingSurface.baseColor = albedo.rgb;
+    shadingSurface.opacity = albedo.a;
+    shadingSurface.normal = n;
+    shadingSurface.geometricNormal = surfaceGeometricNormal;
+    shadingSurface.view = v;
+    shadingSurface.worldPosition = input.worldPosWS;
+    shadingSurface.pixelPosition = input.position.xy;
+    shadingSurface.uv = input.uv;
+    shadingSurface.uv1 = input.uv1;
+    shadingSurface.tangent =
+        float4(normalize(input.tangentWS.xyz + 1.0e-6f), input.tangentWS.w < 0.0f ? -1.0f : 1.0f);
+    shadingSurface.isFrontFace = input.isFrontFace;
+}
+#endif
+
 #if HIKARI_FORWARD_REFLECTION_CAPTURE
 #include "Include/Surface/HIKARI_SceneReflectionContribution.hlsli"
 struct HikariForwardReflectionOutput
@@ -139,6 +175,35 @@ float4 main(PSInput input) : SV_TARGET
     const float distanceToCamera = length(toCamera);
     const float3 v = HikariCameraViewDirection(input.worldPosWS);
     const float3 l = normalize(-gDirectionalDir.xyz);
+#if HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_MODULE && defined(HIKARI_SHADING_CLASS_SCREEN_LAYERS_PASS) && \
+    HIKARI_SHADING_CLASS_SCREEN_LAYERS_PASS
+    // 屏幕深度层の変体：類が選んだ層の通道へこの面の 1/視深度を書く（MAX で混ぜ、各層の最も近い面が残る）。深度を
+    // 使わず全部の面を塗るので、前向きの着色の前段（材質の式・筆触・法線図・貼り紙）は通らない：基本色は係数 × 貼り図、
+    // 裁剪は材質の閾値、法線は幾何の法線。
+    {
+        float4 layerAlbedo = materialData.baseColor;
+        if (materialData.hasBaseColorTexture != 0u)
+        {
+            const float2 baseColorUv =
+                HikariResolveMaterialUv(materialData, HIKARI_MATERIAL_UV_BASE_COLOR, input.uv, input.uv1);
+            layerAlbedo *= HikariSampleMaterialTexture(
+                materialData.baseColorTextureDescriptorIndex, gLinearWrap, baseColorUv, 1.0f.xxxx);
+        }
+        if ((materialData.materialFlags & MATERIAL_ALPHA_MASK) != 0 && layerAlbedo.a < materialData.pbrParams.w)
+            discard;
+        HikariShadingClassFrame frame;
+        HikariShadingSurface shadingSurface;
+        HikariBuildShadingClassInputs(input, materialData, layerAlbedo, geometricNormal, surfaceGeometricNormal, v, l,
+            frame, shadingSurface);
+        HikariBeginShadingClassFrame(frame);
+        const uint layers = HikariShadeClassScreenLayers(shadingSurface);
+        if (layers == 0u)
+            discard;
+        const float inverseDepth = 1.0f / max(HikariCameraViewDepth(input.worldPosWS), 1.0e-4f);
+        return float4((layers & 1u) != 0u ? inverseDepth : 0.0f, (layers & 2u) != 0u ? inverseDepth : 0.0f,
+            (layers & 4u) != 0u ? inverseDepth : 0.0f, (layers & 8u) != 0u ? inverseDepth : 0.0f);
+    }
+#endif
     const float cloudSolarVisibility=costAlbedoOnly || costNoCloudShadow ||
         (materialData.materialFlags & HIKARI_MATERIAL_FLAG_UNLIT)!=0u
         ? 1.0f : HikariForwardCloudSolarVisibility(input.worldPosWS);
@@ -525,13 +590,9 @@ float4 main(PSInput input) : SV_TARGET
         // 模块の着色の類の面だけを描く変体：類の応答（HikariShadeClass）で描く。標準 PBR と風格化の経路を持たない。
         {
             HikariShadingClassFrame frame;
-            frame.material = materialData;
-            frame.worldPosition = input.worldPosWS;
-            frame.view = v;
-            frame.pixelPosition = input.position.xy;
-            frame.geometricNormal = surfaceGeometricNormal;
-            frame.receiveShadow = HikariForwardVertexMetaReceiveShadow(input.forwardMeta);
-            frame.sunDirection = l;
+            HikariShadingSurface shadingSurface;
+            HikariBuildShadingClassInputs(input, materialData, albedo, n, surfaceGeometricNormal, v, l, frame,
+                shadingSurface);
             frame.sunRadiance = gDirectionalColor.rgb * (gDirectionalIntensity * cloudSolarVisibility);
             frame.sunVisibility = shadowVisibility;
             frame.ambientDiffuse = ambient.diffuse;
@@ -539,19 +600,7 @@ float4 main(PSInput input) : SV_TARGET
             frame.lightmap = surfaceLightmap;
             frame.lightmapWeight = surfaceLightmapWeight;
             frame.lightProbes = !costNoLightProbes;
-            frame.characterRight = input.characterRightWS;
-            frame.characterForward = input.characterForwardWS;
-            frame.anchor = input.characterCenterWS;
             HikariBeginShadingClassFrame(frame);
-            HikariShadingSurface shadingSurface;
-            shadingSurface.baseColor = albedo.rgb;
-            shadingSurface.opacity = albedo.a;
-            shadingSurface.normal = n;
-            shadingSurface.geometricNormal = surfaceGeometricNormal;
-            shadingSurface.view = v;
-            shadingSurface.worldPosition = input.worldPosWS;
-            shadingSurface.pixelPosition = input.position.xy;
-            shadingSurface.uv = input.uv;
             const HikariShadingResponse response = HikariShadeClass(shadingSurface);
             // 付加項は表示参照の色。露出に依らず同じ明るさで足す。
             shadedColor = response.directDiffuse + response.directSpecular + response.indirect +
