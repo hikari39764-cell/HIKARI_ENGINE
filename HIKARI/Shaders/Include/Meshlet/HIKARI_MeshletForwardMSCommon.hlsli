@@ -16,7 +16,7 @@
 #include "Include/Surface/HIKARI_FoliageWind.hlsli"
 #include "Include/Forward/HIKARI_ForwardVertexMeta.hlsli"
 #include "Include/HIKARI_MeshMaterialData.hlsli"
-#include "Include/Material/HIKARI_CharacterToonMaterial.hlsli"
+#include "Include/Material/HIKARI_MaterialProgramData.hlsli"
 #if defined(HIKARI_GEOMETRY_OUTLINE_VERTEX)
 #include "Include/Features/HIKARI_GeometryOutlineVertex.hlsli"
 #endif
@@ -212,9 +212,8 @@ void main(
     GroupMemoryBarrierWithGroupSync();
 #endif
 
-    // 頭の中心は材質ごとの定数。網目の群で一度だけ読む。
-    const float3 faceCenter = HikariLoadCharacterToonFaceCenter(
-        HikariGetMeshMaterialData(instance.materialDataIndex));
+    // 着色の類の錨点（頭の中心など）は材質ごとの定数。網目の群で一度だけ読む。
+    const float3 faceCenter = HikariLoadShadingAnchor(HikariGetMeshMaterialData(instance.materialDataIndex));
     for (uint vertexSlot = groupIndex;
          vertexSlot < resolved.vertexCount;
          vertexSlot += HIKARI_MESHLET_MS_THREAD_COUNT)

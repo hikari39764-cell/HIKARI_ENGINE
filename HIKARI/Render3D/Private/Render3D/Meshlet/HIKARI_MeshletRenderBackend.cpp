@@ -28,6 +28,7 @@
 #include "Gfx/HIKARI_PixProfiler.h"
 #include "Gfx/HIKARI_ShaderDeviceCapabilities.h"
 #include "Render3D/GpuDriven/HIKARI_GpuDrivenDrawCommandStream.h"
+#include "Render3D/Runtime/HIKARI_SurfaceGpuScene.h"
 #include "Render3D/Settings/HIKARI_RenderQualitySettings.h"
 namespace HIKARI::RENDER3D::MESHLET {
 
@@ -35,6 +36,48 @@ namespace {
 using ForwardPipelineVariantArray = MeshletRenderBackend::ForwardPipelineVariantArray;
 
 constexpr const char* kProgramForwardProgramId = "HIKARI.EngineShader.Render3D_GpuDrivenOpaqueFullPS";
+
+// 標準 PBR とは別の PSO で描く材質の類の着色器と PSO の名前（[kProgramClass]、[kModuleClass]）。
+struct ShadedClassProgramIds {
+    const char* amplification;
+    const char* probeAmplification;
+    const char* lightmapAmplification;
+    const char* vertexGiAmplification;
+    const char* forwardPixel;
+    const char* reflectionPixel;
+    const char* lightmapPixel;
+    const char* lightmapReflectionPixel;
+    const char* vertexGiPixel;
+    const char* vertexGiReflectionPixel;
+    const wchar_t* forwardName;
+    const wchar_t* readDepthName;
+    const wchar_t* probeReadDepthName;
+    const wchar_t* lightmapReadDepthName;
+    const wchar_t* vertexGiReadDepthName;
+    GFX::GPU_PROFILE::Pass profilePass;
+};
+constexpr std::array<ShadedClassProgramIds, kShadedClassCount> kShadedClassProgramIds{{
+    {"HIKARI.EngineShader.Render3D_MeshletProgramAS", "HIKARI.EngineShader.Render3D_MeshletProgramProbeAS",
+     "HIKARI.EngineShader.Render3D_MeshletProgramLightmapAS", "HIKARI.EngineShader.Render3D_MeshletProgramVertexGiAS",
+     kProgramForwardProgramId, "HIKARI.EngineShader.Render3D_GpuDrivenOpaqueReflectionPS",
+     "HIKARI.EngineShader.Render3D_GpuDrivenOpaqueLightmapPS",
+     "HIKARI.EngineShader.Render3D_GpuDrivenOpaqueReflectionLightmapPS",
+     "HIKARI.EngineShader.Render3D_GpuDrivenOpaqueVertexGiPS",
+     "HIKARI.EngineShader.Render3D_GpuDrivenOpaqueReflectionVertexGiPS", L"Meshlet Forward MaterialProgram PSO",
+     L"Meshlet Forward MaterialProgram ReadDepth PSO", L"Meshlet Forward MaterialProgram Probe ReadDepth PSO",
+     L"Meshlet Forward MaterialProgram Lightmap ReadDepth PSO",
+     L"Meshlet Forward MaterialProgram VertexGi ReadDepth PSO", GFX::GPU_PROFILE::Pass::MeshletForwardMaterialProgram},
+    {"HIKARI.EngineShader.Render3D_MeshletModuleAS", "HIKARI.EngineShader.Render3D_MeshletModuleProbeAS",
+     "HIKARI.EngineShader.Render3D_MeshletModuleLightmapAS", "HIKARI.EngineShader.Render3D_MeshletModuleVertexGiAS",
+     "HIKARI.EngineShader.Render3D_GpuDrivenModulePS", "HIKARI.EngineShader.Render3D_GpuDrivenModuleReflectionPS",
+     "HIKARI.EngineShader.Render3D_GpuDrivenModuleLightmapPS",
+     "HIKARI.EngineShader.Render3D_GpuDrivenModuleReflectionLightmapPS",
+     "HIKARI.EngineShader.Render3D_GpuDrivenModuleVertexGiPS",
+     "HIKARI.EngineShader.Render3D_GpuDrivenModuleReflectionVertexGiPS", L"Meshlet Forward ShadingClass PSO",
+     L"Meshlet Forward ShadingClass ReadDepth PSO", L"Meshlet Forward ShadingClass Probe ReadDepth PSO",
+     L"Meshlet Forward ShadingClass Lightmap ReadDepth PSO", L"Meshlet Forward ShadingClass VertexGi ReadDepth PSO",
+     GFX::GPU_PROFILE::Pass::MeshletForwardShadingClass},
+}};
 
 // 前向き不透明の PS（ForwardShadingCostMode の順）。[0] は標準 PBR の面だけを描く通常の PS（材質 program の面は
 // kProgramForwardProgramId で描く）。それ以外は一般面すべてを描く診断用で、GeneralFull は材質 program の PS と同じ。
@@ -527,7 +570,7 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
     ASSETS::SHADER::ShaderAssetEntryLease generalClipAmplificationShader{};
     ASSETS::SHADER::ShaderAssetEntryLease geometryOpaquePixelShader{};
     ASSETS::SHADER::ShaderAssetEntryLease standardAmplificationShader{};
-    ASSETS::SHADER::ShaderAssetEntryLease programAmplificationShader{};
+    std::array<ASSETS::SHADER::ShaderAssetEntryLease, kShadedClassCount> shadedAmplificationShaders{};
     ASSETS::SHADER::ShaderAssetEntryLease shadowAmplificationShader{};
     ASSETS::SHADER::ShaderAssetEntryLease forwardMeshShader{};
     ASSETS::SHADER::ShaderAssetEntryLease shadowMeshShader{};
@@ -536,20 +579,23 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
     ASSETS::SHADER::ShaderAssetEntryLease geometryMeshShader{};
     ASSETS::SHADER::ShaderAssetEntryLease geometryOutlineMeshShader{};
     ASSETS::SHADER::ShaderAssetEntryLease forwardPixelShader{};
-    ASSETS::SHADER::ShaderAssetEntryLease programForwardPixelShader{};
+    std::array<ASSETS::SHADER::ShaderAssetEntryLease, kShadedClassCount> shadedForwardPixelShaders{};
     ASSETS::SHADER::ShaderAssetEntryLease surfacePixelShader{};
     ASSETS::SHADER::ShaderAssetEntryLease reflectionPixelShader{};
-    ASSETS::SHADER::ShaderAssetEntryLease programReflectionPixelShader{};
+    std::array<ASSETS::SHADER::ShaderAssetEntryLease, kShadedClassCount> shadedReflectionPixelShaders{};
     // 深度を読む Forward を光照贴图の有無で分ける AS と、光照贴图の面の PS（揃わなければ分けない）。
+    struct ShadedLightingShaders {
+        ASSETS::SHADER::ShaderAssetEntryLease probeAs{}, lightmapAs{}, vertexGiAs{};
+        ASSETS::SHADER::ShaderAssetEntryLease lightmapPs{}, lightmapReflectionPs{}, vertexGiPs{},
+            vertexGiReflectionPs{};
+    };
     struct LightingSplitShaders {
         ASSETS::SHADER::ShaderAssetEntryLease standardMassAs{}, standardMassMs{}, standardMassPs{},
             standardMassReflectionPs{};
-        ASSETS::SHADER::ShaderAssetEntryLease standardProbeAs{}, standardLightmapAs{}, programProbeAs{},
-            programLightmapAs{};
-        ASSETS::SHADER::ShaderAssetEntryLease standardLightmapPs{}, programLightmapPs{}, standardLightmapReflectionPs{},
-            programLightmapReflectionPs{};
-        ASSETS::SHADER::ShaderAssetEntryLease programVertexGiAs{}, vertexGiMs{}, programVertexGiPs{},
-            programVertexGiReflectionPs{};
+        ASSETS::SHADER::ShaderAssetEntryLease standardProbeAs{}, standardLightmapAs{};
+        ASSETS::SHADER::ShaderAssetEntryLease standardLightmapPs{}, standardLightmapReflectionPs{};
+        ASSETS::SHADER::ShaderAssetEntryLease vertexGiMs{};
+        std::array<ShadedLightingShaders, kShadedClassCount> shaded{};
     } lightingShaders{};
     ASSETS::SHADER::ShaderAssetEntryLease shadowPixelShader{};
     ASSETS::SHADER::ShaderAssetEntryLease waterVisibilityPixelShader{};
@@ -616,17 +662,29 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
         DEBUGLOG::PushRenderError("[MeshletBackend][WARN] Optional geometry-outline mesh "
                                   "shader is unavailable; core Mesh rendering remains active.");
     }
-    // Forward は同じ可視範囲を標準 PBR の面と材質 program の面の AS で 2 回 dispatch する。
+    // Forward は同じ可視範囲を標準 PBR・材質 program・模块の着色の類の面の AS で類ごとに dispatch する。
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardOpaque) &&
         (!resolveShader("HIKARI.EngineShader.Render3D_MeshletStandardAS", ASSETS::SHADER::ShaderStage::Amplification,
                         "as_6_6", standardAmplificationShader) ||
-         !resolveShader("HIKARI.EngineShader.Render3D_MeshletProgramAS", ASSETS::SHADER::ShaderStage::Amplification,
-                        "as_6_6", programAmplificationShader) ||
+         !resolveShader(kShadedClassProgramIds[kProgramClass].amplification, ASSETS::SHADER::ShaderStage::Amplification,
+                        "as_6_6", shadedAmplificationShaders[kProgramClass]) ||
+         !resolveShader(kShadedClassProgramIds[kModuleClass].amplification, ASSETS::SHADER::ShaderStage::Amplification,
+                        "as_6_6", shadedAmplificationShaders[kModuleClass]) ||
          !resolveShader(kForwardOpaqueProgramIds[0], ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
                         forwardPixelShader) ||
-         !resolveShader(kProgramForwardProgramId, ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
-                        programForwardPixelShader))) {
+         !resolveShader(kShadedClassProgramIds[kProgramClass].forwardPixel, ASSETS::SHADER::ShaderStage::Pixel,
+                        "ps_6_6", shadedForwardPixelShaders[kProgramClass]))) {
         return false;
+    }
+    // 模块の着色の類の PS が無ければ、類の面は材質 program の PS（風格化の既定の応答）で描く（面を消さない）。
+    const bool moduleShadingPixelShaders =
+        IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardOpaque) &&
+        resolveShader(kShadedClassProgramIds[kModuleClass].forwardPixel, ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6",
+                      shadedForwardPixelShaders[kModuleClass]);
+    if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardOpaque) && !moduleShadingPixelShaders) {
+        shadedForwardPixelShaders[kModuleClass] = shadedForwardPixelShaders[kProgramClass];
+        DEBUGLOG::PushRenderError("[MeshletBackend][WARN] Shading-class pixel shaders unavailable; shading-class "
+                                  "surfaces use the material-program response.");
     }
     // 水面を含む全経路は depth-aware/transparent だけが使う。
     if ((IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardDepthAware) ||
@@ -691,10 +749,16 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardOpaque) &&
         (!resolveShader("HIKARI.EngineShader.Render3D_GpuDrivenOpaqueStandardReflectionPS",
                         ASSETS::SHADER::ShaderStage::Pixel, "ps_6_6", reflectionPixelShader) ||
-         !resolveShader("HIKARI.EngineShader.Render3D_GpuDrivenOpaqueReflectionPS", ASSETS::SHADER::ShaderStage::Pixel,
-                        "ps_6_6", programReflectionPixelShader))) {
+         !resolveShader(kShadedClassProgramIds[kProgramClass].reflectionPixel, ASSETS::SHADER::ShaderStage::Pixel,
+                        "ps_6_6", shadedReflectionPixelShaders[kProgramClass]))) {
         reflectionPixelShader = {};
         DEBUGLOG::PushRenderError("[MeshletBackend][SSR] Capture shaders unavailable; environment fallback retained.");
+    }
+    if (reflectionPixelShader &&
+        (!moduleShadingPixelShaders ||
+         !resolveShader(kShadedClassProgramIds[kModuleClass].reflectionPixel, ASSETS::SHADER::ShaderStage::Pixel,
+                        "ps_6_6", shadedReflectionPixelShaders[kModuleClass]))) {
+        shadedReflectionPixelShaders[kModuleClass] = shadedReflectionPixelShaders[kProgramClass];
     }
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardOpaque)) {
         using ASSETS::SHADER::ShaderStage;
@@ -708,10 +772,6 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
              &lightingShaders.standardProbeAs},
             {"HIKARI.EngineShader.Render3D_MeshletStandardLightmapAS", ShaderStage::Amplification, "as_6_6",
              &lightingShaders.standardLightmapAs},
-            {"HIKARI.EngineShader.Render3D_MeshletProgramProbeAS", ShaderStage::Amplification, "as_6_6",
-             &lightingShaders.programProbeAs},
-            {"HIKARI.EngineShader.Render3D_MeshletProgramLightmapAS", ShaderStage::Amplification, "as_6_6",
-             &lightingShaders.programLightmapAs},
             {"HIKARI.EngineShader.Render3D_MeshletStandardMassAS", ShaderStage::Amplification, "as_6_6",
              &lightingShaders.standardMassAs},
             {"HIKARI.EngineShader.Render3D_MeshletMassMS", ShaderStage::Mesh, "ms_6_6",
@@ -722,28 +782,45 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
              &lightingShaders.standardMassReflectionPs},
             {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueStandardLightmapPS", ShaderStage::Pixel, "ps_6_6",
              &lightingShaders.standardLightmapPs},
-            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueLightmapPS", ShaderStage::Pixel, "ps_6_6",
-             &lightingShaders.programLightmapPs},
             {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueStandardReflectionLightmapPS", ShaderStage::Pixel, "ps_6_6",
              &lightingShaders.standardLightmapReflectionPs},
-            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueReflectionLightmapPS", ShaderStage::Pixel, "ps_6_6",
-             &lightingShaders.programLightmapReflectionPs},
-            {"HIKARI.EngineShader.Render3D_MeshletProgramVertexGiAS", ShaderStage::Amplification, "as_6_6",
-             &lightingShaders.programVertexGiAs},
             {"HIKARI.EngineShader.Render3D_MeshletVertexGiMS", ShaderStage::Mesh, "ms_6_6",
              &lightingShaders.vertexGiMs},
-            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueVertexGiPS", ShaderStage::Pixel, "ps_6_6",
-             &lightingShaders.programVertexGiPs},
-            {"HIKARI.EngineShader.Render3D_GpuDrivenOpaqueReflectionVertexGiPS", ShaderStage::Pixel, "ps_6_6",
-             &lightingShaders.programVertexGiReflectionPs},
         };
+        bool lightingReady = true;
         for (const auto& program : lightingPrograms) {
-            if (!resolveShader(program.id, program.stage, program.profile, *program.out)) {
-                lightingShaders = {};
-                DEBUGLOG::PushRenderError("[MeshletBackend][WARN] Lightmapped-surface Forward shaders unavailable; "
-                                          "Forward keeps one PSO per material class.");
+            lightingReady = lightingReady && resolveShader(program.id, program.stage, program.profile, *program.out);
+        }
+        for (size_t shadedClass = 0; shadedClass < kShadedClassCount && lightingReady; ++shadedClass) {
+            const ShadedClassProgramIds& ids = kShadedClassProgramIds[shadedClass];
+            ShadedLightingShaders& shaders = lightingShaders.shaded[shadedClass];
+            lightingReady =
+                resolveShader(ids.probeAmplification, ShaderStage::Amplification, "as_6_6", shaders.probeAs) &&
+                resolveShader(ids.lightmapAmplification, ShaderStage::Amplification, "as_6_6", shaders.lightmapAs) &&
+                resolveShader(ids.vertexGiAmplification, ShaderStage::Amplification, "as_6_6", shaders.vertexGiAs);
+            if (!lightingReady)
                 break;
+            const bool modulePixels = shadedClass != kModuleClass || moduleShadingPixelShaders;
+            const bool pixels =
+                modulePixels && resolveShader(ids.lightmapPixel, ShaderStage::Pixel, "ps_6_6", shaders.lightmapPs) &&
+                resolveShader(ids.lightmapReflectionPixel, ShaderStage::Pixel, "ps_6_6",
+                              shaders.lightmapReflectionPs) &&
+                resolveShader(ids.vertexGiPixel, ShaderStage::Pixel, "ps_6_6", shaders.vertexGiPs) &&
+                resolveShader(ids.vertexGiReflectionPixel, ShaderStage::Pixel, "ps_6_6", shaders.vertexGiReflectionPs);
+            if (!pixels && shadedClass == kModuleClass) {
+                // 模块の着色の類の PS が無ければ材質 program の PS で描く（AS は類のものを使う）。
+                const ShadedLightingShaders& program = lightingShaders.shaded[kProgramClass];
+                shaders.lightmapPs = program.lightmapPs;
+                shaders.lightmapReflectionPs = program.lightmapReflectionPs;
+                shaders.vertexGiPs = program.vertexGiPs;
+                shaders.vertexGiReflectionPs = program.vertexGiReflectionPs;
             }
+            lightingReady = pixels || shadedClass == kModuleClass;
+        }
+        if (!lightingReady) {
+            lightingShaders = {};
+            DEBUGLOG::PushRenderError("[MeshletBackend][WARN] Lightmapped-surface Forward shaders unavailable; "
+                                      "Forward keeps one PSO per material class.");
         }
     }
     stats_.shaderCompileReady = true;
@@ -755,8 +832,8 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
         reflectionCaptureTask_ = std::async(
             std::launch::async,
             [device = device_, rootSignature = rootSignature_, standardAs = standardAmplificationShader,
-             programAs = programAmplificationShader, ms = forwardMeshShader, standardPs = reflectionPixelShader,
-             programPs = programReflectionPixelShader, lighting = lightingShaders]() {
+             shadedAs = shadedAmplificationShaders, ms = forwardMeshShader, standardPs = reflectionPixelShader,
+             shadedPs = shadedReflectionPixelShaders, lighting = lightingShaders]() {
                 ReflectionCapturePipelines pipelines{};
                 const auto create = [&](const ASSETS::SHADER::ShaderAssetEntryLease& as,
                                         const ASSETS::SHADER::ShaderAssetEntryLease& ps,
@@ -780,7 +857,8 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
                     }
                 };
                 create(standardAs, standardPs, pipelines.standard);
-                create(programAs, programPs, pipelines.program);
+                for (size_t shadedClass = 0; shadedClass < kShadedClassCount; ++shadedClass)
+                    create(shadedAs[shadedClass], shadedPs[shadedClass], pipelines.shaded[shadedClass]);
                 // 深度を読む capture の光照贴图での分割（探針の面は分けない PS を使う）。
                 const auto createRead = [&](const ASSETS::SHADER::ShaderAssetEntryLease& as,
                                             const ASSETS::SHADER::ShaderAssetEntryLease& ps, bool captureSubsurface,
@@ -809,23 +887,27 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
                                    split.standardLightmap);
                         createRead(lighting.standardMassAs, lighting.standardMassReflectionPs, subsurface != 0u,
                                    split.standardMass, &lighting.standardMassMs);
-                        createRead(lighting.programProbeAs, programPs, subsurface != 0u, split.programProbe);
-                        createRead(lighting.programLightmapAs, lighting.programLightmapReflectionPs, subsurface != 0u,
-                                   split.programLightmap);
-                        createRead(lighting.programVertexGiAs, lighting.programVertexGiReflectionPs, subsurface != 0u,
-                                   split.programVertexGi, &lighting.vertexGiMs);
+                        for (size_t shadedClass = 0; shadedClass < kShadedClassCount; ++shadedClass) {
+                            const ShadedLightingShaders& shaders = lighting.shaded[shadedClass];
+                            ShadedLightingPipelines& out = split.shaded[shadedClass];
+                            createRead(shaders.probeAs, shadedPs[shadedClass], subsurface != 0u, out.probe);
+                            createRead(shaders.lightmapAs, shaders.lightmapReflectionPs, subsurface != 0u,
+                                       out.lightmap);
+                            createRead(shaders.vertexGiAs, shaders.vertexGiReflectionPs, subsurface != 0u, out.vertexGi,
+                                       &lighting.vertexGiMs);
+                        }
                     }
                 }
                 return pipelines;
             });
     }
     if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardOpaque) && forwardPixelShader &&
-        programForwardPixelShader) {
+        shadedForwardPixelShaders[kProgramClass]) {
         readDepthTask_ = std::async(
             std::launch::async,
             [device = device_, rootSignature = rootSignature_, standardAs = standardAmplificationShader,
-             programAs = programAmplificationShader, ms = forwardMeshShader, standardPs = forwardPixelShader,
-             programPs = programForwardPixelShader, lighting = lightingShaders]() {
+             shadedAs = shadedAmplificationShaders, ms = forwardMeshShader, standardPs = forwardPixelShader,
+             shadedPs = shadedForwardPixelShaders, lighting = lightingShaders]() {
                 ReadDepthForwardPipelines pipelines{};
                 const auto create = [&](const ASSETS::SHADER::ShaderAssetEntryLease& as,
                                         const ASSETS::SHADER::ShaderAssetEntryLease& ps, const wchar_t* name,
@@ -844,7 +926,9 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
                     }
                 };
                 create(standardAs, standardPs, L"Meshlet Forward ReadDepth PSO", pipelines.standard);
-                create(programAs, programPs, L"Meshlet Forward MaterialProgram ReadDepth PSO", pipelines.program);
+                for (size_t shadedClass = 0; shadedClass < kShadedClassCount; ++shadedClass)
+                    create(shadedAs[shadedClass], shadedPs[shadedClass],
+                           kShadedClassProgramIds[shadedClass].readDepthName, pipelines.shaded[shadedClass]);
                 if (lighting.standardLightmapPs) {
                     LightingSplitPipelines& split = pipelines.lighting;
                     create(lighting.standardProbeAs, standardPs, L"Meshlet Forward Probe ReadDepth PSO",
@@ -853,13 +937,15 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
                            L"Meshlet Forward Lightmap ReadDepth PSO", split.standardLightmap);
                     create(lighting.standardMassAs, lighting.standardMassPs, L"Meshlet Forward Mass ReadDepth PSO",
                            split.standardMass, &lighting.standardMassMs);
-                    create(lighting.programProbeAs, programPs, L"Meshlet Forward MaterialProgram Probe ReadDepth PSO",
-                           split.programProbe);
-                    create(lighting.programLightmapAs, lighting.programLightmapPs,
-                           L"Meshlet Forward MaterialProgram Lightmap ReadDepth PSO", split.programLightmap);
-                    create(lighting.programVertexGiAs, lighting.programVertexGiPs,
-                           L"Meshlet Forward MaterialProgram VertexGi ReadDepth PSO", split.programVertexGi,
-                           &lighting.vertexGiMs);
+                    for (size_t shadedClass = 0; shadedClass < kShadedClassCount; ++shadedClass) {
+                        const ShadedClassProgramIds& ids = kShadedClassProgramIds[shadedClass];
+                        const ShadedLightingShaders& shaders = lighting.shaded[shadedClass];
+                        ShadedLightingPipelines& out = split.shaded[shadedClass];
+                        create(shaders.probeAs, shadedPs[shadedClass], ids.probeReadDepthName, out.probe);
+                        create(shaders.lightmapAs, shaders.lightmapPs, ids.lightmapReadDepthName, out.lightmap);
+                        create(shaders.vertexGiAs, shaders.vertexGiPs, ids.vertexGiReadDepthName, out.vertexGi,
+                               &lighting.vertexGiMs);
+                    }
                 }
                 return pipelines;
             });
@@ -914,13 +1000,16 @@ bool MeshletRenderBackend::Initialize(ID3D12Device* device, ID3D12RootSignature*
             }
         }
 
-        if (IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardOpaque)) {
+        for (size_t shadedClass = 0; shadedClass < kShadedClassCount; ++shadedClass) {
+            if (!IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardOpaque))
+                break;
             ++stats_.pipelineCreateRequestCount;
-            if (CreateMeshletPipelineState(device, rootSignature, ShaderBytecode(programAmplificationShader),
-                                           ShaderBytecode(forwardMeshShader), ShaderBytecode(programForwardPixelShader),
-                                           DXGI_FORMAT_R16G16B16A16_FLOAT, CullModeForBucket(bucket), false, true, true,
-                                           L"Meshlet Forward MaterialProgram PSO",
-                                           programForwardPipelineStates_[bucketIndex].GetAddressOf())) {
+            if (CreateMeshletPipelineState(
+                    device, rootSignature, ShaderBytecode(shadedAmplificationShaders[shadedClass]),
+                    ShaderBytecode(forwardMeshShader), ShaderBytecode(shadedForwardPixelShaders[shadedClass]),
+                    DXGI_FORMAT_R16G16B16A16_FLOAT, CullModeForBucket(bucket), false, true, true,
+                    kShadedClassProgramIds[shadedClass].forwardName,
+                    shadedForwardPipelineStates_[shadedClass][bucketIndex].GetAddressOf())) {
                 ++stats_.pipelineCreateReadyCount;
             }
         }
@@ -1046,7 +1135,8 @@ bool MeshletRenderBackend::PrepareReflectionCapture(bool captureSubsurface) {
 bool MeshletRenderBackend::AreReflectionPipelinesReady(bool captureSubsurface) const {
     const size_t variant = CaptureVariantIndex(captureSubsurface, false);
     return ArePipelinesReady(reflectionPipelines_.standard[variant]) &&
-           ArePipelinesReady(reflectionPipelines_.program[variant]);
+           ArePipelinesReady(reflectionPipelines_.shaded[kProgramClass][variant]) &&
+           ArePipelinesReady(reflectionPipelines_.shaded[kModuleClass][variant]);
 }
 
 void MeshletRenderBackend::CollectReadDepthPipelines() {
@@ -1119,7 +1209,8 @@ bool MeshletRenderBackend::PrepareForwardDebugPipelines() {
 
 void MeshletRenderBackend::ApplyMaterialProgramReadiness() {
     const bool programReady = !IsPipelineRequested(pipelineMask_, MeshletPipelineKind::ForwardOpaque) ||
-                              ArePipelinesReady(programForwardPipelineStates_);
+                              (ArePipelinesReady(shadedForwardPipelineStates_[kProgramClass]) &&
+                               ArePipelinesReady(shadedForwardPipelineStates_[kModuleClass]));
     stats_.forwardPipelineReady = stats_.forwardPipelineReady && programReady;
     stats_.pipelineReady = stats_.pipelineReady && programReady;
 }
@@ -1129,22 +1220,27 @@ void MeshletRenderBackend::Reset() {
     // 作成中の capture PSO は GPU に渡っていないので、完成を待ってそのまま捨てる。
     if (reflectionCaptureTask_.valid())
         (void)reflectionCaptureTask_.get();
-    for (auto* captures : {&reflectionPipelines_.standard, &reflectionPipelines_.program})
+    for (auto* captures : {&reflectionPipelines_.standard, &reflectionPipelines_.shaded[kProgramClass],
+                           &reflectionPipelines_.shaded[kModuleClass]})
         for (auto& capture : *captures)
             for (auto& pipeline : capture)
                 GFX::RetireD3D12ObjectForCurrentFrame(pipeline, "Meshlet.ReflectionCapturePSO");
     const auto retireSplit = [](LightingSplitPipelines& split, const char* name) {
-        for (PipelineBucketArray* pipelines : {&split.standardProbe, &split.standardLightmap, &split.standardMass,
-                                               &split.programProbe, &split.programLightmap, &split.programVertexGi})
+        for (PipelineBucketArray* pipelines : {&split.standardProbe, &split.standardLightmap, &split.standardMass})
             for (auto& pipeline : *pipelines)
                 GFX::RetireD3D12ObjectForCurrentFrame(pipeline, name);
+        for (ShadedLightingPipelines& shadedClass : split.shaded)
+            for (PipelineBucketArray* pipelines : {&shadedClass.probe, &shadedClass.lightmap, &shadedClass.vertexGi})
+                for (auto& pipeline : *pipelines)
+                    GFX::RetireD3D12ObjectForCurrentFrame(pipeline, name);
     };
     for (auto& split : reflectionPipelines_.lightingRead)
         retireSplit(split, "Meshlet.ReflectionCapturePSO");
     retireSplit(readDepthPipelines_.lighting, "Meshlet.ForwardReadDepthPSO");
     if (readDepthTask_.valid())
         (void)readDepthTask_.get();
-    for (PipelineBucketArray* pipelines : {&readDepthPipelines_.standard, &readDepthPipelines_.program})
+    for (PipelineBucketArray* pipelines : {&readDepthPipelines_.standard, &readDepthPipelines_.shaded[kProgramClass],
+                                           &readDepthPipelines_.shaded[kModuleClass]})
         for (auto& pipeline : *pipelines)
             GFX::RetireD3D12ObjectForCurrentFrame(pipeline, "Meshlet.ForwardReadDepthPSO");
     device_.Reset();
@@ -1185,8 +1281,10 @@ void MeshletRenderBackend::Reset() {
     for (auto& pipeline : waterVisibilityPipelineStates_) {
         pipeline.Reset();
     }
-    for (auto& pipeline : programForwardPipelineStates_) {
-        pipeline.Reset();
+    for (auto& shadedClass : shadedForwardPipelineStates_) {
+        for (auto& pipeline : shadedClass) {
+            pipeline.Reset();
+        }
     }
     for (auto& pipeline : forwardDebugPipelineStates_) {
         GFX::RetireD3D12ObjectForCurrentFrame(pipeline, "Meshlet.ForwardDebugPSO");
@@ -1386,16 +1484,21 @@ bool MeshletRenderBackend::Execute(const MeshletRenderExecutionContext& ctx) {
         if (selectedPipeline == nullptr) {
             continue;
         }
-        // 通常の Forward と SSR capture の PSO は標準 PBR の面だけを描く。材質 program の面を別 PSO で描き足す。
-        // 診断 variant と debug view の PSO は一般面すべてを描く。
-        ID3D12PipelineState* programPipeline = nullptr;
-        if (ctx.pipelineKind == MeshletPipelineKind::ForwardOpaque && ctx.materialProgramSurfacesPresent &&
-            !forwardDebug) {
-            programPipeline = ctx.reflectionCapture ? captureOf(reflectionPipelines_.program)
-                              : effectiveForwardCostMode == ForwardShadingCostMode::Full
-                                  ? pick(readDepth ? readDepthPipelines_.program[bucketIndex].Get() : nullptr,
-                                         programForwardPipelineStates_[bucketIndex].Get())
-                                  : nullptr;
+        // 通常の Forward と SSR capture の PSO は標準 PBR の面だけを描く。材質 program と模块の着色の類の面を類ごとの
+        // 別 PSO で描き足す。診断 variant と debug view の PSO は一般面すべてを描く。
+        std::array<ID3D12PipelineState*, kShadedClassCount> shadedPipelines{};
+        const std::array<uint32_t, kShadedClassCount> shadedLighting{ctx.materialProgramLighting,
+                                                                     ctx.moduleShadingLighting};
+        for (size_t shadedClass = 0; shadedClass < kShadedClassCount; ++shadedClass) {
+            if (ctx.pipelineKind != MeshletPipelineKind::ForwardOpaque || shadedLighting[shadedClass] == 0u ||
+                forwardDebug)
+                continue;
+            shadedPipelines[shadedClass] =
+                ctx.reflectionCapture ? captureOf(reflectionPipelines_.shaded[shadedClass])
+                : effectiveForwardCostMode == ForwardShadingCostMode::Full
+                    ? pick(readDepth ? readDepthPipelines_.shaded[shadedClass][bucketIndex].Get() : nullptr,
+                           shadedForwardPipelineStates_[shadedClass][bucketIndex].Get())
+                    : nullptr;
         }
 
         // 深度を読む Forward は、光照贴图の面と探針の面を分けた PSO が揃っていればそれで描く。
@@ -1436,16 +1539,22 @@ bool MeshletRenderBackend::Execute(const MeshletRenderExecutionContext& ctx) {
         } else {
             submit(selectedPipeline, GFX::GPU_PROFILE::Pass::MeshletForwardStandard);
         }
-        if (programPipeline != nullptr) {
+        for (size_t shadedClass = 0; shadedClass < kShadedClassCount; ++shadedClass) {
+            if (shadedPipelines[shadedClass] == nullptr)
+                continue;
+            const GFX::GPU_PROFILE::Pass classPass = kShadedClassProgramIds[shadedClass].profilePass;
             ++stats_.submitCallCount;
             if (lightingSplit) {
-                submit(lighting.programProbe[bucketIndex].Get(), GFX::GPU_PROFILE::Pass::MeshletForwardMaterialProgram);
-                submit(lighting.programLightmap[bucketIndex].Get(),
-                       GFX::GPU_PROFILE::Pass::MeshletForwardMaterialProgram);
-                submit(lighting.programVertexGi[bucketIndex].Get(),
-                       GFX::GPU_PROFILE::Pass::MeshletForwardMaterialProgram);
+                namespace PARTITION = RUNTIME::FORWARD_LIGHTING_PARTITION;
+                const ShadedLightingPipelines& split = lighting.shaded[shadedClass];
+                if ((shadedLighting[shadedClass] & PARTITION::Probe) != 0u)
+                    submit(split.probe[bucketIndex].Get(), classPass);
+                if ((shadedLighting[shadedClass] & PARTITION::Lightmap) != 0u)
+                    submit(split.lightmap[bucketIndex].Get(), classPass);
+                if ((shadedLighting[shadedClass] & PARTITION::VertexGi) != 0u)
+                    submit(split.vertexGi[bucketIndex].Get(), classPass);
             } else {
-                submit(programPipeline, GFX::GPU_PROFILE::Pass::MeshletForwardMaterialProgram);
+                submit(shadedPipelines[shadedClass], classPass);
             }
         }
         submittedAnyBucket = true;

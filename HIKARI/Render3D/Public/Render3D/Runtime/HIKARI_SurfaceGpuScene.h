@@ -44,9 +44,29 @@ enum class SurfaceGpuSceneInstanceFlags : uint32_t {
     StaticTransform = 1u << 21,
     // 実例に光照贴图がある（拡散の間接光は全面が光照贴图）。Forward は探針の命令を持たない PSO で描く。
     Lightmapped = 1u << 22,
-    // 角色卡通の材質。Forward は環境の拡散光を mesh shader が頂点ごとに読む PSO で描く（光照贴图の面を除く）。
+    // 環境の拡散光を頂点ごとに読む材質（角色卡通）。Forward は mesh shader が頂点ごとに読む PSO で描く（光照贴图の
+    // 面を除く）。
     VertexGi = 1u << 23,
+    // 模块の着色の類の材質。Forward は MODULE の分割の PSO で描く（MaterialProgram も立つ）。
+    ModuleShading = 1u << 24,
 };
+
+// 前向き不透明の光の分割（AS の HIKARI_SURFACE_LIGHTING）。標準 PBR とは別の PSO で描く材質の類（材質 program・模块の
+// 着色の類）は、面がある分割だけを dispatch する（空の分割でも AS は可視範囲を全部見る）。
+namespace FORWARD_LIGHTING_PARTITION {
+inline constexpr uint32_t Probe = 1u << 0u;
+inline constexpr uint32_t Lightmap = 1u << 1u;
+inline constexpr uint32_t VertexGi = 1u << 2u;
+} // namespace FORWARD_LIGHTING_PARTITION
+
+// 実例の flag から面の光の分割（AS と同じ判定：光照贴图、頂点の環境光、探針の順）。
+constexpr uint32_t ResolveForwardLightingPartition(uint32_t instanceFlags) noexcept {
+    if ((instanceFlags & static_cast<uint32_t>(SurfaceGpuSceneInstanceFlags::Lightmapped)) != 0u)
+        return FORWARD_LIGHTING_PARTITION::Lightmap;
+    if ((instanceFlags & static_cast<uint32_t>(SurfaceGpuSceneInstanceFlags::VertexGi)) != 0u)
+        return FORWARD_LIGHTING_PARTITION::VertexGi;
+    return FORWARD_LIGHTING_PARTITION::Probe;
+}
 
 enum class SurfaceGpuSceneResourceFlags : uint32_t {
     None = 0,

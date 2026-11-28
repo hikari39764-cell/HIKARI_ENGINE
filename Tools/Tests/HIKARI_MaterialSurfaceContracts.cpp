@@ -802,6 +802,30 @@ void CheckCharacterToonCompilation() {
     // 卡通の節点が無い材質は能力を持たない。
     const auto plain = CompileMaterialAsset(MakeStandardPbrMaterialAssetData());
     assert(plain.success && (plain.program.capabilities & toonBit) == 0u);
+
+    // 卡通は模块の着色の類で描く：同じ材質に置ける風格化の応答は Fresnel の縁の光だけ。
+    const auto withAdditive = [&](MaterialNodeKind kind) {
+        auto combined = source;
+        MaterialGraphNodeData additive;
+        additive.id = "contract.additive";
+        additive.kind = kind;
+        ASSETS::MATERIAL::InitializeReadyMadeMaterialNode(combined, additive);
+        combined.graph.nodes.push_back(additive);
+        combined.graph.edges.push_back({"additive.output", additive.id, "Color", surface, "Additive"});
+        return CompileMaterialAsset(combined);
+    };
+    const auto rim = withAdditive(MaterialNodeKind::FresnelRim);
+    assert(rim.success && (rim.program.capabilities & toonBit) != 0u);
+    const auto sheen = withAdditive(MaterialNodeKind::FabricSheen);
+    const bool rejected =
+        !sheen.success && std::any_of(sheen.diagnostics.begin(), sheen.diagnostics.end(), [](const auto& item) {
+            return item.code == "Material.CharacterToonCombination";
+        });
+    if (!rejected) {
+        for (const auto& item : sheen.diagnostics)
+            std::fprintf(stderr, "toon + FabricSheen diagnostic: %s %s\n", item.code.c_str(), item.message.c_str());
+    }
+    assert(rejected);
 }
 
 int main() {

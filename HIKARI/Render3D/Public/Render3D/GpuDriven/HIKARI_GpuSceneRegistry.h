@@ -115,13 +115,16 @@ private:
     void SuppressCpuForwardViews(const GpuSceneRegistrySyncInput& input);
     bool TryPatchForwardDataFromSceneCache(const GpuSceneRegistrySyncInput& input);
     void RebuildForwardSceneSource();
+    // 実例の flag から、別 PSO の類の面がある光の分割を足す。
+    void AccumulateShadedLighting(uint32_t instanceFlags) noexcept;
     void ReleaseUnusedOverrideMaterialResources();
     void ClearFrameDirtyRanges();
 
     std::vector<GpuSceneSurfaceRecord> surfaceRecords_{};
     std::vector<WATER::WaterSurfaceGpuData> waterSurfaceGpuData_{};
     GpuSceneJointPaletteSnapshotPtr meshShaderJointPalettes_{};
-    bool materialProgramSurfacesPresent_ = false;
+    uint32_t materialProgramLighting_ = 0u;
+    uint32_t moduleShadingLighting_ = 0u;
     RUNTIME::SurfaceFeatureFloatPoolSource surfaceFeatureFloats_{};
     std::vector<uint32_t> forwardOpaqueResidentRecordIndices_{};
     std::vector<uint32_t> depthPrepassOccluderRecordIndices_{};

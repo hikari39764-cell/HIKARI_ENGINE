@@ -11,6 +11,7 @@
 //   Sprite.hlsli      項目の精灵の材質
 //   Playground.hlsli  着色器の試験場
 //   Surface.hlsli     模块の面（RenderSurface）。Lighting / Sky / RayScene / Water.hlsli はこの文脈の上に乗る
+//   ShadingClass.hlsli 模块の着色の類（引擎の前向き不透明の PS に類の光の応答を差し込む。ShadingClassForward.hlsli で閉じる）
 // 文脈を持たない头（ShaderLib.hlsli：引数だけで計算する関数）はどの文脈とも一緒に使える。
 //
 // 引擎の外の原文が使ってよい名前は、この目录の头で宣言された名前と、この目录の头が行末に「// HIKARI_PUBLIC」を
@@ -22,5 +23,6 @@
 #define HIKARI_SHADER_CONTEXT_SPRITE 4
 #define HIKARI_SHADER_CONTEXT_PLAYGROUND 5
 #define HIKARI_SHADER_CONTEXT_SURFACE 6
+#define HIKARI_SHADER_CONTEXT_SHADING_CLASS 7
 
 #endif

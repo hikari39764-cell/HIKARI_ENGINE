@@ -182,10 +182,17 @@ void main(uint groupIndex : SV_GroupIndex, uint3 groupId : SV_GroupID)
     if (rangeOffset < gMeshletVisibleRangeCount)
         visible = gMeshletVisibleRanges[visibleRangeIndex];
 #if HIKARI_MATERIAL_CLASS != HIKARI_MATERIAL_CLASS_ANY
-    // 標準 PBR と材質 program の面も同じ可視範囲を別 PSO で dispatch する。
+    // 標準 PBR、材質 program、模块の着色の類の面も同じ可視範囲を別 PSO で dispatch する（類の面は program も持つ）。
     const bool programRange =
         (visible.flags & HIKARI_SURFACE_GPU_SCENE_FLAG_MATERIAL_PROGRAM) != 0u;
-    if (programRange != (HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_PROGRAM))
+#if HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_MODULE
+    const bool otherRange = (visible.flags & HIKARI_SURFACE_GPU_SCENE_FLAG_MODULE_SHADING) == 0u;
+#elif HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_PROGRAM
+    const bool otherRange = !programRange || (visible.flags & HIKARI_SURFACE_GPU_SCENE_FLAG_MODULE_SHADING) != 0u;
+#else
+    const bool otherRange = programRange;
+#endif
+    if (otherRange)
         visible = (HikariMeshletVisibleRange)0;
 #endif
 #if HIKARI_SURFACE_COVERAGE != HIKARI_SURFACE_COVERAGE_ANY
@@ -206,8 +213,9 @@ void main(uint groupIndex : SV_GroupIndex, uint3 groupId : SV_GroupID)
         (HIKARI_SURFACE_LIGHTING == HIKARI_SURFACE_LIGHTING_MASS))
         visible = (HikariMeshletVisibleRange)0;
 #endif
-#if HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_PROGRAM && HIKARI_SURFACE_LIGHTING != HIKARI_SURFACE_LIGHTING_LIGHTMAP
-    // 角色卡通は環境の拡散光を頂点ごとに読む PSO が描く。材質 program の PROBES は描かない。
+#if (HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_PROGRAM || HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_MODULE) && \
+    HIKARI_SURFACE_LIGHTING != HIKARI_SURFACE_LIGHTING_LIGHTMAP
+    // 環境の拡散光を頂点ごとに読む材質は VERTEX の PSO が描く。同じ材質の類の PROBES は描かない。
     if (((visible.flags & HIKARI_SURFACE_GPU_SCENE_FLAG_VERTEX_GI) != 0u) !=
         (HIKARI_SURFACE_LIGHTING == HIKARI_SURFACE_LIGHTING_VERTEX))
         visible = (HikariMeshletVisibleRange)0;

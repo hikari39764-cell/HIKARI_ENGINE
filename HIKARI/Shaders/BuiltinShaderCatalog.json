@@ -2085,6 +2085,420 @@
       }
     },
     {
+      "assetGuid": "11d3380cc51b4c9d82b3e93e249fb469",
+      "programId": "HIKARI.EngineShader.Render3D_GpuDrivenModuleLightmapPS",
+      "source": "Render3D_CharacterToonShadingClass.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORCE_SURFACE_GPU_SCENE_PIXEL"
+        },
+        {
+          "value": "0",
+          "name": "HIKARI_FORWARD_COST_MODE_STATIC"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_ENABLE_MATERIAL_FX"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_MESHLET_SURFACE_FEATURES"
+        },
+        {
+          "value": "3",
+          "name": "HIKARI_MATERIAL_CLASS"
+        },
+        {
+          "value": "2",
+          "name": "HIKARI_SURFACE_LIGHTING"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_SURFACE_PARTITION"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Pixel",
+          "entry": "main",
+          "profile": "ps_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 0
+        }
+      }
+    },
+    {
+      "assetGuid": "4b91475c48834285b17350c80e4ad6e9",
+      "programId": "HIKARI.EngineShader.Render3D_GpuDrivenModulePS",
+      "source": "Render3D_CharacterToonShadingClass.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORCE_SURFACE_GPU_SCENE_PIXEL"
+        },
+        {
+          "value": "0",
+          "name": "HIKARI_FORWARD_COST_MODE_STATIC"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_ENABLE_MATERIAL_FX"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_MESHLET_SURFACE_FEATURES"
+        },
+        {
+          "value": "3",
+          "name": "HIKARI_MATERIAL_CLASS"
+        },
+        {
+          "value": "0",
+          "name": "HIKARI_SURFACE_LIGHTING"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_SURFACE_PARTITION"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Pixel",
+          "entry": "main",
+          "profile": "ps_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 0
+        }
+      }
+    },
+    {
+      "assetGuid": "af3518cc6a2a44dea44dd947e0d4083b",
+      "programId": "HIKARI.EngineShader.Render3D_GpuDrivenModuleReflectionLightmapPS",
+      "source": "Render3D_CharacterToonShadingClass.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORCE_SURFACE_GPU_SCENE_PIXEL"
+        },
+        {
+          "value": "0",
+          "name": "HIKARI_FORWARD_COST_MODE_STATIC"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_ENABLE_MATERIAL_FX"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_MESHLET_SURFACE_FEATURES"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_REFLECTION_CAPTURE"
+        },
+        {
+          "value": "3",
+          "name": "HIKARI_MATERIAL_CLASS"
+        },
+        {
+          "value": "2",
+          "name": "HIKARI_SURFACE_LIGHTING"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_SURFACE_PARTITION"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Pixel",
+          "entry": "main",
+          "profile": "ps_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 0
+        }
+      }
+    },
+    {
+      "assetGuid": "f2abc16811764cfda465f8d28bd61fb8",
+      "programId": "HIKARI.EngineShader.Render3D_GpuDrivenModuleReflectionPS",
+      "source": "Render3D_CharacterToonShadingClass.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORCE_SURFACE_GPU_SCENE_PIXEL"
+        },
+        {
+          "value": "0",
+          "name": "HIKARI_FORWARD_COST_MODE_STATIC"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_ENABLE_MATERIAL_FX"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_MESHLET_SURFACE_FEATURES"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_REFLECTION_CAPTURE"
+        },
+        {
+          "value": "3",
+          "name": "HIKARI_MATERIAL_CLASS"
+        },
+        {
+          "value": "0",
+          "name": "HIKARI_SURFACE_LIGHTING"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_SURFACE_PARTITION"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Pixel",
+          "entry": "main",
+          "profile": "ps_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 0
+        }
+      }
+    },
+    {
+      "assetGuid": "74647119297042a69f1f0c2e9d9758a1",
+      "programId": "HIKARI.EngineShader.Render3D_GpuDrivenModuleReflectionVertexGiPS",
+      "source": "Render3D_CharacterToonShadingClass.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORCE_SURFACE_GPU_SCENE_PIXEL"
+        },
+        {
+          "value": "0",
+          "name": "HIKARI_FORWARD_COST_MODE_STATIC"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_ENABLE_MATERIAL_FX"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_MESHLET_SURFACE_FEATURES"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_REFLECTION_CAPTURE"
+        },
+        {
+          "value": "3",
+          "name": "HIKARI_MATERIAL_CLASS"
+        },
+        {
+          "value": "4",
+          "name": "HIKARI_SURFACE_LIGHTING"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_SURFACE_PARTITION"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Pixel",
+          "entry": "main",
+          "profile": "ps_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 0
+        }
+      }
+    },
+    {
+      "assetGuid": "99aafb264e4c422ba153e205d2a8ff46",
+      "programId": "HIKARI.EngineShader.Render3D_GpuDrivenModuleVertexGiPS",
+      "source": "Render3D_CharacterToonShadingClass.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORCE_SURFACE_GPU_SCENE_PIXEL"
+        },
+        {
+          "value": "0",
+          "name": "HIKARI_FORWARD_COST_MODE_STATIC"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_ENABLE_MATERIAL_FX"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_FORWARD_MESHLET_SURFACE_FEATURES"
+        },
+        {
+          "value": "3",
+          "name": "HIKARI_MATERIAL_CLASS"
+        },
+        {
+          "value": "4",
+          "name": "HIKARI_SURFACE_LIGHTING"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_SURFACE_PARTITION"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Pixel",
+          "entry": "main",
+          "profile": "ps_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 0
+        }
+      }
+    },
+    {
       "assetGuid": "5a53ee5093569c993e7c8c33c98bd635",
       "programId": "HIKARI.EngineShader.Render3D_GpuDrivenOpaqueAlbedoOnlyPS",
       "source": "Render3D_GpuDrivenOpaqueFullPS.hlsl",
@@ -3663,6 +4077,190 @@
           "stage": "Mesh",
           "entry": "main",
           "profile": "ms_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 2
+        }
+      }
+    },
+    {
+      "assetGuid": "518946a38fa8446f8149a3ecb49e15f6",
+      "programId": "HIKARI.EngineShader.Render3D_MeshletModuleAS",
+      "source": "Render3D_MeshletAS.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "3",
+          "name": "HIKARI_MATERIAL_CLASS"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Amplification",
+          "entry": "main",
+          "profile": "as_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 2
+        }
+      }
+    },
+    {
+      "assetGuid": "5fe6dcd3147242e88be8f3992bf5d650",
+      "programId": "HIKARI.EngineShader.Render3D_MeshletModuleLightmapAS",
+      "source": "Render3D_MeshletAS.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "3",
+          "name": "HIKARI_MATERIAL_CLASS"
+        },
+        {
+          "value": "2",
+          "name": "HIKARI_SURFACE_LIGHTING"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Amplification",
+          "entry": "main",
+          "profile": "as_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 2
+        }
+      }
+    },
+    {
+      "assetGuid": "6b6f27658a9c4a4ab2a12160b2d44255",
+      "programId": "HIKARI.EngineShader.Render3D_MeshletModuleProbeAS",
+      "source": "Render3D_MeshletAS.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "3",
+          "name": "HIKARI_MATERIAL_CLASS"
+        },
+        {
+          "value": "1",
+          "name": "HIKARI_SURFACE_LIGHTING"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Amplification",
+          "entry": "main",
+          "profile": "as_6_6"
+        }
+      ],
+      "contract": {
+        "engineInterfaceId": "HIKARI.RenderGeometry",
+        "engineInterfaceVersion": 2,
+        "engineInterfaceHash": "8e88b019f3846a824173fdb81feefac56a8175880c670fe4a53f817f7fd40a98",
+        "rootLayoutId": "HIKARI.RenderGeometry.MeshGraphics.Root",
+        "rootLayoutVersion": 16,
+        "rootLayoutHash": "ca23efd288c99f8d92783fe5d67904bd322b21c197864b50bfd3c8572aa37772",
+        "requiredCaps": {
+          "minimumShaderModel": 66,
+          "minimumRootSignatureVersion": 10,
+          "requiredFeatureMask": 2
+        }
+      }
+    },
+    {
+      "assetGuid": "02b121c4eaeb44969c6963a12e94b7f8",
+      "programId": "HIKARI.EngineShader.Render3D_MeshletModuleVertexGiAS",
+      "source": "Render3D_MeshletAS.hlsl",
+      "scope": "Runtime",
+      "state": "Cooked",
+      "owner": "Render3D.GpuDriven",
+      "group": "",
+      "includeRoots": [
+        "EngineSdk"
+      ],
+      "defines": [
+        {
+          "value": "1",
+          "name": "HIKARI_BINDLESS_MESH_PASS"
+        },
+        {
+          "value": "3",
+          "name": "HIKARI_MATERIAL_CLASS"
+        },
+        {
+          "value": "4",
+          "name": "HIKARI_SURFACE_LIGHTING"
+        }
+      ],
+      "entries": [
+        {
+          "id": "Main",
+          "stage": "Amplification",
+          "entry": "main",
+          "profile": "as_6_6"
         }
       ],
       "contract": {

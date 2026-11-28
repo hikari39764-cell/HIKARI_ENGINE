@@ -12,6 +12,9 @@ static const uint HIKARI_PROGRAM_FLAG_ALPHA_MASK = 1u << 1u;
 static const uint HIKARI_PROGRAM_FLAG_ALPHA_BLEND = 1u << 2u;
 static const uint HIKARI_PROGRAM_FLAG_DOUBLE_SIDED = 1u << 3u;
 static const uint HIKARI_PROGRAM_FLAG_USES_BLOCK = 1u << 15u;
+// 着色の類が網格着色器の錨点（頭の中心など）を使う。錨点は引数の塊の槽 HIKARI_SHADING_ANCHOR_SLOT の xyz（模型の束縛
+// 姿勢の空間）で、網格着色器が頂点の関節で蒙皮して画素へ渡す。
+static const uint HIKARI_PROGRAM_FLAG_SHADING_ANCHOR = 1u << 16u;
 static const uint HIKARI_PROGRAM_FLAG_AFTERIMAGE = 1u << 20u;
 static const uint HIKARI_PROGRAM_FLAG_FEATURE_GEOMETRY_OUTLINE = 1u << 23u;
 static const uint HIKARI_PROGRAM_FLAG_FEATURE_SCREEN_OUTLINE = 1u << 24u;
@@ -23,6 +26,8 @@ static const uint HIKARI_PROGRAM_FLAG_PREMULTIPLIED_ALPHA_INPUT = 1u << 31u;
 // 前向の光の応答の類（C++ の GPU_MATERIAL_SHADING_CLASS）。
 static const uint HIKARI_SHADING_CLASS_STANDARD = 0u;
 static const uint HIKARI_SHADING_CLASS_STYLIZED = 1u;
+static const uint HIKARI_SHADING_CLASS_MODULE = 2u;
+static const uint HIKARI_SHADING_ANCHOR_SLOT = 36u;
 
 // Stylized 類の shadingFeatures（C++ の STYLIZED_SHADING_FEATURES）。
 static const uint HIKARI_STYLIZED_CORNEA_HIGHLIGHT = 1u << 4u;
@@ -34,7 +39,6 @@ static const uint HIKARI_STYLIZED_MATCAP = 1u << 11u;
 static const uint HIKARI_STYLIZED_ANISOTROPIC_HAIR = 1u << 12u;
 static const uint HIKARI_STYLIZED_FACE_SDF = 1u << 13u;
 static const uint HIKARI_STYLIZED_EYE_LIGHTING = 1u << 14u;
-static const uint HIKARI_STYLIZED_CHARACTER_TOON = 1u << 16u;
 static const uint HIKARI_STYLIZED_SKIN = 1u << 17u;
 static const uint HIKARI_STYLIZED_CLOTH = 1u << 21u;
 static const uint HIKARI_STYLIZED_HYBRID = 1u << 22u;
@@ -169,6 +173,14 @@ uint HikariLoadMaterialProgramResource(
     return descriptorIndex < HIKARI_MATERIAL_TEXTURE_POOL_COUNT
         ? descriptorIndex
         : HIKARI_INVALID_TEXTURE_DESCRIPTOR_INDEX;
+}
+
+// 網格着色器の錨点（材質が使わなければ原点）。網目の群で一度だけ読む。
+float3 HikariLoadShadingAnchor(HikariMeshMaterialData materialData)
+{
+    if ((materialData.instanceFlags & HIKARI_PROGRAM_FLAG_SHADING_ANCHOR) == 0u)
+        return 0.0f.xxx;
+    return HikariLoadMaterialProgramParameter(materialData, HIKARI_SHADING_ANCHOR_SLOT, 0.0f.xxxx).xyz;
 }
 
 #if defined(HIKARI_MATERIAL_TEXTURE_POOL_SAMPLING)

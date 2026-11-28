@@ -154,6 +154,20 @@ void AddReachableOutlineFeatureRequests(const MaterialGraphData& graph, std::vec
     }
 }
 
+// 角色卡通は前向きの模块の着色の類で描き、風格化の求値を通らない。同じ材質に置けるのは FresnelRim（類が縁の光
+// として描く）と描線・特性の要求だけ。
+bool IsCharacterToonCombinationSupported(uint64_t capabilities) noexcept {
+    const auto bit = [](MaterialProgramCapability capability) { return MaterialCapabilityBit(capability); };
+    const uint64_t stylized =
+        bit(MaterialProgramCapability::RampDiffuse) | bit(MaterialProgramCapability::MultiRampDiffuse) |
+        bit(MaterialProgramCapability::SpecularBand) | bit(MaterialProgramCapability::MatCap) |
+        bit(MaterialProgramCapability::AnisotropicHair) | bit(MaterialProgramCapability::FaceSdf) |
+        bit(MaterialProgramCapability::EyeLighting) | bit(MaterialProgramCapability::CorneaHighlight) |
+        bit(MaterialProgramCapability::SkinLighting) | bit(MaterialProgramCapability::FabricSheen) |
+        bit(MaterialProgramCapability::HybridLighting) | bit(MaterialProgramCapability::HairShadow);
+    return (capabilities & bit(MaterialProgramCapability::CharacterToon)) == 0u || (capabilities & stylized) == 0u;
+}
+
 std::string BuildStructureDescription(const MaterialAssetData& source, const MaterialProgramIR& program) {
     std::ostringstream stream{};
     stream << kMaterialProgramIrVersion << ':' << ToString(source.kind) << ':' << ToString(source.domain) << ':'
@@ -411,11 +425,17 @@ MaterialCompileResult CompileMaterialAsset(const MaterialAssetData& source, cons
     if (functionsExpanded && MATERIAL_COMPILER_INTERNAL::ValidateMaterialSource(expanded, result)) {
         result.program = BuildProgram(expanded, functionDependencies);
         std::string shellError;
-        if (ResolveMaterialProgramShellSettings(result.program, result.program.shell, shellError)) {
+        if (!IsCharacterToonCombinationSupported(result.program.capabilities)) {
+            AddDiagnostic(result, MaterialCompileDiagnosticSeverity::Error, "Material.CharacterToonCombination",
+                          "Character Toon is drawn by its own shading class; only Fresnel Rim and Outline can be "
+                          "combined with it.");
+        } else if (ResolveMaterialProgramShellSettings(result.program, result.program.shell, shellError)) {
             result.success = true;
             return result;
+        } else {
+            AddDiagnostic(result, MaterialCompileDiagnosticSeverity::Error, "Material.InvalidShell",
+                          std::move(shellError));
         }
-        AddDiagnostic(result, MaterialCompileDiagnosticSeverity::Error, "Material.InvalidShell", std::move(shellError));
     }
 
     result.usedFallback = true;
