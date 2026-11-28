@@ -60,6 +60,10 @@ std::optional<Camera3D> ResolveViewCameraOverride(const ViewCameraOverride& valu
     // 近・遠はゲームの相机に合わせる（機位までの距離で決めると、同じ tick のゲーム画面にある遠景が切れる）。
     if (!gameCamera.IsOrthographic())
         camera.SetPerspective(fovYRadians, aspect, gameCamera.GetNearZ(), gameCamera.GetFarZ());
+    // レンズ（景深・運動ブラー）もゲームの相机のまま。指定機位の截图がゲーム画面と同じ後処理になる（無いと景深が消える）。
+    // 景深の焦点距離はゲームの相机の位置から測った値のまま使う。
+    camera.SetDepthOfFieldSettings(gameCamera.GetDepthOfFieldSettings());
+    camera.SetMotionBlurSettings(gameCamera.GetMotionBlurSettings());
     return camera;
 }
 
