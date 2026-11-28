@@ -542,6 +542,8 @@ float4 main(PSInput input) : SV_TARGET
             frame.characterRight = input.characterRightWS;
             frame.characterForward = input.characterForwardWS;
             frame.anchor = input.characterCenterWS;
+            frame.objectDataIndex = input.objectDataIndex;
+            frame.surfaceGpuSceneIndex = input.surfaceGpuSceneIndex;
             HikariBeginShadingClassFrame(frame);
             HikariShadingSurface shadingSurface;
             shadingSurface.baseColor = albedo.rgb;
@@ -552,6 +554,10 @@ float4 main(PSInput input) : SV_TARGET
             shadingSurface.worldPosition = input.worldPosWS;
             shadingSurface.pixelPosition = input.position.xy;
             shadingSurface.uv = input.uv;
+            shadingSurface.uv1 = input.uv1;
+            shadingSurface.tangent = float4(
+                normalize(input.tangentWS.xyz + 1.0e-6f), input.tangentWS.w < 0.0f ? -1.0f : 1.0f);
+            shadingSurface.isFrontFace = input.isFrontFace;
             const HikariShadingResponse response = HikariShadeClass(shadingSurface);
             // 付加項は表示参照の色。露出に依らず同じ明るさで足す。
             shadedColor = response.directDiffuse + response.directSpecular + response.indirect +

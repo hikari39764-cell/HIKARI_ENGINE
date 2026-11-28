@@ -30,6 +30,8 @@ struct HikariShadingClassFrame
     float3 characterRight;
     float3 characterForward;
     float3 anchor;
+    uint objectDataIndex;      // 物体の行列を引く（HikariGetMeshObjectDataForPixel）
+    uint surfaceGpuSceneIndex;
 };
 
 static HikariShadingClassFrame gHikariShadingClassFrame;

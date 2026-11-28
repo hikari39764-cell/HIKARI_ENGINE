@@ -190,6 +190,20 @@ HikariShadingResponse HikariShadeClass(HikariShadingSurface surface)
     response.additive = HikariShadingParameter(30u, 0.0f.xxxx).rgb * HikariShadingTextureWrap(4u, surface.uv, 1.0f.xxxx).b;
     if ((HikariShadingFeatures() & 1u) != 0u)
         response.additive += HikariShadingRadianceToDisplay(HikariShadingDisplayToRadiance(sdf.xxx));
+    // 画面・相机・物体・時間（NPR の入力）。
+    float2 projected;
+    float projectedDepth;
+    const float3 offset = HikariShadingViewToWorldDirection(float3(1.0f, 0.0f, 0.0f)) * 0.01f;
+    if (HikariShadingWorldToScreenUv(surface.worldPosition + offset, projected, projectedDepth))
+        response.additive += (projected - HikariShadingScreenUv()).xyx * HikariShadingRenderSize().x * 1.0e-3f;
+    const float3 viewLight = HikariShadingWorldToViewDirection(HikariShadingSunDirection());
+    const float ppu = HikariShadingPixelsPerUnit(HikariShadingViewDepth()) * HikariShadingTexelSize().y;
+    response.additive += viewLight * ppu * (HikariShadingIsOrthographic() ? 0.0f : 1.0f) *
+        HikariShadingHalfExtent().x * dot(HikariShadingCameraForward(), surface.view) * 1.0e-3f;
+    response.additive += mul(HikariShadingObjectAxes(), surface.tangent.xyz) * surface.tangent.w * 1.0e-3f +
+        (HikariShadingObjectPosition() - HikariShadingCameraPosition()) * HikariShadingObjectScale() * 1.0e-6f;
+    response.additive += frac(HikariShadingTime() + HikariShadingTimeStep() + HikariShadingRealTime() +
+        HikariShadingRealDeltaTime()) * (surface.isFrontFace ? 1.0e-3f : 2.0e-3f) + surface.uv1.xyx * 1.0e-3f;
     return response;
 }
 #include "HIKARI/ShadingClassForward.hlsli"

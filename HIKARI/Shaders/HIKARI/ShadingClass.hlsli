@@ -37,8 +37,11 @@ struct HikariShadingSurface
     float3 geometricNormal; // 幾何の法線（双面の裏でも裏返さない）
     float3 view;            // 面から相机への単位の向き
     float3 worldPosition;
-    float2 pixelPosition;   // SV_POSITION.xy
+    float2 pixelPosition;   // SV_POSITION.xy（描画の解像度の画素）
     float2 uv;              // 第 1 の UV
+    float2 uv1;             // 第 2 の UV（光照贴图と同じ。無い網格では 0）
+    float4 tangent;         // 世界の接線（xyz 正規化）と従接線の符号（w = ±1）
+    bool isFrontFace;       // 表から見ている（双面の材質で裏を区別する）
 };
 
 // 類の関数の結果。
@@ -181,6 +184,130 @@ float3 HikariShadingCharacterForward()
 float3 HikariShadingAnchor()
 {
     return gHikariShadingClassFrame.anchor;
+}
+
+// ---- 画面 ----
+// 描画の解像度（画素）と 1 画素の大きさ（UV）。画面の UV は左上 (0, 0)、右下 (1, 1)。
+float2 HikariShadingRenderSize()
+{
+    return gScreenParams.xy;
+}
+float2 HikariShadingTexelSize()
+{
+    return gScreenParams.zw;
+}
+float2 HikariShadingScreenUv()
+{
+    return gHikariShadingClassFrame.pixelPosition * gScreenParams.zw;
+}
+// 面の視深度（相机の前向きの軸に沿った距離、正の値）。
+float HikariShadingViewDepth()
+{
+    return HikariCameraViewDepth(gHikariShadingClassFrame.worldPosition);
+}
+
+// ---- 相机 ----
+// 位置と向き（世界の単位ベクトル。右・上・前。TAA の揺らしに依らない）。
+float3 HikariShadingCameraPosition()
+{
+    return gCameraPos.xyz;
+}
+float3 HikariShadingCameraRight()
+{
+    return normalize(mul(gInvViewProj, float4(1.0f, 0.0f, 0.0f, 0.0f)).xyz);
+}
+float3 HikariShadingCameraUp()
+{
+    return normalize(mul(gInvViewProj, float4(0.0f, 1.0f, 0.0f, 0.0f)).xyz);
+}
+float3 HikariShadingCameraForward()
+{
+    // 透視でも平行投影でも、前向きは右と上の外積（右手系、相机は -Z を見る）。
+    return normalize(cross(HikariShadingCameraUp(), HikariShadingCameraRight()));
+}
+bool HikariShadingIsOrthographic()
+{
+    return dot(gViewProj[3].xyz, gViewProj[3].xyz) < 1.0e-12f;
+}
+// 透視：視深度 1 での画面の半分の広さ（x = 横、y = 縦。tan(視野角 / 2)）。平行投影：画面の半分の広さ（世界の単位）。
+float2 HikariShadingHalfExtent()
+{
+    return float2(length(mul(gInvViewProj, float4(1.0f, 0.0f, 0.0f, 0.0f)).xyz),
+        length(mul(gInvViewProj, float4(0.0f, 1.0f, 0.0f, 0.0f)).xyz));
+}
+// 世界の向きを視空間の向きへ（x 右、y 上、z 相机の方へ。three.js などの視空間と同じ）。
+float3 HikariShadingWorldToViewDirection(float3 direction)
+{
+    return float3(dot(direction, HikariShadingCameraRight()), dot(direction, HikariShadingCameraUp()),
+        -dot(direction, HikariShadingCameraForward()));
+}
+float3 HikariShadingViewToWorldDirection(float3 direction)
+{
+    return direction.x * HikariShadingCameraRight() + direction.y * HikariShadingCameraUp() -
+        direction.z * HikariShadingCameraForward();
+}
+// 世界の位置を画面の UV へ（描画と同じ揺らしの投影。相机の後ろは false）。viewDepth に視深度を返す。
+bool HikariShadingWorldToScreenUv(float3 worldPosition, out float2 uv, out float viewDepth)
+{
+    const float4 clip = mul(gViewProj, float4(worldPosition, 1.0f));
+    viewDepth = HikariCameraViewDepth(worldPosition);
+    uv = float2(0.5f, 0.5f);
+    if (clip.w <= 1.0e-6f)
+        return false;
+    uv = clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f;
+    return true;
+}
+// 視深度 depth の所で世界の 1 単位が何画素になるか（縦。平行投影は深度に依らない）。
+float HikariShadingPixelsPerUnit(float depth)
+{
+    const float halfHeight = HikariShadingHalfExtent().y;
+    return HikariShadingIsOrthographic() ? gScreenParams.y / (2.0f * halfHeight)
+                                         : gScreenParams.y / (2.0f * halfHeight * max(depth, 1.0e-4f));
+}
+
+// ---- 物体 ----
+// 物体の世界の行列（列ベクトル。蒙皮の関節ではなく物体そのもの）、原点、左上 3×3（列が物体の X・Y・Z 軸で拡大を
+// 含む。mul(axes, 局所の向き) で世界の向き）、軸ごとの拡大。
+float4x4 HikariShadingObjectWorld()
+{
+    return HikariGetMeshObjectDataForPixel(gHikariShadingClassFrame.objectDataIndex,
+        gHikariShadingClassFrame.surfaceGpuSceneIndex).world;
+}
+float3 HikariShadingObjectPosition()
+{
+    const float4x4 world = HikariShadingObjectWorld();
+    return float3(world._14, world._24, world._34);
+}
+float3x3 HikariShadingObjectAxes()
+{
+    const float4x4 world = HikariShadingObjectWorld();
+    return float3x3(world._11, world._12, world._13, world._21, world._22, world._23, world._31, world._32, world._33);
+}
+float3 HikariShadingObjectScale()
+{
+    const float4x4 world = HikariShadingObjectWorld();
+    return float3(length(float3(world._11, world._21, world._31)), length(float3(world._12, world._22, world._32)),
+        length(float3(world._13, world._23, world._33)));
+}
+
+// ---- 時間 ----
+// 遊戯の時間（秒。固定の歩みの補間付き。止めると止まり、無頭の実行でも決まった値）と、その歩みの幅。
+float HikariShadingTime()
+{
+    return gSimulationTimeParams.x;
+}
+float HikariShadingTimeStep()
+{
+    return gSimulationTimeParams.y;
+}
+// 実の経過時間（秒。止めても進む。編集器の表示の揺れなど）と、その帧の幅。
+float HikariShadingRealTime()
+{
+    return gTimeParams.x;
+}
+float HikariShadingRealDeltaTime()
+{
+    return gTimeParams.y;
 }
 
 // ---- 露出 ----
