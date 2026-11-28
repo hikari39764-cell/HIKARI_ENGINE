@@ -51,8 +51,10 @@ struct GpuDrivenSceneSource {
     const std::vector<GpuSceneSurfaceRecord>* surfaceRecords = nullptr;
     GpuSceneJointPaletteSnapshotPtr meshShaderJointPalettes{};
     const std::vector<WATER::WaterSurfaceGpuData>* waterSurfaceGpuData = nullptr;
-    // 材質 program を持つ面があるか。無ければ Forward は標準 PBR の PSO だけを dispatch する。
-    bool materialProgramSurfacesPresent = false;
+    // 材質 program の面と模块の着色の類の面がある光の分割（RUNTIME::FORWARD_LIGHTING_PARTITION）。0 なら Forward は
+    // その類の PSO を dispatch しない。
+    uint32_t materialProgramLighting = 0u;
+    uint32_t moduleShadingLighting = 0u;
     RUNTIME::SurfaceFeatureFloatPoolSource surfaceFeatureFloats{};
     const MassGpuSceneSource* mass = nullptr;
     uint64_t layoutVersion = 0;

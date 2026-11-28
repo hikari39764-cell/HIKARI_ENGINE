@@ -1,0 +1,197 @@
+#ifndef HIKARI_SHADING_CLASS_HLSLI
+#define HIKARI_SHADING_CLASS_HLSLI
+
+// 着色の類：模块が引擎の前向き不透明の着色へ足す光の応答。材質の着色の類が模块の類の面だけを、引擎がこの原文から
+// 編んだ前向きの PSO で描く（標準 PBR・風格化の経路は持たない）。原文の形（文件が編訳の根）：
+//   #include "HIKARI/ShadingClass.hlsli"
+//   … 類の定数と関数 …
+//   HikariShadingResponse HikariShadeClass(HikariShadingSurface surface) { … }
+//   #include "HIKARI/ShadingClassForward.hlsli"   // 最後。ここから引擎の前向きの PS の本体が続く
+// 変体の宏（HIKARI_MATERIAL_CLASS・HIKARI_SURFACE_LIGHTING など）は引擎が編訳の引数で決め、原文では決めない。原文の
+// #define は後ろの引擎の本体にも効くので、宏は使わず static const にする。
+// 応答の拡散・鏡面・間接は線形の輝度、付加項は表示参照の色（縁の光など。露出に依らず同じ明るさで足す）。霧・自発光・
+// 事前露出は引擎が掛ける。類の値は材質の引数の塊の槽と資源の槽から読む。槽 10 と 19 は引擎（描線・顔に落ちる髪の影）
+// が読み、槽 36 の xyz は錨点（材質の実例の印 ShadingAnchor を持つ時、網格着色器が蒙皮する）。
+#include "ShaderContext.hlsli"
+#if defined(HIKARI_SHADER_CONTEXT) && HIKARI_SHADER_CONTEXT != HIKARI_SHADER_CONTEXT_SHADING_CLASS
+#error "HIKARI/ShadingClass.hlsli cannot share a shader with another binding-context header (see HIKARI/ShaderContext.hlsli)"
+#endif
+#define HIKARI_SHADER_CONTEXT HIKARI_SHADER_CONTEXT_SHADING_CLASS
+#if !defined(HIKARI_BINDLESS_MESH_PASS) || !defined(HIKARI_MATERIAL_CLASS) || !defined(HIKARI_SURFACE_LIGHTING) ||    \
+    !defined(HIKARI_SURFACE_PARTITION) || !defined(HIKARI_FORWARD_COST_MODE_STATIC) ||                                 \
+    !defined(HIKARI_FORWARD_ENABLE_MATERIAL_FX) || !defined(HIKARI_FORWARD_MESHLET_SURFACE_FEATURES) ||                \
+    !defined(HIKARI_FORCE_SURFACE_GPU_SCENE_PIXEL)
+#error "HIKARI/ShadingClass.hlsli is compiled by the engine with the forward variant macros"
+#endif
+#include "../Include/Forward/HIKARI_ShadingClassFrame.hlsli"
+#if HIKARI_MATERIAL_CLASS != HIKARI_MATERIAL_CLASS_MODULE
+#error "a shading class is compiled only for the module material class"
+#endif
+
+// 類の関数へ渡す面。
+struct HikariShadingSurface
+{
+    float3 baseColor;       // 線形。貼り図・式・貼り紙（decal）を通した色
+    float opacity;
+    float3 normal;          // 着色の法線（法線図・式・貼り紙を含む）
+    float3 geometricNormal; // 幾何の法線（双面の裏でも裏返さない）
+    float3 view;            // 面から相机への単位の向き
+    float3 worldPosition;
+    float2 pixelPosition;   // SV_POSITION.xy
+    float2 uv;              // 第 1 の UV
+};
+
+// 類の関数の結果。
+struct HikariShadingResponse
+{
+    float3 directDiffuse;
+    float3 directSpecular;
+    float3 indirect;
+    float3 additive; // 表示参照の色
+};
+
+// ---- 材質 ----
+// 類の位（材質の shadingFeatures。意味は類が決める）。
+uint HikariShadingFeatures()
+{
+    return gHikariShadingClassFrame.material.shadingFeatures;
+}
+// 引数の塊の槽（槽が無ければ fallback）。
+float4 HikariShadingParameter(uint slot, float4 fallback)
+{
+    return HikariLoadMaterialProgramParameter(gHikariShadingClassFrame.material, slot, fallback);
+}
+// 資源の槽に貼り図があるか。
+bool HikariShadingHasTexture(uint slot)
+{
+    return HikariLoadMaterialProgramResource(gHikariShadingClassFrame.material, slot) !=
+        HIKARI_INVALID_TEXTURE_DESCRIPTOR_INDEX;
+}
+// 資源の槽の貼り図を線形・繰り返し（Wrap）か線形・端で止める（Clamp）で引く。貼り図が無ければ fallback。
+float4 HikariShadingTextureWrap(uint slot, float2 uv, float4 fallback)
+{
+    return HikariSampleMaterialProgramTexture(gHikariShadingClassFrame.material, slot, gLinearWrap, uv, fallback);
+}
+float4 HikariShadingTextureClamp(uint slot, float2 uv, float4 fallback)
+{
+    return HikariSampleMaterialProgramTexture(gHikariShadingClassFrame.material, slot, gLinearClamp, uv, fallback);
+}
+
+// ---- 太陽（方向光）----
+// 面から太陽への単位の向き。
+float3 HikariShadingSunDirection()
+{
+    return gHikariShadingClassFrame.sunDirection;
+}
+// 太陽の輝度（色 × 強さ × 雲と流体の烟の影）。影図の影は含まない。
+float3 HikariShadingSunRadiance()
+{
+    return gHikariShadingClassFrame.sunRadiance;
+}
+// 太陽の見え方（影図・接触影・光追の影。1 で照らされる）。
+float HikariShadingSunVisibility()
+{
+    return gHikariShadingClassFrame.sunVisibility;
+}
+// 影の演出の強さ（RenderStyle）を見え方へ掛けた値。風格化の応答はこれで影を薄める（物理の見え方とは別）。
+float HikariShadingShadowStrength(float visibility)
+{
+    return HikariStylizedShadowFactor(visibility);
+}
+
+// ---- 局所光（点光・聚光）----
+struct HikariShadingLight
+{
+    float3 direction;  // 面から光への単位の向き
+    float3 radiance;   // 距離の減衰・光の形・投影の貼り図を含む輝度
+    float visibility;  // 影図の見え方（1 で照らされる）
+};
+// 画素の光の束（候補の局所光の並び）。
+struct HikariShadingLightList
+{
+    uint first;
+    uint count;
+};
+// 画素に届く局所光を順に見る（届かない候補は false）：
+//   const HikariShadingLightList lights = HikariShadingLocalLights();
+//   [loop] for (uint i = 0u; i < lights.count; ++i)
+//   {
+//       HikariShadingLight light;
+//       if (!HikariShadingLocalLight(lights, i, light))
+//           continue;
+//       …
+//   }
+HikariShadingLightList HikariShadingLocalLights()
+{
+    const uint2 cluster = HikariResolveLocalLightCluster(
+        gHikariShadingClassFrame.pixelPosition, HikariCameraViewDepth(gHikariShadingClassFrame.worldPosition));
+    HikariShadingLightList lights;
+    lights.first = cluster.x;
+    lights.count = cluster.y;
+    return lights;
+}
+bool HikariShadingLocalLight(HikariShadingLightList lights, uint index, out HikariShadingLight light)
+{
+    light = (HikariShadingLight)0;
+    const uint lightIndex = gHikariLocalLightClusterIndices[lights.first + index];
+    HikariLocalLightSample lightSample;
+    if (!HikariResolveLocalLightSample(gHikariLocalLights[lightIndex], gHikariShadingClassFrame.worldPosition,
+            lightSample))
+    {
+        return false;
+    }
+    HikariApplyLocalLightTextures(gHikariLocalLights[lightIndex], lightSample);
+    light.direction = lightSample.directionToLight;
+    light.radiance = lightSample.radiance;
+    light.visibility = SampleLocalLightVisibility(gHikariLocalLights[lightIndex],
+        gHikariShadingClassFrame.worldPosition, gHikariShadingClassFrame.geometricNormal,
+        gHikariShadingClassFrame.receiveShadow);
+    return true;
+}
+
+// ---- 環境 ----
+// 環境の拡散光（探針・光照贴图・頂点の GI。基本色と遮蔽を含む）と鏡面（IBL・反射）。
+float3 HikariShadingAmbientDiffuse()
+{
+    return gHikariShadingClassFrame.ambientDiffuse;
+}
+float3 HikariShadingAmbientSpecular()
+{
+    return gHikariShadingClassFrame.ambientSpecular;
+}
+// 全方向の平均の環境の拡散光（法線・遮蔽・基本色に依らない。基本色を掛けると一様な持ち上げになる）。
+float3 HikariShadingAverageAmbient()
+{
+    return HikariEvaluateAverageDiffuseIrradiance(gHikariShadingClassFrame.worldPosition, gHikariShadingClassFrame.view,
+        gHikariShadingClassFrame.lightmap, gHikariShadingClassFrame.lightmapWeight,
+        gHikariShadingClassFrame.lightProbes);
+}
+
+// ---- 角色の基準（蒙皮した網格の向きと錨点）----
+// 模型の +X（右）と +Z（前）を頂点の関節で蒙皮した世界の向き（正規化済み）。
+float3 HikariShadingCharacterRight()
+{
+    return gHikariShadingClassFrame.characterRight;
+}
+float3 HikariShadingCharacterForward()
+{
+    return gHikariShadingClassFrame.characterForward;
+}
+// 錨点（槽 36 の xyz を頂点の関節で蒙皮した世界の位置。材質が錨点を使わなければ模型の原点）。
+float3 HikariShadingAnchor()
+{
+    return gHikariShadingClassFrame.anchor;
+}
+
+// ---- 露出 ----
+// 線形の輝度と、この視点の表示参照の色の換算。
+float3 HikariShadingRadianceToDisplay(float3 radiance)
+{
+    return HikariRadianceToDisplayReferred(radiance, gViewExposure);
+}
+float3 HikariShadingDisplayToRadiance(float3 color)
+{
+    return HikariDisplayReferredToRadiance(color, gViewExposure);
+}
+
+#endif

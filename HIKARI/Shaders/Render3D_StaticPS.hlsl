@@ -176,6 +176,7 @@ float4 main(PSInput input) : SV_TARGET
         float2 baseColorUv =
             HikariResolveMaterialUv(materialData, HIKARI_MATERIAL_UV_BASE_COLOR, input.uv, input.uv1);
         const float2 eyeSurfaceUv = baseColorUv;
+#if HIKARI_MATERIAL_CLASS != HIKARI_MATERIAL_CLASS_MODULE
         if (programMaterials)
         {
             baseColorUv = HikariResolveEyeLayerUv(
@@ -192,11 +193,13 @@ float4 main(PSInput input) : SV_TARGET
                 v,
                 l);
         }
+#endif
         float4 baseColorSample = HikariSampleMaterialTexture(
             materialData.baseColorTextureDescriptorIndex,
             gLinearWrap,
             baseColorUv,
             float4(1.0f, 1.0f, 1.0f, 1.0f));
+#if HIKARI_MATERIAL_CLASS != HIKARI_MATERIAL_CLASS_MODULE
         if (programMaterials)
         {
             baseColorSample = HikariResolveEyeLayerSample(
@@ -212,6 +215,7 @@ float4 main(PSInput input) : SV_TARGET
                 l,
                 gDirectionalColor.rgb * (gDirectionalIntensity * cloudSolarVisibility));
         }
+#endif
         baseColorSample = HikariResolveMaterialSourceColor(materialData, baseColorSample);
         albedo *= baseColorSample;
     }
@@ -517,6 +521,44 @@ float4 main(PSInput input) : SV_TARGET
             surfaceLightmapWeight,
             !costNoLightProbes,
             !costNoEnvReflection);
+#if HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_MODULE
+        // 模块の着色の類の面だけを描く変体：類の応答（HikariShadeClass）で描く。標準 PBR と風格化の経路を持たない。
+        {
+            HikariShadingClassFrame frame;
+            frame.material = materialData;
+            frame.worldPosition = input.worldPosWS;
+            frame.view = v;
+            frame.pixelPosition = input.position.xy;
+            frame.geometricNormal = surfaceGeometricNormal;
+            frame.receiveShadow = HikariForwardVertexMetaReceiveShadow(input.forwardMeta);
+            frame.sunDirection = l;
+            frame.sunRadiance = gDirectionalColor.rgb * (gDirectionalIntensity * cloudSolarVisibility);
+            frame.sunVisibility = shadowVisibility;
+            frame.ambientDiffuse = ambient.diffuse;
+            frame.ambientSpecular = ambient.specular;
+            frame.lightmap = surfaceLightmap;
+            frame.lightmapWeight = surfaceLightmapWeight;
+            frame.lightProbes = !costNoLightProbes;
+            frame.characterRight = input.characterRightWS;
+            frame.characterForward = input.characterForwardWS;
+            frame.anchor = input.characterCenterWS;
+            HikariBeginShadingClassFrame(frame);
+            HikariShadingSurface shadingSurface;
+            shadingSurface.baseColor = albedo.rgb;
+            shadingSurface.opacity = albedo.a;
+            shadingSurface.normal = n;
+            shadingSurface.geometricNormal = surfaceGeometricNormal;
+            shadingSurface.view = v;
+            shadingSurface.worldPosition = input.worldPosWS;
+            shadingSurface.pixelPosition = input.position.xy;
+            shadingSurface.uv = input.uv;
+            const HikariShadingResponse response = HikariShadeClass(shadingSurface);
+            // 付加項は表示参照の色。露出に依らず同じ明るさで足す。
+            shadedColor = response.directDiffuse + response.directSpecular + response.indirect +
+                HikariDisplayReferredToRadiance(response.additive, gViewExposure);
+            specularSum = response.directSpecular;
+        }
+#else
         if (!programMaterials || HikariMaterialUsesStandardPbrLighting(materialData))
         {
         const float3 directionalRadiance = gDirectionalColor.rgb * (gDirectionalIntensity * cloudSolarVisibility);
@@ -585,12 +627,6 @@ float4 main(PSInput input) : SV_TARGET
             surface.specularFactor = specularFactor;
             surface.emissive = emissive;
             surface.occlusion = occlusion;
-            // 角色卡通の平らな補光：基本色 × 全方向の平均の環境光。平らさが 0 の材質と他の風格化は読まない。
-            float3 flatAmbientDiffuse = ambient.diffuse;
-            [branch] if ((HikariStylizedFeatures(materialData) & HIKARI_STYLIZED_CHARACTER_TOON) != 0u &&
-                HikariLoadCharacterToonParameters(materialData).fillFlatness > 0.0f)
-                flatAmbientDiffuse = albedo.rgb * HikariEvaluateAverageDiffuseIrradiance(
-                    input.worldPosWS, v, surfaceLightmap, surfaceLightmapWeight, !costNoLightProbes);
             const HikariMaterialLightingResponse response =
                 HikariEvaluateStylizedMaterial(
                     materialData,
@@ -601,7 +637,6 @@ float4 main(PSInput input) : SV_TARGET
                     input.tangentWS,
                     input.characterRightWS,
                     input.characterForwardWS,
-                    input.characterCenterWS,
                     input.uv,
                     !doubleSidedBackFace,
                     l,
@@ -609,7 +644,6 @@ float4 main(PSInput input) : SV_TARGET
                     shadowVisibility,
                     ambient.diffuse,
                     ambient.specular,
-                    flatAmbientDiffuse,
                     HikariForwardVertexMetaReceiveShadow(input.forwardMeta));
             // 風格化の付加項（縁の光・matcap・布の光沢など）は表示参照の色。露出に依らず同じ明るさで足す。
             shadedColor = response.directDiffuse +
@@ -618,6 +652,7 @@ float4 main(PSInput input) : SV_TARGET
                 HikariDisplayReferredToRadiance(response.additive, gViewExposure);
             specularSum = response.directSpecular;
         }
+#endif
     }
     // 透過：Blend 材質は不透明の場面色を屈折して透かし、鏡面だけを残す。背景は自分で読むので被覆は 1 に寄せる。
     const bool transmissive = !neutralClay && !costNoMaterialExtras && pbrInputs.transmission > 0.0f &&
@@ -640,8 +675,12 @@ float4 main(PSInput input) : SV_TARGET
         return HikariPreExposeView(float4(ApplyFog(shadedColor, input.worldPosWS), albedo.a));
     }
 
+#if HIKARI_MATERIAL_CLASS == HIKARI_MATERIAL_CLASS_MODULE
+    const bool transparentEyeHighlight = false;
+#else
     const bool transparentEyeHighlight =
         programMaterials && HikariIsTransparentEyeHighlight(materialData) && alphaBlended;
+#endif
     // Eye highlight artwork is a compositing layer, not a second PBR shell.
     // Keeping it in straight color here lets the shared transparent return
     // premultiply exactly once below.

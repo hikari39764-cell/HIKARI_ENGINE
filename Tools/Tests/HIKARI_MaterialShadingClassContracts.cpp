@@ -57,11 +57,18 @@ void ProgramFlagContracts() {
     Require(flags.shadingFeatures == FEATURE::AnisotropicHair && flags.instance == FLAG::RoleHair,
             "Anisotropic hair must carry the class feature and the screen-space hair role");
 
+    // 角色卡通は模块の着色の類：錨点（頭の中心）と頂点の環境光を使い、FresnelRim は類の位になる。
     flags = BuildMaterialProgramFlags(
-        Program({MaterialProgramCapability::CharacterToon, MaterialProgramCapability::SkinLighting}));
-    Require(flags.shadingClass == CLASS::Stylized && flags.shadingFeatures == (FEATURE::CharacterToon | FEATURE::Skin) &&
-                flags.instance == 0u,
-            "Character toon features must stay in the class word");
+        Program({MaterialProgramCapability::StandardPbr, MaterialProgramCapability::CharacterToon,
+                 MaterialProgramCapability::FresnelRim}));
+    Require(flags.shadingClass == CLASS::Module &&
+                flags.shadingFeatures == CHARACTER_TOON_SHADING_FEATURES::FresnelRim &&
+                flags.instance == (FLAG::ShadingAnchor | FLAG::VertexAmbient),
+            "Character toon must be the module shading class with its anchor and vertex ambient");
+    flags = BuildMaterialProgramFlags(
+        Program({MaterialProgramCapability::StandardPbr, MaterialProgramCapability::CharacterToon}));
+    Require(flags.shadingClass == CLASS::Module && flags.shadingFeatures == 0u,
+            "Character toon without Fresnel Rim has no class features");
 
     // PbrSurface も応答も無い program は風格化の経路の既定の応答で描く（類を分ける前と同じ）。
     flags = BuildMaterialProgramFlags(Program({}));
@@ -78,7 +85,7 @@ void ProgramFlagContracts() {
 void ProgramZeroContracts() {
     GpuMaterialProgramBlockStore store;
     Require(store.Initialize(4u, 2u), "Program block store initialization failed");
-    const GpuMaterialProgramFlags toon{FLAG::DoubleSided, CLASS::Stylized, FEATURE::CharacterToon};
+    const GpuMaterialProgramFlags toon{FLAG::DoubleSided, CLASS::Stylized, FEATURE::RampDiffuse};
     GpuMaterialProgramBinding binding;
     Require(store.Update(1u, kStandardPbrMaterialProgramId, {}, {}, toon, binding), "Program 0 update failed");
     Require(binding.materialProgramIndex == kStandardPbrMaterialProgramIndex &&
@@ -88,7 +95,7 @@ void ProgramZeroContracts() {
 
     const std::vector<MATH::Vec4> parameters(1u);
     Require(store.Update(2u, MaterialProgramId{7u}, parameters, {}, toon, binding), "Program block update failed");
-    Require(binding.flags.shadingClass == CLASS::Stylized && binding.flags.shadingFeatures == FEATURE::CharacterToon &&
+    Require(binding.flags.shadingClass == CLASS::Stylized && binding.flags.shadingFeatures == FEATURE::RampDiffuse &&
                 binding.flags.instance == (FLAG::DoubleSided | FLAG::UsesProgramBlock),
             "A program block must carry its class and features and mark the block");
 }

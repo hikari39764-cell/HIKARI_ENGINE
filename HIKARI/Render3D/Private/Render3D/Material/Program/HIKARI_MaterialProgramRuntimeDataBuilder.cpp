@@ -254,7 +254,16 @@ GpuMaterialProgramFlags BuildMaterialProgramFlags(const MaterialProgramIR& progr
     }
 
     namespace FEATURE = STYLIZED_SHADING_FEATURES;
-    constexpr std::array<std::pair<MaterialProgramCapability, uint32_t>, 14u> kStylizedCapabilities{{
+    // 角色卡通は模块の着色の類（風格化の応答と同じ材質に置けるのは FresnelRim と描線だけ。編訳が確かめる）。
+    if (has(MaterialProgramCapability::CharacterToon)) {
+        flags.instance |= ShadingAnchor | VertexAmbient;
+        flags.shadingClass = GPU_MATERIAL_SHADING_CLASS::Module;
+        if (has(MaterialProgramCapability::FresnelRim))
+            flags.shadingFeatures |= CHARACTER_TOON_SHADING_FEATURES::FresnelRim;
+        return flags;
+    }
+
+    constexpr std::array<std::pair<MaterialProgramCapability, uint32_t>, 13u> kStylizedCapabilities{{
         {MaterialProgramCapability::RampDiffuse, FEATURE::RampDiffuse},
         {MaterialProgramCapability::MultiRampDiffuse, FEATURE::MultiRampDiffuse},
         {MaterialProgramCapability::SpecularBand, FEATURE::SpecularBand},
@@ -268,7 +277,6 @@ GpuMaterialProgramFlags BuildMaterialProgramFlags(const MaterialProgramIR& progr
         {MaterialProgramCapability::SkinLighting, FEATURE::Skin},
         {MaterialProgramCapability::FabricSheen, FEATURE::Cloth},
         {MaterialProgramCapability::HybridLighting, FEATURE::Hybrid},
-        {MaterialProgramCapability::CharacterToon, FEATURE::CharacterToon},
     }};
     uint32_t features = 0u;
     for (const auto& [capability, feature] : kStylizedCapabilities) {

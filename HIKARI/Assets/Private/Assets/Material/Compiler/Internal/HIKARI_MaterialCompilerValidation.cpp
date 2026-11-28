@@ -389,8 +389,7 @@ bool ValidateRuntimeGraphContract(const MaterialAssetData& source, MaterialCompi
                  inputNode->kind == MaterialNodeKind::MultiRampDiffuse ||
                  inputNode->kind == MaterialNodeKind::FaceSdf || inputNode->kind == MaterialNodeKind::HairShadow ||
                  inputNode->kind == MaterialNodeKind::SkinLighting ||
-                 inputNode->kind == MaterialNodeKind::HybridLighting ||
-                 inputNode->kind == MaterialNodeKind::CharacterToon);
+                 inputNode->kind == MaterialNodeKind::HybridLighting);
             const auto expectedMaskChannel = [node]() -> std::string_view {
                 MaterialNodeKind builtinKind{};
                 if (!TryGetBuiltinMaterialNodeKind(node->kind, builtinKind)) {

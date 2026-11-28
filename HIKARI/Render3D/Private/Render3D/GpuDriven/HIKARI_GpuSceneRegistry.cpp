@@ -341,8 +341,8 @@ bool HasCompatibleGpuScenePatchLayout(const GpuSceneSurfaceRecord& lhs, const Gp
                lhs.key.materialFxUsesCustomPixelShader == rhs.key.materialFxUsesCustomPixelShader &&
                lhs.key.depthAware == rhs.key.depthAware && lhs.key.alphaMasked == rhs.key.alphaMasked &&
                lhs.key.transparent == rhs.key.transparent && lhs.key.doubleSided == rhs.key.doubleSided &&
-               lhs.key.materialProgram == rhs.key.materialProgram && lhsResources.mesh == rhsResources.mesh &&
-               lhsResources.clusterGeometry == rhsResources.clusterGeometry;
+               lhs.key.materialProgram == rhs.key.materialProgram && lhs.key.moduleShading == rhs.key.moduleShading &&
+               lhsResources.mesh == rhsResources.mesh && lhsResources.clusterGeometry == rhsResources.clusterGeometry;
     }
     return lhs.key.sortKey == rhs.key.sortKey && lhs.key.psoKey == rhs.key.psoKey &&
            lhs.key.materialKey == rhs.key.materialKey && lhs.key.materialRevision == rhs.key.materialRevision &&
@@ -614,9 +614,6 @@ void GpuSceneRegistry::RebuildForwardFromSceneCache(const GpuSceneRegistrySyncIn
     }
     meshShaderJointPalettes_ = std::move(jointPaletteSnapshot);
 
-    materialProgramSurfacesPresent_ =
-        std::any_of(surfaceRecords_.begin(), surfaceRecords_.end(),
-                    [](const GpuSceneSurfaceRecord& record) { return record.valid && record.key.materialProgram; });
     surfaceFeatureFloats_ = BuildSurfaceFeatureFloatSource(residencyEpoch_, *input.sceneCache);
 
     stats_.sourceRecordCount = NUMERIC::SaturateToUint32(surfaceRecords_.size());
@@ -707,6 +704,10 @@ void GpuSceneRegistry::RebuildForwardFromSceneCache(const GpuSceneRegistrySyncIn
 
     (void)BuildGpuSceneInstanceList(surfaceRecords_, globalRecordIndices, globalGpuSceneInstances_,
                                     globalMaterialSources_);
+    materialProgramLighting_ = 0u;
+    moduleShadingLighting_ = 0u;
+    for (const RUNTIME::SurfaceGpuSceneInstance& instance : globalGpuSceneInstances_)
+        AccumulateShadedLighting(instance.flags);
 
     const auto markGlobalPass = [&](GpuDrivenPassKind passKind, const std::vector<uint32_t>& recordIndices) {
         const uint32_t passFlag = PassInstanceFlag(passKind);
@@ -984,6 +985,10 @@ bool GpuSceneRegistry::TryPatchForwardDataFromSceneCache(const GpuSceneRegistryS
         }
 
         RUNTIME::SurfaceGpuSceneInstance patchedInstance = singleInstance[0];
+        // 分割は次の作り直しまで減らさない（面が別の分割へ移っても描き漏らさない）。
+        AccumulateShadedLighting(patchedInstance.flags);
+        sceneSource_.materialProgramLighting = materialProgramLighting_;
+        sceneSource_.moduleShadingLighting = moduleShadingLighting_;
         // membership の検証後は既存の選択を使う。深度の小物体 fallback も維持する。
         for (const auto& binding : PrimaryPasses()) {
             const uint32_t flag = PassInstanceFlag(binding.kind);
@@ -1016,11 +1021,23 @@ std::array<GpuSceneRegistry::PrimaryPassBinding, 5> GpuSceneRegistry::PrimaryPas
              {GpuDrivenPassKind::Shadow, &shadowResidentRecordIndices_, nullptr}}};
 }
 
+void GpuSceneRegistry::AccumulateShadedLighting(uint32_t instanceFlags) noexcept {
+    using RUNTIME::SurfaceGpuSceneInstanceFlags;
+    if ((instanceFlags & static_cast<uint32_t>(SurfaceGpuSceneInstanceFlags::MaterialProgram)) == 0u)
+        return;
+    const uint32_t partition = RUNTIME::ResolveForwardLightingPartition(instanceFlags);
+    if ((instanceFlags & static_cast<uint32_t>(SurfaceGpuSceneInstanceFlags::ModuleShading)) != 0u)
+        moduleShadingLighting_ |= partition;
+    else
+        materialProgramLighting_ |= partition;
+}
+
 void GpuSceneRegistry::RebuildForwardSceneSource() {
     sceneSource_.surfaceRecords = &surfaceRecords_;
     sceneSource_.meshShaderJointPalettes = meshShaderJointPalettes_;
     sceneSource_.waterSurfaceGpuData = &waterSurfaceGpuData_;
-    sceneSource_.materialProgramSurfacesPresent = materialProgramSurfacesPresent_;
+    sceneSource_.materialProgramLighting = materialProgramLighting_;
+    sceneSource_.moduleShadingLighting = moduleShadingLighting_;
     sceneSource_.surfaceFeatureFloats = surfaceFeatureFloats_;
     const uint32_t sharedPrimaryCount = NUMERIC::SaturateToUint32(globalGpuSceneInstances_.size());
 

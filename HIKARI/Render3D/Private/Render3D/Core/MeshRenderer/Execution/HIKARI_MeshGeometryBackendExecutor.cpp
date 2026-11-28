@@ -89,7 +89,8 @@ bool ExecuteMeshletDrawFrame(const GFX::Context& graphics, const MeshPassResourc
     ctx.subsurfaceCapture = passResources.subsurfaceCapture;
     ctx.opaqueDepthComplete = passResources.opaqueDepthComplete;
     ctx.forwardCostMode = RENDER3D::GetRenderQualitySettings().forwardCostMode;
-    ctx.materialProgramSurfacesPresent = gMeshRendererState.gpuDrivenSceneSource.materialProgramSurfacesPresent;
+    ctx.materialProgramLighting = gMeshRendererState.gpuDrivenSceneSource.materialProgramLighting;
+    ctx.moduleShadingLighting = gMeshRendererState.gpuDrivenSceneSource.moduleShadingLighting;
     ctx.forwardDebugView = frame.view.light.debugView != 0u;
     const bool executed = gMeshRendererState.meshletRenderBackend.Execute(ctx);
     gMeshRendererState.meshletRenderBackend.EndVisibility(graphics);

@@ -17,6 +17,11 @@
 namespace HIKARI::RENDER3D::MESHLET {
 
 constexpr size_t kForwardOpaquePipelineVariantCount = static_cast<size_t>(ForwardShadingCostMode::Count);
+// 前向きで標準 PBR とは別の PSO で描く材質の類：材質 program（式・風格化）と模块の着色の類。AS が面の flag で可視範囲を
+// 類ごとに振り分ける。
+constexpr size_t kProgramClass = 0u;
+constexpr size_t kModuleClass = 1u;
+constexpr size_t kShadedClassCount = 2u;
 
 enum class MeshletPipelineKind : uint32_t {
     ForwardOpaque,
@@ -105,8 +110,10 @@ struct MeshletRenderExecutionContext {
     // GeometryAux が当該フレームの不透明面の深度を全部書いた（MeshPassResources::opaqueDepthComplete）。
     bool opaqueDepthComplete = false;
     ForwardShadingCostMode forwardCostMode = ForwardShadingCostMode::Full;
-    // Forward は標準 PBR の面と材質 program の面を別 PSO で描く。program の面が無ければその dispatch を省く。
-    bool materialProgramSurfacesPresent = false;
+    // Forward は標準 PBR の面と、材質 program・模块の着色の類の面を類ごとの別 PSO で描く。類の面がある光の分割
+    // （RUNTIME::FORWARD_LIGHTING_PARTITION）。0 の類と、面の無い分割は dispatch を省く。
+    uint32_t materialProgramLighting = 0u;
+    uint32_t moduleShadingLighting = 0u;
     // debug view 中の Forward は全経路 PSO で描き、分割前と同じ表示を保つ。
     bool forwardDebugView = false;
 };
@@ -157,20 +164,29 @@ private:
                                       PipelineBucketArray& out);
     bool AreReflectionPipelinesReady(bool captureSubsurface) const;
 
+    // 深度を読む Forward で、別 PSO の類の面を光照贴图・探針・頂点の環境光で分けた PSO。
+    struct ShadedLightingPipelines {
+        PipelineBucketArray probe{};
+        PipelineBucketArray lightmap{};
+        PipelineBucketArray vertexGi{};
+    };
     // 深度を読む Forward を光照贴图の有無で分けた PSO。AS が面の flag で可視範囲を振り分け、光照贴图の面の PS は探針を
     // 読む命令を持たない（読まない分岐でも命令があるだけで register を占め、光照贴图だけの教室で前向きが 4 割遅かった）。
-    // 探針の面の PS は分けない PS と同じ。角色卡通の面（programVertexGi）は環境の拡散光を mesh shader が頂点ごとに読み、
+    // 探針の面の PS は分けない PS と同じ。環境の拡散光を頂点ごとに読む面（vertexGi）は mesh shader が頂点ごとに読み、
     // PS は探針の命令を持たない。全組が揃った bucket だけ分けて描く。
     struct LightingSplitPipelines {
         PipelineBucketArray standardProbe{};
         PipelineBucketArray standardLightmap{};
         PipelineBucketArray standardMass{};
-        PipelineBucketArray programProbe{};
-        PipelineBucketArray programLightmap{};
-        PipelineBucketArray programVertexGi{};
+        std::array<ShadedLightingPipelines, kShadedClassCount> shaded{};
         bool IsReady(size_t bucket) const noexcept {
-            return standardProbe[bucket] && standardLightmap[bucket] && standardMass[bucket] && programProbe[bucket] &&
-                   programLightmap[bucket] && programVertexGi[bucket];
+            if (!standardProbe[bucket] || !standardLightmap[bucket] || !standardMass[bucket])
+                return false;
+            for (const ShadedLightingPipelines& shadedClass : shaded) {
+                if (!shadedClass.probe[bucket] || !shadedClass.lightmap[bucket] || !shadedClass.vertexGi[bucket])
+                    return false;
+            }
+            return true;
         }
     };
 
@@ -182,7 +198,7 @@ private:
     }
     struct ReflectionCapturePipelines {
         std::array<PipelineBucketArray, kCaptureVariantCount> standard{};
-        std::array<PipelineBucketArray, kCaptureVariantCount> program{};
+        std::array<std::array<PipelineBucketArray, kCaptureVariantCount>, kShadedClassCount> shaded{};
         // 深度を読む capture の光照贴图での分割（[次表面散乱の拡散光を持つか]）。
         std::array<LightingSplitPipelines, 2> lightingRead{};
     };
@@ -192,7 +208,7 @@ private:
     // 別スレッドで作り、揃うまでは深度を書く通常の PSO で描く（結果は同じで、隠れた面を省けないだけ）。
     struct ReadDepthForwardPipelines {
         PipelineBucketArray standard{};
-        PipelineBucketArray program{};
+        std::array<PipelineBucketArray, kShadedClassCount> shaded{};
         LightingSplitPipelines lighting{};
     };
     void CollectReadDepthPipelines();
@@ -206,7 +222,8 @@ private:
     std::future<ReadDepthForwardPipelines> readDepthTask_{};
     // [0] は標準 PBR の面だけを描く通常 PSO。診断 variant は一般面すべてを描く。
     ForwardPipelineVariantArray forwardPipelineStates_{};
-    PipelineBucketArray programForwardPipelineStates_{};
+    // 深度を書く通常の Forward の別 PSO の類（[kProgramClass]、[kModuleClass]）。
+    std::array<PipelineBucketArray, kShadedClassCount> shadedForwardPipelineStates_{};
     std::array<bool, kForwardOpaquePipelineVariantCount> forwardVariantAttempted_{};
     PipelineBucketArray depthAwarePipelineStates_{};
     PipelineBucketArray transparentPipelineStates_{};

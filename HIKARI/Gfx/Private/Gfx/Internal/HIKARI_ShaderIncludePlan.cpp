@@ -474,6 +474,15 @@ HRESULT STDMETHODCALLTYPE TrackingDxcIncludeHandler::LoadSource(LPCWSTR filename
                 }
                 planned = suffixFound->second;
             }
+            // DXC は include した头を計画の別名（後缀）で受けた場所に置くので、そこから根の直下の文件（公开层の
+            // ShadingClassForward.hlsli の ../Render3D_StaticPS.hlsl）を引くと、候補は名前だけが計画と合う。
+            // 名前だけの別名を持つのは根の直下の文件だけ（同じ名前は計画を作る時に断る）なので、最後にそれを引く。
+            if (!planned) {
+                const auto nameFound = plan_->aliases.find(suffix);
+                if (nameFound != plan_->aliases.end()) {
+                    planned = nameFound->second;
+                }
+            }
         }
         if (!planned || !RecordDependency(planned->dependency, lastError_)) {
             if (lastError_.empty()) {

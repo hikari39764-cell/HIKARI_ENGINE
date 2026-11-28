@@ -361,6 +361,8 @@ GpuSceneResourceKey BuildResourceKey(const GpuSceneSurfaceRecord& record) {
     // 資産の model 材質は常に標準 PBR。材質 program は実行時の材質（上書き）だけが持つ。
     key.materialProgram = record.materialOverride != nullptr && record.materialOverride->GetMaterialProgramId() !=
                                                                     RENDER3D::MATERIAL::kStandardPbrMaterialProgramId;
+    key.moduleShading = key.materialProgram && record.materialOverride->GetMaterialProgramFlags().shadingClass ==
+                                                   RENDER3D::MATERIAL::GPU_MATERIAL_SHADING_CLASS::Module;
     key.resourceKeyValid = key.resources.HasStableKeys();
     key.objectDataCompatible = shaderRoute.objectDataCompatible;
     key.materialFx = !record.materialFxProfileId.empty();
@@ -444,6 +446,9 @@ uint32_t BuildInstanceFlags(const GpuSceneSurfaceRecord& record) {
     }
     if (record.key.materialProgram) {
         flags |= ToInstanceFlag(RUNTIME::SurfaceGpuSceneInstanceFlags::MaterialProgram);
+    }
+    if (record.key.moduleShading) {
+        flags |= ToInstanceFlag(RUNTIME::SurfaceGpuSceneInstanceFlags::ModuleShading);
     }
     return flags;
 }
@@ -568,10 +573,8 @@ RUNTIME::SurfaceGpuSceneInstance BuildGpuSceneInstance(const GpuSceneSurfaceReco
     }
     instance.geometryBackend = static_cast<uint32_t>(record.key.geometryBackend);
     if (record.materialOverride != nullptr) {
-        const MATERIAL::GpuMaterialProgramFlags& programFlags = record.materialOverride->GetMaterialProgramFlags();
-        instance.materialProgramFlags = programFlags.instance;
-        if (programFlags.shadingClass == MATERIAL::GPU_MATERIAL_SHADING_CLASS::Stylized &&
-            (programFlags.shadingFeatures & MATERIAL::STYLIZED_SHADING_FEATURES::CharacterToon) != 0u) {
+        instance.materialProgramFlags = record.materialOverride->GetMaterialProgramFlags().instance;
+        if ((instance.materialProgramFlags & MATERIAL::GPU_MATERIAL_PROGRAM_FLAGS::VertexAmbient) != 0u) {
             instance.flags |= ToInstanceFlag(RUNTIME::SurfaceGpuSceneInstanceFlags::VertexGi);
         }
     }

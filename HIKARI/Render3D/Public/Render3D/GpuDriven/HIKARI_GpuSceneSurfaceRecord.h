@@ -60,6 +60,8 @@ struct GpuSceneResourceKey {
     bool transparent = false;
     bool doubleSided = false;
     bool materialProgram = false;
+    // 材質の着色の類が模块の類（materialProgram も立つ）。
+    bool moduleShading = false;
 };
 
 struct GpuSceneSurfaceRecord {

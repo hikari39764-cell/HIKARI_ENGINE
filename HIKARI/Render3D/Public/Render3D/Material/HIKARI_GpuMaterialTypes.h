@@ -30,6 +30,11 @@ inline constexpr uint32_t AlphaMask = 1u << 1u;
 inline constexpr uint32_t AlphaBlend = 1u << 2u;
 inline constexpr uint32_t DoubleSided = 1u << 3u;
 inline constexpr uint32_t UsesProgramBlock = 1u << 15u;
+// 着色の類が網格着色器の錨点（頭の中心など）を使う。錨点は引数の塊の槽 36 の xyz（模型の
+// 束縛姿勢の空間）で、網格着色器が頂点の関節で蒙皮して画素へ渡す（HIKARI/ShadingClass.hlsli の HikariShadingAnchor）。
+inline constexpr uint32_t ShadingAnchor = 1u << 16u;
+// 環境の拡散光を頂点ごとに読む（前向きは光の分割の VertexGi の PSO が描く）。C++ だけが読む。
+inline constexpr uint32_t VertexAmbient = 1u << 17u;
 // 画面空間の役割（後処理の顔に落ちる髪の影が読む）。
 inline constexpr uint32_t RoleFace = 1u << 18u;
 inline constexpr uint32_t RoleHair = 1u << 19u;
@@ -48,8 +53,11 @@ inline constexpr uint32_t PremultipliedAlphaInput = 1u << 31u;
 namespace GPU_MATERIAL_SHADING_CLASS {
 // 標準 PBR（RenderStyle の Cel を含む）。program 0 と、光の応答を変えない program（式・描線だけ）。
 inline constexpr uint32_t Standard = 0u;
-// 引擎の風格化の応答（Ramp・SDF・目・髪・角色卡通など）。
+// 引擎の風格化の応答（Ramp・SDF・目・髪など）。
 inline constexpr uint32_t Stylized = 1u;
+// 模块の着色の類（HIKARI/ShadingClass.hlsli で書いた応答。前向きは MODULE の分割の PSO が描く）。今は角色卡通で、
+// 引擎が烹饪した替身（Render3D_CharacterToonShadingClass.hlsl）を使う。
+inline constexpr uint32_t Module = 2u;
 } // namespace GPU_MATERIAL_SHADING_CLASS
 
 // Stylized 類の shadingFeatures。位置は類を分ける前の印の字と同じ（HLSL の HIKARI_STYLIZED_* と揃える）。
@@ -63,8 +71,6 @@ inline constexpr uint32_t MatCap = 1u << 11u;
 inline constexpr uint32_t AnisotropicHair = 1u << 12u;
 inline constexpr uint32_t FaceSdf = 1u << 13u;
 inline constexpr uint32_t EyeLighting = 1u << 14u;
-// 角色卡通（主光の閾値で明暗を分け、暗面色・補光・方向つきの縁の光。鏡面と IBL 鏡面は無し）。
-inline constexpr uint32_t CharacterToon = 1u << 16u;
 inline constexpr uint32_t Skin = 1u << 17u;
 inline constexpr uint32_t Cloth = 1u << 21u;
 inline constexpr uint32_t Hybrid = 1u << 22u;
@@ -73,9 +79,15 @@ inline constexpr uint32_t EyeControlMap = 1u << 29u;
 inline constexpr uint32_t HairShadow = 1u << 30u;
 // 光の応答を変える位（どれかが立てば Stylized 類）。制御図は応答の入力なので含めない。
 inline constexpr uint32_t Response = CorneaHighlight | RampDiffuse | MultiRampDiffuse | SpecularBand | FresnelRim |
-                                     MatCap | AnisotropicHair | FaceSdf | EyeLighting | CharacterToon | Skin | Cloth |
-                                     Hybrid | HairShadow;
+                                     MatCap | AnisotropicHair | FaceSdf | EyeLighting | Skin | Cloth | Hybrid |
+                                     HairShadow;
 } // namespace STYLIZED_SHADING_FEATURES
+
+// 角色卡通の類（GPU_MATERIAL_SHADING_CLASS::Module）の shadingFeatures。類の原文の TOON_FEATURE_* と揃える。
+namespace CHARACTER_TOON_SHADING_FEATURES {
+// 材質の FresnelRim 節点（槽 6・7 と遮罩の b の縁の光）。
+inline constexpr uint32_t FresnelRim = 1u << 0u;
+} // namespace CHARACTER_TOON_SHADING_FEATURES
 
 // 材質 program が GPU の材質データへ書く印の組。
 struct GpuMaterialProgramFlags {

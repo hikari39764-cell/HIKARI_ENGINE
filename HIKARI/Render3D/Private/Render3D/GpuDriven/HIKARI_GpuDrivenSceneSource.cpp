@@ -47,7 +47,8 @@ void GpuDrivenSceneSource::Reset() {
     }
     meshShaderJointPalettes.reset();
     waterSurfaceGpuData = nullptr;
-    materialProgramSurfacesPresent = false;
+    materialProgramLighting = 0u;
+    moduleShadingLighting = 0u;
     surfaceFeatureFloats = {};
     mass = nullptr;
     layoutVersion = 0;
