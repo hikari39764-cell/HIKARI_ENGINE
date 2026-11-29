@@ -163,6 +163,7 @@ EDITOR::EditorOperationResult ExecuteAiMaterialGraphEdit(ModelMaterialWorkspaceC
     request.valueType = parameters.value("valueType", std::string{});
     request.property = parameters.value("property", std::string{});
     request.resource = parameters.value("resource", std::string{});
+    request.semantic = parameters.value("semantic", std::string{});
     request.stringValue = parameters.value("value", std::string{});
     request.manualPosition = parameters.value("layout", std::string{}) == "manual";
     request.positionX = ReadEditorOperationFloat(parameters, "positionX", 0.0f);
@@ -309,10 +310,16 @@ void RegisterMaterialGraphAuthoringOperations(EditorOperationRegistry& registry,
                                                  "disconnect 的边 id"},
                 EDITOR::EditorOperationParameter{"valueType", EditorOperationParameterType::String, false,
                                                  "set_node 的值类型"},
-                EDITOR::EditorOperationParameter{"property", EditorOperationParameterType::String, false,
-                                                 "set_node 的属性名"},
+                EDITOR::EditorOperationParameter{
+                    "property", EditorOperationParameterType::String, false,
+                    "set_node 的属性名：value / valueType / displayName / resource / texture（TextureSample 绑定贴图，"
+                    "value 给贴图资产 GUID，空则解除；节点还没有资源时自动建一个）"},
                 EDITOR::EditorOperationParameter{"resource", EditorOperationParameterType::String, false,
                                                  "set_node 的资源 id（TextureSample）"},
+                EDITOR::EditorOperationParameter{"semantic", EditorOperationParameterType::String, false,
+                                                 "set_node texture 的贴图用途：Custom / BaseColor / Normal / "
+                                                 "MetallicRoughness / Occlusion / Emissive / Mask 等（决定颜色空间，"
+                                                 "BaseColor / Emissive / SpecularColor / MatCap 为 sRGB，其余线性）"},
                 EDITOR::EditorOperationParameter{"value", EditorOperationParameterType::String, false,
                                                  "set_node 的字符串属性值"},
                 EDITOR::EditorOperationParameter{"layout", EditorOperationParameterType::String, false,

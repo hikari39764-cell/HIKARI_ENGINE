@@ -117,10 +117,12 @@ struct AiMaterialGraphEditRequest {
     float valueZ = 0.0f;
     float valueW = 0.0f;
     bool valueSet = false;
-    // set_node: value | valueType | displayName | resource
+    // set_node: value | valueType | displayName | resource | texture
     std::string property{};
     // set_node: resource id for TextureSample nodes.
     std::string resource{};
+    // set_node texture: optional resource semantic (Occlusion, Mask, ...); empty keeps the current one.
+    std::string semantic{};
     // Stable external/runtime reference used by source nodes such as Variable.
     std::string referenceId{};
     // set_node: string-valued property (displayName).
