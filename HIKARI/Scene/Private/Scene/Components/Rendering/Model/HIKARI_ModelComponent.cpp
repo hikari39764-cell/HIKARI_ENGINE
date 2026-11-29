@@ -218,6 +218,7 @@ void ModelComponent::Deserialize(const nlohmann::json& in) {
     materialSetAssetGuid_.value = materialSet != nullptr ? materialSet->get<std::string>() : std::string{};
     materialOverrides_ = std::move(overrides);
     runtimeMaterialOverrides_.clear();
+    runtimeMaterialWrites_.clear();
     runtimeNodeVisibilityOverrides_.clear();
     NotifyRenderStateDirty();
 }
@@ -295,6 +296,7 @@ void ModelComponent::SetAssetId(std::string assetId) {
         materialSetSelectionAuthored_ = true;
         materialOverrides_.clear();
         ClearRuntimeMaterialOverrides();
+        runtimeMaterialWrites_.clear();
         runtimeNodeVisibilityOverrides_.clear();
     }
     settings_.assetId = std::move(assetId);
@@ -424,6 +426,21 @@ void ModelComponent::ClearRuntimeMaterialOverrides() {
 
 const std::vector<RuntimeMaterialOverrideSlot>& ModelComponent::GetRuntimeMaterialOverrides() const noexcept {
     return runtimeMaterialOverrides_;
+}
+
+void ModelComponent::RecordRuntimeMaterialWrite(RuntimeMaterialWrite write) {
+    for (RuntimeMaterialWrite& existing : runtimeMaterialWrites_) {
+        if (existing.materialIndex == write.materialIndex && existing.texture == write.texture &&
+            existing.id == write.id) {
+            existing = std::move(write);
+            return;
+        }
+    }
+    runtimeMaterialWrites_.push_back(std::move(write));
+}
+
+const std::vector<RuntimeMaterialWrite>& ModelComponent::GetRuntimeMaterialWrites() const noexcept {
+    return runtimeMaterialWrites_;
 }
 
 Material* ModelComponent::BeginRuntimeMaterialColorOverride(uint32_t slotIndex, std::unique_ptr<Material> copy) {
