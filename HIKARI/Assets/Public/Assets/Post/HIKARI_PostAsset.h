@@ -21,14 +21,17 @@ namespace HIKARI::POST {
 inline constexpr uint32_t kPostEffectFormatVersion = 1u;
 inline constexpr uint32_t kPostProfileFormatVersion = 1u;
 
-// 効果がシーン色（t0）のほかに読む画面の入力。深度は t1（R32_FLOAT、未射影の深度）、特性マスクは t2。
+// 効果がシーン色（t0）のほかに読む画面の入力。深度は t1（R32_FLOAT、未射影の深度）、特性マスクは t2、
+// 着色の類の屏幕深度层は t3（RGBA16F、各通道 = 層 0〜3 の 1/視深度、0 = 面が無い。主の視点だけ、他は全部 0）。
 enum class PostEffectInput : uint8_t {
     SceneDepth,
     SurfaceFeatureMask,
+    ScreenLayers,
 };
 inline constexpr TEXT::EnumName<PostEffectInput> kPostEffectInputNames[] = {
     {PostEffectInput::SceneDepth, "SceneDepth"},
     {PostEffectInput::SurfaceFeatureMask, "SurfaceFeatureMask"},
+    {PostEffectInput::ScreenLayers, "ScreenLayers"},
 };
 
 bool ReadPostEffectDefinition(const nlohmann::json& root, PostEffectDefinition& out, std::string& error);

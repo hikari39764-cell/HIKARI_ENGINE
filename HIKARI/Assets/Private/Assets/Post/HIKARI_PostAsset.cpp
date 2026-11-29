@@ -65,6 +65,16 @@ bool ReadScreenWarp(const nlohmann::json& node, PostEffectDefinition& effect, st
     effect.screenWarp = std::move(binding);
     return true;
 }
+
+// inputs の名前に対応する効果の旗（読み書きで同じ対応を使う）。
+bool PostEffectDefinition::*InputFlag(PostEffectInput input) noexcept {
+    switch (input) {
+    case PostEffectInput::SceneDepth: return &PostEffectDefinition::requiresSceneDepth;
+    case PostEffectInput::SurfaceFeatureMask: return &PostEffectDefinition::requiresSurfaceFeatureMask;
+    case PostEffectInput::ScreenLayers: return &PostEffectDefinition::requiresScreenLayers;
+    }
+    return nullptr;
+}
 } // namespace
 
 bool ReadPostEffectDefinition(const nlohmann::json& root, PostEffectDefinition& out, std::string& error) {
@@ -78,9 +88,8 @@ bool ReadPostEffectDefinition(const nlohmann::json& root, PostEffectDefinition& 
         for (const auto& input : *inputs) {
             PostEffectInput kind{};
             if (!input.is_string() || !TEXT::TryParseEnum(kPostEffectInputNames, input.get<std::string>(), kind))
-                return JSONSTRICT::Fail(error, "inputs supports SceneDepth and SurfaceFeatureMask");
-            bool& required =
-                kind == PostEffectInput::SceneDepth ? effect.requiresSceneDepth : effect.requiresSurfaceFeatureMask;
+                return JSONSTRICT::Fail(error, "inputs supports SceneDepth, SurfaceFeatureMask and ScreenLayers");
+            bool& required = effect.*InputFlag(kind);
             if (required)
                 return JSONSTRICT::Fail(error, "inputs lists " + input.get<std::string>() + " more than once");
             required = true;
@@ -313,11 +322,9 @@ Json DescribePostCapabilities() {
             }
             entry["passes"] = std::move(passes);
             Json inputs = Json::array();
-            if (effect.requiresSceneDepth) {
-                inputs.push_back(TEXT::EnumToName(kPostEffectInputNames, PostEffectInput::SceneDepth));
-            }
-            if (effect.requiresSurfaceFeatureMask) {
-                inputs.push_back(TEXT::EnumToName(kPostEffectInputNames, PostEffectInput::SurfaceFeatureMask));
+            for (const auto& input : kPostEffectInputNames) {
+                if (effect.*InputFlag(input.value))
+                    inputs.push_back(input.name);
             }
             entry["inputs"] = std::move(inputs);
             if (effect.screenWarp) {

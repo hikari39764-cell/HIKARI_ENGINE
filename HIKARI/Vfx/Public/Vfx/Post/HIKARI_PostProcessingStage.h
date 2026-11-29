@@ -109,9 +109,11 @@ public:
     // 現フレームの jitter と深度を保ったまま、DLSS/TAA の入力色に幾何の線を含める。
     RenderTarget2D* ResolvePreTemporal(RenderTarget2D& source, QuadDrawer& quad, RenderTarget2D& sceneDepthOwner,
                                        const RENDER3D::RenderTextureView* surfaceFeatureMask = nullptr,
-                                       MATH::Vec2 rasterJitterPixels = {});
+                                       MATH::Vec2 rasterJitterPixels = {},
+                                       const RENDER3D::RenderTextureView* screenLayers = nullptr);
     // stableSceneDepth は時間方向に均した出力の解像度の深度（R32_FLOAT）。あれば深度を読む全体の層はこちらを読む。
-    // screenLayers は着色の類の屏幕深度层（主の視点だけ。泛光の screenLayerScale が層 0 の画素の泛光を減らす）。
+    // screenLayers は着色の類の屏幕深度层（主の視点だけ。泛光の screenLayerScale が層 0 の画素の泛光を減らし、
+    // inputs に ScreenLayers を宣言した全体の層が t3 で読む）。
     RenderTarget2D* ResolveHdr(RenderTarget2D& source, QuadDrawer& quad, bool debugOutput, const char* temporalBackend,
                                bool lightingEnabled, RenderTarget2D* sceneDepthOwner,
                                const RENDER3D::RenderTextureView* surfaceFeatureMask = nullptr,
@@ -134,15 +136,18 @@ private:
         std::vector<std::unique_ptr<PostEffect>> passes;
         PostParameterBlock values{};
     };
-    // phase の層を並びの順に通す。特性マスクや深度を要る層は、それが無いフレームには飛ばす。
+    // phase の層を並びの順に通す。特性マスクや深度を要る層は、それが無いフレームには飛ばす。屏幕深度层を要る層は
+    // 層が無いビュー（工具の預覧、主でない視点）でも通し、着色器は 0（面が無い）を読む。
     RenderTarget2D* ExecuteGlobalLayers(PostEffectPhase phase, RenderTarget2D* output, QuadDrawer& quad,
                                         RenderTarget2D* sceneDepthOwner,
-                                        const RENDER3D::RenderTextureView* surfaceFeatureMask);
+                                        const RENDER3D::RenderTextureView* surfaceFeatureMask,
+                                        const RENDER3D::RenderTextureView* screenLayers);
     // 層のパラメーターに、このフレームの SDK の一時上書き（同じ効果の層すべて）を重ねる。
     CommonParams ResolveGlobalFrameParams(const ActiveGlobalLayer& layer) const noexcept;
     bool IsActionPostCurrent() const noexcept;
     RenderTarget2D* ApplyActionPost(RenderTarget2D& source, QuadDrawer& quad,
-                                    const RENDER3D::RenderTextureView* surfaceFeatureMask);
+                                    const RENDER3D::RenderTextureView* surfaceFeatureMask,
+                                    const RENDER3D::RenderTextureView* screenLayers);
     struct EffectChannelOverride {
         float value = 0.f;
         int32_t priority = 0;
@@ -221,6 +226,8 @@ private:
     // 同じく、時間方向に均した深度（無ければ displaySceneDepthOwner_ の深度を読む）。
     ID3D12Resource* displayStableSceneDepth_ = nullptr;
     const RENDER3D::RenderTextureView* displaySurfaceFeatureMask_ = nullptr;
+    // 同じく屏幕深度层（呼び出し側の一時の view なので写しを持つ。読めない時は既定値のまま）。
+    RENDER3D::RenderTextureView displayScreenLayers_{};
     uint64_t activeGlobalRegistryId_ = 0u;
     uint64_t activeGlobalRegistryRevision_ = 0u;
     BloomPassEffects bloomEffects_{};

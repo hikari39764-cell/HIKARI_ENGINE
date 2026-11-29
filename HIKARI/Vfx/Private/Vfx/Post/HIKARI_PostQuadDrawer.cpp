@@ -1,6 +1,7 @@
 #include "Gfx/D3D12/HIKARI_D3D12RootSignature.h"
 #include "Vfx/Post/HIKARI_PostQuadDrawer.h"
 #include "RenderContracts/Shader/HIKARI_BuiltinShaderArtifactResolver.h"
+#include "RenderContracts/Shader/HIKARI_PostEffectShaderContract.h"
 #include "RenderContracts/Shader/HIKARI_ProjectFullscreenShaderContract.h"
 #include "Core/Hashing/HIKARI_Sha256.h"
 #include "Gfx/HIKARI_D3DBlobCompat.h"
@@ -336,7 +337,7 @@ bool QuadDrawer::CreateRootSignature() {
     rp[2].Constants = {1u, 0u, RENDER3D::kScreenReadabilityConstantCount};
     auto auxiliaryRange = range;
     auxiliaryRange.BaseShaderRegister = 1;
-    auxiliaryRange.NumDescriptors = 2;
+    auxiliaryRange.NumDescriptors = ASSETS::SHADER::kPostEffectAuxiliaryTextureCount;
     rp[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     rp[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rp[3].DescriptorTable.NumDescriptorRanges = 1;

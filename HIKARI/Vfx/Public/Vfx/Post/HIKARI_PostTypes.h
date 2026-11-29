@@ -60,6 +60,7 @@ struct PostEffectDefinition {
     std::optional<PostScreenWarpBinding> screenWarp;
     bool requiresSceneDepth = false;
     bool requiresSurfaceFeatureMask = false;
+    bool requiresScreenLayers = false;
 };
 
 struct PostProfileAsset {

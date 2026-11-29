@@ -1,5 +1,6 @@
 #include "Render3D/Surface/HIKARI_SceneScreenLayerBuffer.h"
 #include <d3dx12.h>
+#include "Core/HIKARI_TimeService.h"
 #include "Core/Numeric/HIKARI_NonZero.h"
 #include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
 #include "Gfx/HIKARI_VideoMemory.h"
@@ -146,13 +147,15 @@ void SceneScreenLayerBuffer::EndWrite(ID3D12GraphicsCommandList* commands, bool 
         return;
     Transition(commands, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     written_ = succeeded;
+    writtenFrame_ = TIME::GetFrameContext().frameIndex;
 }
 
 RenderTextureView SceneScreenLayerBuffer::GetView() const {
+    const bool current = written_ && writtenFrame_ == TIME::GetFrameContext().frameIndex;
     return {texture_.Get(), srvs_[frameSlot_].gpu,
             kFormat,        width_,
             height_,        1,
-            state_,         bool(texture_) && ready_ && written_ && descriptorGenerations_[frameSlot_] == generation_};
+            state_,         bool(texture_) && ready_ && current && descriptorGenerations_[frameSlot_] == generation_};
 }
 
 } // namespace HIKARI::RENDER3D::SURFACE

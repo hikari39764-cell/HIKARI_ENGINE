@@ -17,6 +17,7 @@
 #include "Render3D/Color/HIKARI_ViewExposure.h"
 #include "Render3D/Lighting/HIKARI_VolumetricCloudStage.h"
 #include "Render3D/Settings/HIKARI_RenderQualitySettings.h"
+#include "RenderContracts/Shader/HIKARI_PostEffectShaderContract.h"
 #include "RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.h"
 #include "Vfx/Post/HIKARI_CombatScreenDistortionComposite.h"
 #include "Vfx/Post/HIKARI_PostEffect.h"
@@ -224,7 +225,8 @@ bool PostProcessingStage::SetGlobalEffects(std::span<const ResolvedPostLayer> la
 
 RenderTarget2D* PostProcessingStage::ExecuteGlobalLayers(PostEffectPhase phase, RenderTarget2D* output,
                                                          QuadDrawer& quad, RenderTarget2D* sceneDepthOwner,
-                                                         const RENDER3D::RenderTextureView* surfaceFeatureMask) {
+                                                         const RENDER3D::RenderTextureView* surfaceFeatureMask,
+                                                         const RENDER3D::RenderTextureView* screenLayers) {
     auto& chain = phase == PostEffectPhase::PreTemporal ? preTemporalChain_ : globalChain_;
     for (const ActiveGlobalLayer& layer : activeGlobalLayers_) {
         chain.Clear();
@@ -237,6 +239,7 @@ RenderTarget2D* PostProcessingStage::ExecuteGlobalLayers(PostEffectPhase phase, 
         }
         const bool mask = layer.effect->requiresSurfaceFeatureMask;
         const bool depth = layer.effect->requiresSceneDepth;
+        const bool layers = layer.effect->requiresScreenLayers;
         // 時間方向に均した深度があればそれを読む（ずらした描画の深度では、輪郭の線が毎フレーム跳ねる）。
         const bool stableDepth = depth && phase != PostEffectPhase::PreTemporal && displayStableSceneDepth_ != nullptr;
         const bool rawDepth = depth && !stableDepth;
@@ -252,7 +255,8 @@ RenderTarget2D* PostProcessingStage::ExecuteGlobalLayers(PostEffectPhase phase, 
         params.displayGamma = toneMappingSettings_.gamma;
         output = chain.Execute(*output, quad, params, 0, 0, mask ? surfaceFeatureMask : nullptr,
                                stableDepth ? displayStableSceneDepth_
-                                           : (rawDepth ? sceneDepthOwner->GetDepthResource() : nullptr));
+                                           : (rawDepth ? sceneDepthOwner->GetDepthResource() : nullptr),
+                               layers ? screenLayers : nullptr, layers);
         if (rawDepth) {
             sceneDepthOwner->EndDepthShaderRead();
         }
@@ -692,9 +696,9 @@ RenderTarget2D* PostProcessingStage::CompositeDiffusion(RenderTarget2D& scene, R
             return nullptr;
         }
     }
-    // 場面色（t0）と柔光（t1）を一フレームだけの区画に並べる。補助の表は t1 から 2 つなので t2 にも柔光を置く。
-    const RENDER3D::FrameTransientDescriptorSpan inputs =
-        RENDER3D::AllocateFrameTransientDescriptors(context_, 3u, RENDER3D::FrameTransientDescriptorUser::PostChain);
+    // 場面色（t0）と柔光（t1）を一フレームだけの区画に並べる。補助の表（t1〜t3）の残りは t2 に柔光、t3 は空。
+    const RENDER3D::FrameTransientDescriptorSpan inputs = RENDER3D::AllocateFrameTransientDescriptors(
+        context_, 1u + ASSETS::SHADER::kPostEffectAuxiliaryTextureCount, RENDER3D::FrameTransientDescriptorUser::PostChain);
     if (!inputs) {
         ReportSkippedGlow("diffusion", "frame transient descriptors exhausted");
         return nullptr;
@@ -708,6 +712,7 @@ RenderTarget2D* PostProcessingStage::CompositeDiffusion(RenderTarget2D& scene, R
     view.Format = diffusion.GetFormat();
     context_.device->CreateShaderResourceView(diffusion.GetResource(), &view, inputs.Cpu(1u));
     context_.device->CreateShaderResourceView(diffusion.GetResource(), &view, inputs.Cpu(2u));
+    context_.device->CreateShaderResourceView(nullptr, &view, inputs.Cpu(3u));
     diffusionComposite_.BeginCapture(0, 0, 0, 0);
     if (!quad.SetOutputFormat(diffusionComposite_.GetFormat())) {
         diffusionComposite_.EndCapture();
@@ -881,7 +886,7 @@ RenderTarget2D* PostProcessingStage::ApplyBloom(RenderTarget2D& source, QuadDraw
     // 閾値は露出後の明るさ。縮小 shader が場面色の空間へ P/E で戻す。
     const float displayToScene = RENDER3D::COLOR::MakeViewExposureConstants(exposureState_).z;
     std::array<RenderTarget2D*, std::tuple_size_v<decltype(bloomLevels_)>> outputs{};
-    // 屏幕深度层 0 の画素を減らす時は、先頭の段に層を t2 で渡す（引擎の縮小 shader だけが読む）。
+    // 屏幕深度层 0 の画素を減らす時は、先頭の段に層を t3 で渡す（項目の後処理と同じ枠）。
     const bool layerScale = screenLayers != nullptr && screenLayers->IsSampleable() && settings.screenLayerScale < 1.0f;
     RenderTarget2D* input = &source;
     int width = (std::max)((source.GetWidth() + 1) / 2, 1);
@@ -896,7 +901,8 @@ RenderTarget2D* PostProcessingStage::ApplyBloom(RenderTarget2D& source, QuadDraw
         params.user[1] = {1.0f / float(input->GetWidth()), 1.0f / float(input->GetHeight()), displayToScene,
                           masked ? 1.0f : 0.0f};
         params.user[2] = {i == 0 && settings.thresholdMask ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
-        outputs[i] = bloomLevels_[i].Execute(*input, quad, params, width, height, masked ? screenLayers : nullptr);
+        outputs[i] = bloomLevels_[i].Execute(*input, quad, params, width, height, nullptr, nullptr,
+                                             masked ? screenLayers : nullptr);
         if (outputs[i] == nullptr || outputs[i] == input || !outputs[i]->GetResource()) {
             stats.failed = true;
             ReportSkippedGlow(effects.label, "downsample level failed");
@@ -1037,7 +1043,8 @@ RenderTarget2D* PostProcessingStage::ApplyFxaa(RenderTarget2D& source, QuadDrawe
 RenderTarget2D* PostProcessingStage::ResolvePreTemporal(RenderTarget2D& source, QuadDrawer& quad,
                                                         RenderTarget2D& sceneDepthOwner,
                                                         const RENDER3D::RenderTextureView* surfaceFeatureMask,
-                                                        MATH::Vec2 rasterJitterPixels) {
+                                                        MATH::Vec2 rasterJitterPixels,
+                                                        const RENDER3D::RenderTextureView* screenLayers) {
     // 前のビューの補助深度は使わず、色と同じ jitter の現フレーム深度で線を作る。
     displayStableSceneDepth_ = nullptr;
     // 測光は描線を加える前の HDR を読む。線の濃さが自動露出へ戻る循環を作らない。
@@ -1046,8 +1053,8 @@ RenderTarget2D* PostProcessingStage::ResolvePreTemporal(RenderTarget2D& source, 
                                                        TIME::GetFrameContext().frameIndex);
     commonParams_.rasterJitterX = rasterJitterPixels.x;
     commonParams_.rasterJitterY = rasterJitterPixels.y;
-    auto* output =
-        ExecuteGlobalLayers(PostEffectPhase::PreTemporal, &source, quad, &sceneDepthOwner, surfaceFeatureMask);
+    auto* output = ExecuteGlobalLayers(PostEffectPhase::PreTemporal, &source, quad, &sceneDepthOwner,
+                                       surfaceFeatureMask, screenLayers);
     commonParams_.rasterJitterX = commonParams_.rasterJitterY = 0.0f;
     return output;
 }
@@ -1070,8 +1077,10 @@ RenderTarget2D* PostProcessingStage::ResolveHdr(RenderTarget2D& source, QuadDraw
     displaySceneDepthOwner_ = debugOutput ? nullptr : sceneDepthOwner;
     displaySurfaceFeatureMask_ = debugOutput ? nullptr : surfaceFeatureMask;
     displayStableSceneDepth_ = debugOutput ? nullptr : stableSceneDepth;
+    displayScreenLayers_ = !debugOutput && screenLayers ? *screenLayers : RENDER3D::RenderTextureView{};
     if (!debugOutput) {
-        output = ExecuteGlobalLayers(PostEffectPhase::Scene, output, quad, sceneDepthOwner, surfaceFeatureMask);
+        output = ExecuteGlobalLayers(PostEffectPhase::Scene, output, quad, sceneDepthOwner, surfaceFeatureMask,
+                                     screenLayers);
     }
     if (!debugOutput) {
         // Scene-linear PMA (including additive RGB with zero coverage) enters once,
@@ -1088,7 +1097,7 @@ RenderTarget2D* PostProcessingStage::ResolveHdr(RenderTarget2D& source, QuadDraw
         // after exposure measurement, but before bloom so the bright ring
         // and flash participate in the same bloom extraction as scene HDR.
         output = ApplyActionScreenImpulse(*output, quad);
-        output = ApplyActionPost(*output, quad, surfaceFeatureMask);
+        output = ApplyActionPost(*output, quad, surfaceFeatureMask, screenLayers);
     } else {
         auto& actionDebug = actionScreenImpulseProvider_.MutableDebugState();
         const uint64_t absoluteFrame = TIME::GetFrameContext().frameIndex;
@@ -1190,10 +1199,12 @@ RenderTarget2D* PostProcessingStage::ResolveLdr(RenderTarget2D& source, DXGI_FOR
     }
     // 表示の色の層は FXAA の後に通し、画素や網点の縁を均さない。HDR の層の一時目標はもう読まれないので共有する。
     output = ExecuteGlobalLayers(PostEffectPhase::Display, output, quad, displaySceneDepthOwner_,
-                                 displaySurfaceFeatureMask_);
+                                 displaySurfaceFeatureMask_,
+                                 displayScreenLayers_.IsSampleable() ? &displayScreenLayers_ : nullptr);
     displaySceneDepthOwner_ = nullptr;
     displaySurfaceFeatureMask_ = nullptr;
     displayStableSceneDepth_ = nullptr;
+    displayScreenLayers_ = {};
     if (dumpNextFrame_ || GFX::GetGfxDebugConfig().verbosePostLog) {
         LogState(dumpNextFrame_ ? "Requested frame dump" : "Verbose post log");
         dumpNextFrame_ = false;

@@ -1,17 +1,17 @@
 #include "Include/Post/HIKARI_PostEffectInterface.hlsli"
+#include "Include/Post/HIKARI_PostScreenLayers.hlsli"
 #include "Include/Color/HIKARI_Luminance.hlsli"
 
 // Bloom のピラミッドの一段を作る 13 点の縮小（Jimenez 2014）。双線形の 13 回の取得で 4x4 texel を重なり付きで
 // 平均し、段を重ねても格子や角張った光の輪にならない。
 // 先頭の段だけが閾値と上限を掛け、明るさで重みを下げる Karis 平均で明るい 1 点が点滅する光の輪になるのを防ぐ。
 // gUser[0]: x 閾値（表示の明るさ、0 で全体）、y 先頭の段で掛ける明るさ、z 1 なら先頭の段、w 屏幕深度层 0 の画素の割合
-// gUser[1]: xy 入力の texel、z 表示から場面色（Pre-Exposure 済み）へ戻す P/E、w 1 なら t2 に屏幕深度层がある（先頭の段）
+// gUser[1]: xy 入力の texel、z 表示から場面色（Pre-Exposure 済み）へ戻す P/E、w 1 なら t3 に屏幕深度层がある（先頭の段）
 // gUser[2]: x 1 なら閾値を超えた画素の色をそのまま使う（引かない。柔光）。判定は元の画素ごと（平均した後に判定すると、
 //           灯泡のような数画素の光が平均で薄まり閾値を越えない）：先頭の段は出力の画素の下の 2x2 の画素を Gather して
 //           一つずつ判定し平均する（three.js の UnrealBloom と同じく逐画素の高域通過の後に縮小。13 点と Karis 平均は使わない）。
 Texture2D gSourceTex : register(t0);
-// 着色の類の屏幕深度层（各通道 = 層の 1/視深度、0 = 面が無い）。層 0 に面がある画素は泛光へ gUser[0].w だけ入る。
-Texture2D<float4> gScreenLayers : register(t2);
+// 着色の類の屏幕深度层は HikariPostScreenLayerTexture（t3）。層 0 に面がある画素は泛光へ gUser[0].w だけ入る。
 SamplerState gSamp : register(s0);
 
 // 表示の明るさでこれを超える値（太陽の円盤など）は止める。
@@ -23,7 +23,7 @@ float3 SampleSource(float2 uv)
     if (gUser[1].w > 0.5f)
     {
         // 層の縁は双線形で混ざる（角色の輪郭で泛光が段にならない）。
-        const float covered = gScreenLayers.SampleLevel(gSamp, uv, 0.0f).r > 0.0f ? 1.0f : 0.0f;
+        const float covered = HikariPostScreenLayerTexture.SampleLevel(gSamp, uv, 0.0f).r > 0.0f ? 1.0f : 0.0f;
         color *= lerp(1.0f, saturate(gUser[0].w), covered);
     }
     return all(isfinite(color)) ? max(color, 0.0f.xxx) : 0.0f.xxx;
@@ -45,7 +45,7 @@ float3 SampleMasked(float2 uv, float threshold, float width, float displayToScen
     float4 layerScale = 1.0f.xxxx;
     if (gUser[1].w > 0.5f)
     {
-        const float4 layer = gScreenLayers.GatherRed(gSamp, uv);
+        const float4 layer = HikariPostScreenLayerTexture.GatherRed(gSamp, uv);
         layerScale = lerp(1.0f.xxxx, saturate(gUser[0].w).xxxx, float4(layer > 0.0f.xxxx));
     }
     float3 sum = 0.0f.xxx;

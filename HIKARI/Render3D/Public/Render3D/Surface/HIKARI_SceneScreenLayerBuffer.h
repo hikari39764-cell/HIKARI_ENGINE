@@ -27,7 +27,8 @@ public:
     void EndWrite(ID3D12GraphicsCommandList* commands, bool succeeded);
     void Release();
     D3D12_CPU_DESCRIPTOR_HANDLE GetRtv() const { return rtv_; }
-    // 書けた帧だけ有効（無効なら読む側は全 0 の代わりを使う）。
+    // この帧に書けた時だけ有効（無効なら読む側は全 0 の代わりを使う）。層を書かなかった帧（描くものが無く管線が
+    // 早く抜けた帧など）は前の帧の中身を返さない。
     RenderTextureView GetView() const;
     uint32_t GetWidth() const { return width_; }
     uint32_t GetHeight() const { return height_; }
@@ -46,6 +47,8 @@ private:
     GFX::Context context_{};
     uint64_t generation_ = 0;
     uint64_t lastRetireFence_ = 0, workingSetBytes_ = 0;
+    // 層を書き終えた帧の番号（TIME::GetFrameContext().frameIndex）。
+    uint64_t writtenFrame_ = 0;
     uint32_t width_ = 0, height_ = 0, frameSlot_ = 0;
     D3D12_RESOURCE_STATES state_ = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     bool ready_ = false, written_ = false;

@@ -2,6 +2,7 @@
 #include "Core/HIKARI_TimeService.h"
 #include <algorithm>
 #include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
+#include "RenderContracts/Shader/HIKARI_PostEffectShaderContract.h"
 
 namespace HIKARI::RENDER3D::PARTICLES {
 void ParticleCompositionRenderer::PrepareTopology(const ParticleComposition& composition) {
@@ -62,6 +63,8 @@ void ParticleCompositionRenderer::Bind(Scope& scope) {
 }
 bool ParticleCompositionRenderer::BindInputs(RenderTarget2D& source, RenderTarget2D& matte) {
     constexpr size_t drawsPerPage = 128;
+    // 一回の描画の記述子：t0 と後処理の根の補助の表（t1〜t3）。表の幅だけ並べる（使わない枠は空）。
+    constexpr size_t slotsPerDraw = 1u + ASSETS::SHADER::kPostEffectAuxiliaryTextureCount;
     auto& frame = descriptorFrames_[context_.frameIndex % GFX::kFrameResourceCount];
     const auto serial = TIME::GetFrameContext().frameIndex;
     if (frame.serial != serial) {
@@ -72,7 +75,7 @@ bool ParticleCompositionRenderer::BindInputs(RenderTarget2D& source, RenderTarge
     if (pageIndex == frame.pages.size()) {
         D3D12_DESCRIPTOR_HEAP_DESC desc{};
         desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        desc.NumDescriptors = UINT(drawsPerPage * 3);
+        desc.NumDescriptors = UINT(drawsPerPage * slotsPerDraw);
         desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap;
         if (FAILED(context_.device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&heap))))
@@ -83,17 +86,18 @@ bool ParticleCompositionRenderer::BindInputs(RenderTarget2D& source, RenderTarge
     const auto stride = context_.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     auto cpu = heap->GetCPUDescriptorHandleForHeapStart();
     auto gpu = heap->GetGPUDescriptorHandleForHeapStart();
-    const auto offset = (frame.cursor++ % drawsPerPage) * 3 * stride;
+    const auto offset = (frame.cursor++ % drawsPerPage) * slotsPerDraw * stride;
     cpu.ptr += offset;
     gpu.ptr += offset;
-    for (auto* target : {&source, &matte, &matte}) {
-        // Shader-visible heap はコピー元にできないため、RT の view を直接作成する。
+    const RenderTarget2D* targets[slotsPerDraw]{&source, &matte, &matte};
+    for (const RenderTarget2D* target : targets) {
+        // Shader-visible heap はコピー元にできないため、RT の view を直接作成する（無い枠は資源なしの記述子）。
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
-        view.Format = target->GetFormat();
+        view.Format = target ? target->GetFormat() : DXGI_FORMAT_R8G8B8A8_UNORM;
         view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         view.Texture2D.MipLevels = 1;
-        context_.device->CreateShaderResourceView(target->GetResource(), &view, cpu);
+        context_.device->CreateShaderResourceView(target ? target->GetResource() : nullptr, &view, cpu);
         cpu.ptr += stride;
     }
     quad_.SetInputTexture(heap, gpu, {gpu.ptr + stride});
