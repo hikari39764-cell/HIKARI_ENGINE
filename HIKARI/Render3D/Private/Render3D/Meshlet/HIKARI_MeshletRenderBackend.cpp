@@ -635,6 +635,9 @@ struct MeshletRenderBackend::ModuleClassState {
         // 描線の色（類が描線の色を決める時だけ。引擎の描線の PSO と同じ組み立てで PS だけ類のもの）。
         PipelineBucketArray outline{};
         bool compiled = false; // 類の HLSL が編めた
+        // 別スレッドで PS を編み（残しを引き）PSO を作るのに掛かった時間。就緒の記録は主スレッドが受け取った時なので、
+        // 主スレッドが場面の読み込みなどで塞がると、こちらより長くなる。
+        int64_t buildMilliseconds = 0;
     };
     // 類の PS 以外の段（引擎の烹饪済み）。光の分割の段が揃わなければ分割の PSO は作らない。
     struct Sources {
@@ -674,9 +677,16 @@ MeshletRenderBackend::ModuleClassState::Pipelines MeshletRenderBackend::ModuleCl
     ID3D12Device* device, ID3D12RootSignature* rootSignature, const Sources& sources,
     const ShadingClassDescription& shadingClass, Phase phase, const std::atomic<bool>& cancel) {
     using ASSETS::SHADER::ShadingClassPixelVariant;
+    const auto buildStarted = std::chrono::steady_clock::now();
+    const auto buildMilliseconds = [buildStarted] {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - buildStarted)
+            .count();
+    };
     const bool lightingSplit = sources.probeAs && sources.lightmapAs && sources.vertexGiAs && sources.vertexGiMesh;
     const bool capturePhase = phase == Phase::Capture;
     std::array<Microsoft::WRL::ComPtr<ID3DBlob>, ASSETS::SHADER::kShadingClassPixelVariantCount> pixels{};
+    // 原文と include 計画は一度だけ読んで検め、変体ごとに宏だけ変えて編む（計画づくりは 1 回数百 ms）。
+    GFX::ModuleShaderSource source{};
     for (size_t variant = 0; variant < pixels.size(); ++variant) {
         const auto kind = static_cast<ShadingClassPixelVariant>(variant);
         const bool capture = kind == ShadingClassPixelVariant::Capture ||
@@ -695,17 +705,11 @@ MeshletRenderBackend::ModuleClassState::Pipelines MeshletRenderBackend::ModuleCl
             continue;
         if (cancel.load(std::memory_order_relaxed))
             return {};
-        std::vector<const wchar_t*> defines(ASSETS::SHADER::kShadingClassBaseDefines.begin(),
-                                            ASSETS::SHADER::kShadingClassBaseDefines.end());
-        const ASSETS::SHADER::ShadingClassPixelVariantDefines& extra =
-            ASSETS::SHADER::kShadingClassVariantDefines[variant];
-        for (const wchar_t* define : {extra.lighting, extra.capture, extra.pass}) {
-            if (define != nullptr)
-                defines.push_back(define);
-        }
+        // 遊戯の書き出しの事前の編訳（GameExporter）と同じ宏・入口・profile で編む（同じ鍵で包の結果を引く）。
+        const std::vector<const wchar_t*> defines = ASSETS::SHADER::ShadingClassPixelVariantDefineList(kind);
         std::string error{};
-        if (!GFX::CompileModuleShaderFileSm6(shadingClass.shaderSource, "main", L"ps_6_6", defines,
-                                             pixels[variant].GetAddressOf(), error)) {
+        if ((!source.IsLoaded() && !source.Load(shadingClass.shaderSource, error)) ||
+            !source.Compile("main", L"ps_6_6", defines, pixels[variant].GetAddressOf(), error)) {
             HIKARI_LOG_ERROR("[MeshletBackend][ShadingClass] " + shadingClass.nodeType + " (" + shadingClass.moduleId +
                              ") did not compile; its surfaces keep the material-program response.\n" + error);
             return {};
@@ -803,6 +807,7 @@ MeshletRenderBackend::ModuleClassState::Pipelines MeshletRenderBackend::ModuleCl
                 }
             }
         }
+        result.buildMilliseconds = buildMilliseconds();
         return result;
     }
     const D3D12_SHADER_BYTECODE capturePs = pixel(ShadingClassPixelVariant::Capture);
@@ -821,6 +826,7 @@ MeshletRenderBackend::ModuleClassState::Pipelines MeshletRenderBackend::ModuleCl
         create(sources.vertexGiAs, sources.vertexGiMesh, pixel(ShadingClassPixelVariant::CaptureVertexGi), false,
                subsurface != 0u, L"Meshlet.ForwardReflectionCapture", split.vertexGi);
     }
+    result.buildMilliseconds = buildMilliseconds();
     return result;
 }
 
@@ -923,7 +929,8 @@ void MeshletRenderBackend::UpdateModuleClassPipelines() {
                                      std::chrono::steady_clock::now() - state.requestedAt)
                                      .count();
             HIKARI_LOG_INFO("[MeshletBackend][ShadingClass] " + current->nodeType + " (" + current->moduleId + ") " +
-                            stage + " ready " + std::to_string(elapsed) + " ms after registration was seen");
+                            stage + " ready " + std::to_string(elapsed) + " ms after registration was seen (built in " +
+                            std::to_string(built.buildMilliseconds) + " ms)");
         }
         // 主の段が編めたら、同じ類のまま続けて捕获の段を編む。
         if (built.compiled && state.taskPhase == ModuleClassState::Phase::Main && state.sources.capture) {

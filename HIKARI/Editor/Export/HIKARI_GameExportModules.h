@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -22,5 +23,13 @@ bool ValidateProjectModulesForExport(const std::filesystem::path& projectRoot, s
 bool PackageProjectModules(const std::filesystem::path& projectRoot, const std::filesystem::path& shippingRuntimeRoot,
                            const std::filesystem::path& stagingDirectory,
                            const std::vector<std::filesystem::path>& scenePaths, std::string& outMessage);
+
+// 登記された着色の類の PS の変体（類が使うもの全部）を、包の Content/PrecompiledShaders へ <鍵>.dxil として編んでおく。
+// 遊戯は起動時にこのフォルダを読むだけのフォルダとして設定し、同じ中身の鍵で先に引く（初回の起動でも類の段を編まない）。
+// 鍵は包に入れた文件（模块の写しと包の EngineContent）で作る。PackageProjectModules の後に呼ぶ。編めない変体は警告して
+// 飛ばす（遊戯はその時だけ実行時に編む）。progress（0〜1）が false を返すと止める。戻り値は書いた数。類が無ければ 0。
+size_t PrecompileProjectShadingClasses(const std::filesystem::path& projectRoot,
+                                      const std::filesystem::path& stagingDirectory,
+                                      const std::function<bool(float)>& progress);
 
 } // namespace HIKARI::EDITOR

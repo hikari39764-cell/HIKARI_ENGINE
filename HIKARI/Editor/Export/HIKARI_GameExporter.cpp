@@ -780,6 +780,14 @@ GameExportResult GameExporter::Export(const GameExportOptions& options) {
         HIKARI_LOG_WARN(std::string("[GameExporter] ") + result.message);
         return result;
     }
+    // 着色の類の PS を包に編んでおく（遊戯の初回の起動で類の段を編まない）。編めない変体は遊戯が実行時に編む。
+    bool precompileCancelled = false;
+    (void)PrecompileProjectShadingClasses(projectRoot, stagingDirectory, [&](float fraction) {
+        precompileCancelled = !report("Precompiling shading class shaders", 0.83f + 0.02f * fraction);
+        return !precompileCancelled;
+    });
+    if (precompileCancelled)
+        return result;
 
     if (!report("Validating package and hashing files", 0.85f))
         return result;

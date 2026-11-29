@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace HIKARI::ASSETS::SHADER {
 
@@ -58,5 +59,28 @@ inline constexpr std::array<ShadingClassPixelVariantDefines, kShadingClassPixelV
     }};
 // 屏幕深度层の目标の通道の数（層の数）。
 inline constexpr uint32_t kShadingClassScreenLayerCount = 4u;
+
+// 変体を編む時の宏の全部（基本の宏、続けてその変体の光・捕获・段の宏）。実行時の編訳と遊戯の書き出しの事前の編訳が
+// 同じ並びで渡す（宏の並びも編訳結果の鍵に入る）。
+inline std::vector<const wchar_t*> ShadingClassPixelVariantDefineList(ShadingClassPixelVariant variant) {
+    std::vector<const wchar_t*> defines(kShadingClassBaseDefines.begin(), kShadingClassBaseDefines.end());
+    const ShadingClassPixelVariantDefines& extra = kShadingClassVariantDefines[static_cast<size_t>(variant)];
+    for (const wchar_t* define : {extra.lighting, extra.capture, extra.pass}) {
+        if (define != nullptr)
+            defines.push_back(define);
+    }
+    return defines;
+}
+
+// 類の登記（層・重ね・描線を持つか）から見て、その変体を使うか。引擎の側の段が揃っているかは実行時が別に見る。
+inline constexpr bool ShadingClassUsesPixelVariant(ShadingClassPixelVariant variant, bool screenLayers, bool overlay,
+                                                   bool outline) noexcept {
+    switch (variant) {
+    case ShadingClassPixelVariant::ScreenLayers: return screenLayers;
+    case ShadingClassPixelVariant::Overlay: return overlay;
+    case ShadingClassPixelVariant::Outline: return outline;
+    default: return variant != ShadingClassPixelVariant::Count;
+    }
+}
 
 } // namespace HIKARI::ASSETS::SHADER

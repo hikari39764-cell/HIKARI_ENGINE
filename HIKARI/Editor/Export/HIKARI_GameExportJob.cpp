@@ -344,8 +344,12 @@ int GameExportJob::RunRequest(const std::filesystem::path& requestPath) {
         }
         options.progress("Building paired Shipping runtime and game module", 0.0f);
         if (!request.value("prepareShipping", true) ||
-            PrepareShipping(GetProjectContext().GetRoot(), root, result.message))
+            PrepareShipping(GetProjectContext().GetRoot(), root, result.message)) {
+            // 模块の着色の類を登記したまま書き出す（書き出しが類の PS を包に事前に編む）。Shipping の構築の間は
+            // 模块の DLL を掴まないよう、取り込み直しの後で一度離してから読み直す。
+            const auto shadingClassModules = LoadProjectImportExtensionModules();
             result = GameExporter::Export(options);
+        }
         if (result.success && reimported > 0)
             result.message += " Re-imported " + std::to_string(reimported) + " changed asset(s) first.";
     } catch (const std::exception& e) {

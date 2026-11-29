@@ -241,15 +241,8 @@ float4 HikariShadeClassOverlay(HikariShadingSurface surface)
 #include "HIKARI/ShadingClassForward.hlsli"
 )hlsl";
     const auto shadingClassDefines = [](size_t variant) {
-        std::vector<const wchar_t*> defines(ASSETS::SHADER::kShadingClassBaseDefines.begin(),
-                                            ASSETS::SHADER::kShadingClassBaseDefines.end());
-        const ASSETS::SHADER::ShadingClassPixelVariantDefines& extra =
-            ASSETS::SHADER::kShadingClassVariantDefines[variant];
-        for (const wchar_t* define : {extra.lighting, extra.capture, extra.pass}) {
-            if (define != nullptr)
-                defines.push_back(define);
-        }
-        return defines;
+        return ASSETS::SHADER::ShadingClassPixelVariantDefineList(
+            static_cast<ASSETS::SHADER::ShadingClassPixelVariant>(variant));
     };
     for (size_t variant = 0u; variant < ASSETS::SHADER::kShadingClassPixelVariantCount; ++variant) {
         blob.Reset();
@@ -280,6 +273,39 @@ float4 HikariShadeClassOverlay(HikariShadingSurface surface)
                          error.c_str());
             assert(false);
         }
+    }
+    // 事前の編訳の鍵は中身だけで決まる：同じ中身なら置き場所（編輯器の項目と遊戯の包）が違っても同じ <鍵>.dxil に
+    // なり、類が include した头を一字変えれば別の鍵になる（古い結果を引かない）。
+    {
+        const fs::path copyRoot = shaders / "PrecompileCopy";
+        fs::create_directories(copyRoot);
+        const std::string classSource = "#include \"HIKARI/ShadingClass.hlsli\"\n#include \"PrecompileTint.hlsli\"\n"
+                                        "HikariShadingResponse HikariShadeClass(HikariShadingSurface surface)\n"
+                                        "{\n    HikariShadingResponse response = (HikariShadingResponse)0;\n"
+                                        "    response.directDiffuse = surface.baseColor * PrecompileTint();\n"
+                                        "    return response;\n}\n#include \"HIKARI/ShadingClassForward.hlsli\"\n";
+        for (const fs::path& root : {shaders, copyRoot}) {
+            std::ofstream(root / "PrecompileClass.hlsl") << classSource;
+            std::ofstream(root / "PrecompileTint.hlsli") << "float3 PrecompileTint() { return float3(1, 1, 1); }\n";
+        }
+        const auto precompile = [&](const fs::path& source, const fs::path& output) {
+            fs::remove_all(output);
+            const std::vector<const wchar_t*> defines =
+                ASSETS::SHADER::ShadingClassPixelVariantDefineList(ASSETS::SHADER::ShadingClassPixelVariant::Forward);
+            if (!GFX::PrecompileModuleShaderFileSm6(source, "main", L"ps_6_6", defines, output, error)) {
+                std::fprintf(stderr, "shading class precompile failed: %s\n", error.c_str());
+                assert(false);
+            }
+            std::vector<std::string> names{};
+            for (const fs::directory_entry& entry : fs::directory_iterator(output))
+                names.push_back(entry.path().filename().string());
+            assert(names.size() == 1u && fs::path(names.front()).extension() == ".dxil");
+            return names.front();
+        };
+        const std::string original = precompile(shaders / "PrecompileClass.hlsl", shaders / "PrecompiledA");
+        assert(precompile(copyRoot / "PrecompileClass.hlsl", shaders / "PrecompiledB") == original);
+        std::ofstream(copyRoot / "PrecompileTint.hlsli") << "float3 PrecompileTint() { return float3(1, 1, 0.5); }\n";
+        assert(precompile(copyRoot / "PrecompileClass.hlsl", shaders / "PrecompiledC") != original);
     }
     // 類の関数が無ければ編めない（類の原文が編訳の根で、前向きの本体が類の関数を呼ぶ）。
     std::ofstream(shaders / "PublicShadingClassMissing.hlsl")
