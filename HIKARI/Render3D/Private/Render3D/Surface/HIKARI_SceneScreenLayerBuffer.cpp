@@ -32,9 +32,11 @@ bool SceneScreenLayerBuffer::Ensure(const GFX::Context& graphics, uint32_t width
     frameSlot_ = graphics.frameIndex;
     if (!texture_ || width_ != width || height_ != height) {
         const auto completed = graphics.frameFence->GetCompletedValue();
-        if (completed == UINT64_MAX || completed < lastRetireFence_)
+        if (completed == UINT64_MAX)
             return false;
-        Discard(false, true);
+        // GPU がまだ古い貼图を読んでいれば、本帧の fence まで遅らせて捨て、新しい貼图はすぐ作る。
+        // ここで諦めると、大きさを変えた直後の帧は層なしで描かれ、描き直さない工具の視点ではそのまま残る。
+        Discard(false, completed >= lastRetireFence_);
         const auto heap = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
         const auto desc =
             CD3DX12_RESOURCE_DESC::Tex2D(kFormat, width, height, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);

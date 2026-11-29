@@ -217,6 +217,8 @@ HikariShadingResponse HikariShadeClass(HikariShadingSurface surface)
     const float layerDepth = HikariShadingScreenLayerDepth(0u, HikariShadingScreenUv() + HikariShadingTexelSize() * 3.5f);
     response.additive += (layerDepth > 0.0f ? saturate(layerDepth - HikariShadingViewDepth()) : 1.0f) *
         HikariShadingScreenLayers(HikariShadingScreenUv()).yzw * 1.0e-3f;
+    if (!HikariShadingHasScreenLayers())
+        response.additive *= 0.5f;
     return response;
 }
 // 層を描く変体で呼ばれる（面・材質・相机・物体・時間は読める）。

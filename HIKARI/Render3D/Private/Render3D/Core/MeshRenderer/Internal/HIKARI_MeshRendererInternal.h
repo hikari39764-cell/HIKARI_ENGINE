@@ -107,7 +107,17 @@ GeometryBackendExecutionResult ExecuteSecondaryViewGeometryBackendPlan(
     MeshDrawPassKind passKind, RENDER3D::MESHLET::MeshletPipelineKind meshletPipelineKind,
     RENDER3D::GPUDRIVEN::GpuDrivenLayer& layer, const MeshFrameBindingOverrides& bindingOverrides);
 
+// layer と sceneSource の視点に屏幕深度层を書く類の面があるか（主の視点は公開の HasScreenLayerWork）。
+bool HasLayerScreenLayerWork(const RENDER3D::GPUDRIVEN::GpuDrivenLayer& layer,
+                        const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource& sceneSource);
+
 #if defined(HIKARI_WITH_EDITOR)
+// 編集器の交互の視点（工具の預覧・capture_views）の屏幕深度层：その視点の layer と相机で書く。
+bool RenderEditorInteractiveScreenLayersPass(const GFX::Context& graphics,
+                                             RENDER3D::SURFACE::SceneScreenLayerBuffer& layers,
+                                             RENDER3D::GPUDRIVEN::GpuDrivenLayer& layer,
+                                             const MeshFrameBindingOverrides& bindingOverrides);
+
 GeometryBackendExecutionResult ExecuteEditorInteractiveGeometryBackendPlan(
     const GFX::Context& graphics, RENDER3D::GPUDRIVEN::GpuDrivenPassKind pass, const MeshPassResources& passResources,
     MeshDrawPassKind passKind, RENDER3D::MESHLET::MeshletPipelineKind meshletPipelineKind,

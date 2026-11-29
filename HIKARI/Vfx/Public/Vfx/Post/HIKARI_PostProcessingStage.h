@@ -112,7 +112,7 @@ public:
                                        MATH::Vec2 rasterJitterPixels = {},
                                        const RENDER3D::RenderTextureView* screenLayers = nullptr);
     // stableSceneDepth は時間方向に均した出力の解像度の深度（R32_FLOAT）。あれば深度を読む全体の層はこちらを読む。
-    // screenLayers は着色の類の屏幕深度层（主の視点だけ。泛光の screenLayerScale が層 0 の画素の泛光を減らし、
+    // screenLayers は着色の類の屏幕深度层（この視点が本帧に書いたもの。泛光の screenLayerScale が層 0 の画素の泛光を減らし、
     // inputs に ScreenLayers を宣言した全体の層が t3 で読む）。
     RenderTarget2D* ResolveHdr(RenderTarget2D& source, QuadDrawer& quad, bool debugOutput, const char* temporalBackend,
                                bool lightingEnabled, RenderTarget2D* sceneDepthOwner,
@@ -122,7 +122,9 @@ public:
     // ツールプレビュー用の HDR 解決：この段に渡された演出の画面効果（SetSequenceEffects）を掛け、柔光と bloom を合成する。
     // 本編と同じ pass を同じ順序で使い、ゲーム状態に紐づく後処理（画面衝撃・自動露出計測・サングレア・遷移・全体後処理の層）
     // は引き込まない。同じ入力なら同じ結果になる。戻り値は結果の入った目標（source か、この段の一時目標）。
-    RenderTarget2D* ResolveHdrPreview(RenderTarget2D& source, QuadDrawer& quad);
+    // screenLayers はその視点の屏幕深度层（泛光の screenLayerScale が使う。無い視点は nullptr）。
+    RenderTarget2D* ResolveHdrPreview(RenderTarget2D& source, QuadDrawer& quad,
+                                      const RENDER3D::RenderTextureView* screenLayers = nullptr);
     RenderTarget2D* ResolveDebugLdr(RenderTarget2D& source, DXGI_FORMAT outputFormat, QuadDrawer& quad);
     RenderTarget2D* ResolveLdr(RenderTarget2D& source, DXGI_FORMAT outputFormat, QuadDrawer& quad,
                                ID3D12Resource* sceneDepth, RenderTarget2D* lightTarget);
@@ -179,7 +181,7 @@ private:
                                const RENDER3D::RenderTextureView* screenLayers = nullptr);
     BloomSettings SanitizeBloomSettings(const BloomSettings& settings) const;
     // 柔光と泛光を scene から作って合成し、結果の目標を返す（柔光を合成したら diffusionComposite_、無ければ scene に
-    // 泛光を加算）。主の視点の HDR 解決とツールの預覧が同じ手順を使う。screenLayers は主の視点だけ。
+    // 泛光を加算）。主の視点の HDR 解決とツールの預覧が同じ手順を使う。screenLayers はその視点の層（無ければ nullptr）。
     RenderTarget2D* ApplyGlow(RenderTarget2D& scene, QuadDrawer& quad, const RENDER3D::RenderTextureView* screenLayers,
                               bool& bloomApplied, bool& diffusionApplied);
     // 柔光を場面色へ合成した色を diffusionComposite_ に書いて返す（場面色は読むだけ）。失敗したら nullptr。

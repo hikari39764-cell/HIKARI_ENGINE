@@ -11,8 +11,9 @@ namespace HIKARI::RENDER3D::SURFACE {
 
 // 屏幕深度层：模块の着色の類が前向き不透明の前に、自分の面を最大 4 層へ書く（類が層を決める。角色・頭髪・顔など）。
 // 各通道 = その層で最も近い面の 1/視深度（MAX で混ぜる。0 = その画素に層の面が無い）。描画の解像度・揺らしは前向きと
-// 同じ。主の視点だけが持つ（他の視点では索引表の screenLayersValid が 0 で、類は空の層を読む）。保管だけを所有し、
-// 描くのは描画の側。
+// 同じ。視点ごとに一つ持つ：主の視点は ScreenSpaceRuntimeState、編集器の交互の視点（工具の預覧・capture_views）は
+// その視点の状態。反射探针と場面の捕獲は持たない（索引表の screenLayersValid が 0 で、類は空の層を読む）。保管だけを
+// 所有し、描くのは描画の側。
 class SceneScreenLayerBuffer final {
 public:
     SceneScreenLayerBuffer() = default;

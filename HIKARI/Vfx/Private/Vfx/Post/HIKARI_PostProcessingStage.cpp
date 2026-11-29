@@ -1146,13 +1146,14 @@ RenderTarget2D* PostProcessingStage::ResolveDebugLdr(RenderTarget2D& source, DXG
     return ready ? &ldrTarget_ : nullptr;
 }
 
-RenderTarget2D* PostProcessingStage::ResolveHdrPreview(RenderTarget2D& source, QuadDrawer& quad) {
+RenderTarget2D* PostProcessingStage::ResolveHdrPreview(RenderTarget2D& source, QuadDrawer& quad,
+                                                       const RENDER3D::RenderTextureView* screenLayers) {
     commonParams_.resolutionX = static_cast<float>((std::max)(1, source.GetWidth()));
     commonParams_.resolutionY = static_cast<float>((std::max)(1, source.GetHeight()));
     RenderTarget2D* output = ApplySequenceEffects(source, quad);
     bool bloomApplied = false;
     bool diffusionApplied = false;
-    return ApplyGlow(*output, quad, nullptr, bloomApplied, diffusionApplied);
+    return ApplyGlow(*output, quad, screenLayers, bloomApplied, diffusionApplied);
 }
 
 RenderTarget2D* PostProcessingStage::ResolveLdr(RenderTarget2D& source, DXGI_FORMAT outputFormat, QuadDrawer& quad,
