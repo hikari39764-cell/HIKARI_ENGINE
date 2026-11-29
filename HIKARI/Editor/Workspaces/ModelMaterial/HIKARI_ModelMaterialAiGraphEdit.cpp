@@ -8,10 +8,13 @@
 #include <utility>
 #include <vector>
 
+#include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/Material/Graph/HIKARI_MaterialGraphValidation.h"
 #include "Core/Text/HIKARI_AsciiId.h"
 #include "Assets/Material/Serialization/HIKARI_MaterialGraphJson.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphUi.h"
+#include "RenderContracts/Material/HIKARI_MaterialAssetTypes.h"
+#include "RenderContracts/Material/HIKARI_MaterialGraphQuery.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
@@ -174,9 +177,49 @@ bool ModelMaterialWorkspaceController::ApplyAiMaterialGraphEdit(DocumentSceneBas
                 return false;
             }
             node->referenceId = resource->id;
+        } else if (request.property == "texture") {
+            // 界面の「+ Texture Resource」と同じく、資源の無い TextureSample には資源を作ってから貼図を結ぶ。
+            if (node->kind != MaterialNodeKind::TextureSample) {
+                outMessage = "texture 属性仅支持 TextureSample 节点";
+                outCode = "TEXTURE_UNSUPPORTED";
+                return false;
+            }
+            const AssetGuid textureGuid{request.stringValue};
+            if (!request.stringValue.empty()) {
+                const AssetRecord* record = scene.GetAssetDatabase().FindByGuid(textureGuid);
+                if (record == nullptr || record->type != AssetType::Texture) {
+                    outMessage = "不是贴图资产：" + request.stringValue;
+                    outCode = "INVALID_TEXTURE";
+                    return false;
+                }
+            }
+            MaterialResourceSemantic semantic = MaterialResourceSemantic::Custom;
+            if (!request.semantic.empty() && !TryParseMaterialResourceSemantic(request.semantic, semantic)) {
+                outMessage = "未知贴图用途：" + request.semantic;
+                outCode = "INVALID_SEMANTIC";
+                return false;
+            }
+            MaterialGraphResourceData* resource = FindMaterialGraphResource(*graph, node->referenceId);
+            if (resource == nullptr) {
+                MaterialGraphResourceData created{};
+                do {
+                    created.id = "Texture_" + std::to_string(authoringIdCounter_++);
+                } while (FindMaterialGraphResource(*graph, created.id) != nullptr);
+                created.displayName = "Texture";
+                created.type = MaterialResourceType::Texture2D;
+                graph->resources.push_back(std::move(created));
+                resource = &graph->resources.back();
+                node->referenceId = resource->id;
+            }
+            resource->assetGuid = textureGuid;
+            resource->enabled = textureGuid.IsValid();
+            if (!request.semantic.empty()) {
+                resource->semantic = semantic;
+                resource->displayName = std::string(ToString(semantic)) + " Texture";
+            }
         } else {
-            outMessage =
-                "未知 set_node 属性：" + request.property + "（支持 valueType / value / displayName / resource）";
+            outMessage = "未知 set_node 属性：" + request.property +
+                         "（支持 valueType / value / displayName / resource / texture）";
             outCode = "UNKNOWN_PROPERTY";
             return false;
         }
