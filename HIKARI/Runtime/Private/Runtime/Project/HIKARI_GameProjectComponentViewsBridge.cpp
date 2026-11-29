@@ -474,10 +474,13 @@ GameProjectWorldResult ModelView::SetMaterialParameter(uint32_t materialIndex, s
             return Code::Unsupported;
         }
         std::string error{};
-        return RENDER3D::MATERIAL::SetMaterialProgramParameter(*material, parameterId,
-                                                               {value.x, value.y, value.z, value.w}, error)
-                   ? Code::Success
-                   : Code::InvalidRequest;
+        const MATH::Vec4 numeric{value.x, value.y, value.z, value.w};
+        if (!RENDER3D::MATERIAL::SetMaterialProgramParameter(*material, parameterId, numeric, error)) {
+            return Code::InvalidRequest;
+        }
+        // 材質を作り直した時に書き直せるよう、書いた値を模型に残す。
+        model.RecordRuntimeMaterialWrite({materialIndex, std::string(parameterId), false, numeric, {}});
+        return Code::Success;
     });
 }
 
@@ -508,10 +511,12 @@ GameProjectWorldResult ModelView::SetMaterialTexture(uint32_t materialIndex, std
         }
         Material* material = model.GetRuntimeMaterialOverride(materialIndex);
         std::string error{};
-        return material != nullptr && MaterialRuntimeBuilder{}.SetMaterialTexture(*material, resourceId, texture,
-                                                                                  *assets->assetRegistry, error)
-                   ? Code::Success
-                   : Code::InvalidRequest;
+        if (material == nullptr || !MaterialRuntimeBuilder{}.SetMaterialTexture(*material, resourceId, texture,
+                                                                                *assets->assetRegistry, error)) {
+            return Code::InvalidRequest;
+        }
+        model.RecordRuntimeMaterialWrite({materialIndex, std::string(resourceId), true, {}, texture});
+        return Code::Success;
     });
 }
 

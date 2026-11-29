@@ -116,6 +116,18 @@ struct RuntimeMaterialOverrideSlot {
     std::optional<RuntimeMaterialColor> colorBeforeOverride{};
 };
 
+// 項目コードが実行時の材質に書いた引数・貼り図（ModelView::SetMaterialParameter / SetMaterialTexture）。
+// 材質を作り直すと実行時の上書きは新しい材質に替わるので、運行時の層がこれを新しい材質へ書き直す
+// （書いた部件は自分の設定が変わるまで書き直さない）。模型を替えた時に消す。
+struct RuntimeMaterialWrite {
+    uint32_t materialIndex = 0;
+    // 引数 id か資源 id。
+    std::string id{};
+    bool texture = false;
+    MATH::Vec4 value{};
+    AssetGuid textureGuid{};
+};
+
 struct RuntimeModelNodeVisibilityOverride {
     std::string nodeName{};
     bool visible = true;
@@ -187,6 +199,9 @@ public:
     void ClearRuntimeMaterialOverride(MaterialSlotId slotId);
     void ClearRuntimeMaterialOverrides();
     const std::vector<RuntimeMaterialOverrideSlot>& GetRuntimeMaterialOverrides() const noexcept;
+    // 同じ槽・同じ id・同じ種類の書き込みは最後の値だけ残す。
+    void RecordRuntimeMaterialWrite(RuntimeMaterialWrite write);
+    const std::vector<RuntimeMaterialWrite>& GetRuntimeMaterialWrites() const noexcept;
     // 色の上書きを始め、変える材質を返す。上書きの無い槽は copy（取り込んだ材質の写し）で始める。copy も無ければ null。
     // 写しは解いた後も残す（同じ見た目の写しを付け外しするたびに描画の経路を組み直さない）。
     Material* BeginRuntimeMaterialColorOverride(uint32_t slotIndex, std::unique_ptr<Material> copy);
@@ -235,6 +250,7 @@ private:
     bool materialSetSelectionAuthored_ = false;
     std::vector<ModelMaterialOverrideSlot> materialOverrides_{};
     std::vector<RuntimeMaterialOverrideSlot> runtimeMaterialOverrides_{};
+    std::vector<RuntimeMaterialWrite> runtimeMaterialWrites_{};
     std::vector<RuntimeModelNodeVisibilityOverride> runtimeNodeVisibilityOverrides_{};
     std::vector<MorphWeightSetting> morphWeights_{};
     std::vector<MorphWeightSetting> runtimeMorphWeights_{};
