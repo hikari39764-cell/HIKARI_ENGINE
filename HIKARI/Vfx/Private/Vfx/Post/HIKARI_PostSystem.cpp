@@ -10,6 +10,7 @@
 #include "Diagnostics/HIKARI_DebugLogBuffer.h"
 #include "Gfx/HIKARI_D3D12DebugTools.h"
 #include "Gfx/HIKARI_GpuFrameProfiler.h"
+#include "Vfx/Post/HIKARI_PostEffect.h"
 #include "Render3D/DepthOfField/HIKARI_CameraDepthOfFieldStage.h"
 #include "Render3D/MotionBlur/HIKARI_CameraMotionBlurStage.h"
 #include "Render3D/Debug/HIKARI_RenderDebugOutput.h"
@@ -97,6 +98,9 @@ void PostSystem::Shutdown() {
     AbortSceneCaptureTemporalFrame(RENDER3D::TEMPORAL::TemporalHistoryResetReason::PreviousFrameIncomplete);
     RENDER3D::DOF::ShutdownCameraDepthOfFieldStage();
     RENDER3D::MOTIONBLUR::ShutdownCameraMotionBlurStage();
+    // 全ての後処理の効果が共有する定数の upload。後処理の系が初期化されていなくても、場面の捕获の様式や粒子の合成、
+    // 編集器の預覧が描いていれば頁を持っているので、装置を閉じる前に返す（他の描き手が後で描けば作り直す）。
+    PostEffect::ReleaseSharedConstants();
     if (!initialized_)
         return;
     preservedVfxLayer_.Shutdown();

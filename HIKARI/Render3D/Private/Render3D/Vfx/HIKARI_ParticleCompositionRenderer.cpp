@@ -104,16 +104,14 @@ bool ParticleCompositionRenderer::BindInputs(RenderTarget2D& source, RenderTarge
     return true;
 }
 bool ParticleCompositionRenderer::ApplyMatte(Scope& scope, RenderTarget2D& matte, bool luminance, bool inverted) {
-    // PostEffect 自身のフレーム別 draw slice を使い切ってから次のページを確保する。
-    const size_t page = effectCursor_ / POST::PostEffect::DrawCapacityPerFrame();
-    if (page == effects_.size()) {
+    // 定数は描くたびに共有の upload から割り当てられるので、一フレームに何度描いても一つの効果で足りる。
+    if (!matteEffect_) {
         auto effect = std::make_unique<POST::PostEffect>();
         if (!effect->LoadPixelShader({.programId = "HIKARI.EngineShader.Post_VfxMattePS"}))
             return false;
-        effects_.push_back(std::move(effect));
+        matteEffect_ = std::move(effect);
     }
-    auto& effect = *effects_[page];
-    ++effectCursor_;
+    auto& effect = *matteEffect_;
     auto& source = scope.buffers[scope.current];
     source.EndCapture();
     const uint32_t destinationIndex = 1u - scope.current;
@@ -140,15 +138,13 @@ bool ParticleCompositionRenderer::ApplyMatte(Scope& scope, RenderTarget2D& matte
 bool ParticleCompositionRenderer::ApplyStyle(Scope& scope, const MaterialEffectStep& step) {
     if (!step.enabled || step.mix <= 0)
         return true;
-    const size_t page = styleCursor_ / POST::PostEffect::DrawCapacityPerFrame();
-    if (page == styleEffects_.size()) {
+    if (!styleEffect_) {
         auto effect = std::make_unique<POST::PostEffect>();
         if (!effect->LoadPixelShader({.programId = "HIKARI.EngineShader.Post_VfxStylePS"}))
             return false;
-        styleEffects_.push_back(std::move(effect));
+        styleEffect_ = std::move(effect);
     }
-    auto& effect = *styleEffects_[page];
-    ++styleCursor_;
+    auto& effect = *styleEffect_;
     auto& source = scope.buffers[scope.current];
     source.EndCapture();
     const uint32_t next = 1u - scope.current;
@@ -293,11 +289,6 @@ bool ParticleCompositionRenderer::Render(const GFX::Context& context, const Part
     if (!quad_.SetOutputFormat(DXGI_FORMAT_R16G16B16A16_FLOAT))
         return false;
     const auto serial = TIME::GetFrameContext().frameIndex;
-    if (frameSerial_ != serial) {
-        frameSerial_ = serial;
-        effectCursor_ = 0;
-        styleCursor_ = 0;
-    }
     std::erase_if(targetSets_, [serial](const auto& entry) {
         return serial > entry.second.lastUsedFrame && serial - entry.second.lastUsedFrame > GFX::kFrameResourceCount;
     });
@@ -332,11 +323,9 @@ void ParticleCompositionRenderer::Release() {
         frame.cursor = 0;
         frame.serial = UINT64_MAX;
     }
-    effects_.clear();
-    styleEffects_.clear();
+    matteEffect_.reset();
+    styleEffect_.reset();
     quad_.Finalize();
     initialized_ = false;
-    effectCursor_ = styleCursor_ = 0;
-    frameSerial_ = UINT64_MAX;
 }
 } // namespace HIKARI::RENDER3D::PARTICLES

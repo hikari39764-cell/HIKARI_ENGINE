@@ -383,11 +383,51 @@ void CheckPostScreenLayerDraw(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu, H
         }
     }
     readback->Unmap(0u, nullptr);
+    std::puts("Post screen layers GPU: empty view reads 0, layer 0 view depth reaches the project shader.");
+
+    // 同じ効果を一フレームに 300 回描いても飛ばさない（定数は描くたびに共有の upload から 512 byte ずつ割り当て、64 KiB の
+    // 頁を足していく。300 回で頁が 3 枚になる。以前は効果ごと一フレーム 32 回で打ち切っていた）。描くたびに強さを変え、
+    // 結果を一つずつ写して、どの描画も自分の定数を読んだか見る。
+    constexpr uint32_t kDraws = 300u;
+    const uint64_t manyFence = fence + 1u;
+    context.currentFrameRetireFenceValue = manyFence;
+    GFX::PublishCurrentContext(context);
+    POST::PostEffect::UpdateContext(context);
+    chain.UpdateContext(context);
+    auto manyReadback = buffer(D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, kDraws * kReadbackStride);
+    gpu.ResetCommands();
+    for (uint32_t draw = 0u; draw < kDraws; ++draw) {
+        params.intensity = static_cast<float>(draw + 1u) / 128.0f; // 画素 0 = 視深度 2 × 強さ = (draw + 1) / 64
+        auto* output = chain.Execute(source, quad, params, 0, 0, nullptr, nullptr, &layerView, true);
+        assert(output != nullptr && output != &source);
+        barrier = CD3DX12_RESOURCE_BARRIER::Transition(output->GetResource(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                                                       D3D12_RESOURCE_STATE_COPY_SOURCE);
+        gpu.commands->ResourceBarrier(1u, &barrier);
+        footprint.Offset = draw * kReadbackStride;
+        from = CD3DX12_TEXTURE_COPY_LOCATION(output->GetResource(), 0u);
+        to = CD3DX12_TEXTURE_COPY_LOCATION(manyReadback.Get(), footprint);
+        gpu.commands->CopyTextureRegion(&to, 0u, 0u, 0u, &from, nullptr);
+        barrier = CD3DX12_RESOURCE_BARRIER::Transition(output->GetResource(), D3D12_RESOURCE_STATE_COPY_SOURCE,
+                                                       D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        gpu.commands->ResourceBarrier(1u, &barrier);
+    }
+    gpu.SubmitAndWait(manyFence);
+    assert(SUCCEEDED(manyReadback->Map(0u, nullptr, &mapped)));
+    for (uint32_t draw = 0u; draw < kDraws; ++draw) {
+        const auto* pixels =
+            reinterpret_cast<const uint16_t*>(static_cast<const uint8_t*>(mapped) + draw * kReadbackStride);
+        const float value = DirectX::PackedVector::XMConvertHalfToFloat(pixels[0]);
+        const float expected = static_cast<float>(draw + 1u) / 64.0f;
+        if (value != expected)
+            std::fprintf(stderr, "post draw %u of one frame read %f, expected %f\n", draw, value, expected);
+        assert(value == expected);
+    }
+    manyReadback->Unmap(0u, nullptr);
     chain.Finalize();
     source.Finalize();
     RENDER3D::RetireRenderResourceDescriptor(descriptor, context, "PostLayerContract");
-    retirement.Collect(fence);
-    std::puts("Post screen layers GPU: empty view reads 0, layer 0 view depth reaches the project shader.");
+    retirement.Collect(manyFence);
+    std::printf("Post constants: %u draws of one effect in one frame, each read its own constants.\n", kDraws);
 }
 
 void CheckPostSurfaceDraw(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu,
@@ -646,7 +686,9 @@ void CheckPostSurfaceDraw(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu,
         quad.Finalize();
     }
     RENDER3D::RetireRenderResourceDescriptor(maskDescriptor, context, "PostMaskContract");
-    retirement.Collect(14u);
+    // 共有の定数の upload は、この退役の列が生きているうちに返す（最後に描いたのは fence 15）。
+    POST::PostEffect::ReleaseSharedConstants();
+    retirement.Collect(15u);
     RENDER3D::ShutdownRenderResourceDescriptorPool();
     POST::PostEffect::UpdateContext({});
     GFX::ClearCurrentContext();

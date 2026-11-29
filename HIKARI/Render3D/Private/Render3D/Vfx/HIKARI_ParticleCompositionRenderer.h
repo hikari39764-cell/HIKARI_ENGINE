@@ -48,11 +48,8 @@ private:
     std::unordered_map<uint32_t, std::vector<size_t>> children_;
     std::unordered_set<uint32_t> matteSources_;
     POST::QuadDrawer quad_;
-    std::vector<std::unique_ptr<POST::PostEffect>> effects_;
-    std::vector<std::unique_ptr<POST::PostEffect>> styleEffects_;
-    uint64_t frameSerial_ = UINT64_MAX;
-    size_t effectCursor_ = 0;
-    size_t styleCursor_ = 0;
+    std::unique_ptr<POST::PostEffect> matteEffect_;
+    std::unique_ptr<POST::PostEffect> styleEffect_;
     struct DescriptorFrame {
         std::vector<Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>> pages;
         uint64_t serial = UINT64_MAX;

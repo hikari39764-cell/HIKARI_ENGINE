@@ -160,7 +160,7 @@ private:
     std::string effectOverrideId_;
     bool EnsureToneMappingEffect();
     bool EnsureFxaaEffect();
-    // 縮小・拡大の効果は泛光と柔光で別（PostEffect の draw ごとの定数は一帧に効果ごと 32 回まで）。
+    // 縮小・拡大の効果は泛光と柔光で別（定数は描くたびに共有の upload から割り当てるので、回数の上限は無い）。
     struct BloomPassEffects {
         std::unique_ptr<PostEffect> downsample{};
         std::unique_ptr<PostEffect> upsample{};

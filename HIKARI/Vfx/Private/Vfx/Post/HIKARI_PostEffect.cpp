@@ -3,34 +3,57 @@
 #include "RenderContracts/Shader/HIKARI_BuiltinShaderArtifactResolver.h"
 #include "RenderContracts/Shader/HIKARI_ShaderRegistryResolve.h"
 #include "RenderContracts/Shader/HIKARI_PostEffectShaderContract.h"
-#include "Core/HIKARI_TimeService.h"
 #include <algorithm>
 #include <span>
 #include <string>
 #include <utility>
 #include <cstring>
 #include <d3dx12.h>
-#include <limits>
 #include "Diagnostics/HIKARI_DebugLogBuffer.h"
-#include "Gfx/HIKARI_DXCheck.h"
-#include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
+#include "Gfx/HIKARI_DynamicUploadBuffer.h"
 #include "Gfx/HIKARI_ShaderDeviceCapabilities.h"
-#include "Gfx/HIKARI_VideoMemory.h"
 
 namespace HIKARI {
 namespace POST {
 
 GFX::Context PostEffect::context_{};
 
-PostEffect::PostEffect() {
-    ZeroMemory(&params_, sizeof(params_));
-    constantFrameSerials_.fill((std::numeric_limits<uint64_t>::max)());
-    constantDrawCursors_.fill(0u);
+namespace {
+// 全ての PostEffect が共有する定数の upload。フレームの枠ごとに一つ持ち、その枠の初めの描画で巻き戻す（その枠を前に
+// 使ったフレームの GPU は、フレームの枠を使い回す前に終わっている）。描くたびに定数（CommonParams を 256 byte 揃えで 512 byte）を割り当て、頁が足りなければ
+// 足すので、一フレームに描ける回数に上限は無い（泛光・柔光の mip ごとの描画や、視点や HDR の解決を何度重ねても良い）。
+struct SharedConstantUploads {
+    std::array<DX::DynamicUploadBuffer, GFX::kFrameResourceCount> uploads{};
+    GFX::Context context{}; // 最後に描いた時の文脈（頁を作った装置と、手放す時の退役の列）
+};
+constexpr size_t kConstantPageBytes = 64u * 1024u;
+
+SharedConstantUploads& GetSharedConstantUploads() {
+    static SharedConstantUploads shared{};
+    return shared;
 }
+
+// 頁を手放す。今の文脈と装置・退役の列が同じならその帧の fence まで遅らせ、違えば（装置を作り直した、退役の列が
+// もう無い）すぐ放す（前の装置の仕事は残っていない）。
+void ReleaseSharedConstantUploads(SharedConstantUploads& shared) {
+    const GFX::Context& current = GFX::GetCurrentContext();
+    const bool deferred = shared.context.device != nullptr && current.device == shared.context.device &&
+                          current.deviceGeneration == shared.context.deviceGeneration &&
+                          current.deferredReleaseQueue == shared.context.deferredReleaseQueue;
+    for (DX::DynamicUploadBuffer& upload : shared.uploads) {
+        upload.Finalize(deferred ? &shared.context : nullptr);
+    }
+    shared.context = {};
+}
+} // namespace
+
+PostEffect::PostEffect() { ZeroMemory(&params_, sizeof(params_)); }
 
 void PostEffect::UpdateContext(const GFX::Context& ctx) { context_ = ctx; }
 
-PostEffect::~PostEffect() { ReleaseConstantBuffer(); }
+PostEffect::~PostEffect() = default;
+
+void PostEffect::ReleaseSharedConstants() { ReleaseSharedConstantUploads(GetSharedConstantUploads()); }
 
 bool BuildPostEffectPasses(const PostEffectDefinition& definition, const AssetRegistry* registry,
                            std::vector<std::unique_ptr<PostEffect>>& passes) {
@@ -46,62 +69,6 @@ bool BuildPostEffectPasses(const PostEffectDefinition& definition, const AssetRe
     return !passes.empty();
 }
 
-void PostEffect::ReleaseConstantBuffer() noexcept {
-    if (constantBuffer_ && mappedPtr_) {
-        constantBuffer_->Unmap(0, nullptr);
-    }
-    mappedPtr_ = nullptr;
-    GFX::RetireD3D12ObjectForFrame(constantBuffer_, constantBufferContext_, "PostEffect.ConstantBuffer");
-    constantBufferContext_ = {};
-    constantStride_ = 0u;
-    constantFrameSerials_.fill((std::numeric_limits<uint64_t>::max)());
-    constantDrawCursors_.fill(0u);
-}
-
-bool PostEffect::CreateConstantBuffer() {
-    const bool sameDevice = constantBuffer_ && mappedPtr_ && constantBufferContext_.device == context_.device &&
-                            constantBufferContext_.deviceGeneration != 0u &&
-                            constantBufferContext_.deviceGeneration == context_.deviceGeneration;
-    if (sameDevice) {
-        return true;
-    }
-    if (constantBuffer_ || mappedPtr_ != nullptr) {
-        ReleaseConstantBuffer();
-    }
-
-    auto* device = context_.device;
-    if (!device) {
-        DEBUGLOG::PushRenderError("[PostEffect][ERROR] context_.device is null; postpone constant buffer creation.");
-        return false;
-    }
-
-    constantStride_ = Align256(sizeof(CommonParams));
-    const UINT64 size = static_cast<UINT64>(constantStride_) * kConstantDrawCapacityPerFrame * GFX::kFrameResourceCount;
-
-    CD3DX12_HEAP_PROPERTIES heapProps(D3D12_HEAP_TYPE_UPLOAD);
-    CD3DX12_RESOURCE_DESC resDesc = CD3DX12_RESOURCE_DESC::Buffer(size);
-
-    HRESULT hr = GFX::VIDEO_MEMORY::CreateCommittedResource(
-        device, &heapProps, D3D12_HEAP_FLAG_NONE, &resDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-        GFX::VIDEO_MEMORY::Owner::Post, IID_PPV_ARGS(constantBuffer_.GetAddressOf()));
-    if (!HIKARI_DX_CHECK(hr, "PostEffect::CreateConstantBuffer")) {
-        return false;
-    }
-
-    void* mapped = nullptr;
-    hr = constantBuffer_->Map(0, nullptr, &mapped);
-    if (!HIKARI_DX_CHECK(hr, "PostEffect::Map constant buffer")) {
-        constantBuffer_.Reset();
-        mappedPtr_ = nullptr;
-        constantStride_ = 0u;
-        return false;
-    }
-    mappedPtr_ = static_cast<uint8_t*>(mapped);
-    constantBufferContext_ = context_;
-    constantFrameSerials_.fill((std::numeric_limits<uint64_t>::max)());
-    constantDrawCursors_.fill(0u);
-    return true;
-}
 bool PostEffect::LoadPixelShader(const PostEffectPass& pass, const AssetRegistry* registry,
                                  const PostEffectDefinition* effect) {
     const bool projectShader = !pass.shaderAssetGuid.value.empty();
@@ -173,37 +140,36 @@ bool PostEffect::BindConstants(QuadDrawer& drawer, bool additive) {
     if (cooked.empty()) {
         return false;
     }
-    if (!CreateConstantBuffer()) {
+    if (context_.device == nullptr || context_.deviceGeneration == 0u) {
+        DEBUGLOG::PushRenderError("[PostEffect][ERROR] no graphics device yet; postpone the post constants.");
         return false;
     }
-    if (!constantBuffer_) {
+    SharedConstantUploads& shared = GetSharedConstantUploads();
+    if (shared.context.device != context_.device || shared.context.deviceGeneration != context_.deviceGeneration) {
+        // 装置が変わった：前の装置の頁はすぐ放す（前の退役の列はもう無いかもしれない）。
+        for (DX::DynamicUploadBuffer& upload : shared.uploads) {
+            upload.Finalize(nullptr);
+        }
+    }
+    shared.context = context_;
+    DX::DynamicUploadBuffer& upload = shared.uploads[context_.frameIndex % GFX::kFrameResourceCount];
+    if (!upload.IsInitialized() &&
+        !upload.Init(context_.device, kConstantPageBytes, GFX::UPLOAD_TRAFFIC::Owner::PassConstants)) {
+        DEBUGLOG::PushRenderError("[PostEffect][ERROR] could not create the post constant upload page.");
         return false;
     }
-    constantBufferContext_ = context_;
-
-    const uint32_t frameSlot = context_.frameIndex % GFX::kFrameResourceCount;
-    const uint64_t frameSerial = TIME::GetFrameContext().frameIndex;
-    if (constantFrameSerials_[frameSlot] != frameSerial) {
-        constantFrameSerials_[frameSlot] = frameSerial;
-        constantDrawCursors_[frameSlot] = 0u;
-    }
-
-    const uint32_t drawSlot = constantDrawCursors_[frameSlot];
-    if (drawSlot >= kConstantDrawCapacityPerFrame) {
-        DEBUGLOG::PushRenderError("[PostEffect][ERROR] Per-frame constant draw capacity exhausted; "
-                                  "the draw was skipped to preserve GPU resource lifetime.");
+    upload.ResetForFrame(context_.currentFrameRetireFenceValue);
+    const DX::UploadAllocation allocation = upload.Allocate(sizeof(params_));
+    if (!allocation) {
+        DEBUGLOG::PushRenderError("[PostEffect][ERROR] could not allocate post constants; the draw was skipped.");
         return false;
     }
-    ++constantDrawCursors_[frameSlot];
-
-    const UINT64 allocationIndex = static_cast<UINT64>(frameSlot) * kConstantDrawCapacityPerFrame + drawSlot;
-    const UINT64 byteOffset = allocationIndex * constantStride_;
-    memcpy(mappedPtr_ + byteOffset, &params_, sizeof(params_));
+    std::memcpy(allocation.cpuAddress, &params_, sizeof(params_));
 
     if (!drawer.SetPixelShader(cooked, additive)) {
         return false;
     }
-    drawer.SetConstantBuffer(constantBuffer_->GetGPUVirtualAddress() + byteOffset);
+    drawer.SetConstantBuffer(allocation.gpuAddress);
     return true;
 }
 
