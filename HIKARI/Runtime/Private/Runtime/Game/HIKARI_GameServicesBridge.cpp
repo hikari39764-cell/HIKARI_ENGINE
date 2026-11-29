@@ -36,7 +36,7 @@ WorldView ViewOf(GameHost* host) noexcept {
     return world != nullptr ? PROJECT::MakeGameWorldView(*world) : WorldView{};
 }
 
-// "Move" のように前置きを省いた名前は "Gameplay.Move" も試す。
+// "Move" のように前置きを省いた名前は "Gameplay.Move" も試す（検査器の選択欄も同じ引き方：InputActionMap::FindGameAction）。
 bool ReadAction(std::string_view action, GameProjectInputActionState& outState, const char* service) noexcept {
     outState = {};
     GameHost* host = CurrentHost(service);

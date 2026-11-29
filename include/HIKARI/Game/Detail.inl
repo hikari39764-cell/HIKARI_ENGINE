@@ -400,6 +400,8 @@ HIKARI_GAME_API bool LoadDataAssetRaw(std::string_view guid, std::string_view ty
                                       DescribeDataFn describe);
 HIKARI_GAME_API bool SaveWriteRaw(std::string_view slot, void* object, DescribeDataFn describe);
 HIKARI_GAME_API bool SaveReadRaw(std::string_view slot, void* object, DescribeDataFn describe);
+// Params::Set(key, bool) の本体（重載の取り違えを避けるため、公開側は bool だけを受ける関数テンプレート）。
+HIKARI_GAME_API void SetParamBoolRaw(std::string_view key, bool value);
 
 inline std::string_view GuidOf(const char (&guid)[40]) noexcept {
     size_t length = 0u;
@@ -423,6 +425,7 @@ struct FieldOptions {
     std::string_view tip{};
     // 組の名前（空 = 組なし）。Group を書かない項目は、FieldNode / NoteNode を作る時に直前の項目の組を引き継ぐ（InheritGroup）。
     std::string_view group{};
+    std::string_view assetKind{}; // Kind（DataAsset の資産の種類 ID。空なら素の GUID の文字列）
     double lo = 0.0;
     double hi = 0.0;
     float step = 0.1f; // Step（float のドラッグの幅）
@@ -458,6 +461,7 @@ constexpr void ApplyFieldOption(FieldOptions& options, const Group& group) noexc
     options.hasGroup = true;
     options.groupOpen = group.open;
 }
+constexpr void ApplyFieldOption(FieldOptions& options, const Kind& kind) noexcept { options.assetKind = kind.typeId; }
 template <class... Options>
 constexpr FieldOptions MakeFieldOptions(const Options&... options) noexcept {
     FieldOptions result{};
@@ -631,9 +635,15 @@ void DescribeValue(PropertyFields& fields, const FieldInfo& info, std::string_vi
     } else if constexpr (std::is_same_v<T, SceneAsset>) {
         DescribeAssetGuid(fields, id, label, GameProjectAssetKind::Scene, value.guid);
     } else if constexpr (std::is_same_v<T, DataAsset>) {
-        fields.Text(id, label, GameProjectTextBuffer(value.guid)); // 資産の種類の登録は次の卡（HIKARI_DATA の資産）
-    } else if constexpr (std::is_same_v<T, AnimClip> || std::is_same_v<T, Action>) {
-        fields.Text(id, label, value.name);
+        // モジュール資産の選択（Kind を書けばその種類だけ、無ければモジュールの資産すべて）。保存は他の資産と同じ
+        // {"$hikari.assetGuid": GUID}。
+        fields.ModuleAsset(id, label, info.options.assetKind, GameProjectTextBuffer(value.guid));
+    } else if constexpr (std::is_same_v<T, Action>) {
+        // 検査器は入力の動作の選択（ボタン・1D・2D 軸のどれでも。"Jump" のような "Gameplay." を省いた名前も引ける）、
+        // 保存は動作の名前の素の文字（"Gameplay.Jump"）。
+        fields.InputAction(id, label, value.name);
+    } else if constexpr (std::is_same_v<T, AnimClip>) {
+        fields.Text(id, label, value.name); // PropertyFields に動画の片の選択は無い（文字の欄）
     } else if constexpr (NamedEnum<T>) {
         const EnumNameTable& table = EnumNames<T>();
         int index = static_cast<int>(value);
@@ -784,7 +794,7 @@ enum SystemCallback : uint32_t {
 // （GameModuleDesc の先頭の moduleId だけは、版が違っても読めるよう位置を動かさない。）
 inline constexpr uint32_t kGameLayerLayoutVersion = 3u;
 
-// HIKARI_LATE_ORDER を書かないシステムの、LateUpdate・PreRender の実行順（旧い IGameSystem の既定と同じ 100）。
+// HIKARI_LATE_ORDER を書かないシステムの、LateUpdate・PreRender の実行順（引擎のモデルの提出と同じ 100）。
 inline constexpr int kDefaultLateOrder = 100;
 
 struct ComponentTypeDesc {
@@ -1173,6 +1183,11 @@ Subscription OnEvent(Entity entity, std::string_view name, Handler&& handler) {
 } // namespace Anim
 
 namespace Params {
+template <std::same_as<bool> B>
+void Set(std::string_view key, B value) {
+    detail::SetParamBoolRaw(key, value);
+}
+
 template <class T>
 const T& Load(const DataAsset& asset) {
     static_assert(detail::DataType<T>, "Params::Load<T> の T は HIKARI_DATA を書いた構造体");

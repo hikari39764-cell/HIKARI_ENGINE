@@ -72,12 +72,6 @@ void SortChoices(std::vector<BindingChoice>& choices) {
 } // namespace
 
 bool DrawRuntimeVariableField(const BINDING::Catalog& catalog, std::string_view widgetId,
-                              BINDING::ValueType expectedType, std::string& value) {
-    const std::array allowedTypes{expectedType};
-    return DrawRuntimeVariableField(catalog, widgetId, allowedTypes, value);
-}
-
-bool DrawRuntimeVariableField(const BINDING::Catalog& catalog, std::string_view widgetId,
                               std::span<const BINDING::ValueType> allowedTypes, std::string& value) {
     std::vector<BindingChoice> choices{};
     for (const BINDING::VariableDefinition& definition : catalog.variables) {
@@ -93,13 +87,6 @@ bool DrawRuntimeVariableField(const BINDING::Catalog& catalog, std::string_view 
     }
     SortChoices(choices);
     return DrawChoices(widgetId, choices, value);
-}
-
-bool DrawRuntimeEventField(const BINDING::Catalog& catalog, std::string_view widgetId, bool hasPayload,
-                           BINDING::ValueType payloadType, std::string& value) {
-    return DrawRuntimeEventField(catalog, widgetId,
-                                 hasPayload ? AuthoringEventPayloadPolicy::Exact : AuthoringEventPayloadPolicy::None,
-                                 payloadType, value);
 }
 
 bool DrawRuntimeEventField(const BINDING::Catalog& catalog, std::string_view widgetId,

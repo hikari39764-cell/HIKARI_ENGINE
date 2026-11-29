@@ -6,10 +6,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
-#include "HIKARI/Project/GameComponent.h"
 #include "HIKARI/Project/NavigationSource.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureCatalog.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
@@ -17,7 +15,6 @@
 #include "Scene/HIKARI_ComponentSystemPolicy.h"
 #include "Scene/HIKARI_SystemTypeRegistry.h"
 #include "Scene/HIKARI_WorldMassStore.h"
-#include "HIKARI/Project/WorldQuery.h"
 #include "HIKARI/Project/WorldView.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectAuthoringInternal.h"
 #include "Physics/Backends/Jolt/HIKARI_JoltPhysicsBackend.h"
@@ -32,209 +29,15 @@
 #include "Scene/Binding/HIKARI_RuntimeBindingStore.h"
 // HIKARI/Game.h の Range・Group・Color は引擎の項目表（JSONFIELDS）の名前とぶつかるので、引擎のヘッダーの後に読む。
 #include "Authoring/HIKARI_IInspectorBuilder.h"
+#include "Input/Assets/HIKARI_InputActionMap.h"
+#include "Input/Runtime/HIKARI_InputTypes.h"
 #include "Runtime/Game/HIKARI_GameDiagnostics.h"
 #include "Runtime/Game/HIKARI_GameHost.h"
 #include "Runtime/Project/HIKARI_GameProjectBridgeAccess.h"
+#include "Runtime/Project/HIKARI_GameProjectModuleLibrary.h"
 #include "HIKARI/Extend/World.h"
 
 namespace {
-
-constexpr std::string_view kProjectAName = "Test.Query.ProjectA";
-constexpr std::string_view kProjectBName = "Test.Query.ProjectB";
-constexpr HIKARI::ComponentTypeId kProjectAId = HIKARI::MakeComponentTypeId(kProjectAName);
-constexpr HIKARI::ComponentTypeId kProjectBId = HIKARI::MakeComponentTypeId(kProjectBName);
-
-class ProjectA final : public HIKARI::IGameComponent {};
-class ProjectB final : public HIKARI::IGameComponent {};
-
-class NativeOnly final : public HIKARI::IComponent {
-public:
-    std::string_view GetTypeName() const override { return "Test.Query.NativeOnly"; }
-};
-
-template <class Component>
-void DestroyProjectComponent(HIKARI::IGameComponent* component) noexcept {
-    delete static_cast<Component*>(component);
-}
-
-template <class Component>
-void AddProjectComponent(HIKARI::GameObject& object, std::string_view typeName) {
-    auto adapter = std::make_unique<HIKARI::GameProjectComponentAdapter>(std::string(typeName), new Component(),
-                                                                         &DestroyProjectComponent<Component>);
-    assert(object.AddComponentInstance(std::move(adapter)) != nullptr);
-}
-
-HIKARI::GameProjectWorldQueryDesc MakeQueryDesc(const HIKARI::GameProjectWorldQueryTerm* terms, uint32_t termCount,
-                                                HIKARI::GameProjectWorldQueryCardinality cardinality,
-                                                HIKARI::GameProjectWorldQueryAnchor anchor) noexcept {
-    HIKARI::GameProjectWorldQueryDesc desc{};
-    desc.terms = terms;
-    desc.termCount = termCount;
-    desc.cardinality = cardinality;
-    desc.anchor = anchor;
-    return desc;
-}
-
-struct CollectContext {
-    HIKARI::WorldView world{};
-    std::vector<HIKARI::GameProjectObjectHandle> objects{};
-    HIKARI::GameProjectWorldResult queuedSpawn{};
-    bool queueOneSpawn = false;
-};
-
-HIKARI::GameProjectWorldQueryVisitResult CollectRows(void* opaque,
-                                                     const HIKARI::GameProjectWorldQueryRow* row) noexcept {
-    auto& context = *static_cast<CollectContext*>(opaque);
-    if (row == nullptr || row->components == nullptr || row->componentCount == 0u || !row->object.IsValid()) {
-        return HIKARI::GameProjectWorldQueryVisitResult::Error;
-    }
-    context.objects.push_back(row->object);
-    if (!context.queueOneSpawn || context.queuedSpawn.Accepted()) {
-        return HIKARI::GameProjectWorldQueryVisitResult::Continue;
-    }
-    HIKARI::GameProjectSpawnObjectDesc spawn{};
-    std::snprintf(spawn.name, HIKARI::kGameProjectObjectNameCapacity, "%s", "SpawnedAtQueryEnd");
-    context.queuedSpawn = context.world.SpawnObject(spawn);
-    return HIKARI::GameProjectWorldQueryVisitResult::Stop;
-}
-
-void TestPublicWorldQueries() {
-    HIKARI::World world{};
-    const HIKARI::WorldView view = HIKARI::GameProjectSdkAccess::MakeWorldView(world);
-    HIKARI::GameObject* first = world.CreateObject("QueryFirst");
-    HIKARI::GameObject* second = world.CreateObject("QuerySecond");
-    HIKARI::GameObject* third = world.CreateObject("QueryThird");
-    assert(first != nullptr && second != nullptr && third != nullptr);
-    AddProjectComponent<ProjectA>(*first, kProjectAName);
-    AddProjectComponent<ProjectA>(*second, kProjectAName);
-    AddProjectComponent<ProjectA>(*third, kProjectAName);
-    AddProjectComponent<ProjectA>(*first, kProjectAName);
-    AddProjectComponent<ProjectB>(*third, kProjectBName);
-    AddProjectComponent<ProjectB>(*first, kProjectBName);
-
-    const HIKARI::GameProjectWorldQueryTerm termA{
-        HIKARI::kGameProjectWorldQueryTermV1Size, HIKARI::kGameProjectWorldQueryVersion, kProjectAId, {0u, 0u}};
-    const auto allA = MakeQueryDesc(&termA, 1u, HIKARI::GameProjectWorldQueryCardinality::AllEntries,
-                                    HIKARI::GameProjectWorldQueryAnchor::FirstRequiredTerm);
-    CollectContext allContext{view};
-    const auto allResult = view.QueryComponents(allA, &allContext, &CollectRows);
-    assert(allResult.Succeeded() && allResult.rowsVisited == 4u);
-    assert((allContext.objects == std::vector<HIKARI::GameProjectObjectHandle>{
-                                      HIKARI::GameProjectSdkAccess::MakeObjectView(*first).GetHandle(),
-                                      HIKARI::GameProjectSdkAccess::MakeObjectView(*second).GetHandle(),
-                                      HIKARI::GameProjectSdkAccess::MakeObjectView(*third).GetHandle(),
-                                      HIKARI::GameProjectSdkAccess::MakeObjectView(*first).GetHandle()}));
-
-    const HIKARI::ComponentTypeId typeIds[]{kProjectAId, kProjectBId};
-    std::vector<HIKARI::GameProjectObjectHandle> joined{};
-    const auto joinedResult =
-        view.ForEachComponents<ProjectA, ProjectB>(typeIds, HIKARI::GameProjectWorldQueryAnchor::SmallestUniqueBucket,
-                                                   [&](HIKARI::ObjectView object, ProjectA&, ProjectB&) {
-                                                       joined.push_back(object.GetHandle());
-                                                       return true;
-                                                   });
-    assert(joinedResult.Succeeded() && joinedResult.rowsVisited == 2u);
-    assert((joined == std::vector<HIKARI::GameProjectObjectHandle>{
-                          HIKARI::GameProjectSdkAccess::MakeObjectView(*third).GetHandle(),
-                          HIKARI::GameProjectSdkAccess::MakeObjectView(*first).GetHandle()}));
-
-    CollectContext queueContext{view};
-    queueContext.queueOneSpawn = true;
-    const auto stopped = view.QueryComponents(allA, &queueContext, &CollectRows);
-    assert(stopped.code == HIKARI::GameProjectWorldQueryResultCode::Stopped);
-    assert(stopped.rowsVisited == 1u);
-    assert(queueContext.queuedSpawn.IsQueued());
-    assert(view.FindObject(queueContext.queuedSpawn.object).IsValid());
-
-    const auto callbackError = view.ForEachComponents<ProjectA, ProjectB>(
-        typeIds, HIKARI::GameProjectWorldQueryAnchor::FirstRequiredTerm,
-        [](HIKARI::ObjectView, ProjectA&, ProjectB&) -> HIKARI::GameProjectWorldQueryVisitResult { throw 1; });
-    assert(callbackError.code == HIKARI::GameProjectWorldQueryResultCode::CallbackError);
-
-    const HIKARI::GameProjectWorldQueryTerm duplicates[]{termA, termA};
-    const auto duplicateDesc = MakeQueryDesc(duplicates, 2u, HIKARI::GameProjectWorldQueryCardinality::FirstPerObject,
-                                             HIKARI::GameProjectWorldQueryAnchor::SmallestUniqueBucket);
-    CollectContext invalidContext{view};
-    const auto duplicateResult = view.QueryComponents(duplicateDesc, &invalidContext, &CollectRows);
-    assert(duplicateResult.code == HIKARI::GameProjectWorldQueryResultCode::InvalidTerm);
-    assert(duplicateResult.diagnosticTermIndex == 1u);
-    assert(invalidContext.objects.empty());
-
-    auto unsupportedDesc = allA;
-    unsupportedDesc.version = HIKARI::kGameProjectWorldQueryVersion + 1u;
-    assert(view.QueryComponents(unsupportedDesc, &invalidContext, &CollectRows).code ==
-           HIKARI::GameProjectWorldQueryResultCode::Unsupported);
-    auto reservedDesc = allA;
-    reservedDesc.reserved[0] = 1u;
-    assert(view.QueryComponents(reservedDesc, &invalidContext, &CollectRows).code ==
-           HIKARI::GameProjectWorldQueryResultCode::InvalidRequest);
-    auto invalidTerm = termA;
-    invalidTerm.reserved[0] = 1u;
-    const auto invalidTermDesc = MakeQueryDesc(&invalidTerm, 1u, HIKARI::GameProjectWorldQueryCardinality::AllEntries,
-                                               HIKARI::GameProjectWorldQueryAnchor::FirstRequiredTerm);
-    assert(view.QueryComponents(invalidTermDesc, &invalidContext, &CollectRows).code ==
-           HIKARI::GameProjectWorldQueryResultCode::InvalidTerm);
-
-    std::array<HIKARI::GameProjectWorldQueryTerm, 9u> tooMany{};
-    for (auto& term : tooMany) {
-        term.typeId = kProjectAId;
-    }
-    const auto tooManyDesc = MakeQueryDesc(tooMany.data(), static_cast<uint32_t>(tooMany.size()),
-                                           HIKARI::GameProjectWorldQueryCardinality::FirstPerObject,
-                                           HIKARI::GameProjectWorldQueryAnchor::SmallestUniqueBucket);
-    const auto tooManyResult = view.QueryComponents(tooManyDesc, &invalidContext, &CollectRows);
-    assert(tooManyResult.code == HIKARI::GameProjectWorldQueryResultCode::TooManyTerms);
-
-    HIKARI::GameObject* wide = world.CreateObject("EightTermObject");
-    assert(wide != nullptr);
-    const std::array<std::string_view, 8u> wideNames{"Test.Query.Wide0", "Test.Query.Wide1", "Test.Query.Wide2",
-                                                     "Test.Query.Wide3", "Test.Query.Wide4", "Test.Query.Wide5",
-                                                     "Test.Query.Wide6", "Test.Query.Wide7"};
-    std::array<HIKARI::GameProjectWorldQueryTerm, 8u> wideTerms{};
-    for (size_t index = 0u; index < wideNames.size(); ++index) {
-        AddProjectComponent<ProjectA>(*wide, wideNames[index]);
-        wideTerms[index].typeId = HIKARI::MakeComponentTypeId(wideNames[index]);
-    }
-    const auto wideDesc = MakeQueryDesc(wideTerms.data(), static_cast<uint32_t>(wideTerms.size()),
-                                        HIKARI::GameProjectWorldQueryCardinality::FirstPerObject,
-                                        HIKARI::GameProjectWorldQueryAnchor::SmallestUniqueBucket);
-    CollectContext wideContext{view};
-    const auto wideResult = view.QueryComponents(wideDesc, &wideContext, &CollectRows);
-    assert(wideResult.Succeeded() && wideResult.rowsVisited == 1u);
-
-    HIKARI::GameObject* nativeObject = world.CreateObject("NativeOnly");
-    assert(nativeObject != nullptr);
-    assert(nativeObject->AddComponent<NativeOnly>() != nullptr);
-    HIKARI::GameProjectWorldQueryTerm nativeTerm{};
-    nativeTerm.typeId = HIKARI::MakeComponentTypeId("Test.Query.NativeOnly");
-    const auto nativeDesc = MakeQueryDesc(&nativeTerm, 1u, HIKARI::GameProjectWorldQueryCardinality::AllEntries,
-                                          HIKARI::GameProjectWorldQueryAnchor::FirstRequiredTerm);
-    const auto unsupported = view.QueryComponents(nativeDesc, &invalidContext, &CollectRows);
-    assert(unsupported.code == HIKARI::GameProjectWorldQueryResultCode::Unsupported);
-    assert(unsupported.diagnosticTermIndex == 0u);
-    assert(unsupported.rowsVisited == 0u);
-    assert(invalidContext.objects.empty());
-
-    HIKARI::GameProjectWorldQueryResult wrongThread{};
-    std::thread worker([&]() { wrongThread = view.QueryComponents(allA, &invalidContext, &CollectRows); });
-    worker.join();
-    assert(wrongThread.code == HIKARI::GameProjectWorldQueryResultCode::WrongThread);
-}
-
-void TestExpiredWorldQuery() {
-    HIKARI::WorldView expired{};
-    HIKARI::GameProjectWorldQueryTerm term{};
-    term.typeId = kProjectAId;
-    const auto desc = MakeQueryDesc(&term, 1u, HIKARI::GameProjectWorldQueryCardinality::AllEntries,
-                                    HIKARI::GameProjectWorldQueryAnchor::FirstRequiredTerm);
-    {
-        HIKARI::World world{};
-        expired = HIKARI::GameProjectSdkAccess::MakeWorldView(world);
-    }
-    CollectContext context{expired};
-    const auto result = expired.QueryComponents(desc, &context, &CollectRows);
-    assert(result.code == HIKARI::GameProjectWorldQueryResultCode::InvalidWorld);
-}
 
 // SDK の静的高さ場：穴は空洞になり、穴の無い呼び出しと壊れた穴マスクは従来どおり扱われる。
 void VerifyHeightFieldHoles() {
@@ -1575,16 +1378,18 @@ public:
     bool Vec2(const HIKARI::AuthoringFieldDescriptor&, float&, float&) override { return false; }
     bool Vec3(const HIKARI::AuthoringFieldDescriptor&, float&, float&, float&) override { return false; }
     bool String(const HIKARI::AuthoringFieldDescriptor& field, std::string&) override { return Note("String", field); }
-    bool InputActionIdPicker(const HIKARI::AuthoringFieldDescriptor&, HIKARI::INPUT::InputActionValueType,
-                             std::string&) override {
+    // 編集器の component.type.describe はこの呼び出しを型 inputActionId として出す。
+    bool InputActionIdPicker(const HIKARI::AuthoringFieldDescriptor& field,
+                             std::span<const HIKARI::INPUT::InputActionValueType> types, std::string&) override {
+        std::string call = "InputAction:" + std::string(field.id);
+        for (const HIKARI::INPUT::InputActionValueType type : types) {
+            call += ":" + std::string(HIKARI::INPUT::ToString(type));
+        }
+        calls.push_back(std::move(call));
         return false;
     }
     bool RuntimeVariableIdPicker(const HIKARI::AuthoringFieldDescriptor&, std::span<const HIKARI::BINDING::ValueType>,
                                  std::string&) override {
-        return false;
-    }
-    bool RuntimeEventIdPicker(const HIKARI::AuthoringFieldDescriptor&, bool, HIKARI::BINDING::ValueType,
-                              std::string&) override {
         return false;
     }
     bool RuntimeEventIdPicker(const HIKARI::AuthoringFieldDescriptor&, HIKARI::AuthoringEventPayloadPolicy,
@@ -1601,6 +1406,11 @@ public:
         return Note("Scene", field);
     }
     bool SceneObjectIdPicker(const HIKARI::AuthoringFieldDescriptor&, HIKARI::SceneObjectId&) override { return false; }
+    bool ModuleAssetIdPicker(const HIKARI::AuthoringFieldDescriptor& field, std::string_view moduleAssetTypeId,
+                             std::string&) override {
+        calls.push_back("ModuleAsset:" + std::string(field.id) + ":" + std::string(moduleAssetTypeId));
+        return false;
+    }
 
     struct RangeCall {
         std::string id{};
@@ -1703,7 +1513,237 @@ void VerifyFieldOptions() {
 }
 
 // ------------------------------------------------------------------------------------------------
-// 部品を回る順：ForEach<T> は、引擎の旧い走査（WorldView::ForEachComponent が使う世界の部品の索引、AnchorAttachment）と同じ
+// DataAsset の Kind：Kind を書いた項目は検査器でその種類のモジュール資産だけを選ばせ、保存は {"$hikari.assetGuid": GUID}
+// （旧い PropertyFields::ModuleAsset と同じ形。行為木の tree はこの形で場面に残っている）。書かない項目は素の文字のまま。
+// ------------------------------------------------------------------------------------------------
+// Action は入力の動作の選択（旧い PropertyFields::InputAction と同じ。保存は動作の名前の素の文字）。AnimClip は文字の欄。
+struct TreeUser : HIKARI::Component {
+    HIKARI_COMPONENT(TreeUser)
+    HIKARI_FIELD(HIKARI::DataAsset, tree, {}, "Tree", HIKARI::Kind("BehaviorKit.Tree"))
+    HIKARI_FIELD(HIKARI::DataAsset, table, {}, "Table")
+    HIKARI_FIELD(HIKARI::Action, advance, {"Gameplay.Jump"}, "Advance Action")
+    HIKARI_FIELD(HIKARI::AnimClip, clip, {"Idle"}, "Clip")
+};
+
+void VerifyDataAssetKind() {
+    using namespace HIKARI;
+    GameFixture fixture{};
+    for (const detail::FieldInfo* field = TreeUser::HikariFieldList().head; field != nullptr; field = field->next) {
+        assert(field->options.assetKind == (field->id == "tree" ? "BehaviorKit.Tree" : ""));
+    }
+    GameObject* object = fixture.world.CreateObject("TreeUser");
+    assert(object != nullptr);
+    AddGameComponent(*object, fixture.components, "Test.TreeUser");
+    GAME::GameComponentAdapter* adapter = nullptr;
+    TreeUser* user = ComponentOf<TreeUser>(*object, &adapter);
+    assert(user != nullptr && adapter != nullptr);
+    RecordingInspector inspector{};
+    adapter->BuildInspector(inspector);
+    // Kind の無い DataAsset はモジュールの資産すべて（種類 ID が空）。Action は全部の値型の動作から選ぶ。
+    assert((inspector.calls ==
+            std::vector<std::string>{"ModuleAsset:tree:BehaviorKit.Tree", "ModuleAsset:table:",
+                                     "InputAction:advance:Button:Axis1D:Axis2D", "String:clip"}));
+
+    // 旧い場面の値（ModuleAsset・InputAction の保存の形）をそのまま読み、同じ形で書き戻す。Kind の有無に依らず DataAsset は
+    // {"$hikari.assetGuid": GUID}。Action は "Gameplay." を省いた名前も書いたままの文字で残す。
+    const nlohmann::json stored = {{"tree", {{"$hikari.assetGuid", "fedcba9876543210fedcba9876543210"}}},
+                                   {"table", {{"$hikari.assetGuid", "0123456789abcdef0123456789abcdef"}}},
+                                   {"advance", "Move"},
+                                   {"clip", "Run"}};
+    std::string diagnostic{};
+    assert(adapter->TryDeserialize(stored, diagnostic));
+    assert(std::string(user->tree.guid) == "fedcba9876543210fedcba9876543210" &&
+           std::string(user->table.guid) == "0123456789abcdef0123456789abcdef");
+    assert(user->advance.name == "Move" && user->clip.name == "Run");
+    nlohmann::json resaved{};
+    adapter->Serialize(resaved);
+    assert(resaved == stored);
+    // 読むのは印の形だけ：素の文字の GUID は読まない（今の値のまま）。
+    assert(adapter->TryDeserialize(nlohmann::json{{"table", "00000000000000000000000000000001"}}, diagnostic));
+    assert(std::string(user->table.guid) == "0123456789abcdef0123456789abcdef");
+    // 既定値：DataAsset は空の印。Action・AnimClip は名前の素の文字。
+    const ComponentTypeInfo* info = fixture.components.Find("Test.TreeUser");
+    // 追加モジュールとして読み込んでいないモジュール（項目のゲーム本体と同じ扱い）の部品の分類は "Game"。
+    assert(info != nullptr && info->presentation.category == "Game" &&
+           !RUNTIME::IsInstalledGameProjectModule("Test"));
+    nlohmann::json defaults{};
+    info->initializeDefaults({}, defaults);
+    assert(defaults == nlohmann::json({{"tree", {{"$hikari.assetGuid", ""}}},
+                                       {"table", {{"$hikari.assetGuid", ""}}},
+                                       {"advance", "Gameplay.Jump"},
+                                       {"clip", "Idle"}}));
+}
+
+// ------------------------------------------------------------------------------------------------
+// 事件の写しと後片付けは対：同じ型 ID でも、出した側（DLL か引擎）の記述子の copy で写した物は、同じ記述子の destroy で
+// 壊す（型の記録に最後に登録された側の destroy ではない）。引擎が出した Signal を DLL が壊す、の逆も起きない。
+// ------------------------------------------------------------------------------------------------
+struct PairedEvent {
+    int value = 0;
+};
+int gCopiedA = 0;
+int gDestroyedA = 0;
+int gCopiedB = 0;
+int gDestroyedB = 0;
+void CopyPairedA(void* destination, const void* source) {
+    ::new (destination) PairedEvent(*static_cast<const PairedEvent*>(source));
+    ++gCopiedA;
+}
+void DestroyPairedA(void* event) noexcept {
+    static_cast<PairedEvent*>(event)->~PairedEvent();
+    ++gDestroyedA;
+}
+void CopyPairedB(void* destination, const void* source) {
+    ::new (destination) PairedEvent(*static_cast<const PairedEvent*>(source));
+    ++gCopiedB;
+}
+void DestroyPairedB(void* event) noexcept {
+    static_cast<PairedEvent*>(event)->~PairedEvent();
+    ++gDestroyedB;
+}
+
+void VerifyEventCopyDestroyPairs() {
+    using namespace HIKARI;
+    constexpr std::string_view kName = "GameLayerTest::PairedEvent";
+    const detail::EventTypeDesc first{detail::Fnv1a64(kName),
+                                      kName,
+                                      static_cast<uint32_t>(sizeof(PairedEvent)),
+                                      static_cast<uint32_t>(alignof(PairedEvent)),
+                                      &CopyPairedA,
+                                      &DestroyPairedA};
+    detail::EventTypeDesc second = first;
+    second.copy = &CopyPairedB;
+    second.destroy = &DestroyPairedB;
+    GAME::GameEventBus bus{};
+    const PairedEvent event{7};
+    assert(bus.Emit(first, &event, 0u, 0u, false, 1u));
+    assert(bus.Emit(second, &event, 0u, 0u, false, 1u)); // 型の記録はもう first で在る
+    assert(bus.Emit(first, &event, 0u, 0u, false, 1u));
+    bus.Clear();
+    assert(gCopiedA == 2 && gDestroyedA == 2 && gCopiedB == 1 && gDestroyedB == 1);
+}
+
+// ------------------------------------------------------------------------------------------------
+// Signal：部品の Emit(Signal{...}) と Extend::EmitSignal は、ゲーム層の On<Signal> と結び付けの事件の流れ（目録に宣言した
+// 名前、来源は出した物体）の両方へ届く。Params の bool と Vec3：結び付けの値の Bool・Float3 へも出る。
+// ------------------------------------------------------------------------------------------------
+struct SignalListener : HIKARI::Component {
+    HIKARI_COMPONENT(SignalListener)
+    void OnStart() override {
+        On<HIKARI::Signal>([this](const HIKARI::Signal& signal, const HIKARI::EventInfo& info) {
+            names.push_back(signal.name);
+            froms.push_back(info.from);
+        });
+    }
+    std::vector<std::string> names{};
+    std::vector<HIKARI::Entity> froms{};
+};
+
+void VerifySignalsAndParams() {
+    using namespace HIKARI;
+    static_assert(EventName<Signal>() == "HIKARI::Signal");
+    // 引擎が手で持つ Signal の記述子は、DLL が型名から作る記述子と同じ型 ID・名前・大きさ。
+    assert(GAME::SignalEventType().id == EventType<Signal>() && GAME::SignalEventType().name == EventName<Signal>() &&
+           GAME::SignalEventType().size == sizeof(Signal) && GAME::SignalEventType().align == alignof(Signal));
+    GameFixture fixture{};
+    BINDING::Catalog catalog{};
+    BINDING::EventDefinition open{};
+    open.id = "door.open";
+    open.name = "Door Open";
+    catalog.events.push_back(open);
+    BINDING::EventDefinition scored{};
+    scored.id = "door.scored";
+    scored.name = "Door Scored";
+    scored.hasPayload = true;
+    scored.payloadType = BINDING::ValueType::Int;
+    catalog.events.push_back(scored);
+    BINDING::VariableDefinition armed{};
+    armed.id = "Trap.Armed";
+    armed.name = "Armed";
+    armed.defaultValue.type = BINDING::ValueType::Bool;
+    catalog.variables.push_back(armed);
+    assert(fixture.bindings.Initialize(catalog));
+
+    GameObject* listenerObject = fixture.world.CreateObject("Listener");
+    GameObject* doorObject = fixture.world.CreateObject("Door");
+    assert(listenerObject != nullptr && doorObject != nullptr);
+    AddGameComponent(*listenerObject, fixture.components, "Test.SignalListener");
+    AddGameComponent(*doorObject, fixture.components, "Test.SignalListener");
+    GAME::GameComponentAdapter* doorAdapter = nullptr;
+    SignalListener* listener = ComponentOf<SignalListener>(*listenerObject);
+    SignalListener* door = ComponentOf<SignalListener>(*doorObject, &doorAdapter);
+    assert(listener != nullptr && door != nullptr && doorAdapter != nullptr);
+    fixture.Step(); // OnStart（購読）
+
+    const Entity doorEntity = SdkAccess::MakeEntity(doorObject->GetRuntimeHandle().ToValue());
+    ++fixture.frame.frameIndex;
+    fixture.bindings.BeginFrame(fixture.frame.frameIndex);
+    fixture.host.BeginFrame(fixture.frame, true);
+    InScope(fixture.host, doorAdapter, [&] {
+        door->Emit(Signal{"door.open"});
+        door->Emit(Signal{"door.unknown"}); // 目録に無い名前はゲーム層だけに届く
+        door->Emit(Signal{"door.scored"});  // 載荷ありと宣言した名前も、結び付けの事件の流れには入らない
+    });
+    fixture.host.Update(fixture.frame);
+    fixture.host.DeliverEvents();
+    assert((listener->names == std::vector<std::string>{"door.open", "door.unknown", "door.scored"}));
+    assert(listener->froms.size() == 3u && listener->froms[0] == doorEntity);
+    const std::vector<const BINDING::EventRecord*> recorded = fixture.bindings.FindEvents("door.open");
+    assert(recorded.size() == 1u && recorded[0]->sourceObject == doorObject->GetRuntimeHandle() &&
+           !recorded[0]->hasPayload);
+    assert(fixture.bindings.FindEvents("door.unknown").empty() && fixture.bindings.FindEvents("door.scored").empty());
+
+    // 部品・システムの外（呼び出しの場だけがある所）から：Extend::EmitSignal。消えた物体・空の来源は来源なし。
+    InScope(fixture.host, nullptr, [&] {
+        assert(Extend::EmitSignal("door.open", doorEntity));
+        assert(Extend::EmitSignal("door.open"));
+        assert(!Extend::EmitSignal(""));
+        assert(Extend::EmitSignal("door.unknown")); // 結び付けの事件の流れに入らなくても、ゲーム層へ入れば true
+    });
+    fixture.host.DeliverEvents();
+    assert(listener->names.size() == 6u && listener->names[3] == "door.open" && listener->froms[3] == doorEntity &&
+           listener->froms[4] == Entity{} && listener->names[5] == "door.unknown");
+    const std::vector<const BINDING::EventRecord*> all = fixture.bindings.FindEvents("door.open");
+    assert(all.size() == 3u && all[1]->sourceObject == doorObject->GetRuntimeHandle() &&
+           !all[2]->sourceObject.IsValid());
+    fixture.host.PostUpdate(fixture.frame);
+    fixture.host.EndFrame();
+
+    // Params の bool と Vec3。Set(key, true) は int の重載に昇格しない（結び付けの値でも Bool のまま）。
+    ++fixture.frame.frameIndex;
+    fixture.host.BeginFrame(fixture.frame, true);
+    InScope(fixture.host, doorAdapter, [&] {
+        Params::Set("Trap.Armed", true);
+        Params::Set("Spawn.Point", Vec3{1.0f, 2.0f, 3.0f});
+        Params::Set("Wave", 7);
+        assert(Params::GetBool("Trap.Armed") && Params::GetBool("Wave") && !Params::GetBool("Missing"));
+        assert(Params::GetBool("Missing", true));
+        assert(Params::GetVec3("Spawn.Point") == (Vec3{1.0f, 2.0f, 3.0f}));
+        assert(Params::GetVec3("Wave", Vec3{9.0f, 9.0f, 9.0f}) == (Vec3{9.0f, 9.0f, 9.0f}));
+        assert(Params::GetInt("Wave") == 7 && Params::GetText("Trap.Armed") == "true");
+        // GetInt / GetFloat は bool を 0 / 1 で読む（GetBool が int・float を読むのと対称）。文字・Vec3 は fallback。
+        assert(Params::GetInt("Trap.Armed", -1) == 1 && Params::GetFloat("Trap.Armed", -1.0f) == 1.0f);
+        Params::Set("Trap.Armed", false);
+        assert(Params::GetInt("Trap.Armed", -1) == 0 && Params::GetFloat("Trap.Armed", -1.0f) == 0.0f);
+        Params::Set("Trap.Armed", true);
+        assert(Params::GetInt("Spawn.Point", -1) == -1 && Params::GetFloat("Spawn.Point", -1.0f) == -1.0f);
+        // Has：型を問わず Set した鍵なら true。
+        Params::Set("Player.Title", "Hikari");
+        assert(Params::Has("Trap.Armed") && Params::Has("Spawn.Point") && Params::Has("Wave") &&
+               Params::Has("Player.Title") && !Params::Has("Missing"));
+    });
+    const std::shared_ptr<const BINDING::Snapshot> snapshot = fixture.bindings.PublishSnapshot();
+    const BINDING::Value* armedValue = snapshot->Find("Trap.Armed");
+    const BINDING::Value* point = snapshot->Find("Spawn.Point");
+    assert(armedValue != nullptr && armedValue->type == BINDING::ValueType::Bool && armedValue->boolean);
+    assert(point != nullptr && point->type == BINDING::ValueType::Float3 && point->numeric.x == 1.0f &&
+           point->numeric.y == 2.0f && point->numeric.z == 3.0f);
+    const BINDING::Value* wave = snapshot->Find("Wave");
+    assert(wave != nullptr && wave->type == BINDING::ValueType::Int && wave->integer == 7);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 部品を回る順：ForEach<T> は、世界の部品の索引（AnchorAttachment）の走査と同じ
 // 付いた順。場面の物体の順 → 物体の中の部品の順で、後から足した部品・湧いた物体は最後。Entity::Get は物体の部品の並びの先頭。
 // 違うのは、Destroy() を呼んだ物体の部品はこのフレームの残りの ForEach から外れる（索引はフレーム末まで残す）ことだけ。
 // ------------------------------------------------------------------------------------------------
@@ -1733,18 +1773,6 @@ void VerifyForEachOrder() {
             [&] { assert(SdkAccess::MakeEntity(fifth->GetRuntimeHandle().ToValue()).Add<Probe>() != nullptr); });
     fixture.Step();
 
-    const auto byIndex = [&fixture] {
-        std::vector<uint64_t> handles{};
-        const std::array typeIds{fixture.components.Find("Test.Probe")->typeId};
-        assert(GameProjectSdkAccess::VisitIndexedComponents(
-            fixture.world, typeIds, WorldComponentQueryCardinality::AllEntries,
-            WorldComponentQueryAnchor::FirstRequiredType, &handles,
-            [](void* context, RuntimeObjectHandle object, IComponent* const*, uint32_t) noexcept {
-                static_cast<std::vector<uint64_t>*>(context)->push_back(object.ToValue());
-                return true;
-            }));
-        return handles;
-    };
     const auto byForEach = [&fixture, anyAdapter] {
         std::vector<uint64_t> handles{};
         InScope(fixture.host, anyAdapter,
@@ -1754,7 +1782,8 @@ void VerifyForEachOrder() {
     const std::vector<uint64_t> expected{third->GetRuntimeHandle().ToValue(), first->GetRuntimeHandle().ToValue(),
                                          second->GetRuntimeHandle().ToValue(), fourth->GetRuntimeHandle().ToValue(),
                                          fifth->GetRuntimeHandle().ToValue()};
-    assert(byIndex() == expected && byForEach() == expected);
+    // 付けた順（世界の部品の索引の順）：第三 → 第一 → 第二 → 実行中に足した第四・第五。
+    assert(byForEach() == expected);
     // Entity::Get は物体の部品の並びの先頭（第二は Other が先でも、Probe を型で探す）。
     InScope(fixture.host, anyAdapter, [&] {
         const Entity secondEntity = SdkAccess::MakeEntity(second->GetRuntimeHandle().ToValue());
@@ -1762,11 +1791,12 @@ void VerifyForEachOrder() {
     });
 
     // 違い：Destroy() を呼んだ物体の部品は、このフレームの残りの ForEach から外れる。索引はフレーム末まで残す。
-    InScope(fixture.host, anyAdapter, [&] { SdkAccess::MakeEntity(first->GetRuntimeHandle().ToValue()).Destroy(); });
-    assert(byForEach().size() == 4u && byIndex() == expected);
-    fixture.Step(); // フレーム末で消える：どちらも同じ並びで四つ
+    const RuntimeObjectHandle firstHandle = first->GetRuntimeHandle();
+    InScope(fixture.host, anyAdapter, [&] { SdkAccess::MakeEntity(firstHandle.ToValue()).Destroy(); });
+    assert(byForEach().size() == 4u && fixture.world.FindObject(firstHandle) != nullptr);
+    fixture.Step(); // フレーム末で消える：残りの四つは同じ並び
     const std::vector<uint64_t> after{expected[0], expected[2], expected[3], expected[4]};
-    assert(byIndex() == after && byForEach() == after);
+    assert(byForEach() == after && fixture.world.FindObject(firstHandle) == nullptr);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1935,8 +1965,6 @@ void VerifyGameSystemPhases() {
 } // namespace GameLayerTest
 
 int main() {
-    TestPublicWorldQueries();
-    TestExpiredWorldQuery();
     VerifyHeightFieldHoles();
     VerifyNavigationSourcePublication();
     GameLayerTest::VerifyGameLayer();
@@ -1947,6 +1975,9 @@ int main() {
     GameLayerTest::VerifyComponentStateLines();
     GameLayerTest::VerifyGameDiagnosticsExtras();
     GameLayerTest::VerifyFieldOptions();
+    GameLayerTest::VerifyDataAssetKind();
+    GameLayerTest::VerifySignalsAndParams();
+    GameLayerTest::VerifyEventCopyDestroyPairs();
     GameLayerTest::VerifyForEachOrder();
     GameLayerTest::VerifyGameSystemPhases();
     return 0;

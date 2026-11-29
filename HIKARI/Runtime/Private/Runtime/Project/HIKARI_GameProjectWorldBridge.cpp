@@ -44,6 +44,8 @@ World* GameProjectSdkAccess::GetWorld(const WorldView& view, RuntimeWorldAccessR
     return World::ResolveRuntimeWorld(view.world_.value, outAccess);
 }
 
+bool GameProjectSdkAccess::IsWorldClosing(const World& world) noexcept { return world.worldClosing_; }
+
 bool ObjectView::IsValid() const noexcept { return GameProjectSdkAccess::GetObject(*this) != nullptr; }
 
 std::string_view ObjectView::GetName() const noexcept {

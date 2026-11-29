@@ -122,7 +122,8 @@ struct DocumentSceneRuntimeState {
     // World borrows registries/services above and must be destroyed first.
     World world{};
     bool playActive = false;
-    bool stopGameProjectSessionAfterWorldDetach = false;
+    // Play を終える再構築：古い世界を外した所で Play を終える（HIKARI_PERSIST のシステムも壊す）。
+    bool endPlayAfterWorldDetach = false;
     bool inputContextSnapshotValid = false;
     bool editorInputContextWasActive = false;
     bool gameplayInputContextWasActive = false;

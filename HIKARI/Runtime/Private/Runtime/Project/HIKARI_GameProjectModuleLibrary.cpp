@@ -2,9 +2,11 @@
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <array>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "Assets/Importers/HIKARI_ModelImportExtensions.h"
 #include "Core/HIKARI_Logger.h"
@@ -59,7 +61,18 @@ private:
     bool enablesFeatures_ = false;
 };
 
+// 今読み込まれている追加モジュールの ID（読み込み・外しは世界の持ち主のスレッドだけ）。
+std::vector<std::string>& InstalledModuleIds() noexcept {
+    static std::vector<std::string> ids{};
+    return ids;
+}
+
 } // namespace
+
+bool IsInstalledGameProjectModule(std::string_view moduleId) noexcept {
+    const std::vector<std::string>& ids = InstalledModuleIds();
+    return !moduleId.empty() && std::find(ids.begin(), ids.end(), moduleId) != ids.end();
+}
 
 GameProjectModuleLibrary::~GameProjectModuleLibrary() { Reset(); }
 
@@ -88,6 +101,13 @@ bool GameProjectModuleLibrary::LoadInstalledModule(const ModuleManifest& manifes
     }
     if (moduleId_ != manifest.id) {
         outMessage = "the library reports module id " + moduleId_;
+        Reset();
+        return false;
+    }
+    try {
+        InstalledModuleIds().push_back(moduleId_);
+    } catch (...) {
+        outMessage = "the module id could not be recorded";
         Reset();
         return false;
     }
@@ -160,7 +180,6 @@ bool GameProjectModuleLibrary::LoadBinary(const std::filesystem::path& binary, s
     if (api == nullptr || api->structSize < sizeof(GameProjectModuleApi) ||
         api->abiVersion != kGameProjectModuleAbiVersion || api->createInstance == nullptr ||
         api->destroyInstance == nullptr || api->getModuleId == nullptr || api->registerRuntimeFeatures == nullptr ||
-        api->createGameSession == nullptr || api->destroyGameSession == nullptr ||
         api->registerImportExtensions == nullptr) {
         outMessage = "GameProject module ABI is incompatible. "
                      "Rebuild the project with this HIKARI engine.";
@@ -238,11 +257,16 @@ bool GameProjectModuleLibrary::ReloadFromSource(std::string& outMessage) {
 }
 
 void GameProjectModuleLibrary::Unload(bool keepShadowCopy) noexcept {
-    DestroyGameSession();
     if (!moduleId_.empty()) {
         ASSETS::MODELS::UnregisterModelImportExtensionHandlers(moduleId_);
         // 模块の着色の類（類の HLSL は模块の包の中にある）。描画は類が無ければ回退で描く。
         UnregisterShadingClass(moduleId_);
+        if (installedModule_) {
+            std::vector<std::string>& ids = InstalledModuleIds();
+            if (const auto found = std::find(ids.begin(), ids.end(), moduleId_); found != ids.end()) {
+                ids.erase(found);
+            }
+        }
     }
     if (api_ != nullptr && instance_ != nullptr && api_->destroyInstance != nullptr) {
         api_->destroyInstance(instance_);
@@ -291,33 +315,6 @@ bool GameProjectModuleLibrary::RegisterModuleRuntimeFeatures(RuntimeFeatureCatal
 
 GameProjectModuleFileSignature GameProjectModuleLibrary::ReadSourceSignature() const noexcept {
     return ReadGameProjectModuleFileSignature(modulePath_);
-}
-
-bool GameProjectModuleLibrary::CreateGameSession(std::string& outMessage) {
-    DestroyGameSession();
-    if (!IsLoaded()) {
-        outMessage.clear();
-        return true;
-    }
-
-    HIKARI::IGameProjectSession* session = nullptr;
-    if (!api_->createGameSession(instance_, &session)) {
-        outMessage = "GameProject module failed to create its game session.";
-        return false;
-    }
-
-    gameSession_ = session;
-    outMessage.clear();
-    return true;
-}
-
-HIKARI::IGameProjectSession* GameProjectModuleLibrary::GetGameSession() const noexcept { return gameSession_; }
-
-void GameProjectModuleLibrary::DestroyGameSession() noexcept {
-    if (gameSession_ != nullptr && api_ != nullptr && instance_ != nullptr && api_->destroyGameSession != nullptr) {
-        api_->destroyGameSession(instance_);
-    }
-    gameSession_ = nullptr;
 }
 
 const std::filesystem::path& GameProjectModuleLibrary::GetModulePath() const noexcept { return modulePath_; }

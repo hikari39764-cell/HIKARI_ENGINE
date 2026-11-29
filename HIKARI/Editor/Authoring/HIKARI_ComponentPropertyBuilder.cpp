@@ -187,10 +187,15 @@ public:
         return VisitString(field, AuthoringFieldValueType::String, value, nlohmann::json::object(), nullptr);
     }
 
-    bool InputActionIdPicker(const AuthoringFieldDescriptor& field, INPUT::InputActionValueType expectedType,
-                             std::string& value) override {
-        return VisitString(field, AuthoringFieldValueType::InputActionId, value,
-                           {{"inputValueType", static_cast<int>(expectedType)}}, nullptr);
+    bool InputActionIdPicker(const AuthoringFieldDescriptor& field,
+                             std::span<const INPUT::InputActionValueType> allowedTypes, std::string& value) override {
+        nlohmann::json typeValues = nlohmann::json::array();
+        for (const INPUT::InputActionValueType type : allowedTypes)
+            typeValues.push_back(static_cast<int>(type));
+        nlohmann::json shape{{"inputValueTypes", std::move(typeValues)}};
+        if (allowedTypes.size() == 1u)
+            shape["inputValueType"] = static_cast<int>(allowedTypes.front());
+        return VisitString(field, AuthoringFieldValueType::InputActionId, value, shape, nullptr);
     }
 
     bool RuntimeVariableIdPicker(const AuthoringFieldDescriptor& field,
@@ -226,16 +231,6 @@ public:
         if (acceptedTypes.size() == 1u)
             shape["valueType"] = BINDING::ToString(acceptedTypes.front());
         return VisitString(field, AuthoringFieldValueType::RuntimeVariableId, value, shape, validator);
-    }
-
-    bool RuntimeEventIdPicker(const AuthoringFieldDescriptor& field, bool hasPayload, BINDING::ValueType payloadType,
-                              std::string& value) override {
-        const auto validator = [this, hasPayload, payloadType](const std::string& next) {
-            return ValidateEventId(
-                next, hasPayload ? AuthoringEventPayloadPolicy::Exact : AuthoringEventPayloadPolicy::None, payloadType);
-        };
-        return VisitString(field, AuthoringFieldValueType::RuntimeEventId, value,
-                           {{"hasPayload", hasPayload}, {"payloadType", BINDING::ToString(payloadType)}}, validator);
     }
 
     bool RuntimeEventIdPicker(const AuthoringFieldDescriptor& field, AuthoringEventPayloadPolicy policy,

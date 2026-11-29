@@ -31,14 +31,12 @@ public:
     bool Vec2(const AuthoringFieldDescriptor&, float&, float&) override { return false; }
     bool Vec3(const AuthoringFieldDescriptor&, float&, float&, float&) override { return false; }
     bool String(const AuthoringFieldDescriptor&, std::string&) override { return false; }
-    bool InputActionIdPicker(const AuthoringFieldDescriptor&, INPUT::InputActionValueType, std::string&) override {
+    bool InputActionIdPicker(const AuthoringFieldDescriptor&, std::span<const INPUT::InputActionValueType>,
+                             std::string&) override {
         return false;
     }
     bool RuntimeVariableIdPicker(const AuthoringFieldDescriptor&, std::span<const BINDING::ValueType>,
                                  std::string&) override {
-        return false;
-    }
-    bool RuntimeEventIdPicker(const AuthoringFieldDescriptor&, bool, BINDING::ValueType, std::string&) override {
         return false;
     }
     bool RuntimeEventIdPicker(const AuthoringFieldDescriptor&, AuthoringEventPayloadPolicy, BINDING::ValueType,

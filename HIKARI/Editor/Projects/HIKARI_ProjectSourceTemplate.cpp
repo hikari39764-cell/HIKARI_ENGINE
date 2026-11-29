@@ -47,85 +47,44 @@ std::string MakeGameProjectCMake(const std::string& identifier) {
 }
 
 std::string MakeGameProjectModule(const std::string& identifier) {
-    return R"cpp(#include "HIKARI/Project/GameFlowViews.h"
-#include "HIKARI/Project/GameProjectModule.h"
-#include <array>
-#include <cstdint>
-#include <memory>
+    return R"cpp(// ゲームはこのヘッダー一つで書く（部品・システム・イベント・サービス。使い方は HIKARI/Game.h の頭）。
+#include "HIKARI/Game.h"
 
 namespace )cpp" +
            identifier + R"cpp( {
 
-// Play 中にシーンをまたいで保持するプロジェクト状態。
-class GameSession final : public HIKARI::IGameProjectSession {
-public:
-    void OnGameStarted(HIKARI::WorldView&) override {
-        gameplaySeconds = 0.0f;
-        enteredScenes = 0;
-        sceneActive = false;
-    }
+// 部品：物体に付けて、自分のデータ（FIELD）と振る舞いを持つ。FIELD は検査器と場面の保存の両方に出る。
+struct Spinner : HIKARI::Component {
+    HIKARI_COMPONENT(Spinner, "回転")
+    FIELD(float, degreesPerSecond, 90.0f, "毎秒の角度", HIKARI::Range(-720, 720))
 
-    void OnSceneEntered(HIKARI::WorldView&) override {
-        ++enteredScenes;
-        sceneActive = true;
-    }
-    void OnSceneExiting(HIKARI::WorldView&) override { sceneActive = false; }
-
-    float gameplaySeconds = 0.0f;
-    uint32_t enteredScenes = 0;
-    bool sceneActive = false;
-};
-
-// システムは通常どおり World に Attach され、ゲーム状態は Play session から取得する。
-class Game final : public HIKARI::IGameSystem {
-public:
-    void Update(HIKARI::WorldView& world, const HIKARI::FrameContext& frame) override {
-        auto* session = dynamic_cast<GameSession*>(world.GetGameSession());
-        if (session == nullptr || !session->sceneActive || frame.paused) {
-            return;
-        }
-        session->gameplaySeconds += frame.gameDt;
+    void Update(float dt) override {
+        const HIKARI::Quat turn = HIKARI::Quat::Yaw(degreesPerSecond * HIKARI::kDegToRad * dt);
+        Self().SetRotation(turn * Self().Rotation());
     }
 };
 
-// 以下はエンジンへの登録。日常のゲーム処理は上の Game に書く。
-// Register で登録したコンポーネントとシステムは自動的にこの Feature の所有になる。
-class GameplayFeature final : public HIKARI::IRuntimeFeature {
-public:
-    std::string_view GetFeatureId() const noexcept override { return ")cpp" +
-           identifier + R"cpp(.Gameplay"; }
-    std::string_view GetDisplayName() const noexcept override { return "Gameplay"; }
-    std::string_view GetDescription() const noexcept override { return "Project game logic"; }
-    std::span<const HIKARI::RuntimeSystemDefault> GetDefaultSystems() const noexcept override {
-        static constexpr std::array<HIKARI::RuntimeSystemDefault, 1> systems{{{")cpp" +
-           identifier + R"cpp(.Game", true, 100}}};
-        return systems;
+// システム：多くの物体にまたがる規則（一つの世界に一つ）。HIKARI_USES(Spinner) と書けば、場面に Spinner がある時だけ使う。
+struct PlayClock : HIKARI::System {
+    HIKARI_SYSTEM(PlayClock)
+
+    void OnStart() override { elapsed = 0.0f; }
+    void PostUpdate(float dt) override {
+        elapsed += dt;
+        HIKARI::Params::Set("Game.Elapsed", elapsed); // UI の型紙・演出が "Game.Elapsed" で読める
     }
-    bool Register(HIKARI::RuntimeFeatureContext& context) override {
-        return context.RegisterSystem<Game>({.systemId = ")cpp" +
-           identifier + R"cpp(.Game", .displayName = "Game"});
-    }
+
+    float elapsed = 0.0f;
 };
 
-class GameProjectModule final : public HIKARI::RUNTIME::IGameProjectModule {
-public:
-    std::string_view GetModuleId() const noexcept override { return ")cpp" +
-           identifier + R"cpp("; }
-    bool RegisterRuntimeFeatures(HIKARI::RuntimeFeatureCatalog& catalog) override {
-        return HIKARI::RegisterRuntimeFeature<GameplayFeature>(catalog);
-    }
-    std::unique_ptr<HIKARI::IGameProjectSession> CreateGameSession() override {
-        return std::make_unique<GameSession>();
-    }
-};
-} // namespace
+} // namespace )cpp" +
+           identifier + R"cpp(
 
-namespace HIKARI::RUNTIME {
-std::unique_ptr<IGameProjectModule> CreateGameProjectModule() {
-    return std::make_unique<::)cpp" +
-           identifier + R"cpp(::GameProjectModule>();
-}
-} // namespace HIKARI::RUNTIME
+// モジュールの入口（DLL に一つ、名前空間の外）。部品の型名は ")cpp" +
+           identifier + R"cpp(.Spinner"、機能 ")cpp" + identifier +
+           R"cpp(.Game" は自動で有効。
+HIKARI_GAME(")cpp" +
+           identifier + R"cpp(")
 )cpp";
 }
 

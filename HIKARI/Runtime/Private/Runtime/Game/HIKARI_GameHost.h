@@ -138,6 +138,13 @@ GameHost* CurrentHost(const char* service) noexcept;
 void SampleGameInputLatches(GameHost& host);
 // HIKARI_GameServicesData.cpp：Params を全部消す（Play の終わり）。world があればその結び付けの値からも外す。
 void ClearGameParams(World* world) noexcept;
+// HIKARI_GameServicesData.cpp：Signal を結び付けの事件の流れへも出す（目録に同じ名前・載荷なしの宣言がある時だけ入る）。
+// from は出した物体の手綱（0 なら来源なし）。
+void EmitBindingSignal(World* world, std::string_view name, uint64_t from) noexcept;
+// 出されたイベントが Signal なら、結び付けの事件の流れへも出す（Emit / Send と Extend::EmitSignal が共に使う）。
+void ForwardSignal(GameHost& host, const detail::EventTypeDesc& type, const void* event, uint64_t from) noexcept;
+// 引擎が Signal を出す時の型の記述子（DLL の detail::kEventTypeDesc<Signal> と同じ型 ID・名前・大きさ）。
+const detail::EventTypeDesc& SignalEventType() noexcept;
 
 // 動画の再生位置の控え。印（marker）をまたいだかを前回と今回の位置で決める（フレームの速さに依らず一度だけ）。
 struct AnimCursor {
@@ -170,10 +177,12 @@ private:
 
 // ゲーム全体の値（Params）。場面をまたいで残り、Play が終わると消える（引擎の中で一つ）。
 struct GameParamValue {
-    enum class Kind : uint8_t { Float, Int, Text };
+    enum class Kind : uint8_t { Float, Int, Text, Bool, Vec3 };
     Kind kind = Kind::Float;
     float number = 0.0f;
     int integer = 0;
+    bool flag = false;
+    Vec3 vector{};
     std::string text{};
 };
 

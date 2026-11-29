@@ -91,14 +91,6 @@ struct GameProjectBindingValue {
     float numeric[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 };
 
-struct GameProjectEventRecord {
-    uint64_t sequence = 0;
-    uint64_t frameIndex = 0;
-    GameProjectObjectHandle sourceObjectHandle{};
-    bool hasPayload = false;
-    GameProjectBindingValue payload{};
-};
-
 static_assert(std::is_standard_layout_v<GameProjectWorldHandle>);
 static_assert(std::is_trivially_copyable_v<GameProjectWorldHandle>);
 static_assert(sizeof(GameProjectWorldHandle) == 8u);
@@ -121,9 +113,5 @@ static_assert(offsetof(GameProjectBindingValue, type) == 0u);
 static_assert(offsetof(GameProjectBindingValue, boolean) == 1u);
 static_assert(offsetof(GameProjectBindingValue, integer) == 8u);
 static_assert(offsetof(GameProjectBindingValue, numeric) == 16u);
-static_assert(sizeof(GameProjectEventRecord) == 72u);
-static_assert(offsetof(GameProjectEventRecord, sourceObjectHandle) == 16u);
-static_assert(offsetof(GameProjectEventRecord, hasPayload) == 32u);
-static_assert(offsetof(GameProjectEventRecord, payload) == 40u);
 
 } // namespace HIKARI

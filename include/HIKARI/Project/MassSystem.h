@@ -8,7 +8,7 @@
 
 namespace HIKARI {
 
-class IGameSystem;
+class IExtensionSystem;
 struct FrameContext;
 
 inline constexpr uint32_t kGameProjectMassSystemVersion = 1u;
@@ -134,7 +134,7 @@ struct GameProjectMassCommandWriter {
 // Partition kernels may write only their output/writer. Shared reductions
 // must be emitted for deterministic owner-thread merge, not accumulated in
 // completion order through mutable system or external state.
-using ExecuteGameProjectMassPartitionFn = bool (*)(const IGameSystem* system,
+using ExecuteGameProjectMassPartitionFn = bool (*)(const IExtensionSystem* system,
                                                    const GameProjectMassPartitionInput* input,
                                                    GameProjectMassPartitionOutput* output,
                                                    const GameProjectMassCommandWriter* commands,

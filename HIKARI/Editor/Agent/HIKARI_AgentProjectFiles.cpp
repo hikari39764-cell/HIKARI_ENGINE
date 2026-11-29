@@ -90,7 +90,8 @@ std::string MakeAgentsGuide(const AgentProjectFileInputs& inputs, const std::str
 
 - **内容**（场景、资产、材质、VFX、镜头、UI）：只通过编辑器操作修改，不要直接编辑 `Assets/`、`ProjectSettings/` 里的文件。可以读这些文件来理解结构。
   特效（`.hvfx`）和演出（`.hsequence`）例外：它们的文件格式有命令行可查的说明，没有编辑器时可以按下面“常用操作速查”里的方法直接写文件并校验。
-- **规则**（判定、伤害、流程、游戏状态）：写在 `Source/` 的 C++ 里，只使用已安装 SDK 的公开头文件和文档，不读、不改引擎源码。
+- **规则**（判定、伤害、流程、游戏状态）：写在 `Source/` 的 C++ 里。写游戏只看已安装 SDK 的 `include/HIKARI/Game.h`
+  （部件、系统、事件、服务都在这一份里，文件开头写着用法）和 SDK 文档（`project.sdk.index` / `project.sdk.read`），不读、不改引擎源码。
 - **引擎目录只读**：任何模式下都不要写入引擎的安装目录（编辑器会直接拒绝），所有文件改动都留在本项目目录里。
   操作要输出文件时，用项目内的绝对路径，或者不给路径（默认存到 `Library`）；相对路径按编辑器的工作目录解析。
 - **和用户并行**：用户和你同时使用这个编辑器。不要移动用户的视角、改用户的选中、切换工作区或开始 Play，除非用户要求。
@@ -217,15 +218,16 @@ std::string MakeAgentsGuide(const AgentProjectFileInputs& inputs, const std::str
 2. `project.build`：编辑器在后台构建当前源码的副本（不影响正在用的模块），用 `project.build.status` 看编译和
    `Tests/HikariVerification.json` 行为检查的结果。
 3. 测试规则不用重载：`project.build` 通过后，`play.background` 直接用这次构建的模块（结果里 `module` 为 `projectBuild`）。
-   新写的系统只在 `GetDefaultSystems()` 里声明时，已有场景不会运行它：用 `BindComponentSystem` 把系统绑到组件上
-   （场景里有该组件就自动导入），日志的 `[SceneSystem] active schedule` 能看到正在运行的系统。
+   `HIKARI_SYSTEM` 的系统在每个场景都运行；写了 `HIKARI_USES(部件)` 的只在场景里有该部件时运行。
+   日志的 `[SceneSystem] active schedule` 能看到正在运行的系统。
 4. 只有要在编辑器里给物体加新写的组件、或让编辑器加载新代码时才 `project.reload`：重新构建并重启编辑器，
    要求文档已保存、不在 Play；编辑器重启后 hikari 会自动重连（访问模式和自动模式保持不变）。
 
 ## 参考资料（已安装 SDK）
 
 )";
-    text += "- 公开头文件：`" + sdk + "/include/HIKARI/`\n\n";
+    text += "- 写游戏：`" + sdk + "/include/HIKARI/Game.h`（只看这一份）\n";
+    text += "- SDK 文档：`project.sdk.index` 列出已安装的头文件，`project.sdk.read` 读一份\n\n";
     text += conventions.empty()
                 ? std::string(kConventionsHeading) + "\n\n（在这里写画风、命名、常用资产等项目约定。）\n"
                 : conventions;

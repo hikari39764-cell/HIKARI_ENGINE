@@ -60,8 +60,6 @@ public:
         std::string name{};
         uint32_t size = 0u;
         uint32_t align = 0u;
-        void (*copy)(void* destination, const void* source) = nullptr;
-        void (*destroy)(void* event) noexcept = nullptr;
     };
 
     struct Subscriber {
@@ -136,6 +134,8 @@ private:
         uint32_t depth = 0u;
         bool directed = false;
         void* data = nullptr;
+        // data を写した記述子の destroy（出した側の DLL か引擎。型の記録ではなく、出した時の物で壊す）。
+        void (*destroy)(void* event) noexcept = nullptr;
         std::string_view senderSystem{}; // 出したシステムの型名（名前表の中。部品が出した時は空）
     };
 

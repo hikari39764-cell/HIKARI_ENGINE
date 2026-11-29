@@ -22,7 +22,6 @@
 #include "Physics/Backends/Jolt/HIKARI_JoltPhysicsBackend.h"
 #include "Project/HIKARI_ProjectSettings.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureContextAccess.h"
-#include "Runtime/Project/HIKARI_GameProjectSessionRuntimeExtension.h"
 #include "Runtime/SceneSession/HIKARI_BuiltInRuntimeFeatures.h"
 #include "HIKARI/Project/RuntimeFeature.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureIds.h"
@@ -74,24 +73,16 @@ private:
     const PHYSICS::PhysicsWorldService* physics_ = nullptr;
 };
 
-void DetachAndStopGameProjectSession(DocumentSceneRuntimeState& runtime) {
+void DetachWorldAndEndPlay(DocumentSceneRuntimeState& runtime) {
     World& world = runtime.world;
-    if (RUNTIME::GameProjectSessionRuntimeExtension* sessionOwner =
-            world.Services().Find<RUNTIME::GameProjectSessionRuntimeExtension>()) {
-        sessionOwner->ExitScene(world);
-    }
     runtime.systemScheduler.DetachWorld(world);
     runtime.systemScheduler.Clear();
     world.Clear();
     // ゲーム層の購読・時間の予約・届く前のイベント・イベントの型は DLL の関数を持つ。世界と一緒に空にする。
     GAME::ResetGame(*runtime.gameHost);
     runtime.worldBuilt = false;
-    if (RUNTIME::GameProjectSessionRuntimeExtension* sessionOwner =
-            world.Services().Find<RUNTIME::GameProjectSessionRuntimeExtension>()) {
-        sessionOwner->StopGameSession();
-    }
     runtime.playActive = false;
-    runtime.stopGameProjectSessionAfterWorldDetach = false;
+    runtime.endPlayAfterWorldDetach = false;
 }
 } // namespace
 
@@ -204,7 +195,7 @@ bool DocumentSceneBase::BeginRuntimePlay(std::string_view spawnPointId, uint64_t
     inputContexts.SetActive("Gameplay", true);
     AUDIO::UseCameraListener();
     state_->runtime.playActive = true;
-    // World 再構築後、Session の開始前に一回限りの入口を配送する。再構築失敗時の残留を防ぐ。
+    // World 再構築後に一回限りの入口を配送する。再構築失敗時の残留を防ぐ。
     if (!spawnPointId.empty() || entryUserData != 0) {
         RuntimeSceneContext::SetPendingSceneEntry(state_->identity.sceneId, std::string(spawnPointId), entryUserData);
         RuntimeSceneContext::ResolvePendingSceneEntry(state_->runtime.world, state_->identity.sceneId);
@@ -216,19 +207,6 @@ bool DocumentSceneBase::BeginRuntimePlay(std::string_view spawnPointId, uint64_t
         (void)navigation->Synchronize(state_->runtime.world);
     }
     state_->runtime.fixedStepClock.Reset();
-    std::string sessionMessage{};
-    RUNTIME::GameProjectSessionRuntimeExtension* sessionOwner =
-        state_->runtime.world.Services().Find<RUNTIME::GameProjectSessionRuntimeExtension>();
-    if (sessionOwner != nullptr && !sessionOwner->StartGameSession(state_->runtime.world, sessionMessage)) {
-        HIKARI_LOG_ERROR("[RuntimeLifecycle] " + sessionMessage);
-        (void)EndRuntimePlay();
-        return false;
-    }
-    if (sessionOwner != nullptr && !sessionOwner->EnterScene(state_->runtime.world, sessionMessage)) {
-        HIKARI_LOG_ERROR("[RuntimeLifecycle] " + sessionMessage);
-        (void)EndRuntimePlay();
-        return false;
-    }
     HIKARI_LOG_INFO("Document scene entered runtime Play state in " + ElapsedMilliseconds(started) + " ms.");
     return true;
 }
@@ -238,10 +216,6 @@ bool DocumentSceneBase::EndRuntimePlay() {
     }
 
     const auto started = std::chrono::steady_clock::now();
-    if (RUNTIME::GameProjectSessionRuntimeExtension* sessionOwner =
-            state_->runtime.world.Services().Find<RUNTIME::GameProjectSessionRuntimeExtension>()) {
-        sessionOwner->ExitScene(state_->runtime.world);
-    }
     SERVICES::GetInputService().ReleaseDeveloperInput();
     state_->runtime.debugService.Reset(state_->runtime.world);
     // 自由視点は Play の間だけ。速度も含めて次の Play へ持ち越さない。
@@ -268,7 +242,7 @@ bool DocumentSceneBase::EndRuntimePlay() {
         // Standalone hosts do not own editor snapshots to restore.
         // Stop failed or explicit Play through the same detach boundary;
         // RuntimeEngineApp will then stop the standalone host.
-        DetachAndStopGameProjectSession(state_->runtime);
+        DetachWorldAndEndPlay(state_->runtime);
         state_->camera.resolvedFrame = {};
         HIKARI_LOG_INFO("Standalone document scene left runtime Play state.");
         return true;
@@ -285,10 +259,10 @@ bool DocumentSceneBase::EndRuntimePlay() {
     state_->identity.document = std::move(state_->editor.documentSnapshot);
     state_->identity.documentDirty = state_->runtime.editorDocumentDirtySnapshot;
     state_->runtime.editorDocumentSnapshotValid = false;
-    state_->runtime.stopGameProjectSessionAfterWorldDetach = true;
+    state_->runtime.endPlayAfterWorldDetach = true;
     const bool restored = RebuildRuntimeWorld();
-    if (!restored && state_->runtime.stopGameProjectSessionAfterWorldDetach) {
-        DetachAndStopGameProjectSession(state_->runtime);
+    if (!restored && state_->runtime.endPlayAfterWorldDetach) {
+        DetachWorldAndEndPlay(state_->runtime);
         RuntimeSceneContext::SetCurrentWorld(nullptr);
     }
     ++state_->identity.documentRevision;
@@ -317,8 +291,8 @@ bool DocumentSceneBase::ReleaseRuntimeForModuleReload() {
         HIKARI_LOG_WARN("[GameProjectReload] the project module cannot be replaced during Play");
         return false;
     }
-    // 会話の OnSceneExiting・システムの OnWorldDetached・部品の OnDetach はまだ古い DLL で走る。
-    DetachAndStopGameProjectSession(state_->runtime);
+    // システムの OnWorldDetached・部品の OnDestroy はまだ古い DLL で走る。
+    DetachWorldAndEndPlay(state_->runtime);
     state_->runtime.presentationModelService.Clear();
     state_->runtime.localFogService.Clear();
     state_->runtime.fluidInteractionService.Clear();
@@ -754,13 +728,8 @@ bool DocumentSceneBase::RebuildRuntimeWorld(bool reconfigureWorldServices, bool 
         }
     }
 
-    RUNTIME::GameProjectSessionRuntimeExtension* sessionOwner =
-        state_->runtime.world.Services().Find<RUNTIME::GameProjectSessionRuntimeExtension>();
     if (outOldWorldDetached != nullptr) {
         *outOldWorldDetached = true;
-    }
-    if (state_->runtime.playActive && sessionOwner != nullptr) {
-        sessionOwner->ExitScene(state_->runtime.world);
     }
     SERVICES::GetActionTimeDilationService().ReleaseOwner(&state_->runtime.world);
     state_->runtime.gameUiPresentationService.Reset();
@@ -775,15 +744,12 @@ bool DocumentSceneBase::RebuildRuntimeWorld(bool reconfigureWorldServices, bool 
     state_->runtime.world.Clear();
     // Play の途中の場面の切り替えでは、HIKARI_PERSIST のシステム（と持ち物）を残す。Play を終える再構築・編集の再構築では壊す。
     GAME::ResetGame(*state_->runtime.gameHost,
-                    state_->runtime.playActive && !state_->runtime.stopGameProjectSessionAfterWorldDetach);
+                    state_->runtime.playActive && !state_->runtime.endPlayAfterWorldDetach);
     state_->runtime.world.BindInstanceStore(&state_->identity.instances);
     state_->runtime.worldBuilt = false;
-    if (state_->runtime.stopGameProjectSessionAfterWorldDetach) {
-        if (sessionOwner != nullptr) {
-            sessionOwner->StopGameSession();
-        }
+    if (state_->runtime.endPlayAfterWorldDetach) {
         state_->runtime.playActive = false;
-        state_->runtime.stopGameProjectSessionAfterWorldDetach = false;
+        state_->runtime.endPlayAfterWorldDetach = false;
     }
     MESHRENDERER::ReleaseParticleNamespace(state_->runtime.vfxPlaybackService.GetPlaybackNamespace());
     AUDIO::StopOwner(state_->runtime.world.GetRuntimeIdentity());
@@ -840,16 +806,6 @@ bool DocumentSceneBase::RebuildRuntimeWorld(bool reconfigureWorldServices, bool 
     RuntimeSceneContext::ResolvePendingSceneEntry(state_->runtime.world, state_->identity.sceneId);
     BuildSystemScheduleFromDocument();
     state_->runtime.systemScheduler.AttachWorld(state_->runtime.world);
-    if (state_->runtime.playActive) {
-        sessionOwner = state_->runtime.world.Services().Find<RUNTIME::GameProjectSessionRuntimeExtension>();
-        if (sessionOwner != nullptr) {
-            std::string sessionMessage{};
-            if (!sessionOwner->EnterScene(state_->runtime.world, sessionMessage)) {
-                state_->identity.loadError = sessionMessage;
-                return false;
-            }
-        }
-    }
     ApplyCameraRuntimeChanges();
     return true;
 }

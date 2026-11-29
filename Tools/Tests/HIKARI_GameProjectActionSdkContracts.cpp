@@ -11,9 +11,8 @@
 #include <HIKARI/Project/CameraViewSnapshot.h>
 #include <HIKARI/Project/GameProjectModuleApi.h>
 #include <HIKARI/Project/GameProjectModule.h>
-#include <HIKARI/Project/GameProjectSession.h>
 #include <HIKARI/Project/GameProjectSdk.h>
-#include <HIKARI/Project/GameComponent.h>
+#include <HIKARI/Project/ExtensionSystem.h>
 #include <HIKARI/Project/GameFlowTypes.h>
 #include <HIKARI/Project/GameFlowViews.h>
 #include <HIKARI/Project/NavigationView.h>
@@ -109,7 +108,6 @@ HIKARI_ASSERT_VALUE_TYPE(HIKARI::GameProjectWorldSpritePatch);
 // contract cannot accidentally make one of its transitive values opaque.
 HIKARI_ASSERT_VALUE_TYPE(HIKARI::GameProjectFloat3);
 HIKARI_ASSERT_VALUE_TYPE(HIKARI::GameProjectBindingValue);
-HIKARI_ASSERT_VALUE_TYPE(HIKARI::GameProjectEventRecord);
 HIKARI_ASSERT_VALUE_TYPE(HIKARI::GameProjectVfxAssetReference);
 HIKARI_ASSERT_VALUE_TYPE(HIKARI::GameProjectVfxProfileReference);
 HIKARI_ASSERT_VALUE_TYPE(HIKARI::GameProjectVfxParameterOverride);
@@ -304,12 +302,13 @@ static_assert(kDefaultPresentationModelRequest.attachment.reserved[0] == 0u);
 static_assert(kDefaultPresentationModelRequest.attachment.reserved[1] == 0u);
 static_assert(kDefaultPresentationModelRequest.attachment.reserved[2] == 0u);
 
-static_assert(HIKARI::RUNTIME::kGameProjectModuleAbiVersion == 9u);
-static_assert(HasAddress(&HIKARI::RUNTIME::IGameProjectModule::CreateGameSession));
-static_assert(HasAddress(&HIKARI::IGameProjectSession::OnGameStarted));
-static_assert(HasAddress(&HIKARI::IGameProjectSession::OnSceneEntered));
-static_assert(HasAddress(&HIKARI::IGameProjectSession::OnSceneExiting));
-static_assert(HasAddress(&HIKARI::IGameProjectSession::OnGameStopped));
+static_assert(HIKARI::RUNTIME::kGameProjectModuleAbiVersion == 10u);
+static_assert(sizeof(HIKARI::RUNTIME::GameProjectModuleApi) == 48u);
+static_assert(HasAddress(&HIKARI::RUNTIME::IGameProjectModule::RegisterRuntimeFeatures));
+static_assert(HasAddress(&HIKARI::RUNTIME::IGameProjectModule::RegisterImportExtensions));
+static_assert(HasAddress(&HIKARI::IExtensionSystem::OnWorldAttached));
+static_assert(HasAddress(&HIKARI::IExtensionSystem::PreRender));
+static_assert(HasAddress(&HIKARI::IExtensionSystem::PostRender));
 
 static_assert(sizeof(HIKARI::GameProjectWorldSpriteState) == HIKARI::kGameProjectWorldSpriteStateV1Size);
 static_assert(sizeof(HIKARI::GameProjectWorldSpritePatch) == HIKARI::kGameProjectWorldSpritePatchV1Size);
@@ -325,9 +324,6 @@ static_assert(sizeof(HIKARI::GameProjectSpriteMaterialParameterInfo) == 448u);
 static_assert(offsetof(HIKARI::GameProjectSpriteMaterialState, stateRevision) == 144u);
 static_assert(offsetof(HIKARI::GameProjectSpriteMaterialParameterInfo, defaultValue) == 416u);
 static_assert(sizeof(HIKARI::SpriteMaterialView) == sizeof(HIKARI::GameProjectObjectHandle));
-static_assert(sizeof(HIKARI::GameProjectWorldQueryTerm) == 24u);
-static_assert(sizeof(HIKARI::GameProjectWorldQueryDesc) == 56u);
-static_assert(sizeof(HIKARI::GameProjectWorldQueryRow) == 48u);
 static_assert(sizeof(HIKARI::GameProjectWorldQueryResult) == 32u);
 static_assert(sizeof(HIKARI::GameProjectMassDataTypeDesc) == 40u);
 static_assert(sizeof(HIKARI::GameProjectWorldMassRenderProxyDesc) == 160u);
@@ -348,7 +344,7 @@ static_assert(std::is_standard_layout_v<HIKARI::GameProjectMassSystemScheduleDes
 static_assert(std::is_trivially_copyable_v<HIKARI::GameProjectMassSystemScheduleDesc>);
 static_assert(std::is_standard_layout_v<HIKARI::GameProjectMassPartitionInput>);
 static_assert(std::is_trivially_copyable_v<HIKARI::GameProjectMassPartitionInput>);
-static_assert(sizeof(HIKARI::GameSystemDescriptor) == 48u);
+static_assert(sizeof(HIKARI::ExtensionSystemDescriptor) == 48u);
 static_assert(sizeof(HIKARI::RuntimeFeatureContext) == 48u);
 static_assert(static_cast<uint8_t>(HIKARI::GameProjectWorldCommandKind::ParallelMassSystem) == 5u);
 static_assert(sizeof(HIKARI::GameProjectRenderFrameToken) == 24u);
@@ -402,7 +398,6 @@ static_assert(sizeof(HIKARI::GameProjectSpawnObjectComponentsDesc) == 232u);
 static_assert(offsetof(HIKARI::GameProjectSpawnComponentDesc, initialValues) == 16u);
 static_assert(offsetof(HIKARI::GameProjectSpawnObjectComponentsDesc, components) == 208u);
 static_assert(std::is_same_v<std::underlying_type_t<HIKARI::GameProjectSpawnComponentValuesFormat>, uint32_t>);
-static_assert(HasAddress(&HIKARI::WorldView::QueryComponents));
 static_assert(HasAddress(&HIKARI::WorldView::SpawnObjectsWithComponents));
 static_assert(HasAddress(&HIKARI::WorldView::SetLocalTransforms));
 static_assert(HasAddress(&HIKARI::WorldView::GetMassObjectCount));
@@ -643,7 +638,6 @@ static_assert(HasAddress(&HIKARI::WorldView::GetSceneFlow));
 static_assert(HasAddress(&HIKARI::WorldView::GetDialogue));
 static_assert(HasAddress(&HIKARI::WorldView::GetSaveGame));
 static_assert(HasAddress(&HIKARI::WorldView::GetRuntimeSession));
-static_assert(HasAddress(&HIKARI::WorldView::GetGameSession));
 static_assert(HasAddress(&HIKARI::WorldView::GetProjectData));
 static_assert(HasAddress(&HIKARI::ProjectDataView::ReadText));
 static_assert(HasAddress(&HIKARI::NavigationView::ProjectPoint));
@@ -660,23 +654,6 @@ static_assert(HasAddress(&HIKARI::ObjectView::GetLocalTransform));
 static_assert(HasAddress(&HIKARI::ObjectView::GetWorldTransform));
 static_assert(HasAddress(&HIKARI::ObjectView::SetLocalTransform));
 static_assert(HasAddress(&HIKARI::WorldView::FindObject));
-static_assert(HasAddress(&HIKARI::WorldView::ReadVariable));
-static_assert(HasAddress(&HIKARI::WorldView::ReadObjectVariable));
-static_assert(HasAddress(&HIKARI::WorldView::WriteVariable));
-static_assert(HasAddress(&HIKARI::WorldView::ReleaseVariableWriter));
-static_assert(HasAddress(&HIKARI::GameComponentContext::ReadVariable));
-static_assert(HasAddress(&HIKARI::GameComponentContext::ReadObjectVariable));
-static_assert(HasAddress(&HIKARI::GameComponentContext::WriteVariable));
-static_assert(HasAddress(&HIKARI::GameComponentContext::ReleaseVariable));
-static_assert(HasAddress(&HIKARI::GameComponentContext::WriteObjectVariable));
-static_assert(HasAddress(&HIKARI::GameComponentContext::ReleaseObjectVariable));
-static_assert(HasAddress(static_cast<bool (HIKARI::WorldView::*)(std::string_view, HIKARI::GameProjectObjectHandle)
-                                         const noexcept>(&HIKARI::WorldView::EmitEvent)));
-static_assert(HasAddress(static_cast<bool (HIKARI::WorldView::*)(std::string_view, HIKARI::GameProjectObjectHandle,
-                                                                 const HIKARI::GameProjectBindingValue&)
-                                         const noexcept>(&HIKARI::WorldView::EmitEvent)));
-static_assert(HasAddress(&HIKARI::WorldView::GetEventCount));
-static_assert(HasAddress(&HIKARI::WorldView::ReadEvent));
 
 } // namespace
 

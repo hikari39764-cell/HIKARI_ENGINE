@@ -22,6 +22,7 @@
 #pragma once
 
 #include <cmath>
+#include <concepts>
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
@@ -346,7 +347,9 @@ struct SceneAsset { // 場面の資産（検査器の選択は場面だけ。Sce
     char guid[40]{};
     bool IsSet() const { return guid[0] != 0; }
 };
-// 動画の片と入力の動作の名前はただの文字列。FIELD で AnimClip / Action と書くのは検査器に選択肢を出すため。
+// 動画の片と入力の動作の名前はただの文字列（保存も素の文字）。FIELD の Action は検査器で入力の動作を選ばせる（ボタン・
+// 1D・2D 軸のどれでも。"Jump" のように "Gameplay." を省いた名前も Input と同じく引ける）。AnimClip は今は文字の欄（片の
+// 選択はまだ無い）。
 struct AnimClip {
     std::string name;
 };
@@ -375,6 +378,17 @@ struct EventInfo {
     Entity to;          // Send の相手。Emit の時は空
     uint64_t frame = 0; // 出したフレーム
     uint32_t depth = 0; // 何巡目に届いたか（0 = そのフレームの最初の巡）
+};
+
+// 名前だけのイベント（引擎が持つ型）。Emit(Signal{"door.open"}) / On<Signal>(...) は普通のイベントと同じに使う。
+// 引擎は出された Signal を結び付けの事件の流れ（ProjectSettings/runtime_bindings.json の events[] に同じ名前・載荷なしで
+// 宣言した物）へも出す（来源の物体は出した部品の物体）。特效の triggerEventId や調試台の events / trace が同じ名前で拾う。
+//   * 目録に宣言の無い名前は、ゲーム層のイベント（On<Signal>）にだけ届き、結び付けの事件の流れには入らない。
+//   * 目録で載荷ありと宣言した名前は、結び付けの事件の流れには入らない（Signal は載荷を持たない）。On<Signal> には届く。
+// 部品・システムの外（行為木の節など）から出す時は HIKARI/Extend/World.h の EmitSignal（戻り値はゲーム層のイベントへ
+// 入ったかどうか。結び付けの事件の流れへ入らなかった時も true）。
+struct Signal {
+    std::string name;
 };
 
 using EventTypeId = uint64_t;
@@ -599,7 +613,7 @@ public:
     virtual void FixedUpdate(float /*dt*/) {} // 固定ステップごと：全部品の FixedUpdate の後、物理の前
     virtual void PostUpdate(float /*dt*/) {}  // イベントが届いた後、フレーム末の生成・消去の前
     virtual void OnDestroy() {}
-    // 後から足した二つの段（System だけ。Component には無い）。旧い IGameSystem の同名の段と同じ呼ばれ方で、引擎の予定表の
+    // 後から足した二つの段（System だけ。Component には無い）。引擎のシステムの同名の段と同じ呼ばれ方で、引擎の予定表の
     // 実行順の位置に入り、引擎のシステムと実行順の順に交ざって呼ばれる。位置は HIKARI_LATE_ORDER(n)（既定 100）で決め、
     // 同じ実行順なら先に入った引擎の側が先（旧い予定表と同じ）。同じ実行順の新しい層のシステムどうしは HIKARI_AFTER の順。
     // dt はゲーム時間。この二つの段の位置だけに効き、FixedUpdate・PostUpdate などは変わらない。
@@ -749,10 +763,19 @@ HIKARI_GAME_API void Set(std::string_view key, float value);
 HIKARI_GAME_API void Set(std::string_view key, int value);
 HIKARI_GAME_API void Set(std::string_view key,
                          std::string_view text); // 文字は UI の型紙からは読めない（ゲームの中だけ）
+HIKARI_GAME_API void Set(std::string_view key, Vec3 value); // 結び付けの値では Float3
 inline void Set(std::string_view key, double value) { Set(key, static_cast<float>(value)); }
 inline void Set(std::string_view key, const char* text) { Set(key, std::string_view(text != nullptr ? text : "")); }
+// bool は型がちょうど bool の時だけ（int の重載へ昇格させない。ポインタ・数値は bool にならない）。結び付けの値では Bool。
+template <std::same_as<bool> B>
+void Set(std::string_view key, B value);
+// 読む時は型をまたいで変換する：GetFloat / GetInt は int・float・bool（0 / 1）を、GetBool は int・float（0 でなければ true）を
+// 読む。文字・Vec3 など読めない型、無い鍵は fallback。
 HIKARI_GAME_API float GetFloat(std::string_view key, float fallback = 0.0f);
 HIKARI_GAME_API int GetInt(std::string_view key, int fallback = 0);
+HIKARI_GAME_API bool GetBool(std::string_view key, bool fallback = false);
+HIKARI_GAME_API bool Has(std::string_view key); // この鍵で何か（型は問わない）が Set されている
+HIKARI_GAME_API Vec3 GetVec3(std::string_view key, Vec3 fallback = {});
 HIKARI_GAME_API std::string GetText(std::string_view key);
 // データ資産：HIKARI_DATA(T) の構造体を、その型の資産（モジュール資産、種類 ID は "モジュール名.T"）から読む。
 // 読めなければ既定値。Play 中に資産を保存し直すと次の呼び出しで読み直す。返す参照は次の呼び出しまで有効。
@@ -869,6 +892,9 @@ HIKARI_GAME_API void Text(Vec3 position, std::string_view text, Color c, float s
 //     Group("組")     折り畳みの組。書いた項目から、次に Group を書く項目の手前まで同じ組が続く（組の中の二つ目以降の
 //                     項目には書かなくてよい。旧い Section と同じ）。Group("") でそこから組なしに戻る。
 //     Group("組", false)  同じだが、検査器で最初は閉じておく（既定は開く）
+//     Kind("種類ID")  DataAsset だけに効く：検査器の選択をその種類（モジュールが清単の assetTypes に登記した typeId。
+//                     例 "BehaviorKit.Tree"）の資産だけに絞る。書かない DataAsset はモジュールの資産すべてから選ぶ。
+//                     保存はどちらも他の資産の型と同じ {"$hikari.assetGuid": GUID}
 // FIELD_AS("旧ID", type, name, default, options...)  名前を変えた項目：保存に無ければ旧 ID から読む。
 // STATE(type, name, default)               動いている間の状態：保存しない。Play 中は検査器に読むだけで出る。
 //                                          FIELD の型に加え、uint64_t・int64_t・double なども使える（保存しないので）。
@@ -876,8 +902,8 @@ HIKARI_GAME_API void Text(Vec3 position, std::string_view text, Color c, float s
 //                                          部品とデータの class の中、FIELD と同じ並びに書く。
 // 既定値に , を含む時は括弧で包む：FIELD(Vec3, offset, (Vec3{0, 1, 0}), "ずれ")
 // FIELD の型：bool int float Vec3 Color Color3 std::string Entity Prefab VfxAsset Sound Texture DataAsset PostProfile Sequence
-//            SceneAsset AnimClip Action、HIKARI_ENUM で名前を付けた列挙。資産の型（DataAsset 以外）は検査器の選択をその種類の
-//            資産だけに絞り、保存は同じ形（{"$hikari.assetGuid": GUID}）。Color は [r, g, b, a]、Color3 は [r, g, b]。
+//            SceneAsset AnimClip Action、HIKARI_ENUM で名前を付けた列挙。資産の型は検査器の選択をその種類の資産だけに絞り
+//            （DataAsset は Kind を書いた時）、保存は同じ形（{"$hikari.assetGuid": GUID}）。Color は [r, g, b, a]、Color3 は [r, g, b]。
 //
 // 例：
 //   struct Enemy : Component {
@@ -908,14 +934,14 @@ HIKARI_GAME_API void Text(Vec3 position, std::string_view text, Color c, float s
 //   HIKARI_AFTER(WaveSystem)
 #define HIKARI_AFTER(...) HIKARI_DETAIL_AFTER(__VA_ARGS__)
 // このシステムの LateUpdate・PreRender を、引擎の予定表のどの実行順に入れるか（任意。HIKARI_SYSTEM の後に書く。既定 100）。
-// 旧い IGameSystem の executionOrder と同じ物差しで、引擎のシステムとの前後が決まる：80 なら台詞（85）の前、100 なら水・特効の
+// 引擎のシステムの executionOrder と同じ物差しで、引擎のシステムとの前後が決まる：80 なら台詞（85）の前、100 なら水・特効の
 // 後（モデルの提出と同じ 100 は引擎が先）、125 なら物理（120）の後でカメラの流れ（180）の前。この二つの段の位置だけに効く。
 // 引擎の LateUpdate の段：台詞 85、物理 120、カメラの流れ 180、カメラの追従 190、カメラの範囲 200。
 // 引擎の PreRender の段：水 95、特効 98、モデルの提出 100、流体の障害物 185。
 //   HIKARI_LATE_ORDER(125)
 #define HIKARI_LATE_ORDER(n) HIKARI_DETAIL_LATE_ORDER(n)
 
-// 場面をまたぐシステム（任意。HIKARI_SYSTEM の後に書く）。旧 IGameProjectSession の代わり。
+// 場面をまたぐシステム（任意。HIKARI_SYSTEM の後に書く）。Play の間ずっと持つ状態（得点・進行など）はここに置く。
 //   * 実例は Play（ゲーム）の始まりに一つだけ作られ、場面を変えても壊れず、Play の終わり・DLL の差し替えで壊れる。
 //     場面の中の物体・部品は場面ごとに作り直されるので、場面をまたいで Entity・Ref<T>・T* を持ち越さない（毎回探し直す）。
 //   * 持ち物（On<E> の購読・After/Every・協程）も場面をまたいで続く。届く前のイベントは場面の入れ替わりで捨てられる。
@@ -959,6 +985,10 @@ struct Group {
     std::string_view name;
     bool open; // 検査器で最初に開いておく
 };
+struct Kind { // DataAsset の資産の種類 ID（モジュールの清単の assetTypes の typeId）
+    constexpr explicit Kind(std::string_view typeId_) : typeId(typeId_) {}
+    std::string_view typeId;
+};
 enum class RunIn : uint8_t { Play, PlayAndEditor };
 
 } // namespace HIKARI
@@ -967,18 +997,20 @@ enum class RunIn : uint8_t { Play, PlayAndEditor };
 // 11. モジュールの入口：一行。
 //   HIKARI_GAME("TD2_2")   —— どれか一つの .cpp に、名前空間の外で書く。DLL の入口とモジュール ID を作る。
 //                             この DLL の HIKARI_COMPONENT / SYSTEM は全部このモジュールに属する（型名 TD2_2.Player）。
-//                             機能の ID は "TD2_2.Game"（項目設定の enabledRuntimeFeatures に入れる）。
+//                             機能の ID は "TD2_2.Game"。HIKARI_GAME のモジュールでは自動で有効になるので、項目設定の
+//                             enabledRuntimeFeatures に書かなくてよい。
 // ============================================================================================
 #define HIKARI_GAME(ModuleId) HIKARI_DETAIL_GAME(ModuleId)
 
-// 移行用：旧い登録（IRuntimeFeature / IGameProjectModule）が残るモジュールが、同じ DLL の新しい HIKARI_COMPONENT /
-// HIKARI_SYSTEM もこの機能で登録する。HIKARI_GAME は DLL の入口そのものを作るので、旧い入口が残る間は代わりに
-// RegisterGameLayer を自分の RegisterRuntimeFeatures から呼ぶ（HIKARI_GAME とは同時に書かない）。型名と機能の ID は
-// HIKARI_GAME と同じ（"<ModuleId>.<型名>"、"<ModuleId>.Game"）。旧い登録が全部無くなったら HIKARI_GAME の一行へ替える。
+// 入口を自分で書くモジュール（模型の取り込みの拡張・引擎を広げる Feature を持つ物。HIKARI/Project/GameProjectModule.h）が、
+// 同じ DLL の HIKARI_COMPONENT / HIKARI_SYSTEM もこの機能で登録する。HIKARI_GAME は DLL の入口そのものを作るので、
+// 入口を自分で書く時は代わりに RegisterGameLayer を自分の RegisterRuntimeFeatures から呼ぶ（HIKARI_GAME とは同時に
+// 書かない）。型名と機能の ID は HIKARI_GAME と同じ（"<ModuleId>.<型名>"、"<ModuleId>.Game"）。
+// 自動で有効になるのは "<GetModuleId() の値>.Game" だけ。RegisterGameLayer に渡す ID が GetModuleId() と違う時は、
+// "<その ID>.Game" を項目設定の enabledRuntimeFeatures に書く（項目の Plugins から入れたモジュールは登録した機能が全部有効）。
 //   bool RegisterRuntimeFeatures(HIKARI::RuntimeFeatureCatalog& catalog) override {
-//       return HIKARI::RegisterRuntimeFeature<OldFeature>(catalog) && HIKARI::RegisterGameLayer(catalog, "TD2_2");
+//       return HIKARI::RegisterRuntimeFeature<RenderFeature>(catalog) && HIKARI::RegisterGameLayer(catalog, "TerrainKit");
 //   }
-// 旧い System / Component の回呼の間も、新しい部品・サービス（Entity::Get<T>、Params、Time、Camera など）は呼べる。
 namespace HIKARI {
 bool RegisterGameLayer(RuntimeFeatureCatalog& catalog, std::string_view moduleId);
 } // namespace HIKARI

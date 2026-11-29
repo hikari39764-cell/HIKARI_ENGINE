@@ -235,8 +235,10 @@ void EmitEventRaw(const EventTypeDesc& type, const void* event, OwnerKind ownerK
                                      GAME::EventOutcome::DroppedDeadTarget, senderSystem);
         return;
     }
-    (void)host->Events().Emit(type, event, host->EntityOf(ownerKind, owner), target, directed, host->Frame().frameIndex,
-                              senderSystem);
+    const uint64_t from = host->EntityOf(ownerKind, owner);
+    if (host->Events().Emit(type, event, from, target, directed, host->Frame().frameIndex, senderSystem)) {
+        GAME::ForwardSignal(*host, type, event, from);
+    }
 }
 
 uint64_t SubscribeRaw(const EventTypeDesc& type, OwnerKind ownerKind, void* owner, GameCallback callback) {

@@ -8,7 +8,7 @@ namespace HIKARI {
 class WorldView;
 
 // Retainable, non-owning World identity; all calls require its owner thread.
-// Submit from IGameSystem::PreRender (also runs in the editing/paused viewport).
+// Submit from a System's PreRender (HIKARI_SYSTEM_EDITOR also runs in the editing/paused viewport).
 // Each (owner, nonzero instanceId) is an independent box. Submit creates or
 // replaces it for THIS frame only; omission on the next frame expires it.
 // A deleted owner, rebuilt/destroyed World or disabled system cannot leak fog.

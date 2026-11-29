@@ -10,8 +10,6 @@
 
 namespace HIKARI {
 
-class IGameComponent;
-
 inline constexpr size_t kGameProjectObjectNameCapacity = 128u;
 inline constexpr size_t kGameProjectModelNodeNameMaximumBytes = 255u;
 inline constexpr size_t kGameProjectWorldMaximumSpawnBatchCount = 256u;
@@ -19,10 +17,6 @@ inline constexpr uint32_t kGameProjectWorldTransformWriteVersion = 1u;
 inline constexpr uint32_t kGameProjectWorldTransformWriteV1Size = 72u;
 inline constexpr uint32_t kGameProjectWorldMaximumTransformWriteBatchCount = 1024u;
 inline constexpr uint32_t kGameProjectWorldQueryVersion = 1u;
-inline constexpr uint32_t kGameProjectWorldQueryMaximumTermCount = 8u;
-inline constexpr uint32_t kGameProjectWorldQueryTermV1Size = 24u;
-inline constexpr uint32_t kGameProjectWorldQueryDescV1Size = 56u;
-inline constexpr uint32_t kGameProjectWorldQueryRowV1Size = 48u;
 inline constexpr uint32_t kGameProjectWorldQueryResultV1Size = 32u;
 inline constexpr uint32_t kGameProjectSpawnComponentVersion = 1u;
 inline constexpr uint32_t kGameProjectSpawnComponentDescV1Size = 40u;
@@ -31,35 +25,13 @@ inline constexpr uint32_t kGameProjectWorldMaximumSpawnComponentsPerObject = 16u
 inline constexpr uint32_t kGameProjectWorldMaximumSpawnComponentBytes = 16u * 1024u;
 inline constexpr uint32_t kGameProjectWorldMaximumSpawnBatchBytes = 1024u * 1024u;
 
-// WorldViewのクエリは、オブジェクトの階層構造を横断するために使用されます。クエリは、指定された条件に一致するオブジェクトとそのコンポーネントを返します。クエリの結果は、コールバック関数を通じて逐次的に処理されます。
 enum class GameProjectModelNodeVisibilityScope : uint32_t {
     NodeOnly = 0u,
     NodeAndDescendants,
     Count,
 };
 
-enum class GameProjectWorldQueryMatch : uint32_t {
-    AllRequired = 0u,
-    Count,
-};
-
-enum class GameProjectWorldQueryCardinality : uint32_t {
-    AllEntries = 0u,
-    FirstPerObject,
-    Count,
-};
-
-enum class GameProjectWorldQueryAnchor : uint32_t {
-    FirstRequiredTerm = 0u,
-    SmallestUniqueBucket,
-    Count,
-};
-
-enum class GameProjectWorldQueryOrder : uint32_t {
-    AnchorAttachment = 0u,
-    Count,
-};
-
+// Mass の走査（WorldView::QueryMassObjects / ForEachMassObject）の行ごとの戻りと、走査全体の結果。
 enum class GameProjectWorldQueryVisitResult : uint32_t {
     Continue = 0u,
     Stop,
@@ -73,7 +45,6 @@ enum class GameProjectWorldQueryResultCode : uint32_t {
     InvalidWorld,
     WrongThread,
     InvalidRequest,
-    TooManyTerms,
     InvalidTerm,
     Unsupported,
     WorldClosing,
@@ -81,40 +52,7 @@ enum class GameProjectWorldQueryResultCode : uint32_t {
     InternalError,
 };
 
-//GameProjectWorldQueryTermは、クエリの条件を表す構造体です。各条件は、特定のコンポーネントタイプに基づいてオブジェクトをフィルタリングします。
-struct GameProjectWorldQueryTerm {
-    uint32_t structSize = kGameProjectWorldQueryTermV1Size;
-    uint32_t version = kGameProjectWorldQueryVersion;
-    ComponentTypeId typeId{};
-    uint32_t reserved[2] = {0u, 0u};
-};
-
-// GameProjectWorldQueryDescは、クエリの全体的な設定を表す構造体です。クエリの条件、マッチングルール、結果の順序などを指定します。
-struct GameProjectWorldQueryDesc {
-    uint32_t structSize = kGameProjectWorldQueryDescV1Size;
-    uint32_t version = kGameProjectWorldQueryVersion;
-    const GameProjectWorldQueryTerm* terms = nullptr;
-    uint32_t termCount = 0u;
-    GameProjectWorldQueryMatch match = GameProjectWorldQueryMatch::AllRequired;
-    GameProjectWorldQueryCardinality cardinality = GameProjectWorldQueryCardinality::FirstPerObject;
-    GameProjectWorldQueryAnchor anchor = GameProjectWorldQueryAnchor::SmallestUniqueBucket;
-    GameProjectWorldQueryOrder order = GameProjectWorldQueryOrder::AnchorAttachment;
-    uint32_t reserved[4] = {0u, 0u, 0u, 0u};
-};
-
-// GameProjectWorldQueryRowは、クエリの結果として返される各オブジェクトとそのコンポーネントを表す構造体です。
-// 各行には、オブジェクトのハンドル、関連するコンポーネントの配列、およびコンポーネントの数が含まれます。
-struct GameProjectWorldQueryRow {
-    uint32_t structSize = kGameProjectWorldQueryRowV1Size;
-    uint32_t version = kGameProjectWorldQueryVersion;
-    GameProjectObjectHandle object{};
-    IGameComponent* const* components = nullptr;
-    uint32_t componentCount = 0u;
-    uint32_t reserved[3] = {0u, 0u, 0u};
-};
-
-// GameProjectWorldQueryResultは、クエリの実行結果を表す構造体です。クエリの成功、失敗、停止などの状態を示すコードや、訪問した行数、診断情報などが含まれます。
-// クエリの結果は、コールバック関数を通じて逐次的に処理されます。
+// 走査の結果：成功・停止・失敗の理由、訪ねた行の数、失敗した条件の番号。
 struct GameProjectWorldQueryResult {
     uint32_t structSize = kGameProjectWorldQueryResultV1Size;
     uint32_t version = kGameProjectWorldQueryVersion;
@@ -126,9 +64,6 @@ struct GameProjectWorldQueryResult {
 
     constexpr bool Succeeded() const noexcept { return code == GameProjectWorldQueryResultCode::Success; }
 };
-
-using GameProjectWorldQueryCallback =
-    GameProjectWorldQueryVisitResult (*)(void* context, const GameProjectWorldQueryRow* row) noexcept;
 
 enum class GameProjectWorldResultCode : uint8_t {
     Success = 0u,
@@ -257,40 +192,8 @@ struct GameProjectWorldCommandFailure {
 
 static_assert(std::is_standard_layout_v<GameProjectObjectHandle>);
 static_assert(std::is_trivially_copyable_v<GameProjectObjectHandle>);
-static_assert(std::is_standard_layout_v<GameProjectWorldQueryTerm>);
-static_assert(std::is_same_v<std::underlying_type_t<GameProjectWorldQueryMatch>, uint32_t>);
-static_assert(std::is_same_v<std::underlying_type_t<GameProjectWorldQueryCardinality>, uint32_t>);
-static_assert(std::is_same_v<std::underlying_type_t<GameProjectWorldQueryAnchor>, uint32_t>);
-static_assert(std::is_same_v<std::underlying_type_t<GameProjectWorldQueryOrder>, uint32_t>);
 static_assert(std::is_same_v<std::underlying_type_t<GameProjectWorldQueryVisitResult>, uint32_t>);
 static_assert(std::is_same_v<std::underlying_type_t<GameProjectWorldQueryResultCode>, uint32_t>);
-static_assert(std::is_trivially_copyable_v<GameProjectWorldQueryTerm>);
-static_assert(sizeof(GameProjectWorldQueryTerm) == 24u);
-static_assert(offsetof(GameProjectWorldQueryTerm, structSize) == 0u);
-static_assert(offsetof(GameProjectWorldQueryTerm, version) == 4u);
-static_assert(offsetof(GameProjectWorldQueryTerm, typeId) == 8u);
-static_assert(offsetof(GameProjectWorldQueryTerm, reserved) == 16u);
-static_assert(std::is_standard_layout_v<GameProjectWorldQueryDesc>);
-static_assert(std::is_trivially_copyable_v<GameProjectWorldQueryDesc>);
-static_assert(sizeof(GameProjectWorldQueryDesc) == 56u);
-static_assert(offsetof(GameProjectWorldQueryDesc, structSize) == 0u);
-static_assert(offsetof(GameProjectWorldQueryDesc, version) == 4u);
-static_assert(offsetof(GameProjectWorldQueryDesc, terms) == 8u);
-static_assert(offsetof(GameProjectWorldQueryDesc, termCount) == 16u);
-static_assert(offsetof(GameProjectWorldQueryDesc, match) == 20u);
-static_assert(offsetof(GameProjectWorldQueryDesc, cardinality) == 24u);
-static_assert(offsetof(GameProjectWorldQueryDesc, anchor) == 28u);
-static_assert(offsetof(GameProjectWorldQueryDesc, order) == 32u);
-static_assert(offsetof(GameProjectWorldQueryDesc, reserved) == 36u);
-static_assert(std::is_standard_layout_v<GameProjectWorldQueryRow>);
-static_assert(std::is_trivially_copyable_v<GameProjectWorldQueryRow>);
-static_assert(sizeof(GameProjectWorldQueryRow) == 48u);
-static_assert(offsetof(GameProjectWorldQueryRow, structSize) == 0u);
-static_assert(offsetof(GameProjectWorldQueryRow, version) == 4u);
-static_assert(offsetof(GameProjectWorldQueryRow, object) == 8u);
-static_assert(offsetof(GameProjectWorldQueryRow, components) == 24u);
-static_assert(offsetof(GameProjectWorldQueryRow, componentCount) == 32u);
-static_assert(offsetof(GameProjectWorldQueryRow, reserved) == 36u);
 static_assert(std::is_standard_layout_v<GameProjectWorldQueryResult>);
 static_assert(std::is_trivially_copyable_v<GameProjectWorldQueryResult>);
 static_assert(sizeof(GameProjectWorldQueryResult) == 32u);
