@@ -189,7 +189,8 @@ float4 main(PSInput input) : SV_TARGET
         if (input.shellLayer.y < 0.5f)
             discard;
         uint outlineProgramFlags = materialData.instanceFlags;
-        if (gUseSurfaceGpuScene != 0u)
+        // 類は meshlet でだけ描く（HIKARI_FORCE_SURFACE_GPU_SCENE_PIXEL）：入力の絶対索引で殻を広げた MS と同じ実例を読む。
+        if (HikariCanConsumeSurfaceGpuSceneForPixel())
             outlineProgramFlags |= HikariGetSurfaceGpuSceneInstanceAt(input.surfaceGpuSceneIndex).materialProgramFlags;
         if ((outlineProgramFlags & HIKARI_PROGRAM_FLAG_FEATURE_GEOMETRY_OUTLINE) == 0u)
             discard;

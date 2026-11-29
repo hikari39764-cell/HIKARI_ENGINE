@@ -18,13 +18,11 @@ float4 main(PSInput input) : SV_TARGET
     if (input.shellLayer.y < 0.5f) discard;
     const HikariMeshMaterialData materialData =
         HikariGetMeshMaterialData(input.materialDataIndex);
-    uint surfaceMaterialProgramFlags = 0u;
-    if (gUseSurfaceGpuScene != 0u)
-    {
-        surfaceMaterialProgramFlags =
-            HikariGetSurfaceGpuSceneInstanceAt(
-                input.surfaceGpuSceneIndex).materialProgramFlags;
-    }
+    // 描線は meshlet の殻だけで描く。meshlet の draw は b8 を MeshletDrawControlCB に使うので gUseSurfaceGpuScene は
+    // 読めない（不透明の間接命令では通道番号の 0 が入る）。入力の索引は GPU 場面の絶対索引で、殻を広げた MS と同じ
+    // 実例の材質程序の旗を読む（材質の槽が回退した時、材質の値には描線の旗が無く実例の旗にだけある）。
+    const uint surfaceMaterialProgramFlags =
+        HikariGetSurfaceGpuSceneInstanceAt(input.surfaceGpuSceneIndex).materialProgramFlags;
     const bool authoredOutline =
         ((surfaceMaterialProgramFlags |
           materialData.instanceFlags) &
