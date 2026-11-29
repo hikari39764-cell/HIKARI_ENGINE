@@ -175,6 +175,7 @@ public:
     bool CanRedo() const noexcept;
     bool Undo(DocumentSceneBase& scene, std::string& outMessage);
     bool Redo(DocumentSceneBase& scene, std::string& outMessage);
+    // 未保存の修改（材質・結び付け・A/B 預覧）を全部保存する。開き直しが確かめる未保存と同じものを見る。
     bool SaveMaterialDocument(DocumentSceneBase& scene, std::string& outMessage);
     bool EditMaterialParameter(DocumentSceneBase& scene, const std::string& parameterId, const MaterialValueData& value,
                                std::string& outMessage, std::string& outCode);
@@ -229,8 +230,15 @@ public:
 
     bool IsEditingModel() const noexcept;
     bool HasPendingTransition() const noexcept;
-    bool OpenModel(DocumentSceneBase& scene, const AssetGuid& guid, std::string& outMessage);
-    bool OpenMaterialAsset(DocumentSceneBase& scene, const AssetGuid& guid, std::string& outMessage);
+    // 未保存の修改がある時に別の文書を開く扱い。人の UI は確認を出して待つ（AskUser）。編集器の操作（AI・脚本）は
+    // 答える人がいないので、先に全部保存してから開く（SaveFirst）。人の確認が既に出ている間は SaveFirst も開かない。
+    enum class UnsavedChangesPolicy : uint8_t { AskUser, SaveFirst };
+    bool OpenModel(DocumentSceneBase& scene, const AssetGuid& guid, std::string& outMessage,
+                   UnsavedChangesPolicy policy = UnsavedChangesPolicy::AskUser);
+    bool OpenMaterialAsset(DocumentSceneBase& scene, const AssetGuid& guid, std::string& outMessage,
+                           UnsavedChangesPolicy policy = UnsavedChangesPolicy::AskUser);
+    // 今開いている文書（操作の回执に書く。材質は項目の中の路径、模型は GUID）。
+    std::string DescribeOpenDocument() const;
     const AssetGuid& GetModelGuid() const noexcept;
     const std::vector<ModelMaterialSlotView>& GetSlotViews() const noexcept;
     const ModelMaterialSlotView* GetSelectedSlot() const noexcept;
@@ -410,7 +418,13 @@ private:
     void DrawDiagnosticsWindow(const DocumentSceneBase& scene);
     bool QueuePendingTransition(PendingTransition transition, std::string& outMessage);
     bool ExecutePendingTransition(DocumentSceneBase& scene);
-    bool SaveForPendingTransition(DocumentSceneBase& scene);
+    // 未保存の修改（材質・結び付け・A/B 預覧）。
+    bool HasUnsavedChanges() const noexcept;
+    // 未保存の修改を全部保存する（A/B 預覧は今の候補を残す）。確認の「保存して進む」と material.save が使う。
+    bool SaveUnsavedChanges(DocumentSceneBase& scene, std::string& outMessage);
+    // 開く前に未保存の修改を片付ける。AskUser は確認を出して false、SaveFirst は保存できれば true。
+    bool ResolveUnsavedBeforeOpen(DocumentSceneBase& scene, PendingTransition transition,
+                                  UnsavedChangesPolicy policy, std::string& outMessage);
     void DiscardForPendingTransition(DocumentSceneBase& scene);
     void DrawPendingTransitionModal(DocumentSceneBase& scene);
 

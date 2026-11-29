@@ -103,22 +103,42 @@ bool ModelMaterialWorkspaceController::QueuePendingTransition(PendingTransition 
     return true;
 }
 
-bool ModelMaterialWorkspaceController::SaveForPendingTransition(DocumentSceneBase& scene) {
+bool ModelMaterialWorkspaceController::HasUnsavedChanges() const noexcept {
+    return HasUnsavedMaterialChanges() || authoringDocument_.IsBindingDirty();
+}
+
+bool ModelMaterialWorkspaceController::SaveUnsavedChanges(DocumentSceneBase& scene, std::string& outMessage) {
     if (authoringDocument_.IsAbPreviewActive()) {
-        if (!authoringDocument_.KeepAbPreview(statusMessage_)) {
+        if (!authoringDocument_.KeepAbPreview(outMessage)) {
             return false;
         }
-        if (!RefreshMaterialPreviews(scene, statusMessage_)) {
+        if (!RefreshMaterialPreviews(scene, outMessage)) {
             return false;
         }
     }
-    if (authoringDocument_.IsMaterialDirty() && !SaveMaterial(scene, false, statusMessage_)) {
+    if (authoringDocument_.IsMaterialDirty() && !SaveMaterial(scene, false, outMessage)) {
         return false;
     }
-    if (authoringDocument_.IsBindingDirty() && !SaveBindings(scene, false, statusMessage_)) {
+    if (authoringDocument_.IsBindingDirty() && !SaveBindings(scene, false, outMessage)) {
         return false;
     }
     return true;
+}
+
+bool ModelMaterialWorkspaceController::ResolveUnsavedBeforeOpen(DocumentSceneBase& scene,
+                                                                PendingTransition transition,
+                                                                UnsavedChangesPolicy policy, std::string& outMessage) {
+    if (policy == UnsavedChangesPolicy::AskUser) {
+        QueuePendingTransition(std::move(transition), outMessage);
+        return false;
+    }
+    // 人が確認の途中なら、操作が勝手に保存して先へ進めない。
+    if (pendingTransition_.kind != PendingTransitionKind::None) {
+        outMessage = "Finish the pending Save / Discard / Cancel decision first";
+        return false;
+    }
+    authoringDocument_.EndMaterialGesture(false);
+    return SaveUnsavedChanges(scene, outMessage);
 }
 
 void ModelMaterialWorkspaceController::DiscardForPendingTransition(DocumentSceneBase& scene) {
@@ -208,7 +228,7 @@ void ModelMaterialWorkspaceController::DrawPendingTransitionModal(DocumentSceneB
 
     if (ImGui::Button(TEXT::LocalizeWindow("ui.vfx.text.Save and Continue", "Save and Continue").c_str(),
                       ImVec2(150.0f, 0.0f))) {
-        if (SaveForPendingTransition(scene)) {
+        if (SaveUnsavedChanges(scene, statusMessage_)) {
             (void)ExecutePendingTransition(scene);
             ImGui::CloseCurrentPopup();
         }

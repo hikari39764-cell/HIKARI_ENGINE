@@ -61,7 +61,7 @@ bool ModelMaterialWorkspaceController::EditMaterialParameter(DocumentSceneBase& 
 }
 
 bool ModelMaterialWorkspaceController::OpenMaterialAsset(DocumentSceneBase& scene, const AssetGuid& guid,
-                                                         std::string& outMessage) {
+                                                         std::string& outMessage, UnsavedChangesPolicy policy) {
     if (!guid.IsValid()) {
         outMessage = "choose a valid material asset";
         return false;
@@ -70,13 +70,13 @@ bool ModelMaterialWorkspaceController::OpenMaterialAsset(DocumentSceneBase& scen
         outMessage = "material is already open";
         return true;
     }
-    if (!executingPendingTransition_ &&
-        (authoringDocument_.IsMaterialDirty() || authoringDocument_.IsAbPreviewActive())) {
+    // 材質を開いても模型の結び付けの文書は開いたまま。確かめるのは閉じる材質の修改だけ。
+    if (!executingPendingTransition_ && HasUnsavedMaterialChanges()) {
         PendingTransition transition{};
         transition.kind = PendingTransitionKind::OpenMaterial;
         transition.assetGuid = guid;
-        QueuePendingTransition(std::move(transition), outMessage);
-        return false;
+        if (!ResolveUnsavedBeforeOpen(scene, std::move(transition), policy, outMessage))
+            return false;
     }
 
     ASSETS::MATERIAL::MaterialAssetAuthoringService service(scene.GetAssetDatabase());

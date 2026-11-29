@@ -58,6 +58,24 @@ bool ResolveAssetGuid(const nlohmann::json& parameters, AssetType expectedType, 
     return true;
 }
 
+// 開く操作の失敗の回执：まだ開いている文書を書く（失敗の後の編集がどの文書に入るか分かるように）。
+// 操作は未保存の修改を先に保存するので、確認待ちになるのは人の確認が既に出ている時だけ。
+EditorOperationResult OpenFailure(const ModelMaterialWorkspaceController& controller, std::string message) {
+    EditorOperationResult result{};
+    const std::string open = "（当前仍打开：" + controller.DescribeOpenDocument() + "）";
+    if (controller.HasPendingTransition()) {
+        result.code = "PENDING_CONFIRMATION";
+        result.message = "编辑器里有一个等用户决定的保存确认框，操作不能替用户决定" + open;
+        result.hints = {
+            "请用户在编辑器里点“保存并继续 / 放弃 / 取消”后再重试。",
+        };
+        return result;
+    }
+    result.code = "OPEN_FAILED";
+    result.message = std::move(message) + open;
+    return result;
+}
+
 const char* BindingSourceName(ModelMaterialBindingSource source) {
     switch (source) {
     case ModelMaterialBindingSource::ImportedFallback: return "ImportedFallback";
@@ -133,21 +151,11 @@ void RegisterModelMaterialOperations(EditorOperationRegistry& registry, ModelMat
                     return result;
                 }
                 std::string message;
-                if (controller.OpenModel(*scene, guid, message)) {
+                if (controller.OpenModel(*scene, guid, message,
+                                         ModelMaterialWorkspaceController::UnsavedChangesPolicy::SaveFirst)) {
                     return OperationOk(std::move(message));
                 }
-                if (controller.HasPendingTransition()) {
-                    result.code = "PENDING_CONFIRMATION";
-                    result.message = "当前材质文档有未保存修改，编辑器已弹出确认框；"
-                                     "需要用户在编辑器中确认后才能继续。";
-                    result.hints = {
-                        "先调用 material.save 保存，再重试本操作。",
-                    };
-                    return result;
-                }
-                result.code = "OPEN_FAILED";
-                result.message = message;
-                return result;
+                return OpenFailure(controller, std::move(message));
             },
         },
         HIKARI::EDITOR::EditorOperationKind::Mutation);
@@ -172,21 +180,11 @@ void RegisterModelMaterialOperations(EditorOperationRegistry& registry, ModelMat
                     return result;
                 }
                 std::string message;
-                if (controller.OpenMaterialAsset(*scene, guid, message)) {
+                if (controller.OpenMaterialAsset(*scene, guid, message,
+                                                 ModelMaterialWorkspaceController::UnsavedChangesPolicy::SaveFirst)) {
                     return OperationOk(std::move(message));
                 }
-                if (controller.HasPendingTransition()) {
-                    result.code = "PENDING_CONFIRMATION";
-                    result.message = "当前材质文档有未保存修改，编辑器已弹出确认框；"
-                                     "需要用户在编辑器中确认后才能继续。";
-                    result.hints = {
-                        "先调用 material.save 保存，再重试本操作。",
-                    };
-                    return result;
-                }
-                result.code = "OPEN_FAILED";
-                result.message = message;
-                return result;
+                return OpenFailure(controller, std::move(message));
             },
         },
         HIKARI::EDITOR::EditorOperationKind::Mutation);
