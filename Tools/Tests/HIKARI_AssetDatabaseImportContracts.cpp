@@ -1399,7 +1399,25 @@ void CheckShadingClassMaterialRecook(const fs::path& root) {
     assert(RegisterShadingClass(other, error));
     assert(database.ScanAssets(true) && !database.FindByGuid(guid)->importOutdated);
     UnregisterShadingClass(other.moduleId);
+
+    // 類が無い時（模块の読み込みに失敗した）に取り込み直しても、図が無効として HMAT を出さず、前の烹饪と記録した類を
+    // 残す。類なしの材質として烹饪されることはないので、模块が戻れば記録した類と比べて取り込み直せる。
+    const std::string cookedClass = database.FindByGuid(guid)->artifactManifest.inputs.shadingClass;
+    assert(!database.ImportAsset(guid));
+    assert(database.FindByGuid(guid)->artifactManifest.inputs.shadingClass == cookedClass &&
+           database.FindByGuid(guid)->lastImportMessage.find("no runtime HMAT was published") != std::string::npos);
+    // まだ烹饪していない材質（Library を消した後の最初の取り込み）も、類が無い間は失敗し、類が戻れば主の産物が
+    // 無いとして取り込み直しの対象になる。
+    fs::copy_file(project / "Assets/Toon.material.json", project / "Assets/FreshToon.material.json");
+    assert(database.ScanAssets(true));
+    const AssetGuid fresh = database.FindByPath("Assets/FreshToon.material.json")->guid;
+    assert(!database.ImportAsset(fresh));
     assert(RegisterShadingClass(original, error));
+    assert(database.ScanAssets(true) && database.FindByGuid(guid)->importOutdated &&
+           database.FindByGuid(fresh)->importOutdated);
+    assert(database.ImportAsset(guid) && database.ImportAsset(fresh));
+    assert(database.FindByGuid(guid)->artifactManifest.inputs.shadingClass == ShadingClassIdentity(original) &&
+           database.FindByGuid(fresh)->artifactManifest.inputs.shadingClass == ShadingClassIdentity(original));
 }
 
 void CheckPartitionedScene(const fs::path& root) {
