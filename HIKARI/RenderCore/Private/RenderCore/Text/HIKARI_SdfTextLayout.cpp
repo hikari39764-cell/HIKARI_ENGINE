@@ -10,6 +10,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -28,7 +29,9 @@
 
 namespace HIKARI::TEXT_RENDERING {
 namespace {
-constexpr int kSdfPadding = 8;
+// 字の周りの余白（字の貼り図の px）。距離場の刻み（kSdfTextPixelDistanceScale）と合わせ、縁から ±16 px を表す。
+constexpr int kSdfPadding = 16;
+static_assert(kSdfPadding * kSdfTextPixelDistanceScale <= 128.0f, "padding distance must fit the 8-bit field");
 constexpr uint32_t kReplacementCodepoint = 0xFFFdu;
 
 struct Glyph {
@@ -40,24 +43,34 @@ struct Glyph {
     float height = 0.0f;
     float xOffset = 0.0f;
     float yOffset = 0.0f;
-    float advance = 0.0f;
     bool drawable = false;
 };
 
-struct FontAtlas {
+// 字体のファイルと寸法（送り幅・字距・行の高さの元）。描く側の貼り図と計測の両方がこれを読む。
+struct FontFace {
     std::vector<unsigned char> bytes{};
     stbtt_fontinfo font{};
-    std::set<uint32_t> codepoints{};
-    std::unordered_map<uint32_t, Glyph> glyphs{};
-    float scale = 0.0f;
+    float scale = 0.0f; // 字体の単位 → 字の貼り図の px
     float ascent = 0.0f;
     float descent = 0.0f;
     float lineGap = 0.0f;
+    bool initialized = false;
+};
+
+struct FontAtlas {
+    FontFace face{};
+    std::set<uint32_t> codepoints{};
+    std::unordered_map<uint32_t, Glyph> glyphs{};
     uint32_t width = 0u;
     uint32_t height = 0u;
     uint32_t generation = 0u;
     std::shared_ptr<INTERNAL::SdfTextAtlasGeneration> textureGeneration{};
-    bool initialized = false;
+    uint64_t sourceRevision = 0;
+};
+
+// 計測用の字体（どのスレッドからも呼ばれるので、描く側の gFonts とは別に持ち、鍵で守る）。
+struct MeasureFace {
+    FontFace face{};
     uint64_t sourceRevision = 0;
 };
 
@@ -72,7 +85,6 @@ struct RasterGlyph {
     int height = 0;
     int xOffset = 0;
     int yOffset = 0;
-    int advance = 0;
     int packedX = 0;
     int packedY = 0;
 };
@@ -84,6 +96,8 @@ struct TextLine {
 };
 
 std::unordered_map<std::string, FontAtlas> gFonts{};
+std::mutex gMeasureMutex{};
+std::unordered_map<std::string, MeasureFace> gMeasureFaces{};
 
 using MATH::IsFinite;
 
@@ -216,26 +230,26 @@ bool ReadFontBytes(const std::string& path, std::vector<unsigned char>& outBytes
     return true;
 }
 
-bool InitializeFont(const std::string& path, FontAtlas& atlas) {
-    if (atlas.initialized)
+bool InitializeFont(const std::string& path, FontFace& face) {
+    if (face.initialized)
         return true;
-    if (!ReadFontBytes(path, atlas.bytes))
+    if (!ReadFontBytes(path, face.bytes))
         return false;
-    const int offset = stbtt_GetFontOffsetForIndex(atlas.bytes.data(), 0);
-    if (offset < 0 || !stbtt_InitFont(&atlas.font, atlas.bytes.data(), offset)) {
-        atlas.bytes.clear();
+    const int offset = stbtt_GetFontOffsetForIndex(face.bytes.data(), 0);
+    if (offset < 0 || !stbtt_InitFont(&face.font, face.bytes.data(), offset)) {
+        face.bytes.clear();
         return false;
     }
-    atlas.scale = stbtt_ScaleForPixelHeight(&atlas.font, kSdfTextAtlasPixelHeight);
+    face.scale = stbtt_ScaleForPixelHeight(&face.font, kSdfTextAtlasPixelHeight);
     int ascent = 0;
     int descent = 0;
     int lineGap = 0;
-    stbtt_GetFontVMetrics(&atlas.font, &ascent, &descent, &lineGap);
-    atlas.ascent = static_cast<float>(ascent) * atlas.scale;
-    atlas.descent = static_cast<float>(descent) * atlas.scale;
-    atlas.lineGap = static_cast<float>(lineGap) * atlas.scale;
-    atlas.initialized = IsFinite(atlas.scale) && atlas.scale > 0.0f;
-    return atlas.initialized;
+    stbtt_GetFontVMetrics(&face.font, &ascent, &descent, &lineGap);
+    face.ascent = static_cast<float>(ascent) * face.scale;
+    face.descent = static_cast<float>(descent) * face.scale;
+    face.lineGap = static_cast<float>(lineGap) * face.scale;
+    face.initialized = IsFinite(face.scale) && face.scale > 0.0f;
+    return face.initialized;
 }
 
 bool PackRasterGlyphs(std::vector<RasterGlyph>& glyphs, int extent) {
@@ -266,15 +280,13 @@ bool RebuildAtlas(const std::string& path, FontAtlas& atlas, SdfTextLayoutStats&
     for (uint32_t codepoint : atlas.codepoints) {
         RasterGlyph raster{};
         raster.codepoint = codepoint;
-        int leftSideBearing = 0;
-        stbtt_GetCodepointHMetrics(&atlas.font, static_cast<int>(codepoint), &raster.advance, &leftSideBearing);
         int coverageWidth = 0;
         int coverageHeight = 0;
         int coverageXOffset = 0;
         int coverageYOffset = 0;
         unsigned char* coverage =
-            stbtt_GetCodepointBitmap(&atlas.font, 0.0f, atlas.scale, static_cast<int>(codepoint), &coverageWidth,
-                                     &coverageHeight, &coverageXOffset, &coverageYOffset);
+            stbtt_GetCodepointBitmap(&atlas.face.font, 0.0f, atlas.face.scale, static_cast<int>(codepoint),
+                                     &coverageWidth, &coverageHeight, &coverageXOffset, &coverageYOffset);
         if (coverage != nullptr && coverageWidth > 0 && coverageHeight > 0 &&
             BuildSignedDistanceField(coverage, coverageWidth, coverageHeight, kSdfPadding, kSdfTextOnEdgeValue,
                                      kSdfTextPixelDistanceScale, raster.pixels, raster.width, raster.height)) {
@@ -302,7 +314,6 @@ bool RebuildAtlas(const std::string& path, FontAtlas& atlas, SdfTextLayoutStats&
         glyph.height = static_cast<float>(raster.height);
         glyph.xOffset = static_cast<float>(raster.xOffset);
         glyph.yOffset = static_cast<float>(raster.yOffset);
-        glyph.advance = static_cast<float>(raster.advance) * atlas.scale;
         glyph.drawable = !raster.pixels.empty();
         if (glyph.drawable) {
             glyph.u0 = static_cast<float>(raster.packedX) / static_cast<float>(extent);
@@ -361,7 +372,7 @@ bool EnsureGlyphs(const std::string& path, const std::set<uint32_t>& requested, 
     // 再インポートでも世代を継続し、旧 lease と同じ texture cache key を再利用しない。
     replacement.generation = published.generation;
     FontAtlas& atlas = reload ? replacement : published;
-    if (!InitializeFont(path, atlas))
+    if (!InitializeFont(path, atlas.face))
         return false;
     const std::set<uint32_t> previousCodepoints = atlas.codepoints;
     atlas.codepoints.insert(static_cast<uint32_t>('?'));
@@ -395,24 +406,28 @@ const Glyph* FindGlyph(const FontAtlas& atlas, uint32_t codepoint) {
     return found != atlas.glyphs.end() ? &found->second : nullptr;
 }
 
-bool ComputeAdvance(const FontAtlas& atlas, uint32_t codepoint, uint32_t nextCodepoint, float scale,
+// 送り幅（字体の寸法＋字距＋字間）。字体に無い字は .notdef の寸法になり、貼り図の置き換え字と同じ幅で並ぶ。
+// 描く側（AppendTextDraws）と計測（MeasureSdfText）が同じこの式で並べる。
+bool ComputeAdvance(const FontFace& face, uint32_t codepoint, uint32_t nextCodepoint, float scale,
                     float letterSpacing, float& outAdvance) noexcept {
-    const Glyph* glyph = FindGlyph(atlas, codepoint);
     outAdvance = 0.0f;
-    if (glyph == nullptr)
-        return true;
-    if (!IsFinite(glyph->advance) || !IsFinite(atlas.scale)) {
+    if (!IsFinite(face.scale)) {
         return false;
     }
+    int advanceWidth = 0;
+    int leftSideBearing = 0;
+    stbtt_GetCodepointHMetrics(&face.font, static_cast<int>(codepoint), &advanceWidth, &leftSideBearing);
     const int kern = nextCodepoint == 0u ? 0
-                                         : stbtt_GetCodepointKernAdvance(&atlas.font, static_cast<int>(codepoint),
+                                         : stbtt_GetCodepointKernAdvance(&face.font, static_cast<int>(codepoint),
                                                                          static_cast<int>(nextCodepoint));
     float glyphAdvance = 0.0f;
+    float scaledAdvance = 0.0f;
     float kernAdvance = 0.0f;
     float kernScaled = 0.0f;
-    if (!TryMultiplyFinite(glyph->advance, scale, glyphAdvance) ||
-        !TryMultiplyFinite(static_cast<float>(kern), atlas.scale, kernAdvance) ||
-        !TryMultiplyFinite(kernAdvance, scale, kernScaled) || !TryAddFinite(glyphAdvance, kernScaled, outAdvance) ||
+    if (!TryMultiplyFinite(static_cast<float>(advanceWidth), face.scale, glyphAdvance) ||
+        !TryMultiplyFinite(glyphAdvance, scale, scaledAdvance) ||
+        !TryMultiplyFinite(static_cast<float>(kern), face.scale, kernAdvance) ||
+        !TryMultiplyFinite(kernAdvance, scale, kernScaled) || !TryAddFinite(scaledAdvance, kernScaled, outAdvance) ||
         !TryAddFinite(outAdvance, letterSpacing, outAdvance)) {
         outAdvance = 0.0f;
         return false;
@@ -420,7 +435,19 @@ bool ComputeAdvance(const FontAtlas& atlas, uint32_t codepoint, uint32_t nextCod
     return true;
 }
 
-bool BuildLines(const FontAtlas& atlas, const std::vector<uint32_t>& codepoints, const SdfTextLayoutRequest& request,
+// 行の高さの合計（1 行目は字の高さ、2 行目からは行送り）。
+bool ComputeTextHeight(const SdfTextLayoutRequest& request, size_t lineCount, float& outHeight) noexcept {
+    outHeight = 0.0f;
+    if (lineCount == 0u)
+        return true;
+    float lineHeight = 0.0f;
+    float additionalHeight = 0.0f;
+    return TryMultiplyFinite(request.fontHeight, request.lineHeightMultiplier, lineHeight) &&
+           TryMultiplyFinite(static_cast<float>(lineCount - 1u), lineHeight, additionalHeight) &&
+           TryAddFinite(request.fontHeight, additionalHeight, outHeight);
+}
+
+bool BuildLines(const FontFace& face, const std::vector<uint32_t>& codepoints, const SdfTextLayoutRequest& request,
                 float glyphScale, std::vector<TextLine>& outLines) {
     outLines.clear();
     TextLine current{};
@@ -439,7 +466,7 @@ bool BuildLines(const FontAtlas& atlas, const std::vector<uint32_t>& codepoints,
         }
         const uint32_t next = index + 1u < codepoints.size() ? codepoints[index + 1u] : 0u;
         float advance = 0.0f;
-        if (!ComputeAdvance(atlas, codepoint, next, glyphScale, request.letterSpacing, advance)) {
+        if (!ComputeAdvance(face, codepoint, next, glyphScale, request.letterSpacing, advance)) {
             return false;
         }
         float widthWithAdvance = 0.0f;
@@ -502,20 +529,14 @@ bool AppendTextDraws(const SdfTextLayoutRequest& text, uint32_t requestIndex, Fo
         return false;
     }
     std::vector<TextLine> lines{};
-    if (!BuildLines(atlas, codepoints, text, glyphScale, lines)) {
+    if (!BuildLines(atlas.face, codepoints, text, glyphScale, lines)) {
         return false;
     }
     float lineHeight = 0.0f;
-    if (!TryMultiplyFinite(text.fontHeight, text.lineHeightMultiplier, lineHeight)) {
-        return false;
-    }
     float textHeight = 0.0f;
-    if (!lines.empty()) {
-        float additionalHeight = 0.0f;
-        if (!TryMultiplyFinite(static_cast<float>(lines.size() - 1u), lineHeight, additionalHeight) ||
-            !TryAddFinite(text.fontHeight, additionalHeight, textHeight)) {
-            return false;
-        }
+    if (!TryMultiplyFinite(text.fontHeight, text.lineHeightMultiplier, lineHeight) ||
+        !ComputeTextHeight(text, lines.size(), textHeight)) {
+        return false;
     }
     float verticalOffset = 0.0f;
     if (!ComputeVerticalOffset(text.verticalAlign, text.maxHeight, textHeight, verticalOffset)) {
@@ -548,7 +569,7 @@ bool AppendTextDraws(const SdfTextLayoutRequest& text, uint32_t requestIndex, Fo
         float ascentOffset = 0.0f;
         float baselineY = 0.0f;
         if (!TryMultiplyFinite(static_cast<float>(lineIndex), lineHeight, lineOffset) ||
-            !TryMultiplyFinite(atlas.ascent, glyphScale, ascentOffset) ||
+            !TryMultiplyFinite(atlas.face.ascent, glyphScale, ascentOffset) ||
             !TryAddFinite(text.y, verticalOffset, baselineY) || !TryAddFinite(baselineY, lineOffset, baselineY) ||
             !TryAddFinite(baselineY, ascentOffset, baselineY)) {
             return false;
@@ -565,7 +586,7 @@ bool AppendTextDraws(const SdfTextLayoutRequest& text, uint32_t requestIndex, Fo
                 index + 1u < line.codepointIndices.size() ? codepoints[line.codepointIndices[index + 1u]] : 0u;
             const Glyph* glyph = FindGlyph(atlas, codepoint);
             float advance = 0.0f;
-            if (!ComputeAdvance(atlas, codepoint, next, glyphScale, text.letterSpacing, advance)) {
+            if (!ComputeAdvance(atlas.face, codepoint, next, glyphScale, text.letterSpacing, advance)) {
                 return false;
             }
             float revealRemaining = 0.0f;
@@ -713,10 +734,47 @@ bool BuildSdfTextGlyphDraws(std::span<const SdfTextLayoutRequest> requests, std:
     }
 }
 
+bool MeasureSdfText(const SdfTextLayoutRequest& request, SdfTextMeasurement& outMeasurement) noexcept {
+    outMeasurement = {};
+    try {
+        if (!IsValidRequest(request))
+            return false;
+        const std::lock_guard lock(gMeasureMutex);
+        MeasureFace& cached = gMeasureFaces[request.absoluteFontAssetPath];
+        if (request.fontRevision && request.fontRevision != cached.sourceRevision) {
+            cached = {};
+            cached.sourceRevision = request.fontRevision;
+        }
+        if (!InitializeFont(request.absoluteFontAssetPath, cached.face))
+            return false;
+        float glyphScale = 0.0f;
+        if (!TryDivideFinite(request.fontHeight, kSdfTextAtlasPixelHeight, glyphScale))
+            return false;
+        std::vector<TextLine> lines{};
+        if (!BuildLines(cached.face, DecodeUtf8(request.utf8Text), request, glyphScale, lines))
+            return false;
+        float width = 0.0f;
+        for (const TextLine& line : lines)
+            width = (std::max)(width, line.width);
+        float height = 0.0f;
+        if (!ComputeTextHeight(request, lines.size(), height))
+            return false;
+        outMeasurement.width = width;
+        outMeasurement.height = height;
+        outMeasurement.lineCount = static_cast<uint32_t>(lines.size());
+        return true;
+    } catch (...) {
+        outMeasurement = {};
+        return false;
+    }
+}
+
 void ShutdownSdfTextLayout() noexcept {
     // 現行 generation は cache が、旧 generation は各 layout lease が
     // 所有する。clear 後も使用中 lease の texture/UV は不変で残る。
     gFonts.clear();
+    const std::lock_guard lock(gMeasureMutex);
+    gMeasureFaces.clear();
 }
 
 } // namespace HIKARI::TEXT_RENDERING

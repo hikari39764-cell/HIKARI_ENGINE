@@ -46,9 +46,11 @@ struct alignas(16) UiConstants {
     float highlightColor[4]{};
     float params0[4]{};
     float params1[4]{};
+    float textEdges[4]{}; // 字の距離場の縁：字・縁取り・二重目（GameUiTextFieldEdges）
+    float outerColor[4]{};
 };
 
-static_assert(sizeof(UiConstants) == 96u);
+static_assert(sizeof(UiConstants) == 128u);
 
 struct FrameResources {
     ComPtr<ID3D12Resource> vertices{};
@@ -77,6 +79,7 @@ struct ResolvedDraw {
     GameProjectUiSpriteRequest request{};
     Affine2D transform{};
     GameUiClipRect clip{};
+    GameUiTextFieldEdges edges{};
     float u0 = 0.0f;
     float v0 = 0.0f;
     float u1 = 1.0f;
@@ -376,6 +379,10 @@ static bool RenderGameUiSource(RendererState& state, const GameUiFrameSource* so
             item.request = draw.request;
             item.transform = draw.transform;
             item.clip = draw.clip;
+            item.u0 = draw.uv.u0;
+            item.v0 = draw.uv.v0;
+            item.u1 = draw.uv.u1;
+            item.v1 = draw.uv.v1;
             item.submissionSequence = draw.submissionSequence;
             resolved.push_back(std::move(item));
         }
@@ -388,6 +395,7 @@ static bool RenderGameUiSource(RendererState& state, const GameUiFrameSource* so
             item.request = glyph.request;
             item.transform = glyph.transform;
             item.clip = glyph.clip;
+            item.edges = glyph.edges;
             item.u0 = glyph.u0;
             item.v0 = glyph.v0;
             item.u1 = glyph.u1;
@@ -449,8 +457,12 @@ static bool RenderGameUiSource(RendererState& state, const GameUiFrameSource* so
             UiVertex* vertices = frame.vertexMapped + drawIndex * kVerticesPerSprite;
             auto geometry = draw.request;
             if ((geometry.flags & kGameProjectUiPreserveSpriteAspect) != 0) {
-                const float width =
-                    geometry.height * static_cast<float>(textureWidth) / static_cast<float>(textureHeight);
+                // 描く範囲（UV）の縦横比で合わせる。範囲が全体なら貼り図の縦横比と同じ。
+                const float regionWidth = static_cast<float>(textureWidth) * std::abs(draw.u1 - draw.u0);
+                const float regionHeight = static_cast<float>(textureHeight) * std::abs(draw.v1 - draw.v0);
+                if (!(regionWidth > 0.0f) || !(regionHeight > 0.0f))
+                    continue;
+                const float width = geometry.height * regionWidth / regionHeight;
                 geometry.x += (geometry.width - width) * geometry.pivotX;
                 geometry.width = width;
             }
@@ -472,6 +484,10 @@ static bool RenderGameUiSource(RendererState& state, const GameUiFrameSource* so
             constants.params1[1] = draw.request.directionY;
             constants.params1[2] = static_cast<float>(static_cast<uint32_t>(draw.request.effect));
             constants.params1[3] = static_cast<float>(draw.request.flags);
+            constants.textEdges[0] = draw.edges.fill;
+            constants.textEdges[1] = draw.edges.outline;
+            constants.textEdges[2] = draw.edges.outer;
+            CopyColor(constants.outerColor, draw.edges.outerColor);
             std::memcpy(frame.constantMapped + drawIndex * kConstantStride, &constants, sizeof(constants));
 
             const D3D12_VERTEX_BUFFER_VIEW vertexView{frame.vertices->GetGPUVirtualAddress() +

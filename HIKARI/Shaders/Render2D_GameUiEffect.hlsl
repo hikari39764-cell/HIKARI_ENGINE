@@ -7,6 +7,8 @@ cbuffer GameUiConstants : register(b0)
     float4 gHighlightColor;
     float4 gParams0; // fill, progress, intensity, time
     float4 gParams1; // direction, effect type, flags
+    float4 gTextEdges; // 字の距離場の縁（0.5 が字の縁）：x 字（太らせ込み）、y 縁取りの外、z 二重目・光の外
+    float4 gOuterColor; // 二重目の縁取りの色
 };
 
 Texture2D<float4> gTexture : register(t0);
@@ -221,34 +223,45 @@ float4 PSMain(VSOutput input) : SV_Target0
     }
     else if (effect == 10u)
     {
+        // 縁の位置は CPU が求めて gTextEdges で渡す（距離場の刻みに依らない）。
+        // 下から 影（一番外の形をずらした物）→ 二重目 → 縁取り → 字。
         const float distance = gTexture.Sample(gSampler, input.uv).a;
         const float antialias = max(fwidth(distance) * 1.35, 0.004);
         const float fillAlpha = smoothstep(
-            0.5 - antialias,
-            0.5 + antialias,
+            gTextEdges.x - antialias,
+            gTextEdges.x + antialias,
             distance) * gTint.a;
-        const float outlineEdge = 0.5 - min(intensity, 12.0) * 0.020;
         const float outlineField = smoothstep(
-            outlineEdge - antialias,
-            outlineEdge + antialias,
+            gTextEdges.y - antialias,
+            gTextEdges.y + antialias,
+            distance);
+        const float outerField = smoothstep(
+            gTextEdges.z - antialias,
+            gTextEdges.z + antialias,
             distance);
         const float outlineAlpha = max(
             outlineField - fillAlpha,
             0.0) * gEffectColor.a;
+        const float outerAlpha = max(
+            outerField - max(outlineField, fillAlpha),
+            0.0) * gOuterColor.a;
         const float2 shadowUv = input.uv - gParams1.xy * gTexelSize;
         const float shadowDistance = gTexture.Sample(
             gSampler,
             shadowUv).a;
         const float shadowField = smoothstep(
-            outlineEdge - antialias,
-            outlineEdge + antialias,
+            gTextEdges.z - antialias,
+            gTextEdges.z + antialias,
             shadowDistance);
         const float shadowAlpha = max(
-            shadowField - max(fillAlpha, outlineField),
+            shadowField - max(fillAlpha, outerField),
             0.0) * gHighlightColor.a * progress;
 
         float3 premultiplied = gHighlightColor.rgb * shadowAlpha;
         float alpha = shadowAlpha;
+        premultiplied = gOuterColor.rgb * outerAlpha +
+            premultiplied * (1.0 - outerAlpha);
+        alpha = outerAlpha + alpha * (1.0 - outerAlpha);
         premultiplied = gEffectColor.rgb * outlineAlpha +
             premultiplied * (1.0 - outlineAlpha);
         alpha = outlineAlpha + alpha * (1.0 - outlineAlpha);
@@ -301,16 +314,16 @@ float4 PSMain(VSOutput input) : SV_Target0
     }
     else if (effect == 14u)
     {
+        // 光の外側（gTextEdges.z）から字の縁（gTextEdges.x）へ。どちらも CPU が求める。
         const float distance = gTexture.Sample(gSampler, input.uv).a;
         const float antialias = max(fwidth(distance) * 1.45, 0.004);
-        const float outerEdge = 0.5 - min(intensity, 12.0) * 0.026;
         const float outer = smoothstep(
-            outerEdge - antialias * 2.0,
-            0.5 + antialias,
+            gTextEdges.z - antialias * 2.0,
+            gTextEdges.x + antialias,
             distance);
         const float core = smoothstep(
-            0.5 - antialias,
-            0.5 + antialias,
+            gTextEdges.x - antialias,
+            gTextEdges.x + antialias,
             distance);
         const float halo = saturate(outer - core * 0.28);
         const float glowAlpha = halo * gTint.a * min(time, 8.0);
