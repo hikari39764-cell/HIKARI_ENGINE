@@ -4,13 +4,19 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "Editor/Commands/HIKARI_EditorCommandRouter.h"
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
 #include "Editor/Documents/HIKARI_SequenceEditorDocumentController.h"
 #include "Editor/Views/Director/HIKARI_DirectorViewPanel.h"
 #include "Editor/Widgets/HIKARI_ScalarCurveEditor.h"
+#include "Editor/Viewport/HIKARI_SceneViewportSelectionService.h"
+#include "Scene/Sequencer/Tracks/HIKARI_ShotKeyReduction.h"
 #include "Scene/Sequencer/HIKARI_SequencePlayback.h"
 #include <json.hpp>
 #include "Editor/Workspaces/HIKARI_EditorWorkspaceHost.h"
@@ -42,6 +48,8 @@ struct CinematicsWorkspaceResult {
 
 class CinematicsWorkspaceController {
 public:
+    // 時間軸の左のラベル欄の幅。
+    static constexpr float kTimelineLabelWidth = 200.0f;
     void DrawDockSpace(bool resetDefaultDockLayout) const;
     void SyncSceneIdentity(DocumentSceneBase& scene, EditorWorkspaceHost& workspaceHost);
     void PrepareForRuntimePlay(DocumentSceneBase& scene);
@@ -70,7 +78,9 @@ public:
     const SequenceEditorDocument& GetSequenceDocument() const noexcept;
     void BindDocumentCommands(EditorCommandRouter& commandRouter, DocumentSceneBase& scene);
 
-    bool ExecuteAuthoring(DocumentSceneBase& scene, const nlohmann::json& command, std::string& message);
+    // receipt は成功した時の細かい結果（reduce_keys の镜头ごとの前後の数と誤差）。
+    bool ExecuteAuthoring(DocumentSceneBase& scene, const nlohmann::json& command, std::string& message,
+                          nlohmann::json* receipt = nullptr);
     static nlohmann::json AuthoringCommandSchema();
     nlohmann::json DescribeAuthoring(DocumentSceneBase& scene) const;
 
@@ -114,6 +124,12 @@ private:
     // 選んだ镜头を再生位置で二つに分ける（後半は同じ姿勢の続きから始まる）。
     bool SplitSelectedShot(CinematicSequence& sequence);
     bool DuplicateSelectedShot(CinematicSequence& sequence);
+    // 姿勢键の精簡（HIKARI_CinematicsShotEditing.cpp）。選んだ镜头か全镜头を、誤差の上限の中で少数の键にする。
+    // 結果の一行は pendingStatusMessage_ へ出す。
+    bool ReduceShotKeys(CinematicSequence& sequence, bool allShots);
+    // 検査器の「关键帧」節：键の数、精简の按钮、高级の誤差の上限。
+    bool DrawKeyReductionControls(CinematicSequence& sequence, SEQUENCER::CameraCutClip& shot);
+    SEQUENCER::ShotKeyTolerance keyTolerance_{};
     // 镜头の局所時刻での再生位置（镜头の範囲に収める）。
     float ShotLocalTime(const SEQUENCER::CameraCutClip& shot) const;
     float ShotSourceTime(const SEQUENCER::CameraCutClip& shot) const;
@@ -204,6 +220,117 @@ private:
     // 画面の左上：この時刻に実行時だけ出る提示の数と一覧。
     void DrawPreviewCompleteness(const CinematicSequence& sequence, float x, float y);
 
+    // 時間軸の移動と表示（HIKARI_CinematicsTimelineNavigation.cpp）。
+    // 時間軸の剪辑点（全軌の片段の起止・镜头の切れ目・事件の起点・变速の段と停顿）を重複なしで時刻順に。
+    std::vector<float> CollectCutPoints(const CinematicSequence& sequence) const;
+    // 前後の剪辑点へ再生位置を移す（direction は -1 か 1）。
+    bool SeekCutPoint(const CinematicSequence& sequence, int direction);
+    void StepTimelineFrame(const CinematicSequence& sequence, int frames);
+    // 選んだ片段の範囲（秒）。
+    bool SelectedClipRange(const CinematicSequence& sequence, float& start, float& end) const;
+    // 時間軸が選んだ範囲を画面幅いっぱいに映す（次に描く時に zoom_ とスクロールへ反映する）。
+    void RequestTimelineRange(float start, float end);
+    // 時間軸が選ばれている間のキー：← → コマ送り、Shift で剪辑点、Home End、F 全体、Shift+F 選んだ片段。
+    void HandleTimelineNavigationKeys(const CinematicSequence& sequence, bool focused);
+    // 秒表示か時码（秒:コマ）で時刻を文字にする。
+    std::string FormatTimelineTime(float seconds) const;
+    // 時間軸の上の行：時刻表示の切り替え、過滤、事件グループの開閉。
+    void DrawTimelineViewBar(const CinematicSequence& sequence);
+    // 再生位置の上の時刻と、左上の今の镜头の名前。
+    void DrawTimelinePlayheadTag(ImDrawList& draw, const CinematicSequence& sequence, float playheadX, float originY,
+                                 float pinnedX);
+    // 事件の行は登記の接頭辞（無ければ名前の最初の点まで。Shift.* など）でまとめ、組ごとに折り畳める。
+    struct EventGroup {
+        std::string key;
+        std::vector<std::string> lanes;
+    };
+    std::vector<EventGroup> BuildEventGroups(const CinematicSequence& sequence) const;
+    // 過滤の文字（ASCII は大文字小文字を区別しない）が first か second に含まれるか。空の過滤は常に真。
+    bool MatchesLaneFilter(std::string_view first, std::string_view second = {}) const;
+    bool timecodeDisplay_ = false;
+    std::array<char, 96> laneFilter_{};
+    std::unordered_set<std::string> collapsedEventGroups_;
+    std::optional<std::pair<float, float>> pendingTimelineRange_;
+    // 軌の管理（HIKARI_CinematicsTrackHeaders.cpp）。静音・独奏・锁定。
+    // 静音：镜头轨・物体轨・动画轨・画面效果は资产の enabled を書く（取り消せる、実行時も止まる）。残りの軌は編集器の
+    // 状態で、预览だけに効く。独奏と锁定は編集器の状態（資産に書かない）。
+    enum class LaneCategory { None, Shot, Speed, Object, Animation, Cue, Effect, Text, Event };
+    // 行の識別子（"shot" "speed" "text" と、"object/<id>" "anim/<id>" "cue/<id>" "effect/<id>" "event/<名前>"）。
+    static std::string LaneKey(const char* kind, uint64_t id);
+    static std::string EventLaneKey(const std::string& name) { return "event/" + name; }
+    static LaneCategory CategoryOfLane(const std::string& key);
+    // 行の名前を押した時：その行の軌を選ぶ（選べない行では何もしない）。
+    bool SelectLane(const CinematicSequence& sequence, const std::string& key);
+    bool LaneMutedInAsset(const std::string& key) const;
+    bool IsLaneMuted(const CinematicSequence& sequence, const std::string& key) const;
+    bool IsLaneSolo(const std::string& key) const { return soloLanes_.contains(key); }
+    bool IsLaneLocked(const std::string& key) const { return lockedLanes_.contains(key); }
+    // 独奏が他の同類を黙らせている（自分は独奏でない）か。
+    bool IsLaneSilencedBySolo(const std::string& key) const;
+    // 軌 key の静音を切り替える。资产を書いたら true。
+    bool ToggleLaneMute(CinematicSequence& sequence, const std::vector<std::string>& keys);
+    void ToggleLaneSolo(const std::vector<std::string>& keys);
+    void ToggleLaneLock(const std::vector<std::string>& keys);
+    bool PreviewOnlyMasksActive() const noexcept;
+    // 预览だけの静音・独奏を反映した演出（资産は変えない）。无ければ sequence そのもの。
+    const CinematicSequence& PreviewSequenceView(const CinematicSequence& sequence);
+    // 選択中の片段・軌が居る軌の key（無ければ空）。
+    std::string SelectedLaneKey(const CinematicSequence& sequence) const;
+    bool SelectionLocked(const CinematicSequence& sequence) const;
+    // 軌の左のラベル欄の三つの按钮（見えない按钮を先に置き、見た目は DrawLaneHeaderVisuals が最後に描く）。
+    struct LaneHeader {
+        float y = 0.0f;
+        std::string label;
+        std::string key;
+        std::vector<std::string> keys; // グループの行は中の全軌
+        LaneCategory category = LaneCategory::None;
+        bool solo = false;
+        bool group = false;
+        bool collapsed = false;
+        bool hoverMute = false, hoverSolo = false, hoverLock = false, hoverFold = false;
+    };
+    void SubmitLaneHeader(CinematicSequence& sequence, LaneHeader& header, float pinnedX, float labelWidth,
+                          float rowHeight, bool& changed);
+    void DrawLaneHeaderVisuals(ImDrawList& draw, const CinematicSequence& sequence,
+                               const std::vector<LaneHeader>& headers, float pinnedX, float labelWidth,
+                               float rowHeight, float contentX, float contentWidth) const;
+    std::unordered_set<std::string> mutedLanes_;
+    std::unordered_set<std::string> soloLanes_;
+    std::unordered_set<std::string> lockedLanes_;
+    std::optional<CinematicSequence> previewView_;
+    // 選択と連動（HIKARI_CinematicsTrackHeaders.cpp）：場面で選んだ物体を結んだ軌を時間軸で選び、見える所へ送る。
+    void LinkSceneSelectionToTracks(CinematicSequence& sequence, SceneObjectId active);
+    // 選んだ軌・片段が結んだ物体（無ければ 0）。
+    SceneObjectId SelectedTrackObject(const CinematicSequence& sequence) const;
+    // 監視器と空間视图のクリックで拾った物体（Draw の最後で場面の選択へ反映する）。
+    SceneObjectId pickedObject_{};
+    SceneObjectId linkedObject_{};
+    std::string scrollToLane_;
+    SceneViewportSelectionService viewportPicker_;
+    // 検査器の先頭：軌の種類 › 軌の名前 › 片段の名前と、「再生位置へ」。
+    bool DrawSelectionBreadcrumb(const CinematicSequence& sequence);
+    // 監視器と空間视图の切り替え（HIKARI_CinematicsViewLayout.cpp）。
+    enum class ViewLayout { Monitor, Stage, SideBySide };
+    ViewLayout CurrentViewLayout() const;
+    // 次のフレームの DrawDockSpace が、この並べ方で停靠布局を作り直す（既定の配置と同じ作り方なので確実。
+    // 他の面板の大きさも既定へ戻る）。
+    void RequestViewLayout(ViewLayout layout) {
+        pendingDockLayout_ = layout;
+        spaceView_ = true;
+    }
+    // 作り直した後、分頁の前面にする窓を数フレーム後に選ぶ。
+    void ApplyRequestedViewLayout();
+    // 「镜头 | 舞台 | 并排」の切り替え（監視器と空間视图の工具栏に同じものを置く）。
+    void DrawViewLayoutSwitch();
+    // 監視器の隅の情報（镜头名・時刻・焦点距離・倍率・停顿）。
+    void DrawMonitorInfo(const CinematicSequence& sequence, const Camera3D* camera, float x, float y,
+                         float width);
+    // 最後の预览の評価（監視器の情報が停顿中かを読む）。
+    bool previewHolding_ = false;
+    mutable std::optional<ViewLayout> pendingDockLayout_;
+    mutable std::optional<ViewLayout> viewFocusLayout_;
+    mutable int viewFocusFrames_ = 0;
+    bool monitorInfo_ = true;
     SequenceEditorDocumentController sequenceDocumentController_{};
     SequenceEditorDocumentToolbar sequenceDocumentToolbar_{};
     SequenceLibraryPanel sequenceLibraryPanel_{};

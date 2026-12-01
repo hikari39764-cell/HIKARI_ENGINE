@@ -8,6 +8,8 @@
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewRenderer.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
+#include "Scene/HIKARI_GameObject.h"
+#include "Scene/HIKARI_World.h"
 #include <algorithm>
 #if defined(HIKARI_WITH_EDITOR)
 #include "imgui.h"
@@ -22,6 +24,15 @@ void CinematicsWorkspaceController::DrawDockSpace(bool reset) const {
     const auto* viewport = ImGui::GetMainViewport();
     // 二画面を既定配置に追加。安定 ID は言語を変更しても共通。
     const auto id = ImGui::GetID("HIKARI_CinematicsDockSpace_v10");
+    // 「镜头 | 舞台 | 并排」の切り替え：その並べ方で作り直す。镜头と舞台は同じ節の分頁、並排は左右（か上下）。
+    ViewLayout layout = ViewLayout::SideBySide;
+    if (pendingDockLayout_) {
+        layout = *pendingDockLayout_;
+        pendingDockLayout_.reset();
+        viewFocusLayout_ = layout;
+        viewFocusFrames_ = 3;
+        reset = true;
+    }
     if (reset || !ImGui::DockBuilderGetNode(id)) {
         ImGui::DockBuilderRemoveNode(id);
         ImGui::DockBuilderAddNode(id, ImGuiDockNodeFlags_DockSpace);
@@ -42,7 +53,10 @@ void CinematicsWorkspaceController::DrawDockSpace(bool reset) const {
         const float sideBySide = (std::min)(centerWidth * 0.5f, centerHeight * 16.0f / 9.0f);
         const float stacked = (std::min)(centerWidth, centerHeight * 0.5f * 16.0f / 9.0f);
         const bool stackViews = stacked > sideBySide;
-        ImGui::DockBuilderSplitNode(center, stackViews ? ImGuiDir_Down : ImGuiDir_Right, 0.48f, &monitor, &center);
+        if (layout == ViewLayout::SideBySide)
+            ImGui::DockBuilderSplitNode(center, stackViews ? ImGuiDir_Down : ImGuiDir_Right, 0.48f, &monitor, &center);
+        else
+            monitor = center;
         ImGui::DockBuilderDockWindow("###Cinematics/Space", center);
         ImGui::DockBuilderDockWindow("素材与镜头###Cinematics/Resources", left);
         ImGui::DockBuilderDockWindow("画面###Cinematics/Monitor", monitor);
@@ -63,6 +77,8 @@ CinematicsWorkspaceResult CinematicsWorkspaceController::Draw(DocumentSceneBase&
     if (sequenceDocumentController_.ConsumeTimelineResetRequested())
         ResetEditing(scene);
     auto& document = sequenceDocumentController_.GetDocument();
+    // 「镜头 | 舞台 | 并排」の切り替えは、窓を始める前にドックへ反映する。
+    ApplyRequestedViewLayout();
     // 游戏提示登記（項目の文件が変われば読み直す）。
     eventCatalog_.Refresh(GetProjectContext().GetRoot());
     bool enabled = !scene.IsRuntimePlayActive();
@@ -104,6 +120,8 @@ CinematicsWorkspaceResult CinematicsWorkspaceController::Draw(DocumentSceneBase&
     ImGui::End();
     auto before = document.GetSettings(scene.GetSceneDocument().cinematics);
     auto& sequence = ActiveSequence(scene);
+    // 場面で選んだ物体を結んだ軌があれば、時間軸でその軌を選んで見える所へ送る。
+    LinkSceneSelectionToTracks(sequence, activeSceneObject_);
     if (!cursor_.IsBound())
         cursor_.Bind(sequence.durationSeconds);
     cursor_.SetDuration(sequence.durationSeconds);
@@ -150,8 +168,14 @@ CinematicsWorkspaceResult CinematicsWorkspaceController::Draw(DocumentSceneBase&
         ImGui::EndDisabled();
     }
     ImGui::End();
-    DrawMonitor(scene, workspaceHost, result);
-    changed |= DrawStage(scene, sequence, context, workspaceHost, enabled);
+    // 分頁にまとめた直後のフレームは、前面にしたい窓を先に始める（新しい節は最初に始めた窓の頁を開く）。
+    if (viewFocusLayout_ && *viewFocusLayout_ == ViewLayout::Stage && viewFocusFrames_ >= 2) {
+        changed |= DrawStage(scene, sequence, context, workspaceHost, enabled);
+        DrawMonitor(scene, workspaceHost, result);
+    } else {
+        DrawMonitor(scene, workspaceHost, result);
+        changed |= DrawStage(scene, sequence, context, workspaceHost, enabled);
+    }
     // キーの投影だけでなく原本も戻し、キャンセルで自動補間や共有参照の状態を焼き込まない。
     if (curveView_.editing.Active() && !curveGestureBefore_)
         if (const auto* original = FindCinematicSequence(before, activeSequenceId_))
@@ -181,8 +205,11 @@ CinematicsWorkspaceResult CinematicsWorkspaceController::Draw(DocumentSceneBase&
     if (enabled && previewEnabled_) {
         const bool wasPlaying = cursor_.IsPlaying();
         // 变速轨は Play と同じ時計で効かせる（演出は毎フレーム作り直されうるので、その都度渡す）。
-        cursor_.SetSpeedTrack(&sequence.speedTrack);
+        // 预览だけの静音・独奏で变速を止めた時は、写しの空の变速で時計を進める。
+        const auto& previewView = PreviewSequenceView(sequence);
+        cursor_.SetSpeedTrack(&previewView.speedTrack);
         auto evaluation = cursor_.Tick(ImGui::GetIO().DeltaTime, SEQUENCER::SequenceEvaluationMode::Preview);
+        previewHolding_ = evaluation.holding;
         if (selectionPreviewRange_ && wasPlaying) {
             const auto [first, last] = *selectionPreviewRange_;
             const float time = cursor_.GetTimeSeconds();
@@ -195,8 +222,9 @@ CinematicsWorkspaceResult CinematicsWorkspaceController::Draw(DocumentSceneBase&
                 evaluation = cursor_.Tick(0, SEQUENCER::SequenceEvaluationMode::Preview);
             }
         }
-        if (!scene.PreviewSequence(sequence, GetSequenceDocument().GetAssetGuid(), previewBindings_, evaluation,
-                                   previewChanged_)) {
+        // 預覧だけの静音・独奏があれば、それを反映した写しで流す（資産は変えない）。
+        if (!scene.PreviewSequence(previewView, GetSequenceDocument().GetAssetGuid(),
+                                   previewBindings_, evaluation, previewChanged_)) {
             pendingStatusMessage_ = TEXT::Localize("cine.previewNotReady");
             previewDiagnostic_ = "无法预览。请在“对象绑定”指定有效相机；缺失槽：";
             for (const auto& binding : sequence.bindings) {
@@ -224,6 +252,12 @@ CinematicsWorkspaceResult CinematicsWorkspaceController::Draw(DocumentSceneBase&
     }
     sequenceDocumentToolbar_.DrawPendingConfirmation(sequenceDocumentController_, scene.GetAssetDatabase(),
                                                      result.statusMessage);
+    // 監視器と空間视图のクリックで拾った物体を、場面の選択にする（次のフレームで時間軸が連動する）。
+    if (pickedObject_.value != 0) {
+        if (GameObject* object = scene.GetWorld().FindObject(pickedObject_))
+            context.selection.SelectObject(scene.GetWorld(), object);
+        pickedObject_ = {};
+    }
 #endif
     return result;
 }

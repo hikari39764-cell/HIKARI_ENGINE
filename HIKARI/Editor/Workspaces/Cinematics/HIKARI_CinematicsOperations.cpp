@@ -137,7 +137,7 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
     registry.Register(
         {
             "cinematics.edit",
-            "Edit the open Sequence asset atomically. command.action: append_shot, edit_shot (id), remove_shot (id), set_screen_effects, rename, replace_sequence. edit_shot recursively merges supplied fields, preserving omitted fields. Use cinematics.schema for defaults and cinematics.document with shotId for a focused read. Curve keys are [seconds, value, inSlope, outSlope, interpolation, optionalShape] arrays. Edits support undo and never switch the user's workspace.",
+            "Edit the open Sequence asset atomically. command.action: append_shot, edit_shot (id), remove_shot (id), set_screen_effects, rename, replace_sequence, reduce_keys. edit_shot recursively merges supplied fields, preserving omitted fields. reduce_keys replaces dense (per-frame baked) camera pose keys with few keys a person can edit, without changing the picture beyond a tolerance: optional shotId (omit for every shot), positionToleranceMm (default 2), angleToleranceDeg (0.05), fovToleranceDeg (0.05); data.reduceKeys lists each shot's keysBefore/keysAfter and the largest position/angle/fov error. Do not bake a key per frame when writing shots; write only the keys the composition needs, or run reduce_keys afterwards. Use cinematics.schema for defaults and cinematics.document with shotId for a focused read. Curve keys are [seconds, value, inSlope, outSlope, interpolation, optionalShape] arrays. Edits support undo and never switch the user's workspace.",
             "cinematics",
             {EditorOperationParameter{"command", EditorOperationParameterType::Json, true, "Authoring command object",
                                       CinematicsWorkspaceController::AuthoringCommandSchema()}},
@@ -149,9 +149,12 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
                     return result;
                 }
                 const auto before = controller.DescribeAuthoring(*scene);
-                result.ok = controller.ExecuteAuthoring(*scene, p.at("command"), result.message);
+                nlohmann::json receipt = nlohmann::json::object();
+                result.ok = controller.ExecuteAuthoring(*scene, p.at("command"), result.message, &receipt);
                 if (result.ok) {
                     const auto after = controller.DescribeAuthoring(*scene);
+                    for (const auto& item : receipt.items())
+                        result.data[item.key()] = item.value();
                     result.data["documentChanged"] = after != before;
                     result.data["assetGuid"] = controller.GetSequenceDocument().GetAssetGuid().value;
                     result.data["documentRevision"] = std::hash<std::string>{}(after.dump());

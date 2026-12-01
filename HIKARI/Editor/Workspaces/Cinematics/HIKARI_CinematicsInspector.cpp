@@ -84,6 +84,8 @@ bool CinematicsWorkspaceController::DrawInspector(DocumentSceneBase& scene, Cine
         }
         return result;
     };
+    // 先頭に、選んだものの居場所（軌の種類 › 軌 › 片段）と、再生位置をそこへ移す按钮。
+    DrawSelectionBreadcrumb(sequence);
     if (auto* shot = SelectedShot(sequence)) {
         PanelTitle(TEXT::Localize("cine.shot").c_str(), shot->camera.name.c_str());
         changed |= text(TEXT::Localize("ui.input.name").c_str(), shot->camera.name);
@@ -165,6 +167,11 @@ bool CinematicsWorkspaceController::DrawInspector(DocumentSceneBase& scene, Cine
             if (IconButton(EditorGlyph::StepForward, "nextPoseKey", EditorButtonTone::Quiet, {26, 26},
                            TEXT::Localize("cine.nextKey").c_str()))
                 SeekPoseKey(sequence, 1);
+            // 逐フレームで焼いた键を少数の键へ精簡する（键の並びが変わるので、この先で键の指す先を使わない）。
+            if (DrawKeyReductionControls(sequence, *shot)) {
+                changed = true;
+                key = nullptr;
+            }
             // 値を変えると、自動键か键がある時はこの時刻の键、無ければ基準の姿勢を書き換える。
             ShotPose edited = pose;
             const bool onRail = shot->camera.rail.points.size() >= 2;

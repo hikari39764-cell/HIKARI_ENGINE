@@ -124,6 +124,8 @@ bool CinematicsWorkspaceController::DrawStage(DocumentSceneBase& scene, Cinemati
         tool(EditorGlyph::Translate, "stageMove", StageTool::Move, "cine.toolMove");
         tool(EditorGlyph::Rotate, "stageRotate", StageTool::Rotate, "cine.toolRotate");
         tool(EditorGlyph::Focus, "stageAim", StageTool::Aim, "cine.toolAim");
+        DrawViewLayoutSwitch();
+        NextToolbarItem();
         if (!pilot_ && focused && !ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
             if (ConsumeEditorShortcut(EditorShortcutScope::Viewport, ImGuiKey_W, focused))
                 stageTool_ = StageTool::Move;
@@ -349,6 +351,13 @@ bool CinematicsWorkspaceController::DrawShotOverlays(DocumentSceneBase& scene, C
     const ImVec2 origin{viewport.x, viewport.y}, size{viewport.width, viewport.height};
     auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(origin, {origin.x + size.x, origin.y + size.y}, true);
+    // 選んだ軌が結んだ物体と、場面で選んでいる物体を縁取る（物体は押して拾える）。
+    const SceneViewportRect pickRect{viewport.x, viewport.y, viewport.width, viewport.height};
+    const SceneObjectId boundObject = SelectedTrackObject(sequence);
+    if (boundObject.value != 0)
+        viewportPicker_.DrawSelectionOutline(observer, pickRect, boundObject, draw);
+    if (activeSceneObject_.value != 0 && !(activeSceneObject_ == boundObject))
+        viewportPicker_.DrawSelectionOutline(observer, pickRect, activeSceneObject_, draw);
     const auto project = [&](MATH::Vec3 point, ImVec2& screen) {
         return ProjectWorldToViewport(observer, point, origin, size, screen);
     };
@@ -358,7 +367,7 @@ bool CinematicsWorkspaceController::DrawShotOverlays(DocumentSceneBase& scene, C
             draw->AddLine(pa, pb, color, 1.4f);
     };
     uint64_t clicked = 0;
-    bool changed = false, interacting = false;
+    bool changed = false, interacting = false, keyPicked = false;
     auto* selected = SelectedShot(sequence);
     if (pilot_ && selected != nullptr) {
         // 驾驶中は镜头の画（16:9、縦の画角は视图と同じ）の枠を示し、外を暗くする。
@@ -467,20 +476,107 @@ bool CinematicsWorkspaceController::DrawShotOverlays(DocumentSceneBase& scene, C
                 line(last, next, color);
                 last = next;
             }
-            // 姿勢键の位置。
-            for (const auto& key : shot.camera.keys) {
-                ImVec2 keyScreen;
-                if (shot.camera.timing.keys.empty() && key.time >= shot.sourceOffsetSeconds &&
-                    key.time <= shot.sourceOffsetSeconds + shot.durationSeconds &&
-                    project(ResolveShotCamera(scene, sequence, shot, key.time - shot.sourceOffsetSeconds, false)
-                                .GetPosition(),
-                            keyScreen))
-                    draw->AddRectFilled({keyScreen.x - 3, keyScreen.y - 3}, {keyScreen.x + 3, keyScreen.y + 3}, color);
+            // 姿勢键の位置。選んだ镜头は押せる丸い点で、再生位置を挟む区間を強調する（押すと再生位置がその键へ跳び、
+            // 検査器がその键を示す）。ほかの镜头は键が少ない時だけ小さな四角（逐フレームの键で画面を埋めない）。
+            const auto& poseKeys = shot.camera.keys;
+            if (shot.camera.timing.keys.empty() && (isSelected || poseKeys.size() <= 24)) {
+                const float material = ShotLocalTime(shot) + shot.sourceOffsetSeconds;
+                size_t segment = poseKeys.size();
+                for (size_t i = 0; i + 1 < poseKeys.size(); ++i)
+                    if (material >= poseKeys[i].time && material < poseKeys[i + 1].time) {
+                        segment = i;
+                        break;
+                    }
+                if (isSelected && segment < poseKeys.size()) {
+                    const float from = (std::max)(poseKeys[segment].time, shot.sourceOffsetSeconds);
+                    const float to =
+                        (std::min)(poseKeys[segment + 1].time, shot.sourceOffsetSeconds + shot.durationSeconds);
+                    if (to > from) {
+                        auto previous = ResolveShotCamera(scene, sequence, shot, from - shot.sourceOffsetSeconds).GetPosition();
+                        for (int i = 1; i <= 16; ++i) {
+                            const auto next = ResolveShotCamera(scene, sequence, shot,
+                                                                from + (to - from) * i / 16 - shot.sourceOffsetSeconds)
+                                                  .GetPosition();
+                            ImVec2 a, b;
+                            if (project(previous, a) && project(next, b))
+                                draw->AddLine(a, b, IM_COL32(255, 232, 150, 255), 3.0f);
+                            previous = next;
+                        }
+                    }
+                }
+                const bool dense = poseKeys.size() > 100;
+                const auto mouse = ImGui::GetIO().MousePos;
+                size_t hovered = poseKeys.size();
+                float hoveredDistance = 9.0f * 9.0f;
+                std::vector<ImVec2> keyScreen(poseKeys.size());
+                for (size_t i = 0; i < poseKeys.size(); ++i) {
+                    const auto& key = poseKeys[i];
+                    if (key.time < shot.sourceOffsetSeconds || key.time > shot.sourceOffsetSeconds + shot.durationSeconds ||
+                        !project(ResolveShotCamera(scene, sequence, shot, key.time - shot.sourceOffsetSeconds, false)
+                                     .GetPosition(),
+                                 keyScreen[i]))
+                        continue;
+                    if (!isSelected) {
+                        draw->AddRectFilled({keyScreen[i].x - 3, keyScreen[i].y - 3},
+                                            {keyScreen[i].x + 3, keyScreen[i].y + 3}, color);
+                        continue;
+                    }
+                    const float dx = mouse.x - keyScreen[i].x, dy = mouse.y - keyScreen[i].y;
+                    if (dx * dx + dy * dy < hoveredDistance) {
+                        hoveredDistance = dx * dx + dy * dy;
+                        hovered = i;
+                    }
+                }
+                if (isSelected) {
+                    const bool canPick = enabled && !pilot_ && !interacting && !ImGui::GetIO().KeyAlt &&
+                                         ImGui::IsWindowHovered();
+                    for (size_t i = 0; i < poseKeys.size(); ++i) {
+                        const auto& key = poseKeys[i];
+                        if (key.time < shot.sourceOffsetSeconds ||
+                            key.time > shot.sourceOffsetSeconds + shot.durationSeconds ||
+                            (keyScreen[i].x == 0.0f && keyScreen[i].y == 0.0f))
+                            continue;
+                        const bool onKey = std::abs(material - key.time) < SEQUENCER::kShotPoseKeyEpsilon;
+                        const bool inSegment = segment < poseKeys.size() && (i == segment || i == segment + 1);
+                        const float radius = onKey ? 6.5f : (i == hovered ? 6.0f : inSegment ? 5.0f : dense ? 2.0f : 3.5f);
+                        const ImU32 dot = onKey ? IM_COL32(255, 220, 120, 255)
+                                          : i == hovered ? IM_COL32(255, 255, 255, 255)
+                                          : inSegment    ? IM_COL32(255, 238, 180, 255)
+                                                         : IM_COL32(94, 199, 222, 235);
+                        draw->AddCircleFilled(keyScreen[i], radius, dot);
+                        draw->AddCircle(keyScreen[i], radius, IM_COL32(10, 14, 20, 200), 0, 1.0f);
+                    }
+                    if (hovered < poseKeys.size() && canPick) {
+                        const auto& key = poseKeys[hovered];
+                        ImGui::SetTooltip("关键帧 %d / %d · %.2f s · %s\n点击：把播放头移到这个关键帧", static_cast<int>(hovered + 1),
+                                          static_cast<int>(poseKeys.size()),
+                                          static_cast<double>(shot.startTimeSeconds + key.time - shot.sourceOffsetSeconds),
+                                          TEXT::EnumToName(SEQUENCER::kShotInterpolationNames, key.interpolation));
+                        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                            cursor_.Pause();
+                            cursor_.Seek(std::clamp(shot.startTimeSeconds + key.time - shot.sourceOffsetSeconds, 0.0f,
+                                                    sequence.durationSeconds));
+                            previewEnabled_ = true;
+                            selectionKind_ = SelectionKind::Shot;
+                            selectedId_ = shot.id;
+                            keyPicked = true;
+                        }
+                    }
+                }
             }
         }
     }
     draw->PopClipRect();
-    if (clicked && clicked != selectedId_) {
+    // 镜头の印・键の点・手柄のどれにも当たらない左クリックは、その下の物体を拾う（時間軸が結んだ軌へ連動する）。
+    if (clicked == 0 && !keyPicked && enabled && !interacting && !pilot_ && !ImGui::GetIO().KeyAlt &&
+        ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        const auto mouse = ImGui::GetIO().MousePos;
+        if (pickRect.Contains({mouse.x, mouse.y}))
+            if (const SceneObjectId picked = viewportPicker_.PickObject(observer, pickRect, {mouse.x, mouse.y});
+                picked.value != 0)
+                pickedObject_ = picked;
+    }
+    if (clicked && clicked != selectedId_ && !keyPicked) {
         selectedId_ = clicked;
         selectionKind_ = SelectionKind::Shot;
         selectedRailPoint_ = -1;

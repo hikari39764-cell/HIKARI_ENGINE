@@ -175,6 +175,7 @@ bool CinematicsWorkspaceController::DrawObjectTrackLane(DocumentSceneBase& scene
     auto* draw = ImGui::GetWindowDrawList();
     auto& io = ImGui::GetIO();
     const bool selectedTrack = selectionKind_ == SelectionKind::Object && selectedId_ == track.id;
+    const bool locked = IsLaneLocked(LaneKey("object", track.id));
     const float middle = y + rowHeight * 0.5f;
     // 最初から最後の键までを帯で示す（键の外は端の姿勢のまま）。
     if (!track.keys.empty()) {
@@ -197,7 +198,7 @@ bool CinematicsWorkspaceController::DrawObjectTrackLane(DocumentSceneBase& scene
         selectedId_ = track.id;
         selectedObjectKey_ = -1;
     }
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
+    if (!locked && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
         const float time = SnapTimelineTime(sequence, (std::max)(0.0f, (io.MousePos.x - timeOriginX) / zoom_), 0);
         SEQUENCER::ObjectTrackKey key;
         if (ObjectPoseAt(scene, sequence, track, time, key)) {
@@ -221,7 +222,7 @@ bool CinematicsWorkspaceController::DrawObjectTrackLane(DocumentSceneBase& scene
             selectionKind_ = SelectionKind::Object;
             selectedId_ = track.id;
             selectedObjectKey_ = static_cast<int>(i);
-            draggingId_ = track.id;
+            draggingId_ = locked ? 0 : track.id;
             draggingKind_ = SelectionKind::Object;
             dragStart_ = key.time;
             dragMouseX_ = io.MousePos.x;
@@ -229,7 +230,7 @@ bool CinematicsWorkspaceController::DrawObjectTrackLane(DocumentSceneBase& scene
             cursor_.Seek(key.time);
             previewEnabled_ = true;
         }
-        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
+        if (!locked && ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
             const float lower = i > 0 ? track.keys[i - 1].time + frame : 0.0f;
             const float upper = i + 1 < track.keys.size() ? track.keys[i + 1].time - frame : 1.0e9f;
             const float time =

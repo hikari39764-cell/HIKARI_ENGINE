@@ -1,12 +1,14 @@
 #include "Core/Text/HIKARI_Localization.h"
+#include "Editor/Authoring/HIKARI_SequenceCameraEditing.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/Sequencer/Serialization/HIKARI_CinematicSequenceJson.h"
 #include <algorithm>
+#include <cmath>
 
 namespace HIKARI::EDITOR {
 namespace {
-enum class EditKind { AppendShot, EditShot, RemoveShot, ScreenEffects, ReplaceSequence, Rename };
+enum class EditKind { AppendShot, EditShot, RemoveShot, ScreenEffects, ReplaceSequence, Rename, ReduceKeys };
 struct EditDefinition {
     const char* name;
     EditKind kind;
@@ -20,6 +22,7 @@ constexpr EditDefinition edits[]{
     {"set_screen_effects", EditKind::ScreenEffects, false, "array"},
     {"replace_sequence", EditKind::ReplaceSequence, false, "object"},
     {"rename", EditKind::Rename, false, "string"},
+    {"reduce_keys", EditKind::ReduceKeys, false, nullptr},
 };
 // 保存時に消える未知のキーを成功扱いしない。項目名は serializer の出力を正とする。
 void ValidateSuppliedStructure(const nlohmann::json& supplied, const nlohmann::json& canonical,
@@ -56,6 +59,13 @@ nlohmann::json CinematicsWorkspaceController::AuthoringCommandSchema() {
             shape["required"].push_back("value");
             shape["properties"]["value"] = {{"type", edit.valueType}};
         }
+        if (edit.kind == EditKind::ReduceKeys) {
+            // 省略した shotId は全镜头。誤差の上限の既定は 2 mm / 0.05° / 0.05°。
+            shape["properties"]["shotId"] = {{"type", "integer"}, {"minimum", 1}};
+            shape["properties"]["positionToleranceMm"] = {{"type", "number"}, {"exclusiveMinimum", 0}, {"default", 2}};
+            shape["properties"]["angleToleranceDeg"] = {{"type", "number"}, {"exclusiveMinimum", 0}, {"default", 0.05}};
+            shape["properties"]["fovToleranceDeg"] = {{"type", "number"}, {"exclusiveMinimum", 0}, {"default", 0.05}};
+        }
         variants.push_back(std::move(shape));
     }
     return {{"oneOf", std::move(variants)}};
@@ -73,7 +83,7 @@ nlohmann::json CinematicsWorkspaceController::DescribeAuthoring(DocumentSceneBas
 }
 
 bool CinematicsWorkspaceController::ExecuteAuthoring(DocumentSceneBase& scene, const nlohmann::json& command,
-                                                     std::string& message) {
+                                                     std::string& message, nlohmann::json* receipt) {
     auto& document = sequenceDocumentController_.GetDocument();
     if (!document.IsExternalDocument()) {
         message = TEXT::Localize("cine.openForAutomation");
@@ -92,7 +102,64 @@ bool CinematicsWorkspaceController::ExecuteAuthoring(DocumentSceneBase& scene, c
             throw std::runtime_error("Missing required parameter: command.value");
         const auto kind = definition->kind;
         auto& clips = payload["tracks"][0]["clips"];
-        if (kind == EditKind::AppendShot) {
+        std::string reduceMessage;
+        if (kind == EditKind::ReduceKeys) {
+            // 镜头の姿勢键を誤差の上限の中で少数にする（编辑器の「精简关键帧」と同じ処理）。綴りの間違いを黙って捨てない。
+            for (const auto& item : command.items())
+                if (const std::string& name = item.key();
+                    name != "action" && name != "shotId" && name != "positionToleranceMm" &&
+                    name != "angleToleranceDeg" && name != "fovToleranceDeg")
+                    throw std::runtime_error("Unknown field for reduce_keys: " + name +
+                                             ". Use shotId, positionToleranceMm, angleToleranceDeg, fovToleranceDeg.");
+            CinematicSequence working;
+            DeserializeCinematicSequenceJson(payload, working);
+            SEQUENCER::ShotKeyTolerance tolerance;
+            const auto limit = [&](const char* name, float& value) {
+                if (!command.contains(name))
+                    return;
+                const auto& item = command.at(name);
+                if (!item.is_number() || !(item.get<double>() > 0.0))
+                    throw std::runtime_error(std::string(name) + " must be a positive number");
+                value = item.get<float>();
+            };
+            limit("positionToleranceMm", tolerance.positionMillimeters);
+            limit("angleToleranceDeg", tolerance.angleDegrees);
+            limit("fovToleranceDeg", tolerance.fovDegrees);
+            std::optional<uint64_t> shotId;
+            if (command.contains("shotId"))
+                shotId = command.at("shotId").get<uint64_t>();
+            const auto reduction = ReduceSequenceShotKeys(working, shotId, tolerance);
+            if (!reduction.found)
+                throw std::runtime_error("Shot id was not found");
+            reduceMessage = DescribeSequenceKeyReduction(reduction);
+            if (receipt != nullptr) {
+                // float の誤差をそのまま JSON にすると 0.05000000074505806 のような長い数になるので、小数 4 桁に丸める。
+                const auto round4 = [](float value) { return std::round(static_cast<double>(value) * 1.0e4) / 1.0e4; };
+                nlohmann::json shots = nlohmann::json::array();
+                for (const auto& entry : reduction.shots)
+                    shots.push_back({{"id", entry.shotId},
+                                     {"name", entry.name},
+                                     {"keysBefore", entry.reduction.keysBefore},
+                                     {"keysAfter", entry.reduction.keysAfter},
+                                     {"skipped", SEQUENCER::ToString(entry.reduction.skipped)},
+                                     {"maxPositionErrorMm", round4(entry.reduction.error.positionMillimeters)},
+                                     {"maxAngleErrorDeg", round4(entry.reduction.error.angleDegrees)},
+                                     {"maxFovErrorDeg", round4(entry.reduction.error.fovDegrees)}});
+                (*receipt)["reduceKeys"] = {{"keysBefore", reduction.keysBefore},
+                                            {"keysAfter", reduction.keysAfter},
+                                            {"maxPositionErrorMm", round4(reduction.error.positionMillimeters)},
+                                            {"maxAngleErrorDeg", round4(reduction.error.angleDegrees)},
+                                            {"maxFovErrorDeg", round4(reduction.error.fovDegrees)},
+                                            {"tolerance",
+                                             {{"positionToleranceMm", round4(tolerance.positionMillimeters)},
+                                              {"angleToleranceDeg", round4(tolerance.angleDegrees)},
+                                              {"fovToleranceDeg", round4(tolerance.fovDegrees)}}},
+                                            {"shots", std::move(shots)}};
+            }
+            nlohmann::json reduced;
+            SerializeCinematicSequenceJson(working, reduced);
+            payload = std::move(reduced);
+        } else if (kind == EditKind::AppendShot) {
             auto shot = command.at("value");
             if (!shot.is_object())
                 throw std::runtime_error("Shot must be an object");
@@ -135,7 +202,8 @@ bool CinematicsWorkspaceController::ExecuteAuthoring(DocumentSceneBase& scene, c
         SerializeCinematicSequenceJson(candidate, normalized);
         ValidateSuppliedStructure(payload, normalized, "sequence");
         if (normalized == DescribeAuthoring(scene)) {
-            message = "Sequence already has these values; no edit was recorded.";
+            message = reduceMessage.empty() ? "Sequence already has these values; no edit was recorded."
+                                            : reduceMessage + "（没有变化，未记录编辑）";
             return true;
         }
         auto before = document.GetSettings(scene.GetSceneDocument().cinematics);
@@ -145,7 +213,7 @@ bool CinematicsWorkspaceController::ExecuteAuthoring(DocumentSceneBase& scene, c
         document.RecordApplied(std::move(before), 0);
         document.SealMerge();
         previewChanged_ = true;
-        message = TEXT::Localize("cine.documentUpdated");
+        message = reduceMessage.empty() ? TEXT::Localize("cine.documentUpdated") : reduceMessage;
         return true;
     } catch (const std::exception& error) {
         message = error.what();

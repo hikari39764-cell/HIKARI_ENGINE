@@ -267,6 +267,11 @@ nlohmann::json DescribeCinematicSequenceFormat() {
     format["presentationCue"] = SEQUENCER::DescribePresentationCueFormat();
     format["animationTrack"] = SEQUENCER::DescribeAnimationTrackFormat();
     format["speed"] = SEQUENCER::DescribeSequenceSpeedFormat();
+    format["cameraKeys"] =
+        "A cameraCut clip's camera.keys are the keys a person edits in the editor: write only the keys the composition "
+        "needs (a few per shot) and let interpolation and camera motion effects carry the movement. Do not bake one key "
+        "per frame (a shot with hundreds of keys cannot be edited by hand). Already-baked keys are reduced within a "
+        "tolerance (default 2 mm / 0.05 deg / 0.05 deg) by cinematics.edit {\"action\":\"reduce_keys\"}.";
     format["tracksOrder"] =
         "Writers emit tracks in this order and cinematics.edit compares supplied tracks by position: cameraCut, "
         "presentationCue, event, text, object (one per bound object), animation (one per bound object).";

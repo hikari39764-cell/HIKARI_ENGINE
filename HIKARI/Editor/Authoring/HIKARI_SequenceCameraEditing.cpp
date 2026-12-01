@@ -1,6 +1,7 @@
 #include "Editor/Authoring/HIKARI_SequenceCameraEditing.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace HIKARI::EDITOR {
 void ApplyResolvedShotPoseCurves(SEQUENCER::ShotCamera& camera, const SEQUENCER::ShotCamera& resolved,
@@ -101,5 +102,66 @@ uint64_t DuplicateSequenceShot(CinematicSequence& sequence, uint64_t shotId) {
     const auto id = copy.id;
     clips.push_back(std::move(copy));
     return id;
+}
+SequenceKeyReduction ReduceSequenceShotKeys(CinematicSequence& sequence, std::optional<uint64_t> shotId,
+                                            const SEQUENCER::ShotKeyTolerance& tolerance) {
+    SequenceKeyReduction result;
+    result.found = !shotId.has_value();
+    for (auto& clip : sequence.cameraCutTrack.clips) {
+        if (shotId && clip.id != *shotId)
+            continue;
+        result.found = true;
+        ShotKeyReductionEntry entry;
+        entry.shotId = clip.id;
+        entry.name = clip.camera.name;
+        entry.reduction = SEQUENCER::ReduceShotPoseKeys(clip.camera, tolerance);
+        result.keysBefore += entry.reduction.keysBefore;
+        result.keysAfter += entry.reduction.keysAfter;
+        result.error.positionMillimeters =
+            (std::max)(result.error.positionMillimeters, entry.reduction.error.positionMillimeters);
+        result.error.angleDegrees = (std::max)(result.error.angleDegrees, entry.reduction.error.angleDegrees);
+        result.error.fovDegrees = (std::max)(result.error.fovDegrees, entry.reduction.error.fovDegrees);
+        result.shots.push_back(std::move(entry));
+    }
+    return result;
+}
+
+std::string DescribeSequenceKeyReduction(const SequenceKeyReduction& reduction) {
+    using SEQUENCER::ShotKeyReductionSkip;
+    const auto reason = [](ShotKeyReductionSkip skip) {
+        switch (skip) {
+        case ShotKeyReductionSkip::TooFewKeys: return "关键帧不足 3 个";
+        case ShotKeyReductionSkip::SharedReference: return "含共享机位引用";
+        case ShotKeyReductionSkip::NoGain: return "已无法在误差上限内再减少";
+        case ShotKeyReductionSkip::OverTolerance: return "有过近的关键帧，无法满足误差上限";
+        case ShotKeyReductionSkip::None: break;
+        }
+        return "";
+    };
+    const auto errorText = [](const SEQUENCER::ShotPoseError& error) {
+        char text[96];
+        std::snprintf(text, sizeof(text), "最大误差 %.1f mm / %.2f° / %.2f°", static_cast<double>(error.positionMillimeters),
+                      static_cast<double>(error.angleDegrees), static_cast<double>(error.fovDegrees));
+        return std::string(text);
+    };
+    if (reduction.shots.empty())
+        return reduction.found ? "没有可精简的镜头。" : "找不到这个镜头。";
+    if (reduction.shots.size() == 1) {
+        const auto& entry = reduction.shots.front();
+        if (entry.reduction.skipped != ShotKeyReductionSkip::None)
+            return std::to_string(entry.reduction.keysBefore) + " 个关键帧，未精简：" + reason(entry.reduction.skipped);
+        return std::to_string(entry.reduction.keysBefore) + " → " + std::to_string(entry.reduction.keysAfter) +
+               " 个关键帧，" + errorText(entry.reduction.error);
+    }
+    std::string text = "精简 " + std::to_string(reduction.shots.size()) + " 个镜头：";
+    for (size_t i = 0; i < reduction.shots.size(); ++i) {
+        const auto& entry = reduction.shots[i];
+        text += (i ? "，" : "") + entry.name + " " + std::to_string(entry.reduction.keysBefore) + " → " +
+                std::to_string(entry.reduction.keysAfter);
+        if (entry.reduction.skipped != ShotKeyReductionSkip::None)
+            text += std::string("（未精简：") + reason(entry.reduction.skipped) + "）";
+    }
+    return text + "；共 " + std::to_string(reduction.keysBefore) + " → " + std::to_string(reduction.keysAfter) +
+           " 个关键帧，" + errorText(reduction.error);
 }
 } // namespace HIKARI::EDITOR

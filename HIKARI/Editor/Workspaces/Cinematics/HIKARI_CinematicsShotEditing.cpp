@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Editor/Style/HIKARI_EditorGlyphs.h"
+#include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_GameObject.h"
 #if defined(HIKARI_WITH_EDITOR)
@@ -144,6 +146,10 @@ bool CinematicsWorkspaceController::SeekPoseKey(CinematicSequence& sequence, int
 }
 
 bool CinematicsWorkspaceController::SplitSelectedShot(CinematicSequence& sequence) {
+    if (IsLaneLocked("shot")) {
+        pendingStatusMessage_ = "镜头轨已锁定。";
+        return false;
+    }
     const auto id = SplitSequenceShot(sequence, selectedId_, cursor_.GetTimeSeconds());
     if (!id)
         return false;
@@ -151,7 +157,60 @@ bool CinematicsWorkspaceController::SplitSelectedShot(CinematicSequence& sequenc
     previewChanged_ = true;
     return true;
 }
+bool CinematicsWorkspaceController::ReduceShotKeys(CinematicSequence& sequence, bool allShots) {
+    std::optional<uint64_t> shotId;
+    if (!allShots) {
+        const auto* shot = SelectedShot(sequence);
+        if (shot == nullptr)
+            return false;
+        shotId = shot->id;
+    }
+    if (IsLaneLocked("shot")) {
+        pendingStatusMessage_ = "镜头轨已锁定，不能精简关键帧。";
+        return false;
+    }
+    const auto result = ReduceSequenceShotKeys(sequence, shotId, keyTolerance_);
+    pendingStatusMessage_ = DescribeSequenceKeyReduction(result);
+    if (result.keysAfter == result.keysBefore)
+        return false;
+    // 键の番号が変わるので、曲線で選んでいた键は外す。
+    curveView_.editing.selection.clear();
+    curveView_.fitted = false;
+    previewChanged_ = true;
+    return true;
+}
+
+bool CinematicsWorkspaceController::DrawKeyReductionControls(CinematicSequence& sequence,
+                                                             SEQUENCER::CameraCutClip& shot) {
+    bool changed = false;
+#if defined(HIKARI_WITH_EDITOR)
+    ImGui::BeginDisabled(shot.camera.keys.size() < 3);
+    if (IconTextButton(EditorGlyph::Filter, "精简关键帧", "reduceShotKeys", EditorButtonTone::Quiet, {},
+                       "把逐帧烘焙的关键帧精简为少量、能手动拖动的关键帧，画面不变（在“高级”里的误差上限内）。\n"
+                       "首尾和跳变点保留；整体是一个撤销步。"))
+        changed |= ReduceShotKeys(sequence, false);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::TextDisabled("%d 个关键帧", static_cast<int>(shot.camera.keys.size()));
+    if (BeginAdvancedSection("reduceKeysAdvanced")) {
+        ImGui::DragFloat("位置上限", &keyTolerance_.positionMillimeters, 0.05f, 0.01f, 1000.0f, "%.2f mm");
+        ImGui::DragFloat("角度上限", &keyTolerance_.angleDegrees, 0.005f, 0.001f, 45.0f, "%.3f°");
+        ImGui::DragFloat("画角上限", &keyTolerance_.fovDegrees, 0.005f, 0.001f, 45.0f, "%.3f°");
+        ImGui::TextDisabled("精简后各项最大误差都不超过这些值（默认 2 mm / 0.05° / 0.05°）。");
+        EndAdvancedSection();
+    }
+#else
+    (void)sequence;
+    (void)shot;
+#endif
+    return changed;
+}
+
 bool CinematicsWorkspaceController::DuplicateSelectedShot(CinematicSequence& sequence) {
+    if (IsLaneLocked("shot")) {
+        pendingStatusMessage_ = "镜头轨已锁定。";
+        return false;
+    }
     const auto id = DuplicateSequenceShot(sequence, selectedId_);
     if (!id)
         return false;
@@ -162,6 +221,11 @@ bool CinematicsWorkspaceController::DuplicateSelectedShot(CinematicSequence& seq
 }
 
 bool CinematicsWorkspaceController::DeleteSelectedClip(CinematicSequence& sequence) {
+    // 锁定した軌の片段・键は消せない。
+    if (SelectionLocked(sequence)) {
+        pendingStatusMessage_ = "这条轨已锁定，不能删除。";
+        return false;
+    }
     size_t removed = 0;
     const auto selected = [this](const auto& clip) { return clip.id == selectedId_; };
     // 物体轨は键を選んでいればその键だけ、轨だけを選んでいれば轨ごと消す。
