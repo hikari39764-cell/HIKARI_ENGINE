@@ -17,7 +17,70 @@ float ClampPlaybackRate(float playbackRate) noexcept {
 bool IsValidDuration(float durationSeconds) noexcept {
     return std::isfinite(durationSeconds) && durationSeconds > 0.0f;
 }
+
+// 变速の積分の刻み（実時間）。段の寄せが滑らかに効き、停顿の時刻を跨ぐ位置を見つけられる細かさ。
+constexpr float kSpeedStepSeconds = 1.0f / 240.0f;
 } // namespace
+
+void SequencePlaybackCursor::SetSpeedTrack(const SequenceSpeedTrack* speedTrack) noexcept {
+    speedTrack_ = speedTrack != nullptr && !speedTrack->Empty() ? speedTrack : nullptr;
+}
+
+void SequencePlaybackCursor::ResetHold() noexcept {
+    holdRemainingSeconds_ = 0.0f;
+    lastHoldSeconds_ = -1.0f;
+}
+
+float SequencePlaybackCursor::EffectiveRate() const noexcept {
+    if (speedTrack_ == nullptr)
+        return options_.playbackRate;
+    if (holdRemainingSeconds_ > 0.0f)
+        return 0.0f;
+    return options_.playbackRate * EvaluateSequenceSpeedRate(*speedTrack_, timeSeconds_);
+}
+
+void SequencePlaybackCursor::AdvanceTime(float deltaTime) {
+    const float base = options_.playbackRate;
+    if (speedTrack_ == nullptr) {
+        timeSeconds_ += deltaTime * base;
+        return;
+    }
+    float remaining = deltaTime;
+    while (remaining > 0.0f) {
+        // 停顿の残りを先に使う（逆再生では停顿を無視する）。
+        if (holdRemainingSeconds_ > 0.0f) {
+            const float used = (std::min)(remaining, holdRemainingSeconds_);
+            holdRemainingSeconds_ -= used;
+            remaining -= used;
+            if (holdRemainingSeconds_ <= 1.0e-7f)
+                holdRemainingSeconds_ = 0.0f;
+            continue;
+        }
+        const float step = (std::min)(remaining, kSpeedStepSeconds);
+        const float velocity = base * EvaluateSequenceSpeedRate(*speedTrack_, timeSeconds_);
+        const float next = timeSeconds_ + step * velocity;
+        if (base > 0.0f) {
+            // この刻みで跨ぐ最初の停顿（まだ止まっていないもの）で時計を止める。
+            const SequenceSpeedHold* hit = nullptr;
+            for (const auto& hold : speedTrack_->holds)
+                if (hold.atSeconds >= timeSeconds_ && hold.atSeconds < next && hold.atSeconds > lastHoldSeconds_ &&
+                    (hit == nullptr || hold.atSeconds < hit->atSeconds))
+                    hit = &hold;
+            if (hit != nullptr) {
+                const float used = velocity > 0.0f ? (hit->atSeconds - timeSeconds_) / velocity : 0.0f;
+                remaining -= std::clamp(used, 0.0f, step);
+                timeSeconds_ = hit->atSeconds;
+                lastHoldSeconds_ = hit->atSeconds;
+                holdRemainingSeconds_ = hit->holdSeconds;
+                continue;
+            }
+        }
+        timeSeconds_ = next;
+        remaining -= step;
+        if (timeSeconds_ >= durationSeconds_ || timeSeconds_ <= 0.0f)
+            return;
+    }
+}
 
 bool SequencePlaybackCursor::Bind(float durationSeconds, float timeSeconds) {
     if (!IsValidDuration(durationSeconds)) {
@@ -36,6 +99,7 @@ bool SequencePlaybackCursor::Bind(float durationSeconds, float timeSeconds) {
     pendingReason_ = SequenceEvaluationReason::None;
     pendingPreviousTimeSeconds_ = timeSeconds_;
     bound_ = true;
+    ResetHold();
     return true;
 }
 
@@ -100,6 +164,7 @@ void SequencePlaybackCursor::Stop() {
     const float previousTimeSeconds = timeSeconds_;
     state_ = SequencePlaybackState::Stopped;
     timeSeconds_ = 0.0f;
+    ResetHold();
     SetPendingReason(SequenceEvaluationReason::Stop, previousTimeSeconds);
 }
 
@@ -112,6 +177,7 @@ void SequencePlaybackCursor::Clear() {
     timeSeconds_ = 0.0f;
     durationSeconds_ = 0.0f;
     bound_ = false;
+    ResetHold();
 }
 
 bool SequencePlaybackCursor::Seek(float timeSeconds) {
@@ -120,6 +186,7 @@ bool SequencePlaybackCursor::Seek(float timeSeconds) {
     }
     const float previousTimeSeconds = timeSeconds_;
     timeSeconds_ = std::clamp(std::isfinite(timeSeconds) ? timeSeconds : 0.0f, 0.0f, durationSeconds_);
+    ResetHold();
     SetPendingReason(SequenceEvaluationReason::Seek, previousTimeSeconds);
     return true;
 }
@@ -145,6 +212,8 @@ SequenceEvaluationContext SequencePlaybackCursor::Tick(float deltaTime, Sequence
         pendingReason_ = SequenceEvaluationReason::None;
         if (pendingReason == SequenceEvaluationReason::Seek || pendingReason == SequenceEvaluationReason::Stop) {
             context.currentTimeSeconds = timeSeconds_;
+            context.playbackRate = EffectiveRate();
+            context.holding = holdRemainingSeconds_ > 0.0f;
             lastContext_ = context;
             return lastContext_;
         }
@@ -155,11 +224,12 @@ SequenceEvaluationContext SequencePlaybackCursor::Tick(float deltaTime, Sequence
     if (state_ == SequencePlaybackState::Playing) {
         const float safeDeltaTime = std::isfinite(deltaTime) ? std::clamp(deltaTime, 0.0f, 0.25f) : 0.0f;
         context.previousTimeSeconds = timeSeconds_;
-        timeSeconds_ += safeDeltaTime * options_.playbackRate;
+        AdvanceTime(safeDeltaTime);
         if (options_.playbackRate < 0.0f && timeSeconds_ <= 0.0f) {
             if (options_.loop) {
                 const float overshoot = std::fmod(-timeSeconds_, durationSeconds_);
                 timeSeconds_ = overshoot <= 1.0e-6f ? durationSeconds_ : durationSeconds_ - overshoot;
+                ResetHold();
                 context.reason = SequenceEvaluationReason::Loop;
                 context.wrapped = true;
             } else if (options_.holdAtEnd) {
@@ -175,6 +245,7 @@ SequenceEvaluationContext SequencePlaybackCursor::Tick(float deltaTime, Sequence
         } else if (timeSeconds_ >= durationSeconds_) {
             if (options_.loop) {
                 timeSeconds_ = std::fmod(timeSeconds_, durationSeconds_);
+                ResetHold();
                 context.reason = SequenceEvaluationReason::Loop;
                 context.wrapped = true;
             } else if (options_.holdAtEnd) {
@@ -192,6 +263,8 @@ SequenceEvaluationContext SequencePlaybackCursor::Tick(float deltaTime, Sequence
 
     context.currentTimeSeconds = timeSeconds_;
     context.playing = state_ == SequencePlaybackState::Playing;
+    context.playbackRate = EffectiveRate();
+    context.holding = context.playing && holdRemainingSeconds_ > 0.0f;
     lastContext_ = context;
     return lastContext_;
 }

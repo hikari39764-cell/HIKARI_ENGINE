@@ -3,6 +3,7 @@
 #include "Scene/Sequencer/Serialization/HIKARI_SequenceEventJson.h"
 #include "Scene/Sequencer/Serialization/HIKARI_SequenceTextJson.h"
 #include "Scene/Sequencer/Serialization/HIKARI_ObjectTrackJson.h"
+#include "Scene/Sequencer/Serialization/HIKARI_AnimationTrackJson.h"
 #include "Scene/Sequencer/Serialization/HIKARI_CinematicSequenceJson.h"
 
 #include <string>
@@ -139,6 +140,8 @@ CinematicSequence DeserializeSequence(const json& sequenceNode, CinematicSequenc
     SEQUENCER::ReadSequenceEventJson(sequenceNode, sequence.eventTrack);
     SEQUENCER::ReadSequenceTextJson(sequenceNode, sequence.textTrack);
     SEQUENCER::ReadObjectTrackJson(sequenceNode, sequence.objectTracks);
+    SEQUENCER::ReadAnimationTrackJson(sequenceNode, sequence.bindings, sequence.animationTracks);
+    SEQUENCER::ReadSequenceSpeedJson(sequenceNode, sequence.speedTrack);
     sequence.screenEffects = SEQUENCER::ReadScreenEffects(sequenceNode.value("screenEffects", json{}));
     NormalizeCinematicSequence(sequence);
     return sequence;
@@ -223,7 +226,10 @@ void SerializeSceneCinematicsJson(const SceneCinematicsSettings& settings, nlohm
         SEQUENCER::WriteSequenceEventJson(sequence.eventTrack, sequenceNode["tracks"]);
         SEQUENCER::WriteSequenceTextJson(sequence.textTrack, sequenceNode["tracks"]);
         SEQUENCER::WriteObjectTrackJson(sequence.objectTracks, sequenceNode["tracks"]);
+        // 动画轨と变速は使っている時だけ書く（使っていない演出の文件は今までと同じ内容になる）。
+        SEQUENCER::WriteAnimationTrackJson(sequence.animationTracks, sequenceNode["tracks"]);
         sequenceNode["screenEffects"] = SEQUENCER::WriteScreenEffects(sequence.screenEffects);
+        SEQUENCER::WriteSequenceSpeedJson(sequence.speedTrack, sequenceNode);
         output["sequences"].push_back(std::move(sequenceNode));
     }
 }
@@ -259,6 +265,11 @@ nlohmann::json DescribeCinematicSequenceFormat() {
     format["timeUnit"] = "seconds";
     format["rotationUnit"] = "degrees";
     format["presentationCue"] = SEQUENCER::DescribePresentationCueFormat();
+    format["animationTrack"] = SEQUENCER::DescribeAnimationTrackFormat();
+    format["speed"] = SEQUENCER::DescribeSequenceSpeedFormat();
+    format["tracksOrder"] =
+        "Writers emit tracks in this order and cinematics.edit compares supplied tracks by position: cameraCut, "
+        "presentationCue, event, text, object (one per bound object), animation (one per bound object).";
     return format;
 }
 

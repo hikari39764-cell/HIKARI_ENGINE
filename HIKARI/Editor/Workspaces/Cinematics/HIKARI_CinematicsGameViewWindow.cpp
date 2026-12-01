@@ -92,6 +92,9 @@ void CinematicsWorkspaceController::DrawMonitor(DocumentSceneBase& scene, Editor
                                      !QueryEditorViewInputBlockState().pointer;
     } else
         ClearGameViewportInputRect();
+    // 画面の左上：この時刻に実行時だけ出る提示（预览の完全さ）。
+    if (!scene.IsRuntimePlayActive() && previewEnabled_)
+        DrawPreviewCompleteness(ActiveSequence(scene), origin.x + 8.0f, origin.y + 8.0f);
     ImGui::End();
 }
 } // namespace HIKARI::EDITOR

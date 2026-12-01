@@ -420,6 +420,31 @@ bool CinematicsWorkspaceController::DrawInspector(DocumentSceneBase& scene, Cine
         for (auto& event : sequence.eventTrack.clips)
             if (event.id == selectedId_) {
                 PanelTitle("事件段", "游戏项目按名字读取，在 Play 与本预览中同样生效");
+                // 游戏提示登記：説明と、編集器のプレビューで画が出るか。
+                if (const auto* entry = eventCatalog_.Find(event.name)) {
+                    ImGui::TextUnformatted(eventCatalog_.DisplayLabel(event.name).c_str());
+                    if (!entry->description.empty())
+                        ImGui::TextWrapped("%s", entry->description.c_str());
+                    ImGui::TextDisabled("%s", entry->previewInEditor ? "预览：游戏代码在编辑器预览中也会绘制"
+                                                                     : "预览：只在运行时出现（编辑器预览看不到）");
+                } else if (!eventCatalog_.Empty()) {
+                    ImGui::TextColored({1.0f, 0.45f, 0.40f, 1.0f}, "%s", "未登记的事件名（游戏代码可能读不到）");
+                } else {
+                    ImGui::TextDisabled("%s", "项目没有游戏提示登记（ProjectSettings/SequenceEventCatalog.json）");
+                }
+                if (!eventCatalog_.Empty() &&
+                    ImGui::BeginCombo(fieldLabel("从登记中选择").c_str(), event.name.c_str())) {
+                    for (const auto& entry : eventCatalog_.Entries()) {
+                        const std::string key = entry.name.empty() ? entry.prefix : entry.name;
+                        const std::string label = (entry.label.empty() ? key : entry.label + "  " + key) +
+                                                  (entry.name.empty() ? "…" : "") + "##" + key;
+                        if (ImGui::Selectable(label.c_str(), key == event.name)) {
+                            event.name = key.substr(0, SEQUENCER::kMaximumSequenceEventNameBytes);
+                            changed = true;
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
                 if (text(TEXT::Localize("ui.input.name").c_str(), event.name)) {
                     if (event.name.size() > SEQUENCER::kMaximumSequenceEventNameBytes)
                         event.name.resize(SEQUENCER::kMaximumSequenceEventNameBytes);
@@ -435,6 +460,10 @@ bool CinematicsWorkspaceController::DrawInspector(DocumentSceneBase& scene, Cine
                     return DeleteSelectedClip(sequence);
                 break;
             }
+    } else if (selectionKind_ == SelectionKind::Animation || selectionKind_ == SelectionKind::AnimationTrack) {
+        changed |= DrawAnimationInspector(scene, sequence);
+    } else if (selectionKind_ == SelectionKind::Speed || selectionKind_ == SelectionKind::Hold) {
+        changed |= DrawSpeedInspector(sequence);
     } else if (selectionKind_ == SelectionKind::Text) {
         changed |= DrawTextInspector(scene, sequence);
     } else if (selectionKind_ == SelectionKind::Object && SelectedObjectTrack(sequence)) {

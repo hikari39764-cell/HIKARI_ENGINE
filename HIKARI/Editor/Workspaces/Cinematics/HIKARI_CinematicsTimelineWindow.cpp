@@ -185,6 +185,8 @@ bool CinematicsWorkspaceController::DrawTransport(DocumentSceneBase& scene, Cine
     NextToolbarItem();
     changed |= DrawObjectTrackMenu(scene, sequence);
     NextToolbarItem();
+    changed |= DrawAnimationTrackMenu(scene, sequence);
+    NextToolbarItem();
     if (IconToggleButton(EditorGlyph::List, "keyframeMode", !curveMode_, {28, 28}, TEXT::Localize("cine.keys").c_str()))
         curveMode_ = false;
     NextToolbarItem();
@@ -315,9 +317,11 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
         if (std::find(eventLanes.begin(), eventLanes.end(), event.name) == eventLanes.end())
             eventLanes.push_back(event.name);
     const size_t textRowCount = AssignTextRows(sequence);
-    const float rows = 4 + static_cast<float>(channelCount + sequence.objectTracks.size() +
-                                              sequence.presentationCueTrack.clips.size() +
-                                              sequence.screenEffects.size() + eventLanes.size() + textRowCount);
+    // 固定の行：镜头、变速、文字の追加、事件の追加、素材を落とす所。
+    const float rows =
+        5 + static_cast<float>(channelCount + sequence.objectTracks.size() + sequence.animationTracks.size() +
+                               sequence.presentationCueTrack.clips.size() + sequence.screenEffects.size() +
+                               eventLanes.size() + textRowCount);
     const float height = rows * kRowHeight + kRuler;
     auto* draw = ImGui::GetWindowDrawList();
     draw->AddRectFilled(origin, {origin.x + width, origin.y + height}, IM_COL32(15, 20, 27, 255), 5);
@@ -356,8 +360,10 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
         return y;
     };
     // 片段を引く：本体は前後の镜头に重ならない範囲で動かし、端は長さを変える（境目と 1/60 秒に吸着、Alt で自由）。
+    // 动画片段を引く間の同じ轨の片段（重ねない境）。
+    const std::vector<SEQUENCER::AnimationTrackClip>* animationNeighbors = nullptr;
     const auto clip = [&](uint64_t id, SelectionKind kind, float& start, float& duration, const char* name, float y,
-                          ImU32 color) {
+                          ImU32 color, bool showTip = true) {
         const float x = timeOriginX + start * zoom_, w = (std::max)(10.0f, duration * zoom_);
         ImGui::PushID(static_cast<int>(kind));
         ImGui::PushID(static_cast<int>(id));
@@ -401,6 +407,16 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
                     else if (other.startTimeSeconds >= dragStart_ + dragDuration_ - 1.0e-4f)
                         upper = (std::min)(upper, other.startTimeSeconds);
                 }
+            if (kind == SelectionKind::Animation && animationNeighbors != nullptr)
+                for (const auto& other : *animationNeighbors) {
+                    if (other.id == id)
+                        continue;
+                    const float otherEnd = other.startSeconds + other.durationSeconds;
+                    if (otherEnd <= dragStart_ + 1.0e-4f)
+                        lower = (std::max)(lower, otherEnd);
+                    else if (other.startSeconds >= dragStart_ + dragDuration_ - 1.0e-4f)
+                        upper = (std::min)(upper, other.startSeconds);
+                }
             const uint64_t ignore = kind == SelectionKind::Shot ? id : 0;
             if (dragPart_ == 1) {
                 const float end = SnapTimelineTime(sequence, dragStart_ + dragDuration_ + delta, ignore);
@@ -416,7 +432,7 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
             changed = true;
         }
         // 镜头は置いた時刻の画を DrawShotHoverPreview で添える。
-        if (hovered && kind != SelectionKind::Shot)
+        if (hovered && showTip && kind != SelectionKind::Shot)
             ImGui::SetTooltip(TEXT::Localize("cine.clipTip").c_str(), name, start, start + duration);
         if (hovered && ImGui::IsMouseDoubleClicked(0)) {
             cursor_.Seek(start);
@@ -456,6 +472,87 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
         }
     }
     DrawShotHoverPreview(scene, sequence, hoveredShot, hoveredLocalTime);
+    // 变速：段は倍率の帯、停顿は菱形。行の空き所を双击で段を足し、右クリックで段か停顿を足す。
+    {
+        const float speedY = lane("变速");
+        const float laneTime = SnapTimelineTime(sequence, (std::max)(0.0f, (io.MousePos.x - timeOriginX) / zoom_), 0);
+        ImGui::SetCursorScreenPos({timeOriginX, speedY});
+        ImGui::SetNextItemAllowOverlap();
+        ImGui::InvisibleButton("speedLane", {(std::max)(1.0f, width - kLabelWidth), kRowHeight});
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
+            changed |= AddSpeedSegment(sequence, laneTime);
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+            speedMenuTime_ = laneTime;
+            ImGui::OpenPopup("speedLaneMenu");
+        }
+        if (sequence.speedTrack.Empty())
+            draw->AddText({timeOriginX + 10, speedY + 7}, IM_COL32(95, 110, 126, 255),
+                          "双击添加变速段，右键添加停顿（Play 与预览同一时钟）");
+        for (auto& segment : sequence.speedTrack.segments) {
+            char name[48];
+            std::snprintf(name, sizeof(name), "×%.2f", static_cast<double>(segment.rate));
+            clip(segment.id, SelectionKind::Speed, segment.startSeconds, segment.durationSeconds, name, speedY,
+                 segment.rate < 1.0f ? IM_COL32(70, 92, 150, 255) : IM_COL32(150, 92, 60, 255));
+            // 縮めた後も寄せが段の中に収まるように。
+            if (const float sum = segment.easeInSeconds + segment.easeOutSeconds;
+                sum > segment.durationSeconds && sum > 0.0f) {
+                segment.easeInSeconds *= segment.durationSeconds / sum;
+                segment.easeOutSeconds *= segment.durationSeconds / sum;
+                changed = true;
+            }
+            const float x0 = timeOriginX + segment.startSeconds * zoom_;
+            const float x1 = x0 + (std::max)(10.0f, segment.durationSeconds * zoom_);
+            const ImU32 ramp = IM_COL32(220, 232, 255, 170);
+            if (segment.easeInSeconds > 0.0f)
+                draw->AddLine({x0, speedY + kRowHeight - 3}, {x0 + segment.easeInSeconds * zoom_, speedY + 3}, ramp);
+            if (segment.easeOutSeconds > 0.0f)
+                draw->AddLine({x1 - segment.easeOutSeconds * zoom_, speedY + 3}, {x1, speedY + kRowHeight - 3}, ramp);
+        }
+        const float middle = speedY + kRowHeight * 0.5f;
+        for (auto& hold : sequence.speedTrack.holds) {
+            const float px = timeOriginX + hold.atSeconds * zoom_;
+            ImGui::PushID("speedHold");
+            ImGui::PushID(static_cast<int>(hold.id));
+            ImGui::SetCursorScreenPos({px - 7.0f, middle - 7.0f});
+            ImGui::InvisibleButton("hold", {14.0f, 14.0f});
+            const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+            if (ImGui::IsItemActivated()) {
+                selectionKind_ = SelectionKind::Hold;
+                selectedId_ = hold.id;
+                draggingId_ = hold.id;
+                draggingKind_ = SelectionKind::Hold;
+                dragStart_ = hold.atSeconds;
+                dragMouseX_ = io.MousePos.x;
+            }
+            if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
+                const float time =
+                    (std::max)(0.0f, SnapTimelineTime(sequence, dragStart_ + (io.MousePos.x - dragMouseX_) / zoom_, 0));
+                if (std::abs(time - hold.atSeconds) > 1.0e-6f) {
+                    hold.atSeconds = time;
+                    changed = true;
+                }
+            }
+            if (hot)
+                ImGui::SetTooltip("停顿 %.3f s（实际 %.3f s）", static_cast<double>(hold.atSeconds),
+                                  static_cast<double>(hold.holdSeconds));
+            const bool chosen = selectionKind_ == SelectionKind::Hold && selectedId_ == hold.id;
+            const float r = chosen || hot ? 6.5f : 5.0f;
+            const ImU32 color = chosen ? IM_COL32(255, 220, 120, 255) : IM_COL32(240, 120, 110, 240);
+            draw->AddQuadFilled({px, middle - r}, {px + r, middle}, {px, middle + r}, {px - r, middle}, color);
+            char text[24];
+            std::snprintf(text, sizeof(text), "%.2fs", static_cast<double>(hold.holdSeconds));
+            draw->AddText({px + r + 3, speedY + 7}, IM_COL32(240, 200, 190, 230), text);
+            ImGui::PopID();
+            ImGui::PopID();
+        }
+        if (ImGui::BeginPopup("speedLaneMenu")) {
+            if (ImGui::Selectable("在此添加变速段"))
+                changed |= AddSpeedSegment(sequence, speedMenuTime_);
+            if (ImGui::Selectable("在此添加停顿"))
+                changed |= AddSpeedHold(sequence, speedMenuTime_);
+            ImGui::EndPopup();
+        }
+    }
     const float channelY = origin.y + kRuler + row * kRowHeight;
     changed |= DrawChannelLanes(scene, sequence, origin.x, channelY, width, kLabelWidth, kRowHeight);
     for (const auto& channel : CollectChannels(scene, sequence, true)) {
@@ -467,6 +564,59 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
     for (auto& track : sequence.objectTracks) {
         const float y = lane(track.name);
         changed |= DrawObjectTrackLane(scene, sequence, track, timeOriginX, y, width - kLabelWidth, kRowHeight);
+    }
+    // 动画轨：片段は引いて動かし、端で切る（左端は素材の起点も動かし、内容が滑らない）。双击で片段の動画を選ぶ。
+    for (auto& track : sequence.animationTracks) {
+        const float y = lane(track.name);
+        const ModelAsset* model = BoundModelAsset(scene, sequence, track.targetBinding);
+        ImGui::PushID("animationTrack");
+        ImGui::PushID(static_cast<int>(track.id));
+        ImGui::SetCursorScreenPos({timeOriginX, y});
+        ImGui::SetNextItemAllowOverlap();
+        ImGui::InvisibleButton("lane", {(std::max)(1.0f, width - kLabelWidth), kRowHeight});
+        const bool laneClicked = ImGui::IsItemClicked();
+        const bool laneDouble = ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0);
+        ImGui::PopID();
+        ImGui::PopID();
+        if (laneClicked) {
+            selectionKind_ = SelectionKind::AnimationTrack;
+            selectedId_ = track.id;
+        }
+        if (laneDouble)
+            OpenAnimationClipPicker(
+                track.id, 0, SnapTimelineTime(sequence, (std::max)(0.0f, (io.MousePos.x - timeOriginX) / zoom_), 0));
+        if (track.clips.empty())
+            draw->AddText({timeOriginX + 10, y + 7}, IM_COL32(95, 110, 126, 255),
+                          model ? "双击添加动画片段" : "绑定对象没有模型");
+        animationNeighbors = &track.clips;
+        for (auto& c : track.clips) {
+            const float oldStart = c.startSeconds;
+            char name[300];
+            if (std::abs(c.playRate - 1.0f) > 1.0e-3f)
+                std::snprintf(name, sizeof(name), "%s ×%.2f", c.clipName.c_str(), static_cast<double>(c.playRate));
+            else
+                std::snprintf(name, sizeof(name), "%s", c.clipName.c_str());
+            const bool hovered = clip(c.id, SelectionKind::Animation, c.startSeconds, c.durationSeconds, name, y,
+                                      track.enabled ? IM_COL32(64, 112, 70, 255) : IM_COL32(70, 80, 72, 255));
+            // 左端の切り：素材の起点も同じだけ進め、内容を滑らせない（素材の頭より前へは伸ばさない）。
+            if (draggingKind_ == SelectionKind::Animation && draggingId_ == c.id && dragPart_ == -1 &&
+                c.startSeconds != oldStart) {
+                const float end = oldStart + c.durationSeconds;
+                const float start = (std::max)(c.startSeconds, oldStart - c.clipStartSeconds / c.playRate);
+                c.clipStartSeconds = (std::max)(0.0f, c.clipStartSeconds + (start - oldStart) * c.playRate);
+                c.startSeconds = start;
+                c.durationSeconds = end - start;
+            }
+            if (const float sum = c.blendInSeconds + c.blendOutSeconds; sum > c.durationSeconds && sum > 0.0f) {
+                c.blendInSeconds *= c.durationSeconds / sum;
+                c.blendOutSeconds *= c.durationSeconds / sum;
+                changed = true;
+            }
+            DrawAnimationClipDecorations(*draw, model, c, timeOriginX, y, kRowHeight);
+            if (hovered && ImGui::IsMouseDoubleClicked(0))
+                OpenAnimationClipPicker(track.id, c.id, c.startSeconds);
+        }
+        animationNeighbors = nullptr;
     }
     // 音声の片段：淡入・淡出の傾きを重ね、上の角の小さな四角を左右へ引いて長さを変える（0.01 秒刻み）。
     const auto fades = [&](PresentationCueClip& cue, float y) {
@@ -561,29 +711,39 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
         changed |= AddTextClip(sequence,
                                SnapTimelineTime(sequence, (std::max)(0.0f, (io.MousePos.x - timeOriginX) / zoom_), 0));
+    // 事件段：游戏提示登記の表示名と色で描く。登記が有るのに名前が無い段は赤い縁（游戏代码が読めないかもしれない）。
     for (const auto& eventName : eventLanes) {
-        const auto y = lane(eventName);
-        for (auto& event : sequence.eventTrack.clips)
-            if (event.name == eventName)
-                clip(event.id, SelectionKind::Event, event.startSeconds, event.durationSeconds, event.name.c_str(), y,
-                     IM_COL32(46, 120, 128, 255));
+        const std::string label = eventCatalog_.DisplayLabel(eventName);
+        const auto y = lane(label);
+        const bool unregistered = !eventCatalog_.Empty() && eventCatalog_.Find(eventName) == nullptr;
+        for (auto& event : sequence.eventTrack.clips) {
+            if (event.name != eventName)
+                continue;
+            const bool hovered = clip(event.id, SelectionKind::Event, event.startSeconds, event.durationSeconds,
+                                      label.c_str(), y, EventColor(event.name), false);
+            if (unregistered) {
+                const float x0 = timeOriginX + event.startSeconds * zoom_;
+                const float x1 = x0 + (std::max)(10.0f, event.durationSeconds * zoom_);
+                draw->AddRect({x0, y + 3}, {x1, y + kRowHeight - 3}, IM_COL32(240, 70, 60, 255), 4, 0, 2);
+            }
+            if (hovered && !ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+                DrawEventTooltip(event);
+            if (hovered && ImGui::IsMouseDoubleClicked(0))
+                OpenEventNamePicker(event.id, event.startSeconds, event.name);
+        }
     }
-    // 事件段を足す行：ダブルクリックした時刻に置く。名前はゲームのプロジェクトが読む事件の名前に直す。
+    // 事件段を足す行：ダブルクリックした時刻に、登記の一覧（か自由な名前）から選んで置く。
     const float eventAddY = lane("＋ 事件");
-    draw->AddText({timeOriginX + 10, eventAddY + 7}, IM_COL32(95, 110, 126, 255), "双击添加事件段（游戏项目按名字读取）");
+    draw->AddText({timeOriginX + 10, eventAddY + 7}, IM_COL32(95, 110, 126, 255),
+                  eventCatalog_.Empty() ? "双击添加事件段（游戏项目按名字读取）" : "双击从游戏提示登记中选择事件");
     ImGui::SetCursorScreenPos({timeOriginX, eventAddY});
     ImGui::InvisibleButton("addEvent", {(std::max)(1.0f, width - kLabelWidth), kRowHeight});
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0) &&
-        sequence.eventTrack.clips.size() < SEQUENCER::kMaximumSequenceEvents) {
-        SEQUENCER::SequenceEventClip event;
-        for (const auto& e : sequence.eventTrack.clips)
-            event.id = (std::max)(event.id, e.id + 1);
-        event.startSeconds = SnapTimelineTime(sequence, (std::max)(0.0f, (io.MousePos.x - timeOriginX) / zoom_), 0);
-        sequence.eventTrack.clips.push_back(event);
-        selectionKind_ = SelectionKind::Event;
-        selectedId_ = event.id;
-        changed = true;
-    }
+        sequence.eventTrack.clips.size() < SEQUENCER::kMaximumSequenceEvents)
+        OpenEventNamePicker(0, SnapTimelineTime(sequence, (std::max)(0.0f, (io.MousePos.x - timeOriginX) / zoom_), 0),
+                            {});
+    changed |= DrawEventNamePicker(sequence);
+    changed |= DrawAnimationClipPicker(scene, sequence);
     const float dropY = lane(TEXT::Localize("cine.dropAssets"));
     draw->AddText({timeOriginX + 10, dropY + 7}, IM_COL32(95, 110, 126, 255),
                   TEXT::Localize("cine.dropAssetsHint").c_str());
@@ -656,6 +816,18 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
         draw->PushClipRect({pinnedX + 4, y}, {pinnedX + kLabelWidth - 4, y + kRowHeight}, true);
         draw->AddText({pinnedX + 10, y + 7}, IM_COL32(155, 172, 192, 255), name.c_str());
         draw->PopClipRect();
+    }
+    // 变速や停顿がある時は、時間尺の右上に資産の長さと実際に流れる長さを並べる。
+    if (!sequence.speedTrack.Empty()) {
+        char text[96];
+        std::snprintf(text, sizeof(text), "资产 %.2f s · 实际 %.2f s", static_cast<double>(sequence.durationSeconds),
+                      static_cast<double>(
+                          SEQUENCER::SequenceSpeedRealSeconds(sequence.speedTrack, 0.0f, sequence.durationSeconds)));
+        const ImVec2 size = ImGui::CalcTextSize(text);
+        const float right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - 6.0f;
+        draw->AddRectFilled({right - size.x - 8, origin.y + 2}, {right, origin.y + size.y + 6},
+                            IM_COL32(19, 25, 33, 235), 3);
+        draw->AddText({right - size.x - 4, origin.y + 4}, IM_COL32(200, 214, 230, 255), text);
     }
     ImGui::SetCursorScreenPos(origin);
     ImGui::Dummy({width, height});

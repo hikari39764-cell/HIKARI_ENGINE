@@ -10,6 +10,8 @@
 #include "Scene/Sequencer/Tracks/HIKARI_SequenceTextTrack.h"
 #include "Scene/Sequencer/Tracks/HIKARI_CameraCutTrack.h"
 #include "Scene/Sequencer/Tracks/HIKARI_ObjectTrack.h"
+#include "Scene/Sequencer/Tracks/HIKARI_AnimationTrack.h"
+#include "Scene/Sequencer/Tracks/HIKARI_SequenceSpeedTrack.h"
 
 namespace HIKARI {
 
@@ -37,6 +39,10 @@ struct CinematicSequence {
     std::vector<SEQUENCER::SequenceScreenEffect> screenEffects;
     // 結んだ物体を键で動かす轨（物体ごとに一本）。
     std::vector<SEQUENCER::ObjectTrack> objectTracks;
+    // 結んだ物体の Animator に動画片段を重ねる轨（結び先ごとに一本）。
+    std::vector<SEQUENCER::AnimationTrack> animationTracks;
+    // 演出の時計の変速と停顿（Play と編集器のプレビューで同じ時計が使う）。
+    SEQUENCER::SequenceSpeedTrack speedTrack{};
 };
 
 struct SceneCinematicsSettings {

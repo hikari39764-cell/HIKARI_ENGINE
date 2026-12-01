@@ -183,6 +183,15 @@ bool CinematicsWorkspaceController::DeleteSelectedClip(CinematicSequence& sequen
         removed = std::erase_if(sequence.eventTrack.clips, selected);
     else if (selectionKind_ == SelectionKind::Text)
         removed = std::erase_if(sequence.textTrack.clips, selected);
+    else if (selectionKind_ == SelectionKind::Animation)
+        for (auto& track : sequence.animationTracks)
+            removed += std::erase_if(track.clips, selected);
+    else if (selectionKind_ == SelectionKind::AnimationTrack)
+        removed = std::erase_if(sequence.animationTracks, selected);
+    else if (selectionKind_ == SelectionKind::Speed)
+        removed = std::erase_if(sequence.speedTrack.segments, selected);
+    else if (selectionKind_ == SelectionKind::Hold)
+        removed = std::erase_if(sequence.speedTrack.holds, selected);
     if (!removed)
         return false;
     selectedId_ = 0;

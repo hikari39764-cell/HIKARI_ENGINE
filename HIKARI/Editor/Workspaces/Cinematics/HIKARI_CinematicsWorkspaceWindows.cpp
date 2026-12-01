@@ -1,6 +1,7 @@
 #include "Editor/Shell/HIKARI_EditorDockLayout.h"
 #include "Core/Text/HIKARI_Localization.h"
 #include "Core/HIKARI_TimeService.h"
+#include "Project/HIKARI_ProjectContext.h"
 #include "Editor/HIKARI_EditorContext.h"
 #include "Editor/Style/HIKARI_EditorGlyphs.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
@@ -62,6 +63,8 @@ CinematicsWorkspaceResult CinematicsWorkspaceController::Draw(DocumentSceneBase&
     if (sequenceDocumentController_.ConsumeTimelineResetRequested())
         ResetEditing(scene);
     auto& document = sequenceDocumentController_.GetDocument();
+    // 游戏提示登記（項目の文件が変われば読み直す）。
+    eventCatalog_.Refresh(GetProjectContext().GetRoot());
     bool enabled = !scene.IsRuntimePlayActive();
     activeSceneObject_ = context.selection.GetActiveObjectId();
     if (ImGui::Begin(TEXT::LocalizeWindow("cine.assetsShots", "Cinematics/Resources").c_str(), nullptr,
@@ -177,6 +180,8 @@ CinematicsWorkspaceResult CinematicsWorkspaceController::Draw(DocumentSceneBase&
     }
     if (enabled && previewEnabled_) {
         const bool wasPlaying = cursor_.IsPlaying();
+        // 变速轨は Play と同じ時計で効かせる（演出は毎フレーム作り直されうるので、その都度渡す）。
+        cursor_.SetSpeedTrack(&sequence.speedTrack);
         auto evaluation = cursor_.Tick(ImGui::GetIO().DeltaTime, SEQUENCER::SequenceEvaluationMode::Preview);
         if (selectionPreviewRange_ && wasPlaying) {
             const auto [first, last] = *selectionPreviewRange_;

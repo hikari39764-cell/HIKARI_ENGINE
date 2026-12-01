@@ -102,8 +102,11 @@ SequencePlayResult SequencePlaybackService::PlayLoaded(std::shared_ptr<const Seq
         PushRejected(requestId, request.assetGuid, message);
         return result;
     }
-    if (!instance.cursor.Bind(instance.asset->sequence.durationSeconds, request.startTimeSeconds) ||
-        !instance.cursor.Play(request.options)) {
+    // 变速轨は資産が持つ（shared_ptr の中なので、実例を動かしても指す先は変わらない）。
+    const bool bound = instance.cursor.Bind(instance.asset->sequence.durationSeconds, request.startTimeSeconds);
+    if (bound)
+        instance.cursor.SetSpeedTrack(&instance.asset->sequence.speedTrack);
+    if (!bound || !instance.cursor.Play(request.options)) {
         const std::string message = "Sequence playback cursor rejected the request";
         result.diagnostics.push_back({SequenceDiagnosticSeverity::Error, "InvalidPlaybackRange", {}, message});
         PushRejected(requestId, request.assetGuid, message);

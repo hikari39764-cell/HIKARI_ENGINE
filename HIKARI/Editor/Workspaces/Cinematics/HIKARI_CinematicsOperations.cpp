@@ -119,8 +119,10 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
         HIKARI::EDITOR::EditorOperationKind::Query);
     EditorOperationDefinition schema{
         "cinematics.schema",
-        "Read default shot and sequence structures from the engine serializer, and the presentationCue track format "
-        "(cue kinds, per-field required/default/range, example). No engine source is required; the same document is "
+        "Read default shot and sequence structures from the engine serializer, the presentationCue track format "
+        "(cue kinds, per-field required/default/range, example), the animation track format (animation clips "
+        "overlaid on a bound object's Animator) and the speed field (slow-motion segments and hit-stop holds of the "
+        "sequence clock). No engine source is required; the same document is "
         "available from the command line as 'hikari describe-sequence'.",
         "cinematics",
         {},

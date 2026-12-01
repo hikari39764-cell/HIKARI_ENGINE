@@ -16,6 +16,7 @@
 #include "Editor/Workspaces/HIKARI_EditorWorkspaceHost.h"
 #include "Editor/Workspaces/Sequence/HIKARI_SequenceEditorDocumentToolbar.h"
 #include "Editor/Workspaces/Sequence/HIKARI_SequenceLibraryPanel.h"
+#include "Editor/Workspaces/Cinematics/HIKARI_SequenceEventCatalog.h"
 #include "Scene/HIKARI_CameraDirector.h"
 #include "Scene/HIKARI_SceneObjectId.h"
 #include "Input/Runtime/HIKARI_InputTypes.h"
@@ -25,6 +26,7 @@ struct ImDrawList;
 namespace HIKARI {
 
 class DocumentSceneBase;
+class ModelAsset;
 struct EditorContext;
 
 namespace EDITOR {
@@ -174,6 +176,33 @@ private:
     // seconds に文字段を足して選ぶ。样式は直前に選んでいた文字段か、轨の最後の片段から引き継ぐ。
     bool AddTextClip(CinematicSequence& sequence, float seconds);
     bool DrawTextInspector(DocumentSceneBase& scene, CinematicSequence& sequence);
+    // 动画轨と变速轨（HIKARI_CinematicsAnimationTracks.cpp）。
+    // 結び先の物体の模型資産（無ければ null）。
+    const ModelAsset* BoundModelAsset(DocumentSceneBase& scene, const CinematicSequence& sequence,
+                                      SEQUENCER::SequenceBindingId binding) const;
+    // 選んだ動画片段と、その轨。
+    SEQUENCER::AnimationTrackClip* SelectedAnimationClip(CinematicSequence& sequence,
+                                                         SEQUENCER::AnimationTrack** outTrack = nullptr);
+    bool DrawAnimationTrackMenu(DocumentSceneBase& scene, CinematicSequence& sequence);
+    // 片段の素材の終わりの線と、ループしない時に素材を越えた部分の斜線（時間轴の片段の上に重ねる）。
+    void DrawAnimationClipDecorations(ImDrawList& draw, const ModelAsset* model,
+                                      const SEQUENCER::AnimationTrackClip& clip, float timeOriginX, float y,
+                                      float rowHeight) const;
+    // 动画片段の選択の小窓（時間轴の画布で開く）。clipId が 0 なら time に新しい片段を置く。
+    void OpenAnimationClipPicker(uint64_t trackId, uint64_t clipId, float time);
+    bool DrawAnimationClipPicker(DocumentSceneBase& scene, CinematicSequence& sequence);
+    bool DrawAnimationInspector(DocumentSceneBase& scene, CinematicSequence& sequence);
+    bool AddSpeedSegment(CinematicSequence& sequence, float time);
+    bool AddSpeedHold(CinematicSequence& sequence, float time);
+    bool DrawSpeedInspector(CinematicSequence& sequence);
+    // 事件名の選択の小窓（登記の一覧と自由な名前）。renameId が 0 なら time に新しい事件段を置く。
+    void OpenEventNamePicker(uint64_t renameId, float time, const std::string& current);
+    bool DrawEventNamePicker(CinematicSequence& sequence);
+    // 事件段の色（登記の色、無ければ既定）。
+    uint32_t EventColor(const std::string& name) const;
+    void DrawEventTooltip(const SEQUENCER::SequenceEventClip& event) const;
+    // 画面の左上：この時刻に実行時だけ出る提示の数と一覧。
+    void DrawPreviewCompleteness(const CinematicSequence& sequence, float x, float y);
 
     SequenceEditorDocumentController sequenceDocumentController_{};
     SequenceEditorDocumentToolbar sequenceDocumentToolbar_{};
@@ -182,9 +211,23 @@ private:
     DirectorViewPanel directorViewPanel_{};
     SEQUENCER::SequencePlaybackCursor cursor_{};
     CinematicSequenceId activeSequenceId_{1};
-    enum class SelectionKind { Shot, Cue, Effect, Event, Object, Text };
+    enum class SelectionKind { Shot, Cue, Effect, Event, Object, Text, Animation, AnimationTrack, Speed, Hold };
     SelectionKind selectionKind_ = SelectionKind::Shot;
     uint64_t selectedId_ = 0;
+    // 游戏提示登記（ProjectSettings/SequenceEventCatalog.json）。
+    SequenceEventCatalog eventCatalog_{};
+    // 事件名の選択の小窓：書き換える事件段（0 は新しく置く）、置く時刻、自由な名前の入力。
+    uint64_t eventPickerRenameId_ = 0;
+    float eventPickerTime_ = 0.0f;
+    std::string eventPickerName_;
+    bool eventPickerOpenRequested_ = false;
+    // 动画片段の選択の小窓。
+    uint64_t animationPickerTrack_ = 0;
+    uint64_t animationPickerClip_ = 0;
+    float animationPickerTime_ = 0.0f;
+    bool animationPickerOpenRequested_ = false;
+    // 变速の行の右クリックの時刻。
+    float speedMenuTime_ = 0.0f;
     // 文字段の時間轴の行（片段 id → 行）。
     std::unordered_map<uint64_t, size_t> textRows_;
     // 選んだ物体轨の键の番号（-1 は轨だけを選んでいる）。

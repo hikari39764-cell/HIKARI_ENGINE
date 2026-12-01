@@ -82,6 +82,12 @@ std::vector<SequenceValidationIssue> ValidateSequenceTracks(const CinematicSeque
     error.clear();
     if (!SEQUENCER::ValidateSequenceTextTrack(sequence.textTrack, error))
         issues.push_back({"textTrack", std::move(error)});
+    error.clear();
+    if (!SEQUENCER::ValidateAnimationTracks(sequence.animationTracks, sequence.bindings, error))
+        issues.push_back({"animationTracks", std::move(error)});
+    error.clear();
+    if (!SEQUENCER::ValidateSequenceSpeedTrack(sequence.speedTrack, error))
+        issues.push_back({"speed", std::move(error)});
     return issues;
 }
 

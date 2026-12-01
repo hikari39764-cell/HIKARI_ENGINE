@@ -90,7 +90,8 @@ void PresentationCueDriver::Evaluate(const SequencePlaybackInstanceView& instanc
         const float localTime = context.currentTimeSeconds - clip.startSeconds;
         // Reverse camera playback remains supported; sound/VFX are muted
         // in reverse, rather than pretending to simulate particles backwards.
-        if (!track.enabled || context.playbackRate <= 0.0f || localTime < 0.0f || localTime >= clip.durationSeconds) {
+        // 变速轨の停顿の間は倍率が 0（逆再生ではない）：特效は止め、音は止める前の速さのまま鳴らす。
+        if (!track.enabled || context.playbackRate < 0.0f || localTime < 0.0f || localTime >= clip.durationSeconds) {
             StopCue(state);
             continue;
         }
@@ -113,7 +114,7 @@ void PresentationCueDriver::Evaluate(const SequencePlaybackInstanceView& instanc
                     source = std::fmod(source, length);
                 const bool ended = !options.loop && length > 0.0f && source >= length;
                 options.startSeconds = source;
-                options.playbackRate = CueRate(clip, context.playbackRate);
+                options.playbackRate = CueRate(clip, context.holding ? 1.0f : context.playbackRate);
                 options.volume = clip.audio.volume * GetPresentationCueFadeGain(clip, localTime);
                 options.paused = context.playing && !context.IsDiscontinuous() ? 0u : 1u;
                 options.source.position = {transform.position.x, transform.position.y, transform.position.z};
@@ -142,7 +143,8 @@ void PresentationCueDriver::Evaluate(const SequencePlaybackInstanceView& instanc
                 source.position = {transform.position.x, transform.position.y, transform.position.z};
                 AUDIO::SetSource(state.voice, source);
             }
-            AUDIO::SetPlaybackRate(state.voice, CueRate(clip, context.playbackRate));
+            if (!context.holding)
+                AUDIO::SetPlaybackRate(state.voice, CueRate(clip, context.playbackRate));
             AUDIO::SetVolume(state.voice, clip.audio.volume * GetPresentationCueFadeGain(clip, localTime));
             if (context.playing && !(context.IsPreview() && context.IsDiscontinuous()))
                 AUDIO::Resume(state.voice);
