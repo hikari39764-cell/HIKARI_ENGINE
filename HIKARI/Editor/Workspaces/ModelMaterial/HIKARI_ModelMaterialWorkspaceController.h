@@ -27,8 +27,10 @@
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphMeasurement.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialWorkspaceDocument.h"
 #include "Render3D/Lighting/HIKARI_LightingProviderContract.h"
+#include "Render3D/Debug/HIKARI_DebugCameraController3D.h"
 #include "Render3D/Lighting/HIKARI_SceneEnvironment.h"
 #include "Render3D/Material/Program/HIKARI_MaterialProgramRegistry.h"
+#include "Scene/HIKARI_SceneObjectId.h"
 #include "Core/Numeric/HIKARI_NonZero.h"
 
 namespace HIKARI {
@@ -272,7 +274,28 @@ public:
         MaterialAsset,
     };
 
+    // 預覧の見方。Scene は主場面の完全な描画管線で、この材質を使う物体を環視する。Studio は隔離した簡化預覧。
+    enum class PreviewViewMode : uint8_t {
+        Scene,
+        Studio,
+    };
+
 private:
+    struct ScenePreviewTarget {
+        SceneObjectId id{};
+        std::string label{};
+    };
+
+    // 場面中で見る時の環視相机（場面の編集相机を動かす。工作区を出ると場面側が元の視点へ戻す）。
+    struct ScenePreviewOrbit {
+        MATH::Vec3 center{};
+        float radius = 1.0f;
+        float yaw = 0.0f;
+        float pitch = -0.35f;
+        float distance = 5.0f;
+        bool valid = false;
+    };
+
     struct SlotState {
         ModelMaterialSlotView view{};
         std::shared_ptr<Material> previewMaterial{};
@@ -380,7 +403,20 @@ private:
 
     void DrawPreviewWindow(DocumentSceneBase& scene, EditorWorkspaceHost& workspaceHost,
                            ModelMaterialWorkspaceResult& result, EditorCommandRouter& commandRouter);
-    void DrawPreviewToolbar(ModelMaterialWorkspaceResult& result, EditorCommandRouter& commandRouter);
+    void DrawPreviewToolbar(DocumentSceneBase& scene, ModelMaterialWorkspaceResult& result,
+                            EditorCommandRouter& commandRouter);
+    // 「場面中で見る」：目標の選択（工具栏）と、主場面の描画を表示して環視する画布。
+    void DrawScenePreviewTargetControls(DocumentSceneBase& scene);
+    void DrawScenePreviewCanvas(DocumentSceneBase& scene, EditorCommandRouter& commandRouter);
+    // 開いた文書が変わったら目標を集め直し、既定の見方（使う物体があれば場面、無ければ工作室）を決める。
+    void UpdateScenePreviewTargets(DocumentSceneBase& scene);
+    void SelectScenePreviewTarget(DocumentSceneBase& scene, SceneObjectId id);
+    void FrameScenePreviewTarget(DocumentSceneBase& scene, float aspect);
+    void ApplyScenePreviewCamera(DocumentSceneBase& scene) const;
+    // 編集中の材質を場面へ熱プレビューする。保存済みの内容に戻ったら（撤销・放弃）場面を保存済みの束縛から作り直す。
+    void UpdateSceneHotPreview(DocumentSceneBase& scene, std::string& outMessage);
+    // 場面へ当てた熱プレビューを外し、保存済みの束縛から作り直す（工作区を出る時）。
+    void RestoreSceneHotPreview(DocumentSceneBase& scene);
     void DrawPreviewCameraControls();
     void DrawPreviewEnvironmentControls();
     void DrawPreviewLightingPanel();
@@ -469,6 +505,21 @@ private:
 
     EditorDirectorCameraController cameraController_{};
     std::optional<Camera3D> materialWorkspaceEnterCamera_{};
+    // 場面中で見る時は場面の編集相机の操作器も動かすので、入った時の姿勢を控えて出る時に戻す。
+    std::optional<DebugCameraController3D> materialWorkspaceEnterDebugCamera_{};
+    PreviewViewMode previewViewMode_ = PreviewViewMode::Studio;
+    // 既定の見方を決めた文書（材質 guid か模型 guid）と、目標を集めた条件（文書 + 部位 + 場面と資産の版）。
+    std::string scenePreviewDocumentKey_{};
+    std::string scenePreviewTargetsKey_{};
+    std::vector<ScenePreviewTarget> scenePreviewTargets_{};
+    SceneObjectId scenePreviewTarget_{};
+    ScenePreviewOrbit scenePreviewOrbit_{};
+    bool scenePreviewFramePending_ = false;
+    // 文書を開いた時点で使う物体が見つからず工作室にした（場面の読み込み待ちの間など）。利用者が見方を選ぶ前に
+    // 物体が見つかれば場面中に切り替える。
+    bool scenePreviewDefaultPending_ = false;
+    // 場面へ熱プレビューを当てたまま（保存済みと違う内容）か。
+    bool sceneHotPreviewActive_ = false;
     ToolPreviewCameraStateStore cameraStateStore_{};
     EditorViewInputRouter inputRouter_{};
     uint64_t cameraRevision_ = 1u;
@@ -487,7 +538,8 @@ private:
     SceneEnvironment previewEnvironment_{};
     RENDER3D::LIGHTING::SceneLightingSet previewLighting_{};
     PreviewDebugMode previewDebugMode_ = PreviewDebugMode::Lit;
-    PreviewEnvironmentMode previewEnvironmentMode_ = PreviewEnvironmentMode::StudioInspect;
+    // 工作室の既定は場面の環境に合わせる（中性灯光の確認は選んだ時だけ）。
+    PreviewEnvironmentMode previewEnvironmentMode_ = PreviewEnvironmentMode::SceneMatch;
     AuthoringMode authoringMode_ = AuthoringMode::ModelMaterials;
     bool previewLightingInitialized_ = false;
     bool previewSpatialAaEnabled_ = true;

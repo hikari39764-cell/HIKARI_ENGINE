@@ -30,10 +30,10 @@ public:
             return {false, "NO_PROJECT", "No project is open."};
         const auto guid = parameters.value("assetGuid", std::string{});
         if (!guid.empty())
-            return operations_.Execute("material.open_asset", {{"assetGuid", guid}});
+            return operations_.Execute("material.open_asset", {{"materialGuid", guid}});
         return operations_.Execute(
             "material.create_from_template",
-            {{"templateId", "StandardPbr"}, {"name", parameters.value("name", std::string("New Material"))}});
+            {{"templateId", "StandardPBR"}, {"name", parameters.value("name", std::string("New Material"))}});
     }
     nlohmann::json Describe() const override {
         nlohmann::json state = controller_.DescribeDocumentState();

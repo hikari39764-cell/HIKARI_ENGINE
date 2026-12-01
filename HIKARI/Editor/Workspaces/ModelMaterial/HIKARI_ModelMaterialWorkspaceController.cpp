@@ -27,10 +27,16 @@ void ModelMaterialWorkspaceController::ApplyWorkspaceActivation(DocumentSceneBas
             scene.GetCamera() = *materialWorkspaceEnterCamera_;
             materialWorkspaceEnterCamera_.reset();
         }
+        if (materialWorkspaceEnterDebugCamera_.has_value()) {
+            scene.GetDebugCamera() = *materialWorkspaceEnterDebugCamera_;
+            materialWorkspaceEnterDebugCamera_.reset();
+        }
         if (authoringDocument_.HasMaterialGesture()) {
             authoringDocument_.EndMaterialGesture(true);
             (void)FlushMaterialPreview(scene, statusMessage_);
         }
+        // 未保存の編集を場面に残さない。戻ってきた時に未保存のままなら当て直す。
+        RestoreSceneHotPreview(scene);
         SaveActiveCameraState();
         ClosePreviewRequest(workspaceHost);
         return;
@@ -39,6 +45,10 @@ void ModelMaterialWorkspaceController::ApplyWorkspaceActivation(DocumentSceneBas
         return;
     }
     materialWorkspaceEnterCamera_ = scene.GetCamera();
+    materialWorkspaceEnterDebugCamera_ = scene.GetDebugCamera();
+    // 入るたびに目標を集め直し、場面中の環視は今の場面相机の向きから始める。
+    scenePreviewTargetsKey_.clear();
+    scenePreviewOrbit_.valid = false;
 
     EnsureBuiltInRampPresets(scene);
 
@@ -53,6 +63,9 @@ void ModelMaterialWorkspaceController::ApplyWorkspaceActivation(DocumentSceneBas
         (void)OpenModel(scene, *activation.modelAssetGuid, statusMessage_);
     } else if (IsEditingModel()) {
         cameraCutPending_ = true;
+    }
+    if (authoringDocument_.IsMaterialDirty() || authoringDocument_.IsAbPreviewActive()) {
+        (void)RefreshMaterialPreviews(scene, statusMessage_);
     }
 }
 
@@ -71,7 +84,13 @@ bool ModelMaterialWorkspaceController::SaveMaterialDocument(DocumentSceneBase& s
     return true;
 }
 
-void ModelMaterialWorkspaceController::FramePreviewCamera() noexcept { FitPreviewCamera(); }
+void ModelMaterialWorkspaceController::FramePreviewCamera() noexcept {
+    if (previewViewMode_ == PreviewViewMode::Scene) {
+        scenePreviewFramePending_ = true;
+        return;
+    }
+    FitPreviewCamera();
+}
 
 void ModelMaterialWorkspaceController::BindWorkspaceCommands(EditorCommandRouter& commandRouter,
                                                              DocumentSceneBase& scene) {
@@ -81,7 +100,8 @@ void ModelMaterialWorkspaceController::BindWorkspaceCommands(EditorCommandRouter
     commandRouter.BindOperation(EditorCommandId::Undo, TEXT::Localize("ui.material.undo"), CanUndo(), "material.undo");
     commandRouter.BindOperation(EditorCommandId::Redo, TEXT::Localize("ui.material.redo"), CanRedo(), "material.redo");
     commandRouter.BindOperation(EditorCommandId::FocusSelection, TEXT::Localize("ui.material.framePreview"),
-                                IsPreviewReady(), "material.frame_preview");
+                                IsPreviewReady() || previewViewMode_ == PreviewViewMode::Scene,
+                                "material.frame_preview");
 }
 
 bool ModelMaterialWorkspaceController::CanUndo() const noexcept { return authoringDocument_.CanUndo(); }

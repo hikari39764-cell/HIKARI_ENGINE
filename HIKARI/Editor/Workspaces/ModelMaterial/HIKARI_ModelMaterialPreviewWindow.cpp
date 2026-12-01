@@ -28,7 +28,8 @@ const char* DebugModeLabel(ModelMaterialWorkspaceController::PreviewDebugMode mo
 
 } // namespace
 
-void ModelMaterialWorkspaceController::DrawPreviewToolbar(ModelMaterialWorkspaceResult& result,
+void ModelMaterialWorkspaceController::DrawPreviewToolbar(DocumentSceneBase& scene,
+                                                          ModelMaterialWorkspaceResult& result,
                                                           EditorCommandRouter& commandRouter) {
     if (!nodePreviewId_.empty()) {
         StatusBadge(TEXT::Localize("material.inspect.active").c_str(), EditorStatusTone::Warning);
@@ -61,56 +62,87 @@ void ModelMaterialWorkspaceController::DrawPreviewToolbar(ModelMaterialWorkspace
             StatusBadge(selectedLabel.c_str(), EditorStatusTone::Ready);
         }
     }
+    // 見方：場面中で見る（主場面の完全な描画管線）か、工作室（隔離した簡化預覧）か。
     ImGui::SameLine(0.0f, 12.0f);
-    if (ImGui::RadioButton(
-            TEXT::LocalizeWindow("editor.ui.runtime.asset.lighting.d00c8b", "Runtime Asset Lighting").c_str(),
-            previewEnvironmentMode_ == PreviewEnvironmentMode::RuntimeMatch)) {
-        previewEnvironmentMode_ = PreviewEnvironmentMode::RuntimeMatch;
-        previewDebugMode_ = PreviewDebugMode::Lit;
+    if (ImGui::RadioButton(TEXT::Localize("material.view.scene").c_str(), previewViewMode_ == PreviewViewMode::Scene)) {
+        previewViewMode_ = PreviewViewMode::Scene;
+        scenePreviewFramePending_ = true;
+        scenePreviewDefaultPending_ = false;
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s", TEXT::Localize("material.view.sceneTip").c_str());
     }
     ImGui::SameLine();
-    if (ImGui::RadioButton(TEXT::LocalizeWindow("editor.ui.scene.match.61e8fc", "Scene Match").c_str(),
-                           previewEnvironmentMode_ == PreviewEnvironmentMode::SceneMatch)) {
-        previewEnvironmentMode_ = PreviewEnvironmentMode::SceneMatch;
+    if (ImGui::RadioButton(TEXT::Localize("material.view.studio").c_str(),
+                           previewViewMode_ == PreviewViewMode::Studio)) {
+        previewViewMode_ = PreviewViewMode::Studio;
+        scenePreviewDefaultPending_ = false;
     }
-    ImGui::SameLine();
-    if (ImGui::RadioButton(TEXT::LocalizeWindow("editor.ui.studio.inspect.7ebcc0", "Studio Inspect").c_str(),
-                           previewEnvironmentMode_ == PreviewEnvironmentMode::StudioInspect)) {
-        previewEnvironmentMode_ = PreviewEnvironmentMode::StudioInspect;
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s", TEXT::Localize("material.view.studioTip").c_str());
     }
+    const bool sceneView = previewViewMode_ == PreviewViewMode::Scene;
+    ImGui::SameLine(0.0f, 12.0f);
+    if (sceneView) {
+        DrawScenePreviewTargetControls(scene);
+    } else {
+        if (ImGui::RadioButton(
+                TEXT::LocalizeWindow("editor.ui.runtime.asset.lighting.d00c8b", "Runtime Asset Lighting").c_str(),
+                previewEnvironmentMode_ == PreviewEnvironmentMode::RuntimeMatch)) {
+            previewEnvironmentMode_ = PreviewEnvironmentMode::RuntimeMatch;
+            previewDebugMode_ = PreviewDebugMode::Lit;
+        }
+        ImGui::SameLine();
+        if (ImGui::RadioButton(TEXT::LocalizeWindow("editor.ui.scene.match.61e8fc", "Scene Match").c_str(),
+                               previewEnvironmentMode_ == PreviewEnvironmentMode::SceneMatch)) {
+            previewEnvironmentMode_ = PreviewEnvironmentMode::SceneMatch;
+        }
+        ImGui::SameLine();
+        if (ImGui::RadioButton(TEXT::LocalizeWindow("editor.ui.studio.inspect.7ebcc0", "Studio Inspect").c_str(),
+                               previewEnvironmentMode_ == PreviewEnvironmentMode::StudioInspect)) {
+            previewEnvironmentMode_ = PreviewEnvironmentMode::StudioInspect;
+        }
 
-    const bool studioInspect = previewEnvironmentMode_ == PreviewEnvironmentMode::StudioInspect;
-    ImGui::SameLine(0.0f, 6.0f);
-    if (IconButton(EditorGlyph::Add, "ModelMaterialAddStudioLight",
-                   studioInspect ? EditorButtonTone::Primary : EditorButtonTone::Quiet, kIconSize,
-                   TEXT::Localize("editor.ui.create.a.studio.point.light").c_str())) {
-        previewEnvironmentMode_ = PreviewEnvironmentMode::StudioInspect;
-        AddPreviewLight();
+        const bool studioInspect = previewEnvironmentMode_ == PreviewEnvironmentMode::StudioInspect;
+        ImGui::SameLine(0.0f, 6.0f);
+        if (IconButton(EditorGlyph::Add, "ModelMaterialAddStudioLight",
+                       studioInspect ? EditorButtonTone::Primary : EditorButtonTone::Quiet, kIconSize,
+                       TEXT::Localize("editor.ui.create.a.studio.point.light").c_str())) {
+            previewEnvironmentMode_ = PreviewEnvironmentMode::StudioInspect;
+            AddPreviewLight();
+        }
     }
 
     ImGui::SameLine(0.0f, 12.0f);
-    ImGui::BeginDisabled(!IsPreviewReady());
+    ImGui::BeginDisabled(sceneView ? scenePreviewTarget_.value == 0u : !IsPreviewReady());
     if (IconButton(EditorGlyph::Focus, "ModelMaterialFit", EditorButtonTone::Quiet, kIconSize,
                    TEXT::Localize("editor.ui.frame.the.complete.model.f.3d80e0").c_str())) {
         if (commandRouter.CanExecute(EditorCommandId::FocusSelection)) {
             (void)commandRouter.Execute(EditorCommandId::FocusSelection);
         } else {
-            FitPreviewCamera();
+            FramePreviewCamera();
         }
     }
     ImGui::SameLine();
     if (IconButton(EditorGlyph::Revert, "ModelMaterialResetCamera", EditorButtonTone::Quiet, kIconSize,
                    TEXT::Localize("editor.ui.reset.the.saved.camera.for.this.model.b1fb04").c_str())) {
-        ResetPreviewCamera();
+        if (sceneView) {
+            scenePreviewOrbit_.valid = false;
+            scenePreviewFramePending_ = true;
+        } else {
+            ResetPreviewCamera();
+        }
     }
     ImGui::SameLine();
-    ImGui::BeginDisabled(authoringMode_ != AuthoringMode::ModelMaterials);
+    ImGui::BeginDisabled(sceneView || authoringMode_ != AuthoringMode::ModelMaterials);
     if (ImGui::SmallButton(TEXT::LocalizeWindow("editor.ui.focus.slot.6ddaf0", "Focus Slot").c_str())) {
         FocusSelectedSlot();
     }
     ImGui::EndDisabled();
     ImGui::EndDisabled();
 
+    // 並べて比較と預覧の灯は工作室の預覧のもの。
+    ImGui::BeginDisabled(sceneView);
     ImGui::SameLine(0.0f, 8.0f);
     if (IconButton(EditorGlyph::Lens, "ModelMaterialCompare",
                    previewCompareEnabled_ ? EditorButtonTone::Primary : EditorButtonTone::Quiet, kIconSize,
@@ -123,6 +155,7 @@ void ModelMaterialWorkspaceController::DrawPreviewToolbar(ModelMaterialWorkspace
                    TEXT::Localize("editor.ui.open.the.preview.lighting.panel.a68185").c_str())) {
         previewLightingPanelOpen_ = !previewLightingPanelOpen_;
     }
+    ImGui::EndDisabled();
     ImGui::SameLine(0.0f, 8.0f);
     if (IconButton(EditorGlyph::More, "ModelMaterialPreviewControls", EditorButtonTone::Quiet, kIconSize,
                    TEXT::Localize("editor.ui.preview.controls.dbc3af").c_str())) {
@@ -174,7 +207,6 @@ void ModelMaterialWorkspaceController::DrawPreviewToolbar(ModelMaterialWorkspace
 void ModelMaterialWorkspaceController::DrawPreviewWindow(DocumentSceneBase& scene, EditorWorkspaceHost& workspaceHost,
                                                          ModelMaterialWorkspaceResult& result,
                                                          EditorCommandRouter& commandRouter) {
-    (void)scene;
     constexpr ImGuiWindowFlags flags =
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse;
     EditorViewInstance& view = workspaceHost.GetModelMaterialPreviewView();
@@ -190,7 +222,25 @@ void ModelMaterialWorkspaceController::DrawPreviewWindow(DocumentSceneBase& scen
         return;
     }
 
-    DrawPreviewToolbar(result, commandRouter);
+    UpdateScenePreviewTargets(scene);
+    DrawPreviewToolbar(scene, result, commandRouter);
+    if (previewViewMode_ == PreviewViewMode::Scene) {
+        // 場面中で見る間は主場面の描画を貼る。隔離した預覧は描かせない（一回分の描画を省く）。
+        view.extent = {};
+        view.interaction = {};
+        previewRequestSubmitted_ = false;
+        previewOutputReady_ = false;
+        RENDER3D::EDITORVIEW::ClearRequest(view.renderViewId);
+        RENDER3D::EDITORVIEW::ClearRequest(compareView.renderViewId);
+        DrawScenePreviewCanvas(scene, commandRouter);
+        ImGui::End();
+        return;
+    }
+    // 工作室の預覧にも場面の描画様式（標準の材質の光の受け方）を持ち込む。
+    if (previewEnvironment_.styleShading != scene.GetSceneEnvironment().styleShading) {
+        previewEnvironment_.styleShading = scene.GetSceneEnvironment().styleShading;
+        MarkPreviewLightingChanged();
+    }
     ImVec2 canvasSize = ImGui::GetContentRegionAvail();
     canvasSize.x = (std::max)(canvasSize.x, 160.0f);
     canvasSize.y = (std::max)(canvasSize.y, 160.0f);
@@ -325,6 +375,16 @@ void ModelMaterialWorkspaceController::DrawPreviewWindow(DocumentSceneBase& scen
     if (authoringMode_ == AuthoringMode::ModelMaterials && previewOutputReady_ && hovered && !io.KeyAlt) {
         drawList->AddText({origin.x + 10.0f, origin.y + (showingStaleCompile ? 42.0f : 10.0f)},
                           IM_COL32(214, 228, 238, 220), "Click a visible surface to edit its material");
+    }
+    if (previewOutputReady_) {
+        // 工作室は簡化した描画なので、最終の見た目は場面中で確かめるよう右下に書く。
+        const std::string note = TEXT::Localize("material.view.studioNote");
+        const ImVec2 noteSize = ImGui::CalcTextSize(note.c_str());
+        const ImVec2 limit{origin.x + canvasSize.x, origin.y + canvasSize.y};
+        const ImVec2 notePos{limit.x - noteSize.x - 10.0f, limit.y - noteSize.y - 8.0f};
+        drawList->AddRectFilled({notePos.x - 6.0f, notePos.y - 3.0f}, {limit.x - 4.0f, limit.y - 4.0f},
+                                IM_COL32(8, 10, 14, 170), 4.0f);
+        drawList->AddText(notePos, IM_COL32(214, 228, 238, 210), note.c_str());
     }
 
     ImGui::SetCursorScreenPos({origin.x, origin.y + canvasSize.y});
