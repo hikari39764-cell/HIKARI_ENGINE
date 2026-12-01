@@ -29,6 +29,7 @@
 #include "Render3D/Lighting/HIKARI_SkyManager.h"
 #include "Render3D/Material/HIKARI_MaterialRuntimeBuilder.h"
 #include "Render3D/Material/HIKARI_MaterialTextureUsage.h"
+#include "Render3D/Material/Program/HIKARI_MaterialParameterProjection.h"
 #include "Render3D/Reflection/HIKARI_ReflectionProbeRuntime.h"
 #include "Render3D/Reflection/HIKARI_ReflectionProbeRuntimeConversion.h"
 #include "Scene/Lighting/HIKARI_SceneLightingSet.h"
@@ -475,13 +476,45 @@ void FinalizeObjectAssets(GameObject& object, const AssetRegistry& assetRegistry
             if (const auto* procedural = object.GetComponent<ProceduralMeshComponent>()) {
                 proceduralSelection = &procedural->GetMaterialSelection();
             }
-            BuildModelMaterialOverrides(*modelComponent, assetRegistry,
-                                        ResolveRenderableModelAsset(object, *modelComponent), proceduralSelection,
-                                        materials);
+            const ModelAsset* modelAsset = ResolveRenderableModelAsset(object, *modelComponent);
+            BuildModelMaterialOverrides(*modelComponent, assetRegistry, modelAsset, proceduralSelection, materials);
+            // プロシージャル形状の槽は取り込んだ材質を持たないので、写しを作る経路は使わない。
+            ReapplyRuntimeMaterialWrites(*modelComponent, proceduralSelection != nullptr ? nullptr : modelAsset,
+                                         assetRegistry);
         }
     }
 }
 } // namespace
+
+void ReapplyRuntimeMaterialWrites(ModelComponent& model, const ModelAsset* modelAsset,
+                                  const AssetRegistry& assetRegistry) {
+    if (model.GetRuntimeMaterialWrites().empty()) {
+        return;
+    }
+    MaterialRuntimeBuilder builder{};
+    const std::vector<RuntimeMaterialWrite> writes = model.GetRuntimeMaterialWrites();
+    for (const RuntimeMaterialWrite& write : writes) {
+        Material* material = model.GetRuntimeMaterialOverride(write.materialIndex);
+        if (material == nullptr && write.texture && modelAsset != nullptr &&
+            write.materialIndex < modelAsset->materials.size()) {
+            auto copy = std::make_unique<Material>();
+            if (builder.BuildModelMaterialCopy(*modelAsset, write.materialIndex,
+                                               RENDER3D::MATERIAL::GetRuntimeMaterialProgramRegistry(), *copy)) {
+                model.SetRuntimeMaterialOverride(write.materialIndex, std::move(copy));
+                material = model.GetRuntimeMaterialOverride(write.materialIndex);
+            }
+        }
+        if (material == nullptr) {
+            continue;
+        }
+        std::string error{};
+        if (write.texture) {
+            (void)builder.SetMaterialTexture(*material, write.id, write.textureGuid, assetRegistry, error);
+        } else if (material->GetMaterialParameterProjection() != nullptr) {
+            (void)RENDER3D::MATERIAL::SetMaterialProgramParameter(*material, write.id, write.value, error);
+        }
+    }
+}
 
 void SceneRuntimeBuilder::FinalizeRuntimeObjectAssets(GameObject& object, const AssetRegistry& assetRegistry) const {
     RuntimeMaterialBuildCache materials{};

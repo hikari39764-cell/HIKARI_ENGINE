@@ -296,8 +296,12 @@ void ModelComponent::SetAssetId(std::string assetId) {
         materialSetSelectionAuthored_ = true;
         materialOverrides_.clear();
         ClearRuntimeMaterialOverrides();
+        // 模型ごとの番号・名前で指す実行時の状態は、前の模型のものなので消す。揺れは新しい姿勢から始め直す
+        // （揺れものの無い模型を挟んで元の模型へ戻った時に、前の位置の尾を使わない）。
         runtimeMaterialWrites_.clear();
         runtimeNodeVisibilityOverrides_.clear();
+        runtimeSpringChains_.clear();
+        ++springBoneResetRevision_;
     }
     settings_.assetId = std::move(assetId);
     NotifyRenderStateDirty();
@@ -315,6 +319,15 @@ void ModelComponent::SetMaterialSetAssetGuid(AssetGuid materialSetGuid) {
     materialSetSelectionAuthored_ = true;
     ClearRuntimeMaterialOverrides();
     NotifyRenderStateDirty();
+}
+
+void ModelComponent::UseModelDefaultMaterials() {
+    if (!materialSetSelectionAuthored_) {
+        return;
+    }
+    materialSetAssetGuid_ = {};
+    materialSetSelectionAuthored_ = false;
+    ClearRuntimeMaterialOverrides();
 }
 
 void ModelComponent::ClearMaterialSetAssetGuid() { SetMaterialSetAssetGuid({}); }
@@ -429,13 +442,11 @@ const std::vector<RuntimeMaterialOverrideSlot>& ModelComponent::GetRuntimeMateri
 }
 
 void ModelComponent::RecordRuntimeMaterialWrite(RuntimeMaterialWrite write) {
-    for (RuntimeMaterialWrite& existing : runtimeMaterialWrites_) {
-        if (existing.materialIndex == write.materialIndex && existing.texture == write.texture &&
-            existing.id == write.id) {
-            existing = std::move(write);
-            return;
-        }
-    }
+    // 書いた順に並べ直す（同じ引数を別の綴りの id で書いた時も、書き直しで最後の値が勝つように）。
+    std::erase_if(runtimeMaterialWrites_, [&write](const RuntimeMaterialWrite& existing) {
+        return existing.materialIndex == write.materialIndex && existing.texture == write.texture &&
+               existing.id == write.id;
+    });
     runtimeMaterialWrites_.push_back(std::move(write));
 }
 

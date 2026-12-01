@@ -51,7 +51,18 @@ private:
 class ModelView {
 public:
     ModelView() = default;
+    // 今の模型（資産 ID）と、選んでいる材質集（選んでいなければ空）。
     HIKARI_GAME_PROJECT_SDK_API bool TryGetAppearance(GameProjectModelAppearance& outAppearance) const noexcept;
+    // 模型と材質集を実行時だけ替える（衣装の着せ替えなど）。替えた後は、その模型を場面に置いた時と同じ状態になる：
+    // 網格・骨格・節点・揺れもの・取り込みの拡張・材質が全部新しい模型のものになり、同じ名前の片段は続けて再生する。
+    // materialSetAssetGuid は、指定するならその模型の材質集（別の模型のものは InvalidAsset）。空は「名指ししない」：
+    // 模型を替えた時は模型に付いた既定の材質集になり、模型を替えない時は名指しを外すだけ（名指しの無い今の状態は
+    // そのまま）。初めて使う模型はこの呼び出しの中で同期で読む。模型・材質集が無い・読めない時は InvalidAsset で、
+    // 何も変えない。形を自分で作る物体（ProceduralMesh）は Unsupported。
+    // 模型を替えると、前の模型の番号・名前で指していた実行時の状態（SetMaterialColorOverride / SetMaterialParameter /
+    // SetMaterialTexture、SetNodeVisibility、摆動骨の鎖の調整）は消えるので、要るものは呼び出した側が設定し直す。
+    // 表情・形態目標の重みは名前で残る。同じ模型で材質集だけ替えた時は、SetMaterialParameter / SetMaterialTexture の
+    // 値を新しい材質へ書き直す。今と同じ内容なら何もしない（毎フレーム呼んでよい）。
     HIKARI_GAME_PROJECT_SDK_API GameProjectWorldResult
     ApplyAppearance(const GameProjectModelAppearance& appearance) const noexcept;
     // 材質槽 materialIndex の色を実行時だけ変える（受けた攻撃で一瞬光らせる等）。制作時の上書きが無い槽は、

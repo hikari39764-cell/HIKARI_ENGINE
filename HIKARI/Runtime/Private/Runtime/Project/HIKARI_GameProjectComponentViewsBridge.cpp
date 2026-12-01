@@ -7,6 +7,7 @@
 #include <string>
 
 #include "HIKARI/Project/WorldView.h"
+#include "Assets/Models/HIKARI_ModelManager.h"
 #include "Render3D/Core/HIKARI_Material.h"
 #include "Render3D/Material/HIKARI_MaterialRuntimeBuilder.h"
 #include "Render3D/Material/Program/HIKARI_MaterialParameterProjection.h"
@@ -17,12 +18,15 @@
 #include "Runtime/Project/Internal/HIKARI_GameProjectActionValidation.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectComponentAccess.h"
 #include "Runtime/Project/Internal/HIKARI_GameProjectFixedText.h"
+#include "Scene/Animation/HIKARI_AnimationPoseService.h"
+#include "Scene/Components/HIKARI_ProceduralMeshComponent.h"
 #include "Scene/Components/Lighting/HIKARI_LightComponent.h"
 #include "Scene/Components/Rendering/Decal/HIKARI_DecalComponent.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include "Scene/Components/Rendering/WorldSprite/HIKARI_WorldSpriteComponent.h"
 #include "Scene/Components/Rendering/WorldText/HIKARI_WorldTextComponent.h"
 #include "Scene/HIKARI_RuntimeWorldServices.h"
+#include "Scene/HIKARI_SceneRuntimeBuilder.h"
 
 namespace HIKARI {
 
@@ -298,14 +302,70 @@ GameProjectWorldResult ModelView::ApplyAppearance(const GameProjectModelAppearan
             materialEnd == std::end(appearance.materialSetAssetGuid)) {
             return Code::InvalidRequest;
         }
-        std::string asset(appearance.assetId, assetEnd);
-        std::string material(appearance.materialSetAssetGuid, materialEnd);
-        if (model.GetAssetId() != asset) {
-            model.SetAssetId(std::move(asset));
+        const std::string asset(appearance.assetId, assetEnd);
+        const AssetGuid materialSet{std::string(appearance.materialSetAssetGuid, materialEnd)};
+        GameObject* owner = model.GetOwner();
+        // 形を自分で作る物体は、網格も材質も ProceduralMeshComponent が決める。
+        if (owner == nullptr || owner->GetComponent<ProceduralMeshComponent>() != nullptr) {
+            return Code::Unsupported;
         }
-        if (model.GetMaterialSetAssetGuid().value != material) {
-            model.SetMaterialSetAssetGuid(AssetGuid{std::move(material)});
+        const bool assetChanged = model.GetAssetId() != asset;
+        // 同じ ID でも、読めていない模型は結び直す（読み込みに失敗した後で、ファイルが直った時）。
+        const bool bindAsset = assetChanged || model.GetModelAsset() == nullptr;
+        // 空 = 材質集を名指ししない。模型を替えた時は模型の既定の材質集、替えない時は名指しを外すだけ
+        // （名指しの無い今の状態：既定の材質集・取り込んだ材質のどちらでも、そのまま）。
+        const bool materialSetChanged =
+            materialSet.IsValid()
+                ? (!model.HasAuthoredMaterialSetSelection() || model.GetMaterialSetAssetGuid() != materialSet)
+                : (assetChanged || model.GetMaterialSetAssetGuid().IsValid());
+        if (!bindAsset && !materialSetChanged) {
+            return Code::Success;
         }
+        World* world = World::ResolveRuntimeWorld(object_.world.value);
+        const RuntimeAssetContextService* assets =
+            world != nullptr ? world->Services().Find<RuntimeAssetContextService>() : nullptr;
+        if (assets == nullptr || assets->assetRegistry == nullptr || assets->modelManager == nullptr) {
+            return Code::Unsupported;
+        }
+        // 変える前に全部確かめる（失敗した時は何も変えない）。材質集はその模型のものだけ使える。模型を読むのは
+        // 材質集を確かめた後。
+        if (materialSet.IsValid()) {
+            const auto* binding = assets->assetRegistry->FindAs<ModelMaterialBindingAssetDescriptor>(materialSet);
+            if (binding == nullptr || binding->data.modelAssetGuid.value != asset) {
+                return Code::InvalidAsset;
+            }
+        }
+        ModelAsset* modelAsset = model.GetModelAsset();
+        if (bindAsset) {
+            // もう読んである模型はそのまま使う（ほかの物体と共有している資産を、ここで読み直さない）。
+            modelAsset = assets->modelManager->FindAsset(asset);
+            if (modelAsset == nullptr || modelAsset->GetState() != ModelAsset::State::Loaded) {
+                modelAsset = ResolveModelAssetNow(*assets->modelManager, *assets->assetRegistry, asset);
+            }
+            if (modelAsset == nullptr || modelAsset->GetState() != ModelAsset::State::Loaded) {
+                return Code::InvalidAsset;
+            }
+        }
+        if (assetChanged) {
+            // 前の模型の番号・名前で指していた実行時の状態（材質の書き込み・節点の表示・鎖の調整）はここで消える。
+            model.SetAssetId(asset);
+        }
+        if (bindAsset) {
+            model.SetModelAsset(modelAsset);
+            // 前の模型の姿勢を残さない（節点の並びが違う）。動画の系が次の更新で新しい模型の姿勢を出す
+            // （止めてある Animator も、姿勢が無ければ一度だけ求める）。
+            if (ANIMATION::AnimationPoseService* poses = world->Services().Find<ANIMATION::AnimationPoseService>()) {
+                poses->Remove(owner->GetRuntimeHandle());
+            }
+        }
+        if (materialSet.IsValid()) {
+            model.SetMaterialSetAssetGuid(materialSet);
+        } else if (materialSetChanged) {
+            model.UseModelDefaultMaterials();
+        }
+        // 場面に置いた模型と同じ経路で材質を作り直す（同じ模型で材質集だけ替えた時は、実行時の書き込みも書き直す）。
+        SceneRuntimeBuilder{}.FinalizeRuntimeObjectAssets(*owner, *assets->assetRegistry);
+        owner->MarkRenderStateDirty();
         return Code::Success;
     });
 }
