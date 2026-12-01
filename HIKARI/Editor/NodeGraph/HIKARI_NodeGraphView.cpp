@@ -122,8 +122,8 @@ void NodeGraphView::BeginAction(const EditorNodeGraphDesc& desc, const Frame& fr
         }
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) {
         action_ = Action::Pan;
-        panButton_ = ImGui::IsMouseClicked(ImGuiMouseButton_Right) ? ImGuiMouseButton_Right : ImGuiMouseButton_Middle;
-        panDistance_ = 0.0f;
+        NodeGraphCanvas::BeginPan(pan_, ImGui::IsMouseClicked(ImGuiMouseButton_Right) ? ImGuiMouseButton_Right
+                                                                                      : ImGuiMouseButton_Middle);
     }
 }
 
@@ -132,13 +132,13 @@ bool NodeGraphView::ContinueAction(const EditorNodeGraphDesc& desc, const Frame&
     const ImGuiIO& io = ImGui::GetIO();
     switch (action_) {
     case Action::Pan:
-        if (ImGui::IsMouseDown(panButton_)) {
-            NodeGraphCanvas::Pan(canvas_, {io.MouseDelta.x, io.MouseDelta.y});
-            panDistance_ += std::fabs(io.MouseDelta.x) + std::fabs(io.MouseDelta.y);
+        if (ImGui::IsMouseDown(pan_.button)) {
+            NodeGraphCanvas::AdvancePan(canvas_, pan_, {io.MouseDelta.x, io.MouseDelta.y});
             break;
         }
         action_ = Action::None;
-        if (panButton_ == ImGuiMouseButton_Right && panDistance_ < kClickSlop) {
+        if (const bool rightButton = pan_.button == ImGuiMouseButton_Right;
+            NodeGraphCanvas::EndPan(pan_) && rightButton) {
             // 動かさずに離した右クリックは献立。節や線の上なら、それを選んでから開く。
             if (frame.node >= 0) {
                 SelectNode(desc.nodes[frame.node].id, false, false);
@@ -219,8 +219,9 @@ bool NodeGraphView::ContinueAction(const EditorNodeGraphDesc& desc, const Frame&
             }
             for (size_t index = 0u; index < nodes_.size(); ++index) {
                 const NodeLayout& node = nodes_[index];
-                const bool inside = node.position.x <= maximum.x && node.position.x + node.size.x >= minimum.x &&
-                                    node.position.y <= maximum.y && node.position.y + node.size.y >= minimum.y;
+                const bool inside = NodeGraphCanvas::RectTouches(
+                    NodeGraphCanvas::MakeRect(minimum, maximum),
+                    {node.position, {node.position.x + node.size.x, node.position.y + node.size.y}});
                 if (inside && !Contains(selectedNodes_, desc.nodes[index].id)) {
                     selectedNodes_.push_back(desc.nodes[index].id);
                 }

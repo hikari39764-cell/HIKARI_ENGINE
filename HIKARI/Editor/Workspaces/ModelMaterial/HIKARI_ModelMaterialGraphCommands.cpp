@@ -5,6 +5,8 @@
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <optional>
 #include <utility>
 
 #include "Assets/Material/Graph/HIKARI_MaterialGraphValidation.h"
@@ -29,6 +31,46 @@ void RunMaterialOperation(const EditorOperationRegistry* registry, const std::st
     outStatusMessage = result.message;
 }
 
+// 整列と等間隔のメニュー項目。選んだ節が足りない項目は押せない。押された操作を返す。
+struct ArrangeChoice {
+    std::optional<NodeGraphAlign> align{};
+    std::optional<NodeGraphDistribute> distribute{};
+};
+
+ArrangeChoice DrawArrangeMenus(size_t selectedCount) {
+    ArrangeChoice choice{};
+    constexpr std::pair<NodeGraphAlign, const char*> kAlignItems[] = {
+        {NodeGraphAlign::Left, "ui.materialGraph.alignLeft"},
+        {NodeGraphAlign::Right, "ui.materialGraph.alignRight"},
+        {NodeGraphAlign::Top, "ui.materialGraph.alignTop"},
+        {NodeGraphAlign::Bottom, "ui.materialGraph.alignBottom"},
+        {NodeGraphAlign::CenterHorizontal, "ui.materialGraph.alignCenterHorizontal"},
+        {NodeGraphAlign::CenterVertical, "ui.materialGraph.alignCenterVertical"},
+    };
+    ImGui::BeginDisabled(selectedCount < 2u);
+    if (ImGui::BeginMenu(TEXT::Localize("ui.materialGraph.align").c_str())) {
+        for (const auto& [mode, key] : kAlignItems) {
+            if (ImGui::MenuItem(TEXT::Localize(key).c_str())) {
+                choice.align = mode;
+            }
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(selectedCount < 3u);
+    if (ImGui::BeginMenu(TEXT::Localize("ui.materialGraph.distribute").c_str())) {
+        if (ImGui::MenuItem(TEXT::Localize("ui.materialGraph.distributeHorizontal").c_str())) {
+            choice.distribute = NodeGraphDistribute::Horizontal;
+        }
+        if (ImGui::MenuItem(TEXT::Localize("ui.materialGraph.distributeVertical").c_str())) {
+            choice.distribute = NodeGraphDistribute::Vertical;
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::EndDisabled();
+    return choice;
+}
+
 } // namespace
 
 bool ModelMaterialWorkspaceController::DrawMaterialGraphToolbar(DocumentSceneBase& scene, MaterialAssetData& source,
@@ -36,6 +78,9 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphToolbar(DocumentSceneBas
                                                                 bool& requestFocusSelection, bool& requestDeleteNode,
                                                                 bool& requestDeleteEdge) {
     const bool hasSelection = !selectedGraphNodeIds_.empty() || !selectedGraphNodeId_.empty();
+    const size_t selectedNodeCount = !selectedGraphNodeIds_.empty() ? selectedGraphNodeIds_.size()
+                                     : selectedGraphNodeId_.empty() ? 0u
+                                                                    : 1u;
     std::string operation;
     bool paste = false, extract = false;
     const auto button = [&](EditorGlyph glyph, const char* id, const char* key, bool enabled = true) {
@@ -76,6 +121,12 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphToolbar(DocumentSceneBas
         };
         item("material.layout.all", "material.graph_layout", !graph.nodes.empty());
         item("ui.materialGraph.arrangeSelected", "material.arrange_selected", hasSelection);
+        const ArrangeChoice arrangeChoice = DrawArrangeMenus(selectedNodeCount);
+        if (arrangeChoice.align) {
+            (void)AlignSelectedGraphNodes(*arrangeChoice.align, statusMessage_);
+        } else if (arrangeChoice.distribute) {
+            (void)DistributeSelectedGraphNodes(*arrangeChoice.distribute, statusMessage_);
+        }
         item("ui.materialGraph.groupSelection", "material.group_selected", hasSelection);
         item("ui.materialGraph.ungroupSelected", "material.ungroup_selected", hasSelection);
         extract = ImGui::MenuItem(TEXT::Localize("material.function.extract").c_str(), nullptr, false, hasSelection);
@@ -108,9 +159,10 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphToolbar(DocumentSceneBas
         ImGui::EndPopup();
     }
     if (ImGui::BeginPopup("##MaterialGraphAddNode")) {
-        const MATH::Vec2 position{(360.0f - graphCanvas_.pan.x) / graphCanvas_.zoom,
-                                  (180.0f - graphCanvas_.pan.y) / graphCanvas_.zoom};
-        DrawMaterialGraphNodePalette(scene, source, graph, position);
+        // 足す節は画布の真ん中に置く（他の節と重なるなら下へ避ける）。
+        const MATH::Vec2 center = GraphCanvasCenter();
+        DrawMaterialGraphNodePalette(scene, source, graph,
+                                     {center.x - MATERIAL_GRAPH_UI::kNodeWidth * 0.5f, center.y - 40.0f}, true);
         ImGui::EndPopup();
     }
     if (!operation.empty()) {
@@ -128,7 +180,7 @@ void ModelMaterialWorkspaceController::FinishMaterialGraphCanvasInteraction(
     DocumentSceneBase& scene, MaterialAssetData& source, MaterialGraphData& graph, std::string completedTargetNode,
     std::string completedTargetPin, bool linkReleased, bool mouseInsideCanvas, bool pointerOverNode,
     const std::string& hoveredNodeId, const std::string& hoveredEdgeId, MATH::Vec2 canvasOrigin, MATH::Vec2 pointer,
-    bool requestDeleteNode, bool requestDeleteEdge) {
+    bool contextMenuRequested, bool requestDeleteNode, bool requestDeleteEdge) {
     const bool hasCompletedLink = !completedTargetNode.empty() && !completedTargetPin.empty();
     if (hasCompletedLink) {
         const auto edgeId =
@@ -160,10 +212,16 @@ void ModelMaterialWorkspaceController::FinishMaterialGraphCanvasInteraction(
         edgeTargetPin_.clear();
     }
 
-    if (mouseInsideCanvas && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+    // 右ボタンは視点移動も兼ねるので、動かさずに離した時だけ献立を開く。
+    if (contextMenuRequested) {
         graphLinkCreatePending_ = false;
-        if (pointerOverNode) {
-            SetGraphNodeSelection(hoveredNodeId, ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift);
+        if (!hoveredNodeId.empty()) {
+            // 複数選択の中の節を右クリックした時は、選択を保ったまま整列などの献立を出す。
+            if (!IsGraphNodeSelected(hoveredNodeId)) {
+                SetGraphNodeSelection(hoveredNodeId, ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift);
+            } else {
+                selectedGraphNodeId_ = hoveredNodeId;
+            }
             selectedGraphEdgeId_.clear();
             ImGui::OpenPopup("##MaterialGraphSelectionContext");
         } else if (!hoveredEdgeId.empty()) {
@@ -204,6 +262,16 @@ void ModelMaterialWorkspaceController::FinishMaterialGraphCanvasInteraction(
             }
             if (ImGui::MenuItem(TEXT::Localize("ui.materialGraph.arrangeSelected").c_str())) {
                 RunMaterialOperation(operationRegistry_, "material.arrange_selected", statusMessage_);
+                ImGui::EndPopup();
+                return;
+            }
+            const ArrangeChoice arrangeChoice = DrawArrangeMenus(selectedGraphNodeIds_.size());
+            if (arrangeChoice.align || arrangeChoice.distribute) {
+                if (arrangeChoice.align) {
+                    (void)AlignSelectedGraphNodes(*arrangeChoice.align, statusMessage_);
+                } else {
+                    (void)DistributeSelectedGraphNodes(*arrangeChoice.distribute, statusMessage_);
+                }
                 ImGui::EndPopup();
                 return;
             }
@@ -262,17 +330,75 @@ void ModelMaterialWorkspaceController::FinishMaterialGraphCanvasInteraction(
             requestDeleteNode = hasNodeSelection;
             requestDeleteEdge = !requestDeleteNode && !selectedGraphEdgeId_.empty();
         }
+        // F：選んだ節へ視点を合わせる（無ければ全体）。Home：全体。次のフレームの頭で適用される。
+        if (!io.KeyCtrl && ConsumeEditorShortcut(EditorShortcutScope::Editing, ImGuiKey_F, true, false)) {
+            graphFocusRequested_ = hasNodeSelection;
+            graphFrameRequested_ = !hasNodeSelection;
+        }
+        if (ConsumeEditorShortcut(EditorShortcutScope::Editing, ImGuiKey_Home, true, false)) {
+            graphFrameRequested_ = true;
+        }
     }
     if (requestDeleteNode) {
         RunMaterialOperation(operationRegistry_, "material.delete_selected", statusMessage_);
-        graphLinkDragActive_ = false;
-        rewiredGraphEdgeId_.clear();
-        draggedGraphNodeId_.clear();
-        graphNodeDragStarted_ = false;
+        ResetGraphInteraction();
         requestDeleteNode = false;
     } else if (requestDeleteEdge && !selectedGraphEdgeId_.empty()) {
         RunMaterialOperation(operationRegistry_, "material.delete_connection", statusMessage_);
         requestDeleteEdge = false;
+    }
+}
+
+void ModelMaterialWorkspaceController::DrawGraphOverlapHint(const MATH::Vec2& origin, const MATH::Vec2& size) {
+    graphOverlapHintMin_ = {1.0e9f, 1.0e9f};
+    graphOverlapHintMax_ = {-1.0e9f, -1.0e9f};
+    if (graphOverlappingNodeIds_.empty() || operationRegistry_ == nullptr) {
+        return;
+    }
+    // 開いた直後に見つけた重なりの案内。文書は自動では変えず、押された時だけ既存の整列操作（取り消せる）を走らせる。
+    char text[192]{};
+    std::snprintf(text, sizeof(text), TEXT::Localize("material.layout.overlapHint").c_str(),
+                  static_cast<int>(graphOverlappingNodeIds_.size()));
+    const std::string arrangeAll = TEXT::Localize("material.layout.arrangeAll");
+    const std::string arrangeOverlapping = TEXT::Localize("material.layout.arrangeOverlapping");
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const auto buttonWidth = [&](const std::string& label) {
+        return ImGui::CalcTextSize(label.c_str()).x + style.FramePadding.x * 2.0f;
+    };
+    constexpr float kPad = 8.0f;
+    const float closeWidth = ImGui::GetFrameHeight();
+    const float width = kPad * 2.0f + ImGui::CalcTextSize(text).x + style.ItemSpacing.x * 3.0f +
+                        buttonWidth(arrangeAll) + buttonWidth(arrangeOverlapping) + closeWidth;
+    const float height = ImGui::GetFrameHeight() + kPad * 2.0f;
+    const ImVec2 minimum{origin.x + (std::max)(8.0f, (size.x - width) * 0.5f), origin.y + 8.0f};
+    const ImVec2 maximum{minimum.x + width, minimum.y + height};
+    graphOverlapHintMin_ = {minimum.x, minimum.y};
+    graphOverlapHintMax_ = {maximum.x, maximum.y};
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    drawList->AddRectFilled(minimum, maximum, IM_COL32(32, 38, 48, 238), 6.0f);
+    drawList->AddRect(minimum, maximum, IM_COL32(255, 171, 72, 200), 6.0f);
+    ImGui::PushID("##MaterialGraphOverlapHint");
+    ImGui::SetCursorScreenPos({minimum.x + kPad, minimum.y + kPad});
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(text);
+    ImGui::SameLine();
+    std::optional<std::string> scope{};
+    if (ImGui::Button((arrangeAll + "##all").c_str())) {
+        scope = "all";
+    }
+    ImGui::SameLine();
+    if (ImGui::Button((arrangeOverlapping + "##overlapping").c_str())) {
+        scope = "overlapping";
+    }
+    ImGui::SameLine();
+    const bool dismissed = ImGui::Button("x##dismiss", {closeWidth, 0.0f});
+    ImGui::PopID();
+    if (scope) {
+        const EditorOperationResult result = operationRegistry_->Execute("material.graph_layout", {{"scope", *scope}});
+        statusMessage_ = result.message;
+    }
+    if (scope || dismissed) {
+        graphOverlappingNodeIds_.clear();
     }
 }
 

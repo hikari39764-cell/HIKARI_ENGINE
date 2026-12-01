@@ -166,8 +166,8 @@ bool ModelMaterialWorkspaceController::CreateMaterial(DocumentSceneBase& scene, 
         } else {
             source = ASSETS::MATERIAL::CreateMaterialFromTemplate(templateId, displayName);
         }
-        if (templateId == MaterialTemplateId::PainterlyShell)
-            (void)MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(source.graph);
+        // テンプレートの座標は固定値なので、できた図を右から左へ並べ直す。
+        (void)MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(source.graph, {}, &graphInlineMeasurements_);
         EnsureBuiltInRampPresets(scene);
         RefreshAssetChoices(scene.GetAssetDatabase());
         BindBuiltInRampPresets(source);

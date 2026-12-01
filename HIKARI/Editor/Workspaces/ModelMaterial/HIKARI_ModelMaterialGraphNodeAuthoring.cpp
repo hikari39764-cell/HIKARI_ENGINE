@@ -99,7 +99,12 @@ bool ModelMaterialWorkspaceController::AddMaterialGraphNode(DocumentSceneBase& s
     node.id = "Node_" + std::to_string(authoringIdCounter_++);
     node.kind = kind;
     node.displayName = request.displayName.empty() ? std::string(definition->stableName) : request.displayName;
-    node.position = request.manualPosition ? request.position : MATH::Vec2{40.0f, 40.0f};
+    // 位置：指定があればそのまま。無ければ、繋ぐ相手の隣（下の整列で決める）、繋ぐ相手が無ければ既存の節の下。
+    const bool hasConnection = !request.connectSourceNodeId.empty() || !request.connectTargetNodeId.empty();
+    node.position = request.manualPosition ? request.position
+                    : hasConnection
+                        ? MATH::Vec2{40.0f, 40.0f}
+                        : MATERIAL_GRAPH_UI::MaterialGraphBelowPosition(*graph, {}, &graphInlineMeasurements_);
     if (kind == MaterialNodeKind::FunctionCall) {
         node.assetReference = request.functionAssetGuid;
         node.functionInputs = request.functionInputs;
@@ -219,8 +224,41 @@ bool ModelMaterialWorkspaceController::AddMaterialGraphNode(DocumentSceneBase& s
         graph->edges.push_back({"Edge_" + std::to_string(authoringIdCounter_++), request.connectSourceNodeId,
                                 request.connectSourcePin, nodeId, targetPin});
     }
-    if (!request.manualPosition)
-        MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(*graph, {nodeId});
+    if (!request.connectTargetNodeId.empty()) {
+        // 新しい節の出力のうち、繋ぐ先の入力へ繋げる最初のもの。先の入力にあった線は置き換える。
+        std::string outputPin, reason;
+        for (const auto pin : GetMaterialGraphNodeOutputPins(graph->nodes.back())) {
+            if (CanConnectMaterialGraphPins(*graph, nodeId, pin, request.connectTargetNodeId, request.connectTargetPin,
+                                            reason)) {
+                outputPin = pin;
+                break;
+            }
+        }
+        if (outputPin.empty()) {
+            outCode = "INCOMPATIBLE_NODE";
+            outMessage = TEXT::Localize("material.palette.incompatible");
+            return false;
+        }
+        std::erase_if(graph->edges, [&](const MaterialGraphEdgeData& edge) {
+            return edge.targetNodeId == request.connectTargetNodeId && edge.targetPin == request.connectTargetPin;
+        });
+        graph->edges.push_back({"Edge_" + std::to_string(authoringIdCounter_++), nodeId, outputPin,
+                                request.connectTargetNodeId, request.connectTargetPin});
+    }
+    // 繋いだ節は、相手の隣へ引脚の高さを合わせて置く（重なれば下へ避ける）。
+    if (!request.manualPosition && hasConnection) {
+        MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(*graph, {nodeId}, &graphInlineMeasurements_);
+    } else if (request.manualPosition && request.avoidOverlap) {
+        if (MaterialGraphNodeData* placed = FindMaterialGraphNode(*graph, nodeId)) {
+            placed->position = MATERIAL_GRAPH_UI::FindFreeMaterialNodePosition(*graph, nodeId, placed->position,
+                                                                               &graphInlineMeasurements_);
+        }
+    } else if (!request.manualPosition) {
+        if (MaterialGraphNodeData* placed = FindMaterialGraphNode(*graph, nodeId)) {
+            placed->position = MATERIAL_GRAPH_UI::FindFreeMaterialNodePosition(*graph, nodeId, placed->position,
+                                                                               &graphInlineMeasurements_);
+        }
+    }
     SetGraphNodeSelection(nodeId, false);
     if (authoringDocument_.ApplyMaterial(material, "Add material graph node"))
         (void)FlushMaterialPreview(scene, statusMessage_);

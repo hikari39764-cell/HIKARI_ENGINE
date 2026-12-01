@@ -73,7 +73,8 @@ bool ModelMaterialWorkspaceController::CreateGraphGroupFromSelection(MaterialAss
         minX = (std::min)(minX, node.position.x);
         minY = (std::min)(minY, node.position.y);
         maxX = (std::max)(maxX, node.position.x + MATERIAL_GRAPH_UI::kNodeWidth);
-        maxY = (std::max)(maxY, node.position.y + MATERIAL_GRAPH_UI::NodeLogicalHeight(graph, node, false));
+        maxY = (std::max)(maxY, node.position.y +
+                                    MATERIAL_GRAPH_UI::NodeLayoutSize(graph, node, &graphInlineMeasurements_).y);
         hasNode = true;
     }
     if (!hasNode) {
@@ -211,11 +212,70 @@ bool ModelMaterialWorkspaceController::UngroupSelectedGraphNodes(DocumentSceneBa
 
 bool ModelMaterialWorkspaceController::ArrangeSelectedGraphNodes(DocumentSceneBase& scene, std::string& outMessage) {
     std::string code;
-    return LayoutMaterialGraph(scene, outMessage, code, true);
+    return LayoutMaterialGraph(scene, outMessage, code, MaterialGraphLayoutScope::Selection);
+}
+
+bool ModelMaterialWorkspaceController::EditSelectedGraphNodePositions(
+    size_t minimumCount, const char* label,
+    const std::function<std::vector<MATH::Vec2>(std::span<const NodeGraphItemBounds>)>& arrange,
+    std::string& outMessage) {
+    std::lock_guard<std::recursive_mutex> guard(authoringDocument_.GetMutex());
+    if (!authoringDocument_.HasMaterial() || authoringDocument_.HasMaterialGesture()) {
+        outMessage = TEXT::Localize("material.layout.empty");
+        return false;
+    }
+    MaterialAssetData& material = authoringDocument_.EditMaterial();
+    MaterialGraphData* graph = material.ActiveGraph();
+    if (graph == nullptr) {
+        outMessage = TEXT::Localize("material.layout.empty");
+        return false;
+    }
+    std::vector<std::string> selection = selectedGraphNodeIds_;
+    if (selection.empty() && !selectedGraphNodeId_.empty())
+        selection.push_back(selectedGraphNodeId_);
+    std::vector<MaterialGraphNodeData*> nodes;
+    std::vector<NodeGraphItemBounds> items;
+    for (const std::string& id : selection) {
+        MaterialGraphNodeData* node = FindMaterialGraphNode(*graph, id);
+        if (node == nullptr)
+            continue;
+        nodes.push_back(node);
+        items.push_back({node->position, MATERIAL_GRAPH_UI::NodeLayoutSize(*graph, *node, &graphInlineMeasurements_)});
+    }
+    if (nodes.size() < minimumCount) {
+        outMessage = TEXT::Localize("material.layout.selectionEmpty");
+        return false;
+    }
+    const std::vector<MATH::Vec2> positions = arrange(items);
+    MaterialAssetData before = material;
+    bool changed = false;
+    for (size_t index = 0u; index < nodes.size(); ++index) {
+        changed |= nodes[index]->position.x != positions[index].x || nodes[index]->position.y != positions[index].y;
+        nodes[index]->position = positions[index];
+    }
+    if (changed) {
+        authoringDocument_.CommitMaterial(std::move(before), label);
+    }
+    outMessage = TEXT::Localize(changed ? "material.layout.done" : "material.layout.unchanged");
+    return true;
+}
+
+bool ModelMaterialWorkspaceController::AlignSelectedGraphNodes(NodeGraphAlign mode, std::string& outMessage) {
+    return EditSelectedGraphNodePositions(
+        2u, "Align material graph nodes",
+        [mode](std::span<const NodeGraphItemBounds> items) { return NodeGraphCanvas::AlignItems(items, mode); },
+        outMessage);
+}
+
+bool ModelMaterialWorkspaceController::DistributeSelectedGraphNodes(NodeGraphDistribute mode, std::string& outMessage) {
+    return EditSelectedGraphNodePositions(
+        3u, "Distribute material graph nodes",
+        [mode](std::span<const NodeGraphItemBounds> items) { return NodeGraphCanvas::DistributeItems(items, mode); },
+        outMessage);
 }
 
 bool ModelMaterialWorkspaceController::LayoutMaterialGraph(DocumentSceneBase& scene, std::string& outMessage,
-                                                           std::string& outCode, bool selectionOnly) {
+                                                           std::string& outCode, MaterialGraphLayoutScope scope) {
     (void)scene;
     std::lock_guard<std::recursive_mutex> guard(authoringDocument_.GetMutex());
     outCode = "OK";
@@ -227,7 +287,7 @@ bool ModelMaterialWorkspaceController::LayoutMaterialGraph(DocumentSceneBase& sc
         return false;
     }
     std::vector<std::string> selection;
-    if (selectionOnly) {
+    if (scope == MaterialGraphLayoutScope::Selection) {
         selection = selectedGraphNodeIds_;
         if (selection.empty() && !selectedGraphNodeId_.empty())
             selection.push_back(selectedGraphNodeId_);
@@ -236,13 +296,23 @@ bool ModelMaterialWorkspaceController::LayoutMaterialGraph(DocumentSceneBase& sc
             outMessage = TEXT::Localize("material.layout.selectionEmpty");
             return false;
         }
+    } else if (scope == MaterialGraphLayoutScope::Overlapping) {
+        selection = MATERIAL_GRAPH_UI::FindOverlappingMaterialGraphNodes(*graph, &graphInlineMeasurements_);
+        graphOverlappingNodeIds_.clear();
+        if (selection.empty()) {
+            outMessage = TEXT::Localize("material.layout.unchanged");
+            return true;
+        }
     }
     MaterialAssetData before = material;
-    const bool changed = MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(*graph, selection);
+    const bool changed = MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(*graph, selection, &graphInlineMeasurements_);
     if (changed) {
         authoringDocument_.CommitMaterial(std::move(before), "Arrange material graph");
     }
-    graphFrameRequested_ = !selectionOnly;
+    graphFrameRequested_ = scope == MaterialGraphLayoutScope::All;
+    if (scope == MaterialGraphLayoutScope::All) {
+        graphOverlappingNodeIds_.clear();
+    }
     outMessage = TEXT::Localize(changed ? "material.layout.done" : "material.layout.unchanged");
     return true;
 }
@@ -262,7 +332,7 @@ void ModelMaterialWorkspaceController::FrameMaterialGraph(bool selection, const 
     for (const auto& node : graph->nodes) {
         if (selection && !IsGraphNodeSelected(node.id) && node.id != selectedGraphNodeId_)
             continue;
-        const auto size = MATERIAL_GRAPH_UI::NodeLayoutSize(*graph, node);
+        const auto size = MATERIAL_GRAPH_UI::NodeLayoutSize(*graph, node, &graphInlineMeasurements_);
         minX = (std::min)(minX, node.position.x);
         minY = (std::min)(minY, node.position.y);
         maxX = (std::max)(maxX, node.position.x + size.x);

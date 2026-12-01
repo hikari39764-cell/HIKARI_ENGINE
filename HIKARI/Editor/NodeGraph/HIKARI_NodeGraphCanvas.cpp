@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace HIKARI::EDITOR {
 
@@ -108,6 +109,115 @@ bool NodeGraphCanvas::HitBezierCubic(const MATH::Vec2& pointer, const MATH::Vec2
         previous = current;
     }
     return false;
+}
+
+NodeGraphRect NodeGraphCanvas::MakeRect(const MATH::Vec2& cornerA, const MATH::Vec2& cornerB) noexcept {
+    return {{(std::min)(cornerA.x, cornerB.x), (std::min)(cornerA.y, cornerB.y)},
+            {(std::max)(cornerA.x, cornerB.x), (std::max)(cornerA.y, cornerB.y)}};
+}
+
+float NodeGraphCanvas::OverlapArea(const NodeGraphRect& lhs, const NodeGraphRect& rhs) noexcept {
+    const float width = (std::min)(lhs.maximum.x, rhs.maximum.x) - (std::max)(lhs.minimum.x, rhs.minimum.x);
+    const float height = (std::min)(lhs.maximum.y, rhs.maximum.y) - (std::max)(lhs.minimum.y, rhs.minimum.y);
+    return width > 0.0f && height > 0.0f ? width * height : 0.0f;
+}
+
+bool NodeGraphCanvas::RectsOverlap(const NodeGraphRect& lhs, const NodeGraphRect& rhs) noexcept {
+    return OverlapArea(lhs, rhs) > 0.0f;
+}
+
+bool NodeGraphCanvas::RectTouches(const NodeGraphRect& box, const NodeGraphRect& item) noexcept {
+    return item.minimum.x <= box.maximum.x && item.maximum.x >= box.minimum.x && item.minimum.y <= box.maximum.y &&
+           item.maximum.y >= box.minimum.y;
+}
+
+NodeGraphSelectMode NodeGraphCanvas::SelectModeFromModifiers(bool ctrl, bool shift, bool alt) noexcept {
+    if (alt) {
+        return NodeGraphSelectMode::Remove;
+    }
+    return ctrl || shift ? NodeGraphSelectMode::Add : NodeGraphSelectMode::Replace;
+}
+
+std::vector<MATH::Vec2> NodeGraphCanvas::AlignItems(std::span<const NodeGraphItemBounds> items,
+                                                    NodeGraphAlign mode) noexcept {
+    std::vector<MATH::Vec2> positions;
+    positions.reserve(items.size());
+    for (const NodeGraphItemBounds& item : items) {
+        positions.push_back(item.position);
+    }
+    if (items.size() < 2u) {
+        return positions;
+    }
+    float left = items.front().position.x, top = items.front().position.y;
+    float right = left + items.front().size.x, bottom = top + items.front().size.y;
+    for (const NodeGraphItemBounds& item : items) {
+        left = (std::min)(left, item.position.x);
+        top = (std::min)(top, item.position.y);
+        right = (std::max)(right, item.position.x + item.size.x);
+        bottom = (std::max)(bottom, item.position.y + item.size.y);
+    }
+    for (size_t index = 0u; index < items.size(); ++index) {
+        const NodeGraphItemBounds& item = items[index];
+        switch (mode) {
+        case NodeGraphAlign::Left: positions[index].x = left; break;
+        case NodeGraphAlign::Right: positions[index].x = right - item.size.x; break;
+        case NodeGraphAlign::Top: positions[index].y = top; break;
+        case NodeGraphAlign::Bottom: positions[index].y = bottom - item.size.y; break;
+        case NodeGraphAlign::CenterHorizontal: positions[index].x = (left + right - item.size.x) * 0.5f; break;
+        case NodeGraphAlign::CenterVertical: positions[index].y = (top + bottom - item.size.y) * 0.5f; break;
+        }
+    }
+    return positions;
+}
+
+std::vector<MATH::Vec2> NodeGraphCanvas::DistributeItems(std::span<const NodeGraphItemBounds> items,
+                                                         NodeGraphDistribute mode) noexcept {
+    std::vector<MATH::Vec2> positions;
+    positions.reserve(items.size());
+    for (const NodeGraphItemBounds& item : items) {
+        positions.push_back(item.position);
+    }
+    if (items.size() < 3u) {
+        return positions;
+    }
+    const bool horizontal = mode == NodeGraphDistribute::Horizontal;
+    const auto start = [&](size_t index) { return horizontal ? items[index].position.x : items[index].position.y; };
+    const auto extent = [&](size_t index) { return horizontal ? items[index].size.x : items[index].size.y; };
+    std::vector<size_t> order(items.size());
+    std::iota(order.begin(), order.end(), size_t{0u});
+    std::stable_sort(order.begin(), order.end(), [&](size_t lhs, size_t rhs) { return start(lhs) < start(rhs); });
+    // 一番手前の始点から、一番奥の終点までに、間の隙間を等しく割り振る。
+    const float first = start(order.front());
+    float last = first;
+    float total = 0.0f;
+    for (const size_t index : order) {
+        last = (std::max)(last, start(index) + extent(index));
+        total += extent(index);
+    }
+    const float gap = (last - first - total) / static_cast<float>(items.size() - 1u);
+    float cursor = first;
+    for (const size_t index : order) {
+        (horizontal ? positions[index].x : positions[index].y) = cursor;
+        cursor += extent(index) + gap;
+    }
+    return positions;
+}
+
+void NodeGraphCanvas::BeginPan(NodeGraphPanGesture& gesture, int button) noexcept {
+    gesture.button = button;
+    gesture.distance = 0.0f;
+}
+
+void NodeGraphCanvas::AdvancePan(NodeGraphCanvasState& state, NodeGraphPanGesture& gesture,
+                                 const MATH::Vec2& screenDelta) noexcept {
+    Pan(state, screenDelta);
+    gesture.distance += std::fabs(screenDelta.x) + std::fabs(screenDelta.y);
+}
+
+bool NodeGraphCanvas::EndPan(NodeGraphPanGesture& gesture) noexcept {
+    const bool click = gesture.distance < kNodeGraphClickSlop;
+    gesture = {};
+    return click;
 }
 
 } // namespace HIKARI::EDITOR

@@ -65,14 +65,17 @@ EDITOR::EditorOperationResult ExecuteAiMaterialGraphQuery(ModelMaterialWorkspace
     return result;
 }
 EDITOR::EditorOperationResult ExecuteAiMaterialGraphLayout(ModelMaterialWorkspaceController& controller,
-                                                           DocumentSceneBase* scene) {
+                                                           DocumentSceneBase* scene, const nlohmann::json& parameters) {
     EDITOR::EditorOperationResult result{};
     if (scene == nullptr) {
         return OperationFailure("NO_SCENE", "场景上下文不可用");
     }
     std::string message;
     std::string code;
-    if (controller.LayoutMaterialGraph(*scene, message, code)) {
+    const std::string scope = parameters.value("scope", std::string{"all"});
+    if (controller.LayoutMaterialGraph(*scene, message, code,
+                                       scope == "overlapping" ? MaterialGraphLayoutScope::Overlapping
+                                                              : MaterialGraphLayoutScope::All)) {
         result.ok = true;
         result.code = "OK";
         result.message = message;
@@ -260,11 +263,14 @@ void RegisterMaterialGraphAuthoringOperations(EditorOperationRegistry& registry,
     registry.Register(
         {
             "material.graph_layout",
-            "Auto-layout material graph nodes.",
+            "Auto-layout material graph nodes (all, or only the nodes whose frames overlap).",
             "model_material",
-            {},
-            [&controller, sceneProvider](const nlohmann::json&) {
-                return ExecuteAiMaterialGraphLayout(controller, sceneProvider());
+            {
+                EDITOR::EditorOperationParameter{"scope", EditorOperationParameterType::String, false,
+                                                 "all（默认）整理全部节点；overlapping 只整理外框重叠的节点"},
+            },
+            [&controller, sceneProvider](const nlohmann::json& parameters) {
+                return ExecuteAiMaterialGraphLayout(controller, sceneProvider(), parameters);
             },
         },
         HIKARI::EDITOR::EditorOperationKind::Mutation);

@@ -357,7 +357,7 @@ void RegisterModelMaterialOperations(EditorOperationRegistry& registry, ModelMat
                 EditorOperationParameter{"positionY", EditorOperationParameterType::Float, false,
                                          "manualPosition=true 时的画布 Y"},
                 EditorOperationParameter{"manualPosition", EditorOperationParameterType::Bool, false,
-                                         "true 使用给定位置，否则按分类自动排布"},
+                                         "true 使用给定位置；否则放在现有节点包围盒的下方（左对齐），并避开重叠"},
                 EditorOperationParameter{"valueType", EditorOperationParameterType::String, false,
                                          "Constant/Parameter：Float1/Float2/Float3/Float4"},
                 EditorOperationParameter{"valueX", EditorOperationParameterType::Float, false, "初始值分量"},

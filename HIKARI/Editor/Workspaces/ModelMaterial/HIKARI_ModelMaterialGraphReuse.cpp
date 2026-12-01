@@ -34,7 +34,7 @@ bool ModelMaterialWorkspaceController::InsertMaterialModule(DocumentSceneBase& s
     for (const auto& node : fragment.nodes)
         group.nodeIds.push_back(node.id);
     fragment.groups.push_back(std::move(group));
-    MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(fragment);
+    MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(fragment, {}, &graphInlineMeasurements_);
     const bool changed = PasteMaterialGraphFragment(
         material, *graph, fragment, {position.x - 40.0f, position.y - 40.0f}, true, "Insert material module");
     graphFocusRequested_ = changed;
@@ -82,7 +82,7 @@ bool ModelMaterialWorkspaceController::ExtractSelectedMaterialFunction(DocumentS
             message += "\n" + diagnostic.message;
         return false;
     }
-    MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(function.function.graph);
+    MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(function.function.graph, {}, &graphInlineMeasurements_);
     ASSETS::MATERIAL::MaterialAssetAuthoringService service(scene.GetAssetDatabase());
     const auto saved = service.Create(function);
     if (!saved.success) {

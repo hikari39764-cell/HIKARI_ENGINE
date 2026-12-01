@@ -23,7 +23,10 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphInspector(DocumentSceneB
                               ? MATERIAL_GRAPH_UI::NodeDisplayName(node->kind)
                               : node->displayName;
         ImGui::SeparatorText(name.c_str());
-        if (const float height = MATERIAL_GRAPH_UI::NodeInlineHeight(node->kind); height > 0.0f) {
+        const MATERIAL_GRAPH_UI::NodeInlineMeasurement* measured = graphInlineMeasurements_.Find(node->id);
+        if (const float height = (std::max)(MATERIAL_GRAPH_UI::NodeInlineHeight(node->kind),
+                                            measured != nullptr ? measured->height + 8.0f : 0.0f);
+            height > 0.0f) {
             ImGui::BeginChild("##NodeProperties", {0.0f, height + 8.0f}, ImGuiChildFlags_None,
                               ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
             const auto origin = ImGui::GetCursorScreenPos();

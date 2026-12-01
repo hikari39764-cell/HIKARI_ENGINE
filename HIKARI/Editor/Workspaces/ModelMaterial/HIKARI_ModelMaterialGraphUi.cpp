@@ -4,6 +4,8 @@
 
 #include "RenderContracts/Material/HIKARI_MaterialGraphQuery.h"
 #include <algorithm>
+#include <optional>
+#include <span>
 #include <unordered_set>
 
 #include "RenderContracts/Material/HIKARI_MaterialRampRasterizer.h"
@@ -105,6 +107,56 @@ uint32_t PinColor(std::string_view pin) noexcept {
     return PackColor(188u, 205u, 214u);
 }
 
+uint32_t PinTypeColor(MaterialValueType type) noexcept {
+    switch (type) {
+    case MaterialValueType::Bool: return PackColor(222u, 98u, 98u);
+    case MaterialValueType::Float1: return PackColor(158u, 214u, 132u);
+    case MaterialValueType::Float2: return PackColor(112u, 214u, 188u);
+    case MaterialValueType::Float3: return PackColor(244u, 204u, 92u);
+    case MaterialValueType::Float4: return PackColor(238u, 132u, 198u);
+    case MaterialValueType::Surface: return PackColor(186u, 128u, 255u);
+    case MaterialValueType::DiffuseResponse:
+    case MaterialValueType::SpecularResponse: return PackColor(255u, 166u, 76u);
+    case MaterialValueType::OutlineResponse: return PackColor(244u, 118u, 143u);
+    case MaterialValueType::ShellSettings: return PackColor(196u, 170u, 120u);
+    }
+    return PackColor(188u, 205u, 214u);
+}
+
+std::optional<MaterialValueType> NodePinValueType(const MaterialGraphData& graph, const MaterialGraphNodeData& node,
+                                                  std::string_view pin, bool output) {
+    // ResolveMaterialGraphPinType は毎回引数表を作るので、毎フレーム全引脚には使わず、同じ手順で定義から引く。
+    if (node.kind == MaterialNodeKind::FunctionCall &&
+        (!node.functionInputs.empty() || !node.functionOutputs.empty())) {
+        for (const MaterialGraphParameterData& item : output ? node.functionOutputs : node.functionInputs) {
+            if (item.id == pin) {
+                return item.defaultValue.type;
+            }
+        }
+        return std::nullopt;
+    }
+    const MaterialNodeDefinition* definition = FindMaterialNodeDefinition(node.kind);
+    if (definition == nullptr) {
+        return std::nullopt;
+    }
+    const std::span<const MaterialNodePinDefinition> pins = output ? definition->outputs : definition->inputs;
+    const auto found = std::find_if(pins.begin(), pins.end(), [pin](const auto& entry) { return entry.id == pin; });
+    if (found == pins.end()) {
+        return std::nullopt;
+    }
+    std::optional<MaterialValueType> parameterType{};
+    if (const MaterialGraphParameterData* parameter = FindMaterialGraphParameter(graph, node.referenceId)) {
+        parameterType = parameter->defaultValue.type;
+    }
+    return ResolveMaterialNodePinType(*found, node, parameterType);
+}
+
+uint32_t NodePinColor(const MaterialGraphData& graph, const MaterialGraphNodeData& node, std::string_view pin,
+                      bool output) {
+    const std::optional<MaterialValueType> type = NodePinValueType(graph, node, pin, output);
+    return type.has_value() ? PinTypeColor(*type) : PinColor(pin);
+}
+
 NodeInlineLayoutSpec ResolveNodeInlineLayoutSpec(const MaterialNodeTypeId& typeId) noexcept {
     MaterialNodeKind kind{};
     if (!TryGetBuiltinMaterialNodeKind(typeId, kind)) {
@@ -175,28 +227,10 @@ std::string NodeDisplayName(const MaterialNodeTypeId& typeId) {
     return name;
 }
 
-float NodeLogicalHeight(const MaterialGraphData& graph, const MaterialGraphNodeData& node, bool collapsed) {
-    std::vector<std::string_view> inputs = InputPins(node);
-    std::vector<std::string_view> outputs = GetMaterialGraphNodeOutputPins(node);
-    if (collapsed) {
-        std::erase_if(inputs, [&](std::string_view pin) { return !PinHasConnection(graph, node.id, pin, false); });
-        std::erase_if(outputs, [&](std::string_view pin) { return !PinHasConnection(graph, node.id, pin, true); });
-    }
-    const size_t visibleInputs =
-        collapsed
-            ? inputs.size()
-            : static_cast<size_t>(std::count_if(inputs.begin(), inputs.end(), [kind = node.kind](std::string_view pin) {
-                  return !IsInlineOwnedInput(kind, pin);
-              }));
-    const size_t rows = (std::max)(size_t{1u}, (std::max)(visibleInputs, outputs.size()));
-    const float inlineHeight = collapsed ? 0.0f : NodeInlineHeight(node.kind);
-    return kHeaderHeight + kNodePadding + static_cast<float>(rows) * kPinRowHeight + inlineHeight;
-}
-
 bool HitNodeAuthoringControls(const MATH::Vec2& pointer, const MATH::Vec2& minimum, const MATH::Vec2& maximum,
                               float headerHeight, float inlineHeight) noexcept {
-    const bool overCollapse = pointer.x >= maximum.x - 30.0f && pointer.x <= maximum.x && pointer.y >= minimum.y &&
-                              pointer.y <= minimum.y + headerHeight;
+    const bool overCollapse = pointer.x >= maximum.x - headerHeight && pointer.x <= maximum.x &&
+                              pointer.y >= minimum.y && pointer.y <= minimum.y + headerHeight;
     const bool overInline = inlineHeight > 0.0f && pointer.x >= minimum.x && pointer.x <= maximum.x &&
                             pointer.y >= minimum.y + headerHeight &&
                             pointer.y <= minimum.y + headerHeight + inlineHeight;

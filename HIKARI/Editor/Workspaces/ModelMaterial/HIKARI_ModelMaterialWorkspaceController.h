@@ -4,8 +4,10 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -22,6 +24,7 @@
 #include "Editor/Views/Director/HIKARI_EditorDirectorCameraController.h"
 #include "Editor/Views/HIKARI_EditorViewInputRouter.h"
 #include "Editor/Workspaces/HIKARI_EditorWorkspace.h"
+#include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphMeasurement.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialWorkspaceDocument.h"
 #include "Render3D/Lighting/HIKARI_LightingProviderContract.h"
 #include "Render3D/Lighting/HIKARI_SceneEnvironment.h"
@@ -135,9 +138,14 @@ struct AiMaterialGraphEditRequest {
 struct MaterialGraphNodeCreateRequest {
     std::string nodeType{};
     std::string displayName{};
+    // 新しい節の入力へ繋ぐ元（その節の右に、出力引脚と同じ高さで置く）。
     std::string connectSourceNodeId{}, connectSourcePin{};
+    // 新しい節の出力を繋ぐ先（その節の左に、入力引脚と同じ高さで置く）。
+    std::string connectTargetNodeId{}, connectTargetPin{};
     MATH::Vec2 position{};
     bool manualPosition = false;
+    // manualPosition の位置が他の節と重なるなら、重ならない所まで下げる（画布の真ん中へ足す時）。
+    bool avoidOverlap = false;
     std::string valueType{};
     bool valueSet = false;
     float valueX = 0.0f;
@@ -157,6 +165,13 @@ struct MaterialGraphNodeCreateRequest {
 struct ModelMaterialWorkspaceResult {
     bool exitToSceneRequested = false;
     std::string statusMessage{};
+};
+
+// 節の自動整列の範囲：全体、選択だけ、重なっている節だけ。
+enum class MaterialGraphLayoutScope : uint8_t {
+    All,
+    Selection,
+    Overlapping,
 };
 
 class ModelMaterialWorkspaceController {
@@ -193,6 +208,9 @@ public:
                                     const MaterialGraphData& fragment, MATH::Vec2 offset, bool arrange,
                                     std::string label);
     bool ArrangeSelectedGraphNodes(DocumentSceneBase& scene, std::string& outMessage);
+    // 選んだ節を揃える／等間隔にする（一つの取り消し単位）。
+    bool AlignSelectedGraphNodes(NodeGraphAlign mode, std::string& outMessage);
+    bool DistributeSelectedGraphNodes(NodeGraphDistribute mode, std::string& outMessage);
     void FrameMaterialGraph(bool selection, const MATH::Vec2& viewportSize) noexcept;
     void FramePreviewCamera() noexcept;
     void SetSelectedGraphNodesCollapsed(bool collapsed) noexcept;
@@ -216,7 +234,7 @@ public:
     bool QueryAiMaterialGraph(DocumentSceneBase& scene, const std::string& nameFilter, std::string& outMessage,
                               std::vector<std::string>& outDetails, std::string& outCode);
     bool LayoutMaterialGraph(DocumentSceneBase& scene, std::string& outMessage, std::string& outCode,
-                             bool selectionOnly = false);
+                             MaterialGraphLayoutScope scope = MaterialGraphLayoutScope::All);
     void AppendAiCompileDiagnostics(std::vector<std::string>& outDetails) const;
     // 文書の状態。シェル、AI の文脈、バックグラウンドのセッションで共有する。
     // 表示中の文書があるか。DescribeDocumentState の open と同じ判定。
@@ -379,7 +397,7 @@ private:
     void DrawInstanceWindow(DocumentSceneBase& scene);
     void DrawGraphWindow(DocumentSceneBase& scene);
     void DrawMaterialGraphNodePalette(DocumentSceneBase& scene, MaterialAssetData& source, MaterialGraphData& graph,
-                                      MATH::Vec2 position);
+                                      MATH::Vec2 position, bool avoidOverlap = false);
     bool DrawMaterialGraphToolbar(DocumentSceneBase& scene, MaterialAssetData& source, MaterialGraphData& graph,
                                   bool& requestFrameAll, bool& requestFocusSelection, bool& requestDeleteNode,
                                   bool& requestDeleteEdge);
@@ -388,11 +406,28 @@ private:
                                               std::string completedTargetPin, bool linkReleased, bool mouseInsideCanvas,
                                               bool pointerOverNode, const std::string& hoveredNodeId,
                                               const std::string& hoveredEdgeId, MATH::Vec2 canvasOrigin,
-                                              MATH::Vec2 pointer, bool requestDeleteNode, bool requestDeleteEdge);
+                                              MATH::Vec2 pointer, bool contextMenuRequested, bool requestDeleteNode,
+                                              bool requestDeleteEdge);
+    // 選んだ節の置き場所を arrange が返した位置へ動かし、一つの取り消し単位にする。minimumCount 未満なら何もしない。
+    bool EditSelectedGraphNodePositions(
+        size_t minimumCount, const char* label,
+        const std::function<std::vector<MATH::Vec2>(std::span<const NodeGraphItemBounds>)>& arrange,
+        std::string& outMessage);
+    // 画布の操作の途中経過（拖動・枠選択・視点移動）を捨てる。
+    void ResetGraphInteraction() noexcept;
+    // 開いた直後の重なりの案内（画布の上端）。押された操作は operationRegistry_ へ流す。
+    void DrawGraphOverlapHint(const MATH::Vec2& origin, const MATH::Vec2& size);
+    // 画布の真ん中（図の座標）。足す節の置き場所に使う。
+    MATH::Vec2 GraphCanvasCenter() const noexcept;
+    // 拖線中の強調表示用：この入力引脚へ今の拖線の元を繋げるか（拖線の間だけ結果を覚える）。
+    bool CanConnectDraggedLink(const MaterialGraphData& graph, const std::string& nodeId, const std::string& pin);
     bool DrawMaterialGraphInspector(DocumentSceneBase& scene, MaterialAssetData& source, MaterialGraphData& graph);
+    // x / y / width は画面の画素（節の拡縮 zoom を掛けた値）。clipHeight が正なら、その高さで部品を切る。
+    // measurement があれば、描いた高さと引脚の行の位置を図の座標で返す（Authoring の節の枠に使う）。
     bool DrawMaterialGraphNodeInlineControls(DocumentSceneBase& scene, MaterialAssetData& source,
                                              MaterialGraphData& graph, MaterialGraphNodeData& node, float x, float y,
-                                             float width);
+                                             float width, float zoom = 1.0f, float clipHeight = 0.0f,
+                                             MATERIAL_GRAPH_UI::NodeInlineMeasurement* measurement = nullptr);
     bool DrawMaterialGraphVariableInlineControl(DocumentSceneBase& scene, MaterialAssetData& source,
                                                 MaterialGraphNodeData& node);
     bool DrawMaterialGraphRampNodeInlineControls(DocumentSceneBase& scene, MaterialAssetData& source,
@@ -496,8 +531,35 @@ private:
     std::string edgeTargetPin_{};
     std::string rewiredGraphEdgeId_{};
     bool graphLinkDragActive_ = false;
-    std::string draggedGraphNodeId_{};
+    // 画布の操作。拖動で動かす節、選択済みの節を押した時の「動かさず離したら単独選択」、枠選択、
+    // 右ボタンと Space の視点移動、分組の拖動と名前の変更。
+    std::vector<std::string> graphDragNodeIds_{};
+    std::string graphDragGroupId_{};
     bool graphNodeDragStarted_ = false;
+    std::string graphPendingSelectNodeId_{};
+    bool graphBoxSelecting_ = false;
+    MATH::Vec2 graphBoxStart_{};
+    NodeGraphSelectMode graphBoxMode_ = NodeGraphSelectMode::Replace;
+    std::vector<std::string> graphBoxBaseSelection_{};
+    NodeGraphPanGesture graphPan_{};
+    std::string renamingGraphGroupId_{};
+    std::array<char, 128> graphGroupNameBuffer_{};
+    bool graphGroupRenameFocus_ = false;
+    // 直前のフレームの画布の大きさ（画面の画素）。ツールバーが画布の真ん中を知るために使う。
+    MATH::Vec2 graphCanvasSize_{};
+    // 内联区の実測（節の枠・引脚の位置・整列が推定より先に使う）。文書を替えたら捨てる。
+    MATERIAL_GRAPH_UI::NodeInlineMeasurements graphInlineMeasurements_{};
+    MATERIAL_GRAPH_UI::NodeInlineMeasurement* inlineProbe_ = nullptr;
+    float inlineProbeTop_ = 0.0f;
+    float inlineUiScale_ = 1.0f;
+    // 開いた直後に一度だけ重なりを数える。数えた結果（案内を出す間だけ持つ）。
+    bool graphOverlapCheckPending_ = false;
+    std::vector<std::string> graphOverlappingNodeIds_{};
+    std::unordered_map<std::string, bool> graphLinkCompatibility_{};
+    int graphLinkCompatBudget_ = 0;
+    // 重なりの案内の帯の位置（画面）。帯の上では画布の操作を始めない。無ければ範囲外に置く。
+    MATH::Vec2 graphOverlapHintMin_{1.0e9f, 1.0e9f};
+    MATH::Vec2 graphOverlapHintMax_{-1.0e9f, -1.0e9f};
     NodeGraphCanvasState graphCanvas_{};
     std::string graphCanvasDocumentKey_{};
     std::filesystem::path rampPresetProjectRoot_{};

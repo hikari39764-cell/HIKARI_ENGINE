@@ -58,8 +58,7 @@ ModelMaterialWorkspaceResult ModelMaterialWorkspaceController::Draw(DocumentScen
     if (authoringDocument_.HasMaterialGesture() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         authoringDocument_.EndMaterialGesture(true);
         ImGui::ClearActiveID();
-        draggedGraphNodeId_.clear();
-        graphNodeDragStarted_ = false;
+        ResetGraphInteraction();
     } else if (authoringDocument_.IsAbPreviewActive() && !ImGui::GetIO().WantTextInput &&
                ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         if (authoringDocument_.DiscardAbPreview(statusMessage_)) {

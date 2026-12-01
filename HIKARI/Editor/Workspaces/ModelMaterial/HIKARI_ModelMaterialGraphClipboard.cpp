@@ -156,7 +156,7 @@ bool ModelMaterialWorkspaceController::PasteMaterialGraphFragment(MaterialAssetD
             graph.groups.push_back(std::move(copy));
     }
     if (arrange)
-        MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(graph, pastedIds);
+        MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(graph, pastedIds, &graphInlineMeasurements_);
     selectedGraphNodeIds_ = std::move(pastedIds);
     selectedGraphNodeId_ = selectedGraphNodeIds_.empty() ? std::string{} : selectedGraphNodeIds_.back();
     selectedGraphEdgeId_.clear();

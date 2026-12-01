@@ -126,8 +126,7 @@ private:
     // 視点を合わせた時の画布の大きさ。窓の大きさが落ち着くまで合わせ直すために覚える。
     MATH::Vec2 framedSize_{};
     Action action_ = Action::None;
-    int panButton_ = 0;
-    float panDistance_ = 0.0f;
+    NodeGraphPanGesture pan_{};
     // 拖動中の節のずれ（図の座標）。離した時に一度だけ呼び手へ返す。
     MATH::Vec2 moveOffset_{};
     // dragDescendants の拖動で掴んだ節と、一緒に動く節。
