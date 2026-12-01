@@ -1,3 +1,4 @@
+#include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Commands/HIKARI_EditorCommandRouter.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
@@ -215,31 +216,32 @@ std::string CinematicsWorkspaceController::FormatTimelineTime(float seconds) con
 
 void CinematicsWorkspaceController::DrawTimelineViewBar(const CinematicSequence& sequence) {
 #if defined(HIKARI_WITH_EDITOR)
-    if (ToggleButton(timecodeDisplay_ ? "时码" : "秒", "timelineTimeMode", timecodeDisplay_, {},
-                     "时间显示：秒 / 时码（秒:帧，按编辑 fps）。影响时间尺、播放头上方的时间标签。")) {
+    if (ToggleButton(TEXT::Localize(timecodeDisplay_ ? "cine.timecode" : "cine.seconds").c_str(), "timelineTimeMode",
+                     timecodeDisplay_, {}, TEXT::Localize("cine.timeDisplayTip").c_str())) {
         timecodeDisplay_ = !timecodeDisplay_;
     }
     ImGui::SameLine();
-    SearchField("timelineLaneFilter", "过滤事件与轨道（名字或显示名）", laneFilter_.data(), laneFilter_.size(), 220.0f);
+    SearchField("timelineLaneFilter", TEXT::Localize("cine.laneFilterHint").c_str(), laneFilter_.data(),
+                laneFilter_.size(), 220.0f);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", "只显示名字或显示名包含这段文字的事件行和轨道。事件按登记目录的前缀分组，可折叠。");
+        ImGui::SetTooltip("%s", TEXT::Localize("cine.laneFilterTip").c_str());
     // 事件が多い時：グループの一括開閉。
     const auto groups = BuildEventGroups(sequence);
     const bool anyGroup = std::any_of(groups.begin(), groups.end(), [](const auto& group) { return group.lanes.size() > 1; });
     if (anyGroup) {
         ImGui::SameLine();
-        if (ImGui::SmallButton("折叠事件组"))
+        if (ImGui::SmallButton(TEXT::Localize("cine.collapseEventGroups").c_str()))
             for (const auto& group : groups)
                 if (group.lanes.size() > 1)
                     collapsedEventGroups_.insert(group.key);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", "折叠全部事件分组，每组只剩一行汇总色块。");
+            ImGui::SetTooltip("%s", TEXT::Localize("cine.collapseEventGroupsTip").c_str());
         ImGui::SameLine();
-        if (ImGui::SmallButton("展开事件组"))
+        if (ImGui::SmallButton(TEXT::Localize("cine.expandEventGroups").c_str()))
             collapsedEventGroups_.clear();
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", "← →逐帧  Shift+← →剪辑点  Home/End  F全部  Shift+F选中  Ctrl+滚轮缩放  Alt/Shift+滚轮平移");
+    ImGui::TextDisabled("%s", TEXT::Localize("cine.timelineNavHint").c_str());
 #else
     (void)sequence;
 #endif
@@ -259,13 +261,13 @@ void CinematicsWorkspaceController::DrawTimelinePlayheadTag(ImDrawList& draw, co
     draw.AddText({x + 4.0f, originY + 4.0f}, IM_COL32(150, 240, 248, 255), time.c_str());
     // 左上：今の镜头の名前（ラベル欄の上の空き）。
     const auto evaluation = SEQUENCER::EvaluateCameraCutTrack(sequence.cameraCutTrack, cursor_.GetTimeSeconds());
-    std::string shotName = "（无镜头）";
+    std::string shotName = TEXT::Localize("cine.noShot");
     if (evaluation.IsValid())
         for (const auto& shot : sequence.cameraCutTrack.clips)
             if (shot.id == evaluation.clipId)
                 shotName = shot.camera.name;
     draw.PushClipRect({pinnedX + 4.0f, originY}, {pinnedX + kTimelineLabelWidth - 4.0f, originY + 26.0f}, true);
-    draw.AddText({pinnedX + 10.0f, originY + 5.0f}, IM_COL32(255, 214, 128, 255), ("镜头  " + shotName).c_str());
+    draw.AddText({pinnedX + 10.0f, originY + 5.0f}, IM_COL32(255, 214, 128, 255), (TEXT::Localize("cine.shot") + "  " + shotName).c_str());
     draw.PopClipRect();
 #else
     (void)draw;

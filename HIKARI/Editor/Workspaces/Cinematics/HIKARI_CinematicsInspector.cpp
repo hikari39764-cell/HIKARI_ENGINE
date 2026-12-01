@@ -432,15 +432,16 @@ bool CinematicsWorkspaceController::DrawInspector(DocumentSceneBase& scene, Cine
                     ImGui::TextUnformatted(eventCatalog_.DisplayLabel(event.name).c_str());
                     if (!entry->description.empty())
                         ImGui::TextWrapped("%s", entry->description.c_str());
-                    ImGui::TextDisabled("%s", entry->previewInEditor ? "预览：游戏代码在编辑器预览中也会绘制"
-                                                                     : "预览：只在运行时出现（编辑器预览看不到）");
+                    ImGui::TextDisabled("%s", TEXT::Localize(entry->previewInEditor ? "cine.eventInspectorPreviewGame"
+                                                                                     : "cine.eventInspectorRuntimeOnly")
+                                                  .c_str());
                 } else if (!eventCatalog_.Empty()) {
-                    ImGui::TextColored({1.0f, 0.45f, 0.40f, 1.0f}, "%s", "未登记的事件名（游戏代码可能读不到）");
+                    ImGui::TextColored({1.0f, 0.45f, 0.40f, 1.0f}, "%s", TEXT::Localize("cine.eventUnregistered").c_str());
                 } else {
-                    ImGui::TextDisabled("%s", "项目没有游戏提示登记（ProjectSettings/SequenceEventCatalog.json）");
+                    ImGui::TextDisabled("%s", TEXT::Localize("cine.eventCatalogMissing").c_str());
                 }
                 if (!eventCatalog_.Empty() &&
-                    ImGui::BeginCombo(fieldLabel("从登记中选择").c_str(), event.name.c_str())) {
+                    ImGui::BeginCombo(fieldLabel(TEXT::Localize("cine.eventPickFromCatalog").c_str()).c_str(), event.name.c_str())) {
                     for (const auto& entry : eventCatalog_.Entries()) {
                         const std::string key = entry.name.empty() ? entry.prefix : entry.name;
                         const std::string label = (entry.label.empty() ? key : entry.label + "  " + key) +

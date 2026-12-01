@@ -32,6 +32,11 @@ bool InputString(const char* label, std::string& value, size_t maximumBytes, con
     return true;
 }
 
+// 翻訳した表示名に ## 以降の識別子を付ける（同じ表示名の部品を区別する）。
+std::string IdLabel(const char* key, const char* id) {
+    return TEXT::Localize(key) + "##" + id;
+}
+
 // 場面の物体が Animator を持つか（場面の文書の部品の種類で見る）。
 bool HasAnimator(const SceneObjectData& object) {
     return std::any_of(object.components.begin(), object.components.end(),
@@ -82,10 +87,10 @@ SEQUENCER::AnimationTrackClip* CinematicsWorkspaceController::SelectedAnimationC
 bool CinematicsWorkspaceController::DrawAnimationTrackMenu(DocumentSceneBase& scene, CinematicSequence& sequence) {
     bool changed = false;
 #if defined(HIKARI_WITH_EDITOR)
-    if (IconTextButton(EditorGlyph::Add, "动画轨", "addAnimationTrack"))
+    if (IconTextButton(EditorGlyph::Add, TEXT::Localize("cine.animationTrack").c_str(), "addAnimationTrack"))
         ImGui::OpenPopup("animationTrackMenu");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", "选择带 Animator 的对象，在时间轴上排它的动画片段（Play 与预览同样生效）");
+        ImGui::SetTooltip("%s", TEXT::Localize("cine.animationTrackAddTip").c_str());
     if (!ImGui::BeginPopup("animationTrackMenu"))
         return false;
     const auto create = [&](SEQUENCER::SequenceBindingId binding, const std::string& name) {
@@ -116,12 +121,14 @@ bool CinematicsWorkspaceController::DrawAnimationTrackMenu(DocumentSceneBase& sc
     }
     filter.Draw(TEXT::Localize("uix.search").c_str());
     if (!sequence.bindings.empty()) {
-        ImGui::TextDisabled("%s", "已有绑定");
+        ImGui::TextDisabled("%s", TEXT::Localize("cine.existingBindings").c_str());
         for (const auto& binding : sequence.bindings) {
             if (!filter.PassFilter(binding.name.c_str()))
                 continue;
-            const std::string label = (binding.targetKind == SEQUENCER::SequenceBindingTargetKind::Slot ? "槽 " : "") +
-                                      binding.name + "##binding" + std::to_string(binding.id.value);
+            const std::string label =
+                (binding.targetKind == SEQUENCER::SequenceBindingTargetKind::Slot ? TEXT::Localize("cine.slotPrefix")
+                                                                                   : std::string{}) +
+                binding.name + "##binding" + std::to_string(binding.id.value);
             if (ImGui::Selectable(label.c_str())) {
                 create(binding.id, binding.name);
                 ImGui::CloseCurrentPopup();
@@ -129,7 +136,7 @@ bool CinematicsWorkspaceController::DrawAnimationTrackMenu(DocumentSceneBase& sc
         }
         ImGui::Separator();
     }
-    ImGui::TextDisabled("%s", "场景中带 Animator 的对象");
+    ImGui::TextDisabled("%s", TEXT::Localize("cine.animatedSceneObjects").c_str());
     if (ImGui::BeginChild("animatedObjects", {280.0f, 220.0f})) {
         for (const auto& object : scene.GetSceneDocument().objects) {
             if (!HasAnimator(object) || !filter.PassFilter(object.name.c_str()))
@@ -225,7 +232,7 @@ bool CinematicsWorkspaceController::DrawAnimationClipPicker(DocumentSceneBase& s
     }
     const ModelAsset* model = BoundModelAsset(scene, sequence, track->targetBinding);
     if (!model || model->animations.empty()) {
-        ImGui::TextDisabled("%s", model ? "这个模型没有动画片段" : "绑定对象没有模型（请检查对象绑定）");
+        ImGui::TextDisabled("%s", TEXT::Localize(model ? "cine.modelNoAnimations" : "cine.boundNoModelCheck").c_str());
         ImGui::EndPopup();
         return false;
     }
@@ -265,7 +272,7 @@ bool CinematicsWorkspaceController::DrawAnimationClipPicker(DocumentSceneBase& s
                 const float duration =
                     (std::min)(animation.durationSec > 0.0f ? animation.durationSec : 1.0f, limit - start);
                 if (inside || duration < 0.05f) {
-                    pendingStatusMessage_ = "这里已有动画片段（同一轨的片段不能重叠）。";
+                    pendingStatusMessage_ = TEXT::Localize("cine.animationClipOverlap");
                 } else {
                     SEQUENCER::AnimationTrackClip clip;
                     clip.id = NextAnimationClipId(sequence);
@@ -305,18 +312,20 @@ bool CinematicsWorkspaceController::DrawAnimationInspector(DocumentSceneBase& sc
         return false;
     const ModelAsset* model = BoundModelAsset(scene, sequence, track->targetBinding);
     const auto* binding = SEQUENCER::FindSequenceBinding(sequence.bindings, track->targetBinding);
-    PanelTitle("动画轨", binding ? binding->name.c_str() : "未绑定");
+    PanelTitle(TEXT::Localize("cine.animationTrack").c_str(),
+               binding ? binding->name.c_str() : TEXT::Localize("cine.unbound").c_str());
     if (!model)
-        ImGui::TextWrapped("%s", "绑定对象没有模型或不在场景中：预览不会动。");
-    changed |= InputString("轨道名##animTrack", track->name, SEQUENCER::kMaximumAnimationNameBytes);
-    changed |= ImGui::Checkbox("启用##animTrack", &track->enabled);
-    changed |= ImGui::Checkbox("停止时移除动画层##animTrack", &track->restoreOnStop);
+        ImGui::TextWrapped("%s", TEXT::Localize("cine.boundNoModelNoPreview").c_str());
+    changed |= InputString(IdLabel("cine.trackName", "animTrack").c_str(), track->name,
+                           SEQUENCER::kMaximumAnimationNameBytes);
+    changed |= ImGui::Checkbox(IdLabel("ui.vfx.text.Enabled", "animTrack").c_str(), &track->enabled);
+    changed |= ImGui::Checkbox(IdLabel("cine.animationRemoveOnStop", "animTrack").c_str(), &track->restoreOnStop);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", "关闭后，游戏中演出结束时保留最后的姿势（编辑器预览总是移除）");
+        ImGui::SetTooltip("%s", TEXT::Localize("cine.animationRemoveOnStopTip").c_str());
     if (clip) {
         ImGui::Separator();
         // 片段名：模型的动画片段一覧から選ぶか、名前を直接書く。
-        if (ImGui::BeginCombo("动画片段##animClip", clip->clipName.c_str())) {
+        if (ImGui::BeginCombo(IdLabel("cine.animationClip", "animClip").c_str(), clip->clipName.c_str())) {
             if (model)
                 for (size_t index = 0; index < model->animations.size(); ++index) {
                     const auto& animation = model->animations[index];
@@ -332,9 +341,9 @@ bool CinematicsWorkspaceController::DrawAnimationInspector(DocumentSceneBase& sc
         }
         const float length = SourceLength(model, clip->clipName);
         if (length > 0.0f)
-            ImGui::TextDisabled("素材长度 %.2f s", static_cast<double>(length));
+            ImGui::TextDisabled(TEXT::Localize("cine.soundLength").c_str(), static_cast<double>(length));
         else
-            ImGui::TextColored({1.0f, 0.55f, 0.45f, 1.0f}, "%s", "模型里找不到这个动画片段");
+            ImGui::TextColored({1.0f, 0.55f, 0.45f, 1.0f}, "%s", TEXT::Localize("cine.animationClipMissing").c_str());
         // 時刻は同じ轨の前後の片段に重ならない範囲に収める。
         float lower = 0.0f, upper = SEQUENCER::kMaxSequenceDurationSeconds;
         for (const auto& other : track->clips) {
@@ -346,29 +355,31 @@ bool CinematicsWorkspaceController::DrawAnimationInspector(DocumentSceneBase& sc
                 upper = (std::min)(upper, other.startSeconds);
         }
         float start = clip->startSeconds, duration = clip->durationSeconds;
-        if (ImGui::DragFloat("开始##animClip", &start, 0.02f, lower, (std::max)(lower, upper - duration), "%.3f s")) {
+        if (ImGui::DragFloat(IdLabel("ui.vfx.text.Start", "animClip").c_str(), &start, 0.02f, lower,
+                             (std::max)(lower, upper - duration), "%.3f s")) {
             clip->startSeconds = std::clamp(start, lower, (std::max)(lower, upper - duration));
             changed = true;
         }
-        if (ImGui::DragFloat("时长##animClip", &duration, 0.02f, 0.05f, (std::max)(0.05f, upper - clip->startSeconds),
-                             "%.3f s")) {
+        if (ImGui::DragFloat(IdLabel("cine.duration", "animClip").c_str(), &duration, 0.02f, 0.05f,
+                             (std::max)(0.05f, upper - clip->startSeconds), "%.3f s")) {
             clip->durationSeconds = std::clamp(duration, 0.05f, (std::max)(0.05f, upper - clip->startSeconds));
             changed = true;
         }
-        if (ImGui::DragFloat("素材起点##animClip", &clip->clipStartSeconds, 0.01f, 0.0f, 3600.0f, "%.3f s")) {
+        if (ImGui::DragFloat(IdLabel("cine.sourceOffset", "animClip").c_str(), &clip->clipStartSeconds, 0.01f, 0.0f,
+                             3600.0f, "%.3f s")) {
             clip->clipStartSeconds = (std::max)(0.0f, clip->clipStartSeconds);
             changed = true;
         }
-        if (ImGui::DragFloat("播放速度##animClip", &clip->playRate, 0.01f, SEQUENCER::kMinimumAnimationPlayRate,
-                             SEQUENCER::kMaximumAnimationPlayRate, "×%.2f")) {
+        if (ImGui::DragFloat(IdLabel("cine.playRate", "animClip").c_str(), &clip->playRate, 0.01f,
+                             SEQUENCER::kMinimumAnimationPlayRate, SEQUENCER::kMaximumAnimationPlayRate, "×%.2f")) {
             clip->playRate =
                 std::clamp(clip->playRate, SEQUENCER::kMinimumAnimationPlayRate, SEQUENCER::kMaximumAnimationPlayRate);
             changed = true;
         }
-        changed |= ImGui::Checkbox("循环##animClip", &clip->loop);
+        changed |= ImGui::Checkbox(IdLabel("ui.vfx.text.Loop", "animClip").c_str(), &clip->loop);
         if (length > 0.0f && !clip->loop) {
             ImGui::SameLine();
-            if (ImGui::SmallButton("时长对齐素材末尾")) {
+            if (ImGui::SmallButton(TEXT::Localize("cine.fitDurationToSource").c_str())) {
                 const float fit = (length - clip->clipStartSeconds) / clip->playRate;
                 if (fit > 0.05f) {
                     clip->durationSeconds = (std::min)(fit, (std::max)(0.05f, upper - clip->startSeconds));
@@ -376,17 +387,19 @@ bool CinematicsWorkspaceController::DrawAnimationInspector(DocumentSceneBase& sc
                 }
             }
         }
-        changed |=
-            InputString("遮罩根骨##animClip", clip->maskRoot, SEQUENCER::kMaximumAnimationNameBytes, "空 = 整个骨架");
+        changed |= InputString(IdLabel("cine.maskRoot", "animClip").c_str(), clip->maskRoot,
+                               SEQUENCER::kMaximumAnimationNameBytes, TEXT::Localize("cine.maskRootHint").c_str());
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", "只从这根骨开始叠加（例如上半身）。留空时作用于整个骨架。");
-        changed |= ImGui::SliderFloat("权重##animClip", &clip->weight, 0.0f, 1.0f, "%.2f");
-        if (ImGui::DragFloat("淡入##animClip", &clip->blendInSeconds, 0.01f, 0.0f, clip->durationSeconds, "%.2f s")) {
+            ImGui::SetTooltip("%s", TEXT::Localize("cine.maskRootTip").c_str());
+        changed |= ImGui::SliderFloat(IdLabel("cine.weight", "animClip").c_str(), &clip->weight, 0.0f, 1.0f, "%.2f");
+        if (ImGui::DragFloat(IdLabel("cine.fadeIn", "animClip").c_str(), &clip->blendInSeconds, 0.01f, 0.0f,
+                             clip->durationSeconds, "%.2f s")) {
             clip->blendInSeconds =
                 std::clamp(clip->blendInSeconds, 0.0f, clip->durationSeconds - clip->blendOutSeconds);
             changed = true;
         }
-        if (ImGui::DragFloat("淡出##animClip", &clip->blendOutSeconds, 0.01f, 0.0f, clip->durationSeconds, "%.2f s")) {
+        if (ImGui::DragFloat(IdLabel("cine.fadeOut", "animClip").c_str(), &clip->blendOutSeconds, 0.01f, 0.0f,
+                             clip->durationSeconds, "%.2f s")) {
             clip->blendOutSeconds =
                 std::clamp(clip->blendOutSeconds, 0.0f, clip->durationSeconds - clip->blendInSeconds);
             changed = true;
@@ -395,9 +408,9 @@ bool CinematicsWorkspaceController::DrawAnimationInspector(DocumentSceneBase& sc
             return DeleteSelectedClip(sequence);
         ImGui::SameLine();
     } else {
-        ImGui::TextDisabled("片段 %d 个。双击轨道空白处添加片段。", static_cast<int>(track->clips.size()));
+        ImGui::TextDisabled(TEXT::Localize("cine.animationClipCount").c_str(), static_cast<int>(track->clips.size()));
     }
-    if (ImGui::Button(TEXT::Localize("cine.deleteTrack").c_str())) {
+    if (ImGui::Button(TEXT::Localize("cine.deleteAnimationTrack").c_str())) {
         selectionKind_ = SelectionKind::AnimationTrack;
         selectedId_ = track->id;
         return DeleteSelectedClip(sequence);
@@ -450,12 +463,14 @@ bool CinematicsWorkspaceController::DrawSpeedInspector(CinematicSequence& sequen
         for (auto& segment : sequence.speedTrack.segments) {
             if (segment.id != selectedId_)
                 continue;
-            PanelTitle("变速段", "Play 与预览使用同一时钟");
-            if (ImGui::DragFloat("开始##speed", &segment.startSeconds, 0.02f, 0.0f, 3600.0f, "%.3f s")) {
+            PanelTitle(TEXT::Localize("cine.speedSegment").c_str(), TEXT::Localize("cine.speedClockTip").c_str());
+            if (ImGui::DragFloat(IdLabel("ui.vfx.text.Start", "speed").c_str(), &segment.startSeconds, 0.02f, 0.0f,
+                                 3600.0f, "%.3f s")) {
                 segment.startSeconds = (std::max)(0.0f, segment.startSeconds);
                 changed = true;
             }
-            if (ImGui::DragFloat("时长##speed", &segment.durationSeconds, 0.02f, 0.05f, 3600.0f, "%.3f s")) {
+            if (ImGui::DragFloat(IdLabel("cine.duration", "speed").c_str(), &segment.durationSeconds, 0.02f, 0.05f, 3600.0f,
+                                 "%.3f s")) {
                 segment.durationSeconds = (std::max)(0.05f, segment.durationSeconds);
                 const float sum = segment.easeInSeconds + segment.easeOutSeconds;
                 if (sum > segment.durationSeconds && sum > 0.0f) {
@@ -464,27 +479,28 @@ bool CinematicsWorkspaceController::DrawSpeedInspector(CinematicSequence& sequen
                 }
                 changed = true;
             }
-            if (ImGui::DragFloat("倍率##speed", &segment.rate, 0.01f, SEQUENCER::kMinimumSequenceSpeedRate,
-                                 SEQUENCER::kMaximumSequenceSpeedRate, "×%.2f")) {
+            if (ImGui::DragFloat(IdLabel("cine.speedRate", "speed").c_str(), &segment.rate, 0.01f,
+                                 SEQUENCER::kMinimumSequenceSpeedRate, SEQUENCER::kMaximumSequenceSpeedRate,
+                                 "×%.2f")) {
                 segment.rate = std::clamp(segment.rate, SEQUENCER::kMinimumSequenceSpeedRate,
                                           SEQUENCER::kMaximumSequenceSpeedRate);
                 changed = true;
             }
-            if (ImGui::DragFloat("缓入##speed", &segment.easeInSeconds, 0.01f, 0.0f, segment.durationSeconds,
-                                 "%.2f s")) {
+            if (ImGui::DragFloat(IdLabel("ui.vfx.text.EaseIn", "speed").c_str(), &segment.easeInSeconds, 0.01f, 0.0f,
+                                 segment.durationSeconds, "%.2f s")) {
                 segment.easeInSeconds =
                     std::clamp(segment.easeInSeconds, 0.0f, segment.durationSeconds - segment.easeOutSeconds);
                 changed = true;
             }
-            if (ImGui::DragFloat("缓出##speed", &segment.easeOutSeconds, 0.01f, 0.0f, segment.durationSeconds,
-                                 "%.2f s")) {
+            if (ImGui::DragFloat(IdLabel("ui.vfx.text.EaseOut", "speed").c_str(), &segment.easeOutSeconds, 0.01f, 0.0f,
+                                 segment.durationSeconds, "%.2f s")) {
                 segment.easeOutSeconds =
                     std::clamp(segment.easeOutSeconds, 0.0f, segment.durationSeconds - segment.easeInSeconds);
                 changed = true;
             }
             const float real = SEQUENCER::SequenceSpeedRealSeconds(sequence.speedTrack, segment.startSeconds,
                                                                    segment.startSeconds + segment.durationSeconds);
-            ImGui::TextDisabled("资产 %.2f s → 实际 %.2f s（含重叠的段与停顿）",
+            ImGui::TextDisabled(TEXT::Localize("cine.speedAssetToReal").c_str(),
                                 static_cast<double>(segment.durationSeconds), static_cast<double>(real));
             if (ImGui::Button(TEXT::Localize("cine.deleteClip").c_str()))
                 return DeleteSelectedClip(sequence);
@@ -494,12 +510,13 @@ bool CinematicsWorkspaceController::DrawSpeedInspector(CinematicSequence& sequen
         for (auto& hold : sequence.speedTrack.holds) {
             if (hold.id != selectedId_)
                 continue;
-            PanelTitle("停顿", "时钟走到这里停住（打击定帧）");
-            if (ImGui::DragFloat("时刻##hold", &hold.atSeconds, 0.01f, 0.0f, 3600.0f, "%.3f s")) {
+            PanelTitle(TEXT::Localize("cine.speedHold").c_str(), TEXT::Localize("cine.speedHoldTip").c_str());
+            if (ImGui::DragFloat(IdLabel("cine.keyTime", "hold").c_str(), &hold.atSeconds, 0.01f, 0.0f, 3600.0f,
+                                 "%.3f s")) {
                 hold.atSeconds = (std::max)(0.0f, hold.atSeconds);
                 changed = true;
             }
-            if (ImGui::DragFloat("停住（实际秒）##hold", &hold.holdSeconds, 0.005f, 0.01f,
+            if (ImGui::DragFloat(IdLabel("cine.holdSeconds", "hold").c_str(), &hold.holdSeconds, 0.005f, 0.01f,
                                  SEQUENCER::kMaximumSequenceSpeedHoldSeconds, "%.3f s")) {
                 hold.holdSeconds = std::clamp(hold.holdSeconds, 0.01f, SEQUENCER::kMaximumSequenceSpeedHoldSeconds);
                 changed = true;
@@ -555,9 +572,9 @@ bool CinematicsWorkspaceController::DrawEventNamePicker(CinematicSequence& seque
         }
         ImGui::CloseCurrentPopup();
     };
-    ImGui::TextDisabled("%s", eventPickerRenameId_ != 0 ? "改事件名" : "添加事件段（游戏项目按名字读取）");
+    ImGui::TextDisabled("%s", TEXT::Localize(eventPickerRenameId_ != 0 ? "cine.eventRename" : "cine.eventAddHint").c_str());
     if (eventCatalog_.Empty()) {
-        ImGui::TextWrapped("%s", "项目没有登记游戏提示（ProjectSettings/SequenceEventCatalog.json）。");
+        ImGui::TextWrapped("%s", TEXT::Localize("cine.eventCatalogMissing").c_str());
     } else if (ImGui::BeginChild("catalog", {320.0f, 220.0f})) {
         for (const auto& entry : eventCatalog_.Entries()) {
             const std::string key = entry.name.empty() ? entry.prefix + "…" : entry.name;
@@ -576,7 +593,8 @@ bool CinematicsWorkspaceController::DrawEventNamePicker(CinematicSequence& seque
             }
             if (ImGui::IsItemHovered() && !entry.description.empty())
                 ImGui::SetTooltip("%s\n%s", entry.description.c_str(),
-                                  entry.previewInEditor ? "编辑器预览中由游戏代码绘制" : "只在运行时出现");
+                                  TEXT::Localize(entry.previewInEditor ? "cine.eventPreviewGame" : "cine.eventRuntimeOnly")
+                                      .c_str());
         }
     }
     if (!eventCatalog_.Empty())
@@ -587,14 +605,14 @@ bool CinematicsWorkspaceController::DrawEventNamePicker(CinematicSequence& seque
     std::array<char, 128> buffer{};
     std::snprintf(buffer.data(), buffer.size(), "%s", eventPickerName_.c_str());
     ImGui::SetNextItemWidth(220.0f);
-    const bool entered = ImGui::InputTextWithHint("##customEventName", "自定义名字", buffer.data(), buffer.size(),
-                                                  ImGuiInputTextFlags_EnterReturnsTrue);
+    const bool entered = ImGui::InputTextWithHint("##customEventName", TEXT::Localize("cine.eventCustomName").c_str(), buffer.data(),
+                                                  buffer.size(), ImGuiInputTextFlags_EnterReturnsTrue);
     eventPickerName_ = buffer.data();
     ImGui::SameLine();
-    if (ImGui::Button("确定") || entered)
+    if (ImGui::Button(TEXT::Localize("cine.confirm").c_str()) || entered)
         apply(eventPickerName_);
     if (!eventPickerName_.empty() && !eventCatalog_.Empty() && !eventCatalog_.Find(eventPickerName_))
-        ImGui::TextColored({1.0f, 0.55f, 0.45f, 1.0f}, "%s", "未登记的事件名（游戏代码可能读不到）");
+        ImGui::TextColored({1.0f, 0.55f, 0.45f, 1.0f}, "%s", TEXT::Localize("cine.eventUnregistered").c_str());
     ImGui::EndPopup();
 #else
     (void)sequence;
@@ -625,12 +643,12 @@ void CinematicsWorkspaceController::DrawEventTooltip(const SEQUENCER::SequenceEv
             ImGui::TextUnformatted(entry->description.c_str());
             ImGui::PopTextWrapPos();
         }
-        ImGui::TextDisabled("%s",
-                            entry->previewInEditor ? "编辑器预览中由游戏代码绘制" : "只在运行时出现（预览中看不到）");
+        ImGui::TextDisabled("%s", TEXT::Localize(entry->previewInEditor ? "cine.eventPreviewGame" : "cine.eventRuntimeOnly")
+                                         .c_str());
     } else if (!eventCatalog_.Empty()) {
-        ImGui::TextColored({1.0f, 0.45f, 0.40f, 1.0f}, "%s", "未登记的事件名（游戏代码可能读不到）");
+        ImGui::TextColored({1.0f, 0.45f, 0.40f, 1.0f}, "%s", TEXT::Localize("cine.eventUnregistered").c_str());
     }
-    ImGui::TextDisabled("%s", "双击改名");
+    ImGui::TextDisabled("%s", TEXT::Localize("cine.eventDoubleClickRename").c_str());
     ImGui::EndTooltip();
 #else
     (void)event;
@@ -645,11 +663,12 @@ void CinematicsWorkspaceController::DrawPreviewCompleteness(const CinematicSeque
         if (now >= event.startSeconds && now < event.startSeconds + event.durationSeconds &&
             eventCatalog_.IsRuntimeOnly(event.name))
             runtimeOnly.push_back(&event);
-    char label[96];
+    char label[160];
     if (runtimeOnly.empty())
-        std::snprintf(label, sizeof(label), "%s", "预览完整");
+        std::snprintf(label, sizeof(label), "%s", TEXT::Localize("cine.previewComplete").c_str());
     else
-        std::snprintf(label, sizeof(label), "此刻有 %d 项只在运行时出现", static_cast<int>(runtimeOnly.size()));
+        std::snprintf(label, sizeof(label), TEXT::Localize("cine.previewRuntimeOnlyCount").c_str(),
+                      static_cast<int>(runtimeOnly.size()));
     ImGui::SetCursorScreenPos({x, y});
     ImGui::PushStyleColor(ImGuiCol_Button, runtimeOnly.empty() ? ImVec4(0.10f, 0.28f, 0.20f, 0.85f)
                                                                : ImVec4(0.45f, 0.26f, 0.08f, 0.90f));
@@ -657,15 +676,17 @@ void CinematicsWorkspaceController::DrawPreviewCompleteness(const CinematicSeque
         ImGui::OpenPopup("previewCompletenessList");
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", "只在游戏运行时出现的提示：登记为 preview \"none\" 的事件段，以及没有登记的事件段");
+        ImGui::SetTooltip("%s", TEXT::Localize("cine.previewCompletenessTip").c_str());
     if (ImGui::BeginPopup("previewCompletenessList")) {
         if (runtimeOnly.empty())
-            ImGui::TextDisabled("%s", "此刻没有只在运行时出现的提示");
+            ImGui::TextDisabled("%s", TEXT::Localize("cine.previewNoRuntimeOnly").c_str());
         for (const auto* event : runtimeOnly)
             ImGui::Text("%s   %.2f – %.2f s%s", eventCatalog_.DisplayLabel(event->name).c_str(),
                         static_cast<double>(event->startSeconds),
                         static_cast<double>(event->startSeconds + event->durationSeconds),
-                        eventCatalog_.Find(event->name) ? "" : "   （未登记）");
+                        (eventCatalog_.Find(event->name) ? std::string{}
+                                                         : "   " + TEXT::Localize("cine.unregisteredTag"))
+                            .c_str());
         ImGui::EndPopup();
     }
 #else

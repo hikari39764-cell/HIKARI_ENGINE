@@ -1,4 +1,5 @@
 #include "Editor/Authoring/HIKARI_SequenceCameraEditing.h"
+#include "Core/Text/HIKARI_Localization.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -128,40 +129,48 @@ SequenceKeyReduction ReduceSequenceShotKeys(CinematicSequence& sequence, std::op
 
 std::string DescribeSequenceKeyReduction(const SequenceKeyReduction& reduction) {
     using SEQUENCER::ShotKeyReductionSkip;
-    const auto reason = [](ShotKeyReductionSkip skip) {
-        switch (skip) {
-        case ShotKeyReductionSkip::TooFewKeys: return "关键帧不足 3 个";
-        case ShotKeyReductionSkip::SharedReference: return "含共享机位引用";
-        case ShotKeyReductionSkip::NoGain: return "已无法在误差上限内再减少";
-        case ShotKeyReductionSkip::OverTolerance: return "有过近的关键帧，无法满足误差上限";
-        case ShotKeyReductionSkip::None: break;
-        }
-        return "";
-    };
-    const auto errorText = [](const SEQUENCER::ShotPoseError& error) {
-        char text[96];
-        std::snprintf(text, sizeof(text), "最大误差 %.1f mm / %.2f° / %.2f°", static_cast<double>(error.positionMillimeters),
-                      static_cast<double>(error.angleDegrees), static_cast<double>(error.fovDegrees));
+    // 編集器の状態欄とエージェントの回執が同じ文を使う。言語は編集器の表示言語に従う（cine.documentUpdated と同じ扱い）。
+    const auto format = [](const char* key, auto... arguments) {
+        char text[320];
+        std::snprintf(text, sizeof(text), TEXT::Localize(key).c_str(), arguments...);
         return std::string(text);
     };
+    const auto reason = [](ShotKeyReductionSkip skip) -> const std::string& {
+        static const std::string none;
+        switch (skip) {
+        case ShotKeyReductionSkip::TooFewKeys: return TEXT::Localize("cine.reduceSkipTooFew");
+        case ShotKeyReductionSkip::SharedReference: return TEXT::Localize("cine.reduceSkipShared");
+        case ShotKeyReductionSkip::NoGain: return TEXT::Localize("cine.reduceSkipNoGain");
+        case ShotKeyReductionSkip::OverTolerance: return TEXT::Localize("cine.reduceSkipOverTolerance");
+        case ShotKeyReductionSkip::None: break;
+        }
+        return none;
+    };
+    const auto errorText = [&](const SEQUENCER::ShotPoseError& error) {
+        return format("cine.reduceError", static_cast<double>(error.positionMillimeters),
+                      static_cast<double>(error.angleDegrees), static_cast<double>(error.fovDegrees));
+    };
     if (reduction.shots.empty())
-        return reduction.found ? "没有可精简的镜头。" : "找不到这个镜头。";
+        return TEXT::Localize(reduction.found ? "cine.reduceNoShots" : "cine.reduceShotNotFound");
     if (reduction.shots.size() == 1) {
         const auto& entry = reduction.shots.front();
         if (entry.reduction.skipped != ShotKeyReductionSkip::None)
-            return std::to_string(entry.reduction.keysBefore) + " 个关键帧，未精简：" + reason(entry.reduction.skipped);
-        return std::to_string(entry.reduction.keysBefore) + " → " + std::to_string(entry.reduction.keysAfter) +
-               " 个关键帧，" + errorText(entry.reduction.error);
+            return format("cine.reduceSingleSkipped", static_cast<int>(entry.reduction.keysBefore),
+                          reason(entry.reduction.skipped).c_str());
+        return format("cine.reduceSingleDone", static_cast<int>(entry.reduction.keysBefore),
+                      static_cast<int>(entry.reduction.keysAfter), errorText(entry.reduction.error).c_str());
     }
-    std::string text = "精简 " + std::to_string(reduction.shots.size()) + " 个镜头：";
+    std::string text = format("cine.reduceMultiHead", static_cast<int>(reduction.shots.size()));
     for (size_t i = 0; i < reduction.shots.size(); ++i) {
         const auto& entry = reduction.shots[i];
-        text += (i ? "，" : "") + entry.name + " " + std::to_string(entry.reduction.keysBefore) + " → " +
+        if (i)
+            text += TEXT::Localize("cine.reduceListSeparator");
+        text += entry.name + " " + std::to_string(entry.reduction.keysBefore) + " → " +
                 std::to_string(entry.reduction.keysAfter);
         if (entry.reduction.skipped != ShotKeyReductionSkip::None)
-            text += std::string("（未精简：") + reason(entry.reduction.skipped) + "）";
+            text += format("cine.reduceEntrySkipped", reason(entry.reduction.skipped).c_str());
     }
-    return text + "；共 " + std::to_string(reduction.keysBefore) + " → " + std::to_string(reduction.keysAfter) +
-           " 个关键帧，" + errorText(reduction.error);
+    return text + format("cine.reduceMultiTotal", static_cast<int>(reduction.keysBefore),
+                         static_cast<int>(reduction.keysAfter), errorText(reduction.error).c_str());
 }
 } // namespace HIKARI::EDITOR

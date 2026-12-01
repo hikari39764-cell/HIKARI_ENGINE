@@ -57,8 +57,8 @@ bool CinematicsWorkspaceController::DrawResources(DocumentSceneBase& scene, Cine
             ImGui::PushID(static_cast<int>(shot.id));
             char duration[64];
             if (shot.camera.keys.size() > 1)
-                std::snprintf(duration, sizeof(duration), "  ·  %.1f s  ·  %d 键", shot.durationSeconds,
-                              static_cast<int>(shot.camera.keys.size()));
+                std::snprintf(duration, sizeof(duration), TEXT::Localize("cine.shotListWithKeys").c_str(),
+                              shot.durationSeconds, static_cast<int>(shot.camera.keys.size()));
             else
                 std::snprintf(duration, sizeof(duration), "  ·  %.1f s", shot.durationSeconds);
             const auto label = shot.camera.name + duration;
@@ -78,10 +78,9 @@ bool CinematicsWorkspaceController::DrawResources(DocumentSceneBase& scene, Cine
         if (std::any_of(sequence.cameraCutTrack.clips.begin(), sequence.cameraCutTrack.clips.end(),
                         [](const SEQUENCER::CameraCutClip& shot) { return shot.camera.keys.size() >= 3; })) {
             ImGui::Spacing();
-            if (IconTextButton(EditorGlyph::Filter, "精简全部镜头的关键帧", "reduceAllShotKeys", EditorButtonTone::Quiet,
-                               {},
-                               "把所有镜头里逐帧烘焙的关键帧精简为少量可编辑的关键帧，画面不变。\n"
-                               "误差上限在检查器“姿态”的“高级”里（默认 2 mm / 0.05° / 0.05°）；一个撤销步。"))
+            if (IconTextButton(EditorGlyph::Filter, TEXT::Localize("cine.reduceAllShotKeys").c_str(),
+                               "reduceAllShotKeys", EditorButtonTone::Quiet, {},
+                               TEXT::Localize("cine.reduceAllShotKeysTip").c_str()))
                 changed |= ReduceShotKeys(sequence, true);
         }
         if (sequence.cameraCutTrack.clips.empty() &&

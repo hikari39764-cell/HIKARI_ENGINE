@@ -94,11 +94,11 @@ bool CinematicsWorkspaceController::DrawTransport(DocumentSceneBase& scene, Cine
     }
     NextToolbarItem();
     if (IconButton(EditorGlyph::StepBackward, "sequencePrevious", EditorButtonTone::Quiet, {28, 28},
-                   (TEXT::Localize("cine.previousFrame") + "（←；Shift+← 上一个剪辑点）").c_str()))
+                   (TEXT::Localize("cine.previousFrame") + TEXT::Localize("cine.previousFrameKeys")).c_str()))
         seek(cursor_.GetTimeSeconds() - 1.0f / curveView_.fps);
     NextToolbarItem();
     if (IconButton(EditorGlyph::StepForward, "sequenceNext", EditorButtonTone::Quiet, {28, 28},
-                   (TEXT::Localize("cine.nextFrame") + "（→；Shift+→ 下一个剪辑点）").c_str()))
+                   (TEXT::Localize("cine.nextFrame") + TEXT::Localize("cine.nextFrameKeys")).c_str()))
         seek(cursor_.GetTimeSeconds() + 1.0f / curveView_.fps);
     NextToolbarItem();
     if (IconToggleButton(EditorGlyph::Loop, "sequenceLoop", loop_, {28, 28}, TEXT::Localize("cine.loop").c_str())) {
@@ -171,7 +171,7 @@ bool CinematicsWorkspaceController::DrawTransport(DocumentSceneBase& scene, Cine
         ImGui::SetTooltip("%s", TEXT::Localize("cine.timecodeTip").c_str());
     NextToolbarItem();
     if (IconButton(EditorGlyph::Focus, "fitTimeline", EditorButtonTone::Quiet, {28, 28},
-                   (TEXT::Localize("cine.fitTimeline") + "（F；Shift+F 缩放到选中的片段）").c_str()))
+                   (TEXT::Localize("cine.fitTimeline") + TEXT::Localize("cine.fitTimelineKeys")).c_str()))
         fitTimelineRequested_ = true;
     NextToolbarItem();
     if (IconTextButton(EditorGlyph::Add, TEXT::Localize("cine.screenFx").c_str(), "addSequenceEffect")) {
@@ -483,7 +483,7 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
             dragPart_ = edge > 0.0f && dragMouseX_ < x + edge ? -1 : edge > 0.0f && dragMouseX_ > x + w - edge ? 1 : 0;
         }
         if (locked && hovered && ImGui::IsMouseDown(0) && ImGui::IsMouseDragging(0))
-            ImGui::SetTooltip("%s", "这条轨已锁定");
+            ImGui::SetTooltip("%s", TEXT::Localize("cine.laneLocked").c_str());
         if (!locked && ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
             const float delta = (io.MousePos.x - dragMouseX_) / zoom_;
             // 镜头どうしは重ねない。引き始めの並びで前後の镜头の端を境にする。
@@ -566,7 +566,7 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
     DrawShotHoverPreview(scene, sequence, hoveredShot, hoveredLocalTime);
     // 变速：段は倍率の帯、停顿は菱形。行の空き所を双击で段を足し、右クリックで段か停顿を足す。
     {
-        const float speedY = lane("变速", "speed");
+        const float speedY = lane(TEXT::Localize("cine.speed"), "speed");
         const bool speedLocked = IsLaneLocked("speed");
         const float laneTime = SnapTimelineTime(sequence, (std::max)(0.0f, (io.MousePos.x - timeOriginX) / zoom_), 0);
         ImGui::SetCursorScreenPos({timeOriginX, speedY});
@@ -580,7 +580,7 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
         }
         if (sequence.speedTrack.Empty())
             draw->AddText({timeOriginX + 10, speedY + 7}, IM_COL32(95, 110, 126, 255),
-                          "双击添加变速段，右键添加停顿（Play 与预览同一时钟）");
+                          TEXT::Localize("cine.speedLaneHint").c_str());
         for (auto& segment : sequence.speedTrack.segments) {
             char name[48];
             std::snprintf(name, sizeof(name), "×%.2f", static_cast<double>(segment.rate));
@@ -626,7 +626,7 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
                 }
             }
             if (hot)
-                ImGui::SetTooltip("停顿 %.3f s（实际 %.3f s）", static_cast<double>(hold.atSeconds),
+                ImGui::SetTooltip(TEXT::Localize("cine.holdTip").c_str(), static_cast<double>(hold.atSeconds),
                                   static_cast<double>(hold.holdSeconds));
             const bool chosen = selectionKind_ == SelectionKind::Hold && selectedId_ == hold.id;
             const float r = chosen || hot ? 6.5f : 5.0f;
@@ -639,9 +639,9 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
             ImGui::PopID();
         }
         if (ImGui::BeginPopup("speedLaneMenu")) {
-            if (ImGui::Selectable("在此添加变速段"))
+            if (ImGui::Selectable(TEXT::Localize("cine.speedAddHere").c_str()))
                 changed |= AddSpeedSegment(sequence, speedMenuTime_);
-            if (ImGui::Selectable("在此添加停顿"))
+            if (ImGui::Selectable(TEXT::Localize("cine.holdAddHere").c_str()))
                 changed |= AddSpeedHold(sequence, speedMenuTime_);
             ImGui::EndPopup();
         }
@@ -686,7 +686,7 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
                 track.id, 0, SnapTimelineTime(sequence, (std::max)(0.0f, (io.MousePos.x - timeOriginX) / zoom_), 0));
         if (track.clips.empty())
             draw->AddText({timeOriginX + 10, y + 7}, IM_COL32(95, 110, 126, 255),
-                          model ? "双击添加动画片段" : "绑定对象没有模型");
+                          TEXT::Localize(model ? "cine.animationClipAddHint" : "cine.boundNoModel").c_str());
         animationNeighbors = &track.clips;
         for (auto& c : track.clips) {
             const float oldStart = c.startSeconds;
@@ -895,7 +895,8 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
     // 事件段を足す行：ダブルクリックした時刻に、登記の一覧（か自由な名前）から選んで置く。
     const float eventAddY = lane("＋ 事件");
     draw->AddText({timeOriginX + 10, eventAddY + 7}, IM_COL32(95, 110, 126, 255),
-                  eventCatalog_.Empty() ? "双击添加事件段（游戏项目按名字读取）" : "双击从游戏提示登记中选择事件");
+                  TEXT::Localize(eventCatalog_.Empty() ? "cine.eventAddDoubleClickHint" : "cine.eventPickFromCatalogHint")
+                      .c_str());
     ImGui::SetCursorScreenPos({timeOriginX, eventAddY});
     ImGui::InvisibleButton("addEvent", {(std::max)(1.0f, width - kLabelWidth), kRowHeight});
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0) &&
@@ -982,7 +983,8 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
     // 变速や停顿がある時は、時間尺の右上に資産の長さと実際に流れる長さを並べる。
     if (!sequence.speedTrack.Empty()) {
         char text[96];
-        std::snprintf(text, sizeof(text), "资产 %.2f s · 实际 %.2f s", static_cast<double>(sequence.durationSeconds),
+        std::snprintf(text, sizeof(text), TEXT::Localize("cine.speedAssetReal").c_str(),
+                      static_cast<double>(sequence.durationSeconds),
                       static_cast<double>(
                           SEQUENCER::SequenceSpeedRealSeconds(sequence.speedTrack, 0.0f, sequence.durationSeconds)));
         const ImVec2 size = ImGui::CalcTextSize(text);

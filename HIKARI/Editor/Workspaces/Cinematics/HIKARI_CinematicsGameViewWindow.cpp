@@ -21,30 +21,33 @@ void CinematicsWorkspaceController::DrawMonitorInfo(const CinematicSequence& seq
                                                     float bottom, float width) {
     const float time = cursor_.GetTimeSeconds();
     const auto evaluation = SEQUENCER::EvaluateCameraCutTrack(sequence.cameraCutTrack, time);
-    std::string line = "（无镜头）";
+    std::string line = TEXT::Localize("cine.noShot");
+    char text[160];
     if (evaluation.IsValid())
         for (const auto& shot : sequence.cameraCutTrack.clips)
-            if (shot.id == evaluation.clipId)
-                line = shot.camera.name + "   镜头内 " + FormatTimelineTime(evaluation.localTimeSeconds) + " / " +
-                       FormatTimelineTime(shot.durationSeconds);
-    line += "   全局 " + FormatTimelineTime(time);
+            if (shot.id == evaluation.clipId) {
+                std::snprintf(text, sizeof(text), TEXT::Localize("cine.monitorInShot").c_str(),
+                              FormatTimelineTime(evaluation.localTimeSeconds).c_str(),
+                              FormatTimelineTime(shot.durationSeconds).c_str());
+                line = shot.camera.name + "   " + text;
+            }
+    std::snprintf(text, sizeof(text), TEXT::Localize("cine.monitorGlobal").c_str(), FormatTimelineTime(time).c_str());
+    line += std::string("   ") + text;
     std::string lens;
     if (camera != nullptr) {
         const float fov = camera->GetFovYRad();
-        char text[64];
-        std::snprintf(text, sizeof(text), "焦距 %.0f mm（35mm 等效）   FOV %.1f°",
+        std::snprintf(text, sizeof(text), TEXT::Localize("cine.monitorLens").c_str(),
                       static_cast<double>(12.0f / std::tan(fov * 0.5f)), static_cast<double>(fov * 180.0f / 3.14159265f));
         lens = text;
     }
     const float rate = SEQUENCER::EvaluateSequenceSpeedRate(sequence.speedTrack, time);
     if (std::abs(rate - 1.0f) > 0.005f) {
-        char text[32];
-        std::snprintf(text, sizeof(text), "   变速 ×%.2f", static_cast<double>(rate));
-        lens += text;
+        std::snprintf(text, sizeof(text), TEXT::Localize("cine.monitorSpeed").c_str(), static_cast<double>(rate));
+        lens += std::string("   ") + text;
     }
     const bool holding = previewHolding_ && cursor_.IsPlaying();
     if (holding)
-        lens += "   停顿中";
+        lens += "   " + TEXT::Localize("cine.monitorHolding");
     const ImVec2 first = ImGui::CalcTextSize(line.c_str()), second = ImGui::CalcTextSize(lens.c_str());
     const float lineHeight = ImGui::GetTextLineHeight();
     const float boxWidth = (std::min)(width, (std::max)(first.x, second.x) + 16.0f);
@@ -104,10 +107,9 @@ void CinematicsWorkspaceController::DrawMonitor(DocumentSceneBase& scene, Editor
     }
     // 视图の切り替え（镜头 | 舞台 | 并排）と、画面の隅の情報（编辑器の画面だけで、実際の出力には入らない）。
     DrawViewLayoutSwitch();
-    NextToolbarItem(ImGui::CalcTextSize("信息").x + ImGui::GetStyle().FramePadding.x * 2 + 6);
-    if (ToggleButton("信息", "monitorInfo", monitorInfo_, {},
-                     "画面左下的信息条：镜头名、镜头内时刻 / 全局时码、焦距（35mm 等效）、变速倍率、停顿。"
-                     "只画在编辑器的画面上，不进游戏输出。"))
+    const std::string& infoLabel = TEXT::Localize("cine.monitorInfo");
+    NextToolbarItem(ImGui::CalcTextSize(infoLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2 + 6);
+    if (ToggleButton(infoLabel.c_str(), "monitorInfo", monitorInfo_, {}, TEXT::Localize("cine.monitorInfoTip").c_str()))
         monitorInfo_ = !monitorInfo_;
     if (scene.IsRuntimePlayActive())
         ImGui::TextWrapped("%s", TEXT::Localize("cine.playInputHelp").c_str());

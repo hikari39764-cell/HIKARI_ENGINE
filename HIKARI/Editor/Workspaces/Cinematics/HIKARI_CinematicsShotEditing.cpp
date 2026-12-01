@@ -1,3 +1,4 @@
+#include "Core/Text/HIKARI_Localization.h"
 #include "Scene/Sequencer/Drivers/HIKARI_CameraSequenceTrackDriver.h"
 #include "Editor/Authoring/HIKARI_SequenceCameraEditing.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
@@ -147,7 +148,7 @@ bool CinematicsWorkspaceController::SeekPoseKey(CinematicSequence& sequence, int
 
 bool CinematicsWorkspaceController::SplitSelectedShot(CinematicSequence& sequence) {
     if (IsLaneLocked("shot")) {
-        pendingStatusMessage_ = "镜头轨已锁定。";
+        pendingStatusMessage_ = TEXT::Localize("cine.shotTrackLocked");
         return false;
     }
     const auto id = SplitSequenceShot(sequence, selectedId_, cursor_.GetTimeSeconds());
@@ -166,7 +167,7 @@ bool CinematicsWorkspaceController::ReduceShotKeys(CinematicSequence& sequence, 
         shotId = shot->id;
     }
     if (IsLaneLocked("shot")) {
-        pendingStatusMessage_ = "镜头轨已锁定，不能精简关键帧。";
+        pendingStatusMessage_ = TEXT::Localize("cine.shotTrackLockedNoReduce");
         return false;
     }
     const auto result = ReduceSequenceShotKeys(sequence, shotId, keyTolerance_);
@@ -185,18 +186,20 @@ bool CinematicsWorkspaceController::DrawKeyReductionControls(CinematicSequence& 
     bool changed = false;
 #if defined(HIKARI_WITH_EDITOR)
     ImGui::BeginDisabled(shot.camera.keys.size() < 3);
-    if (IconTextButton(EditorGlyph::Filter, "精简关键帧", "reduceShotKeys", EditorButtonTone::Quiet, {},
-                       "把逐帧烘焙的关键帧精简为少量、能手动拖动的关键帧，画面不变（在“高级”里的误差上限内）。\n"
-                       "首尾和跳变点保留；整体是一个撤销步。"))
+    if (IconTextButton(EditorGlyph::Filter, TEXT::Localize("cine.reduceShotKeys").c_str(), "reduceShotKeys",
+                       EditorButtonTone::Quiet, {}, TEXT::Localize("cine.reduceShotKeysTip").c_str()))
         changed |= ReduceShotKeys(sequence, false);
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::TextDisabled("%d 个关键帧", static_cast<int>(shot.camera.keys.size()));
+    ImGui::TextDisabled(TEXT::Localize("cine.keyframeCount").c_str(), static_cast<int>(shot.camera.keys.size()));
     if (BeginAdvancedSection("reduceKeysAdvanced")) {
-        ImGui::DragFloat("位置上限", &keyTolerance_.positionMillimeters, 0.05f, 0.01f, 1000.0f, "%.2f mm");
-        ImGui::DragFloat("角度上限", &keyTolerance_.angleDegrees, 0.005f, 0.001f, 45.0f, "%.3f°");
-        ImGui::DragFloat("画角上限", &keyTolerance_.fovDegrees, 0.005f, 0.001f, 45.0f, "%.3f°");
-        ImGui::TextDisabled("精简后各项最大误差都不超过这些值（默认 2 mm / 0.05° / 0.05°）。");
+        ImGui::DragFloat(TEXT::Localize("cine.tolerancePosition").c_str(), &keyTolerance_.positionMillimeters, 0.05f,
+                         0.01f, 1000.0f, "%.2f mm");
+        ImGui::DragFloat(TEXT::Localize("cine.toleranceAngle").c_str(), &keyTolerance_.angleDegrees, 0.005f, 0.001f,
+                         45.0f, "%.3f°");
+        ImGui::DragFloat(TEXT::Localize("cine.toleranceFov").c_str(), &keyTolerance_.fovDegrees, 0.005f, 0.001f, 45.0f,
+                         "%.3f°");
+        ImGui::TextDisabled("%s", TEXT::Localize("cine.toleranceHint").c_str());
         EndAdvancedSection();
     }
 #else
@@ -208,7 +211,7 @@ bool CinematicsWorkspaceController::DrawKeyReductionControls(CinematicSequence& 
 
 bool CinematicsWorkspaceController::DuplicateSelectedShot(CinematicSequence& sequence) {
     if (IsLaneLocked("shot")) {
-        pendingStatusMessage_ = "镜头轨已锁定。";
+        pendingStatusMessage_ = TEXT::Localize("cine.shotTrackLocked");
         return false;
     }
     const auto id = DuplicateSequenceShot(sequence, selectedId_);
@@ -223,7 +226,7 @@ bool CinematicsWorkspaceController::DuplicateSelectedShot(CinematicSequence& seq
 bool CinematicsWorkspaceController::DeleteSelectedClip(CinematicSequence& sequence) {
     // 锁定した軌の片段・键は消せない。
     if (SelectionLocked(sequence)) {
-        pendingStatusMessage_ = "这条轨已锁定，不能删除。";
+        pendingStatusMessage_ = TEXT::Localize("cine.laneLockedNoDelete");
         return false;
     }
     size_t removed = 0;

@@ -267,7 +267,7 @@ void RegisterMaterialGraphAuthoringOperations(EditorOperationRegistry& registry,
             "model_material",
             {
                 EDITOR::EditorOperationParameter{"scope", EditorOperationParameterType::String, false,
-                                                 "all（默认）整理全部节点；overlapping 只整理外框重叠的节点"},
+                                                 "all (default) lays out every node; overlapping lays out only nodes whose frames overlap"},
             },
             [&controller, sceneProvider](const nlohmann::json& parameters) {
                 return ExecuteAiMaterialGraphLayout(controller, sceneProvider(), parameters);

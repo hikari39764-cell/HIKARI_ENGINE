@@ -548,7 +548,7 @@ bool CinematicsWorkspaceController::DrawShotOverlays(DocumentSceneBase& scene, C
                     }
                     if (hovered < poseKeys.size() && canPick) {
                         const auto& key = poseKeys[hovered];
-                        ImGui::SetTooltip("关键帧 %d / %d · %.2f s · %s\n点击：把播放头移到这个关键帧", static_cast<int>(hovered + 1),
+                        ImGui::SetTooltip(TEXT::Localize("cine.stageKeyTip").c_str(), static_cast<int>(hovered + 1),
                                           static_cast<int>(poseKeys.size()),
                                           static_cast<double>(shot.startTimeSeconds + key.time - shot.sourceOffsetSeconds),
                                           TEXT::EnumToName(SEQUENCER::kShotInterpolationNames, key.interpolation));

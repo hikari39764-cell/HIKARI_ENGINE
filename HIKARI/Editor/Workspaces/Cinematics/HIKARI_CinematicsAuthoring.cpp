@@ -203,7 +203,7 @@ bool CinematicsWorkspaceController::ExecuteAuthoring(DocumentSceneBase& scene, c
         ValidateSuppliedStructure(payload, normalized, "sequence");
         if (normalized == DescribeAuthoring(scene)) {
             message = reduceMessage.empty() ? "Sequence already has these values; no edit was recorded."
-                                            : reduceMessage + "（没有变化，未记录编辑）";
+                                            : reduceMessage + TEXT::Localize("cine.reduceNoChange");
             return true;
         }
         auto before = document.GetSettings(scene.GetSceneDocument().cinematics);

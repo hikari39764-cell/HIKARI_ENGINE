@@ -1,3 +1,4 @@
+#include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
 
@@ -56,12 +57,12 @@ void CinematicsWorkspaceController::DrawViewLayoutSwitch() {
         if (ToggleButton(label, id, current == value, {}, tip))
             RequestViewLayout(value);
     };
-    item("镜头", "viewLayoutMonitor", ViewLayout::Monitor,
-         "视图：镜头。只看监视器（实际输出画面），舞台视图在同一位置的另一页。");
-    item("舞台", "viewLayoutStage", ViewLayout::Stage,
-         "视图：舞台。舞台视图占满这块区域，监视器在同一位置的另一页。");
-    item("并排", "viewLayoutSideBySide", ViewLayout::SideBySide,
-         "视图：并排。舞台视图与监视器左右（或上下）各占一半。\n切换会重建停靠布局，其他面板的大小也回到默认。");
+    item(TEXT::Localize("cine.viewMonitor").c_str(), "viewLayoutMonitor", ViewLayout::Monitor,
+         TEXT::Localize("cine.viewMonitorTip").c_str());
+    item(TEXT::Localize("cine.viewStage").c_str(), "viewLayoutStage", ViewLayout::Stage,
+         TEXT::Localize("cine.viewStageTip").c_str());
+    item(TEXT::Localize("cine.viewSideBySide").c_str(), "viewLayoutSideBySide", ViewLayout::SideBySide,
+         TEXT::Localize("cine.viewSideBySideTip").c_str());
 #endif
 }
 

@@ -1,3 +1,4 @@
+#include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Style/HIKARI_EditorWidgets.h"
 #include "Editor/Workspaces/Cinematics/HIKARI_CinematicsWorkspaceController.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
@@ -283,7 +284,8 @@ void CinematicsWorkspaceController::SubmitLaneHeader(CinematicSequence& sequence
             SelectLane(sequence, header.key);
     }
     if (ImGui::IsItemHovered() && !header.label.empty())
-        ImGui::SetTooltip("%s%s", header.label.c_str(), header.group ? "\n点击折叠 / 展开" : "");
+        ImGui::SetTooltip("%s%s", header.label.c_str(),
+                          header.group ? ("\n" + TEXT::Localize("cine.laneGroupToggleTip")).c_str() : "");
     const auto place = [&](int index, const char* id, bool visible) {
         ImGui::SetCursorScreenPos({firstX + static_cast<float>(index) * (kButton + kGap), buttonY});
         if (!visible) {
@@ -296,14 +298,13 @@ void CinematicsWorkspaceController::SubmitLaneHeader(CinematicSequence& sequence
     const bool writesAsset = std::all_of(targets.begin(), targets.end(), [](const auto& key) { return MuteWritesAsset(key); });
     const auto [muteClicked, muteHovered] = place(0, "mute", true);
     if (muteHovered)
-        ImGui::SetTooltip("%s", writesAsset ? "静音：这条轨不求值，预览和运行时都跳过（写进资产，可撤销）。"
-                                            : "静音：这条轨在预览里不求值。只影响预览，不写进资产。");
+        ImGui::SetTooltip("%s", TEXT::Localize(writesAsset ? "cine.muteTipAsset" : "cine.muteTipPreview").c_str());
     const auto [soloClicked, soloHovered] = place(1, "solo", header.solo);
     if (soloHovered)
-        ImGui::SetTooltip("%s", "独奏：只看这一条，同类的其他轨在预览里静音（只影响预览，不写进资产）。");
+        ImGui::SetTooltip("%s", TEXT::Localize("cine.soloTip").c_str());
     const auto [lockClicked, lockHovered] = place(2, "lock", true);
     if (lockHovered)
-        ImGui::SetTooltip("%s", "锁定：不能拖动、修剪或删除这条轨的片段（编辑器状态，不写进资产）。");
+        ImGui::SetTooltip("%s", TEXT::Localize("cine.lockTip").c_str());
     header.hoverMute = muteHovered;
     header.hoverSolo = soloHovered;
     header.hoverLock = lockHovered;
@@ -451,30 +452,30 @@ bool CinematicsWorkspaceController::DrawSelectionBreadcrumb(const CinematicSeque
     char number[48];
     switch (selectionKind_) {
     case SelectionKind::Shot:
-        type = "镜头轨";
-        track = "镜头";
+        type = TEXT::Localize("cine.shotTrack");
+        track = TEXT::Localize("cine.shot");
         for (const auto& shot : sequence.cameraCutTrack.clips)
             if (shot.id == selectedId_)
                 clip = shot.camera.name;
         break;
     case SelectionKind::Cue:
-        type = "提示轨";
+        type = TEXT::Localize("cine.cueTrack");
         for (const auto& cue : sequence.presentationCueTrack.clips)
             if (cue.id == selectedId_) {
-                track = cue.kind == SEQUENCER::PresentationCueKind::Vfx ? "特效" : "音频";
+                track = TEXT::Localize(cue.kind == SEQUENCER::PresentationCueKind::Vfx ? "cine.vfx" : "cine.audio");
                 clip = cue.name;
             }
         break;
     case SelectionKind::Effect:
-        type = "画面效果";
+        type = TEXT::Localize("cine.screenFx");
         for (const auto& effect : sequence.screenEffects)
             if (effect.id == selectedId_) {
-                track = "画面效果";
+                track = TEXT::Localize("cine.screenFx");
                 clip = effect.name;
             }
         break;
     case SelectionKind::Event:
-        type = "事件轨";
+        type = TEXT::Localize("cine.eventTrack");
         for (const auto& event : sequence.eventTrack.clips)
             if (event.id == selectedId_) {
                 for (const auto& group : BuildEventGroups(sequence))
@@ -484,14 +485,14 @@ bool CinematicsWorkspaceController::DrawSelectionBreadcrumb(const CinematicSeque
             }
         break;
     case SelectionKind::Text:
-        type = "文字轨";
-        track = "文字";
+        type = TEXT::Localize("cine.textTrackKind");
+        track = TEXT::Localize("cine.textTrack");
         for (const auto& text : sequence.textTrack.clips)
             if (text.id == selectedId_)
                 clip = SEQUENCER::GetSequenceTextLabel(text);
         break;
     case SelectionKind::Animation:
-        type = "动画轨";
+        type = TEXT::Localize("cine.animationTrack");
         for (const auto& animation : sequence.animationTracks)
             for (const auto& item : animation.clips)
                 if (item.id == selectedId_) {
@@ -500,14 +501,14 @@ bool CinematicsWorkspaceController::DrawSelectionBreadcrumb(const CinematicSeque
                 }
         break;
     case SelectionKind::AnimationTrack:
-        type = "动画轨";
+        type = TEXT::Localize("cine.animationTrack");
         for (const auto& animation : sequence.animationTracks)
             if (animation.id == selectedId_)
                 track = animation.name;
         break;
     case SelectionKind::Speed:
-        type = "变速轨";
-        track = "变速";
+        type = TEXT::Localize("cine.speedTrack");
+        track = TEXT::Localize("cine.speed");
         for (const auto& segment : sequence.speedTrack.segments)
             if (segment.id == selectedId_) {
                 std::snprintf(number, sizeof(number), "×%.2f", static_cast<double>(segment.rate));
@@ -515,8 +516,8 @@ bool CinematicsWorkspaceController::DrawSelectionBreadcrumb(const CinematicSeque
             }
         break;
     case SelectionKind::Hold:
-        type = "变速轨";
-        track = "停顿";
+        type = TEXT::Localize("cine.speedTrack");
+        track = TEXT::Localize("cine.speedHold");
         for (const auto& hold : sequence.speedTrack.holds)
             if (hold.id == selectedId_) {
                 std::snprintf(number, sizeof(number), "%.2f s", static_cast<double>(hold.holdSeconds));
@@ -524,7 +525,7 @@ bool CinematicsWorkspaceController::DrawSelectionBreadcrumb(const CinematicSeque
             }
         break;
     case SelectionKind::Object:
-        type = "物体轨";
+        type = TEXT::Localize("cine.objectTrack");
         for (const auto& object : sequence.objectTracks)
             if (object.id == selectedId_)
                 track = object.name;
@@ -537,13 +538,13 @@ bool CinematicsWorkspaceController::DrawSelectionBreadcrumb(const CinematicSeque
         line += " › " + clip;
     ImGui::TextDisabled("%s", line.c_str());
     ImGui::SameLine();
-    if (ImGui::SmallButton("定位到播放头")) {
+    if (ImGui::SmallButton(TEXT::Localize("cine.playheadToSelection").c_str())) {
         cursor_.Pause();
         cursor_.Seek(std::clamp(start, 0.0f, sequence.durationSeconds));
         previewEnabled_ = true;
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", "把播放头移到所选项的开始时刻。");
+        ImGui::SetTooltip("%s", TEXT::Localize("cine.playheadToSelectionTip").c_str());
     ImGui::Separator();
     shown = true;
 #else
