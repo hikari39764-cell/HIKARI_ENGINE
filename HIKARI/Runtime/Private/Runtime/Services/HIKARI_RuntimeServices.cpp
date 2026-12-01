@@ -17,6 +17,7 @@
 #include "Core/HIKARI_Logger.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Gfx/HIKARI_GfxContext.h"
+#include "Gfx/HIKARI_ShaderCompiler.h"
 #include "Gfx/HIKARI_ShaderDeviceCapabilities.h"
 #include "Gfx/HIKARI_PixProfiler.h"
 #include "Project/HIKARI_ProjectContext.h"
@@ -166,6 +167,11 @@ bool Initialize(const char* title, const RUNTIME::HostBootstrapConfig& cfg, std:
     CORE::InitializeLogger(logRoot);
     CORE::StartupTimer servicesTimer("Services.initialize");
     HIKARI_LOG_INFO("HIKARI boot started.");
+    // 単体ゲーム：書き出しが包の Content/PrecompiledShaders に編んでおいた模块の着色器を、利用者の残しより先に引く。
+    // 編集器と項目のフォルダには無いので設定されない。
+    GFX::SetPrecompiledShaderDirectory(IsStandaloneGameHostMode(cfg.hostMode) && launchProject.IsOpen()
+                                           ? launchProject.GetRoot() / GFX::kPrecompiledShaderDirectoryName
+                                           : std::filesystem::path{});
     {
         const RENDER3D::RenderQualitySettings& quality = RENDER3D::GetRenderQualitySettings();
         std::ostringstream oss;

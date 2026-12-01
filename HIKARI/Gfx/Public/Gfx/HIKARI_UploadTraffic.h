@@ -7,7 +7,8 @@ namespace HIKARI::GFX::UPLOAD_TRAFFIC {
 
 // CPU が upload 堆へ書いて GPU へ渡した量の所有者別の記帳。共有の upload 道具（DynamicUploadBuffer、
 // FencedUploadBuffers、加速構造の instance）は書いた所で自動に記録し、upload 堆を自分で写像して書く所有者は Record を
-// 呼ぶ。固定の大きさで常駐写像した小さな定数 buffer（空・SSAO・後処理などの pass 定数）は数えない。
+// 呼ぶ。固定の大きさで常駐写像した小さな定数 buffer（空・SSAO などの pass 定数）は数えない（後処理の効果の定数は
+// DynamicUploadBuffer から割り当てるので PassConstants に入る）。
 // 毎フレーム Publish すると、登録表の upload.<所有者>.bytes、upload.sceneData.bytes、upload.total.bytes に出る。
 enum class Kind : uint8_t {
     // 毎フレーム出るのが正しいもの（相机・pass の定数、その場で作る頂点、粒子）。

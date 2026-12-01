@@ -182,6 +182,8 @@ public:
     const AssetGuid& GetMaterialSetAssetGuid() const noexcept;
     bool HasAuthoredMaterialSetSelection() const noexcept;
     void SetMaterialSetAssetGuid(AssetGuid materialSetGuid);
+    // 材質集を選んでいない状態へ戻す（模型に付いた既定の材質集を使う。場面に置いたばかりの模型と同じ）。
+    void UseModelDefaultMaterials();
     void UseImportedModelMaterials();
     void ClearMaterialSetAssetGuid();
 

@@ -263,8 +263,15 @@ float HikariShadingViewDepth()
 // 層ごとに最も近い面の深度を残す。類は次の関数を定義する（第 i 位 = 第 i 層に入れる、層は 0〜3）：
 //   uint HikariShadeClassScreenLayers(HikariShadingSurface surface)
 // この関数は層を描く変体で呼ばれ、光・影・環境・層そのものは読めない（面・材質・相机・物体・時間は読める）。
+// この視点に屏幕深度层があるか。主の視点と編集器の交互の視点（工具の預覧・capture_views）は類が層を書くと登記した時に
+// 持ち、反射探针・場面の捕獲・層を書く面の無い視点は持たない。層の無い視点では下の関数が全部 0 を返すので、
+// 「層の上に面が無い（輪郭の外）」と区別したい類（深度の縁光・層を辿る影など）はこれで分ける。
+bool HikariShadingHasScreenLayers()
+{
+    return HikariHasScreenLayers();
+}
 // 画面の uv（左上 0、右下 1。範囲外は端の画素）で 4 層の視深度を読む（0 = その画素にその層の面が無い。層を
-// 書かない類・層の無い視点〔編集器の副視点など〕では全部 0）。点で読む（補間しない）。
+// 書かない類・層の無い視点では全部 0）。点で読む（補間しない）。
 float4 HikariShadingScreenLayers(float2 uv)
 {
     const float4 inverseDepth = HikariLoadScreenLayers(int2(floor(uv * gScreenParams.xy)));

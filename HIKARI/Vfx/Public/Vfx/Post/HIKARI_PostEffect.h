@@ -24,9 +24,10 @@ public:
     ~PostEffect();
     static void UpdateContext(const GFX::Context& ctx);
 
-    // 項目の着色器は宣言した入力だけを使える（surfaceFeatureMask = t2、sceneDepth = t1）。引擎の着色器は問わない。
+    // 項目の着色器は effect が宣言した入力だけを使える（sceneDepth = t1、surfaceFeatureMask = t2、screenLayers = t3）。
+    // 引擎の着色器（effect なし）は問わない。
     bool LoadPixelShader(const PostEffectPass& pass, const AssetRegistry* registry = nullptr,
-                         bool surfaceFeatureMask = false, bool sceneDepth = false);
+                         const PostEffectDefinition* effect = nullptr);
 
     void ApplyCommonParams(const CommonParams& p);
 
@@ -36,26 +37,17 @@ public:
     // 同じ定数で、矩形ごとに切り抜きを絞って描く（一フレームの定数の枠は一つだけ使う）。視口は呼び手のまま。
     // 描いた後の切り抜きは最後の矩形のままなので、呼び手が戻す。rects が空なら何もしない。
     bool BindAndDrawScissored(QuadDrawer& drawer, const std::vector<D3D12_RECT>& rects, bool additive = false);
-    static constexpr uint32_t DrawCapacityPerFrame() noexcept { return kConstantDrawCapacityPerFrame; }
+    // 全ての後処理の効果が共有する、フレームの枠ごとの定数の upload を手放す（後処理の終了時）。次に描く時に作り直す。
+    static void ReleaseSharedConstants();
 
 private:
-    // 定数を一フレームの枠へ書き、描き方と定数を四角の描き手へ結ぶ。
+    // 定数を共有の upload（フレームの枠ごと、描くたびに 256 byte 揃えで割り当て、足りなければ頁を足す）へ書き、描き方と
+    // 定数を四角の描き手へ結ぶ。一フレームに描ける回数に上限は無い。
     bool BindConstants(QuadDrawer& drawer, bool additive);
-    bool CreateConstantBuffer();
-    void ReleaseConstantBuffer() noexcept;
 
 private:
-    static constexpr uint32_t kConstantDrawCapacityPerFrame = 32u;
-
     static GFX::Context context_;
     ASSETS::SHADER::ShaderAssetEntryLease psLease_{};
-
-    Microsoft::WRL::ComPtr<ID3D12Resource> constantBuffer_;
-    GFX::Context constantBufferContext_{};
-    uint8_t* mappedPtr_ = nullptr;
-    uint32_t constantStride_ = 0u;
-    std::array<uint64_t, GFX::kFrameResourceCount> constantFrameSerials_{};
-    std::array<uint32_t, GFX::kFrameResourceCount> constantDrawCursors_{};
 
     CommonParams params_{};
 };

@@ -195,6 +195,8 @@ struct EditorInteractiveRenderSettings {
     bool renderGeometryOutline = false;
     bool renderVisibilityOverlay = false;
     RENDER3D::SURFACE::SceneSurfaceBuffer* stylizedSurfaceBuffer = nullptr;
+    // この視点の屏幕深度层。あれば模块の着色の類の面を前向き不透明の前に書き、前向きと後処理が読む。無ければ層なし。
+    RENDER3D::SURFACE::SceneScreenLayerBuffer* screenLayerBuffer = nullptr;
     D3D12_CPU_DESCRIPTOR_HANDLE sceneDsv{};
     MeshPassResources passResources{};
     RENDER3D::PIPELINE::RenderTargetAccess targetAccess{};

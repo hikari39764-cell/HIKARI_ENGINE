@@ -2,6 +2,7 @@
 
 #include <Windows.h>
 
+#include <functional>
 #include <system_error>
 #include <utility>
 
@@ -10,12 +11,16 @@
 #include "HIKARI/Project/GameProjectModuleApi.h"
 
 #include "Editor/Export/Cooking/HIKARI_AssetCooker.h"
+#include "Core/HIKARI_Logger.h"
 #include "Core/IO/HIKARI_PathNormalization.h"
 #include "Core/Text/HIKARI_AsciiCase.h"
 #include "Core/Text/HIKARI_UtfPath.h"
 #include "Editor/Project/HIKARI_GameProjectEditorModuleLibrary.h"
+#include "Gfx/HIKARI_ShaderCompiler.h"
 #include "Project/HIKARI_ProjectDescriptor.h"
 #include "Project/HIKARI_ProjectModules.h"
+#include "RenderContracts/Material/HIKARI_ShadingClassRegistry.h"
+#include "RenderContracts/Shader/HIKARI_ShadingClassShaderContract.h"
 
 namespace HIKARI::EDITOR {
 namespace {
@@ -262,6 +267,83 @@ bool PackageProjectModules(const std::filesystem::path& projectRoot, const std::
         module.manifest.clear();
     }
     return SaveProjectDescriptor(descriptorPath, descriptor, &outMessage);
+}
+
+size_t PrecompileProjectShadingClasses(const std::filesystem::path& projectRoot,
+                                      const std::filesystem::path& stagingDirectory,
+                                      const std::function<bool(float)>& progress) {
+    const std::shared_ptr<const ShadingClassDescription> shadingClass = FindShadingClass();
+    if (!shadingClass) {
+        return 0u;
+    }
+    const std::string label = "shading class " + shadingClass->nodeType + " (" + shadingClass->moduleId + ")";
+#if defined(_DEBUG)
+    // Debug の編訳器は調試の情報を埋める引数で編むので鍵が Shipping の遊戯と合わない（包に入れても引かれない）。
+    HIKARI_LOG_WARN("[GameExporter] " + label + " is not precompiled by a Debug editor; the game compiles it at startup");
+    (void)projectRoot;
+    (void)stagingDirectory;
+    (void)progress;
+    return 0u;
+#else
+    // 鍵は包に入れた文件で作る：模块の原文は包の Modules/<id>/ の写し、引擎の公开层は包の EngineContent（Shipping の
+    // 構築から来る。編輯器の EngineContent が古くても遊戯の鍵と食い違わない）。
+    std::filesystem::path packagedSource = shadingClass->shaderSource;
+    std::vector<ModuleManifest> modules{};
+    std::string resolveError{};
+    if (ResolveExportModules(projectRoot, modules, resolveError)) {
+        for (const ModuleManifest& module : modules) {
+            if (module.id != shadingClass->moduleId) {
+                continue;
+            }
+            const std::filesystem::path relative = shadingClass->shaderSource.lexically_relative(module.directory);
+            const std::filesystem::path staged =
+                stagingDirectory / kEngineModulesDirectory / TEXT::PathFromUtf8(module.id) / relative;
+            std::error_code error{};
+            if (!relative.empty() && *relative.begin() != L".." && std::filesystem::is_regular_file(staged, error)) {
+                packagedSource = staged;
+            }
+        }
+    }
+    if (packagedSource == shadingClass->shaderSource) {
+        HIKARI_LOG_WARN("[GameExporter] " + label +
+                        ": its HLSL is not inside the packaged module; precompiling from the project copy");
+    }
+    const std::filesystem::path outputDirectory = stagingDirectory / "Content" / GFX::kPrecompiledShaderDirectoryName;
+    GFX::ModuleShaderSource source{};
+    std::string loadError{};
+    if (!source.Load(packagedSource, loadError, GFX::EngineShaderRootIn(stagingDirectory / "EngineContent"))) {
+        HIKARI_LOG_WARN("[GameExporter] " + label + " was not precompiled; the game compiles it at startup: " +
+                        loadError);
+        return 0u;
+    }
+    std::vector<ASSETS::SHADER::ShadingClassPixelVariant> variants{};
+    for (size_t index = 0; index < ASSETS::SHADER::kShadingClassPixelVariantCount; ++index) {
+        const auto variant = static_cast<ASSETS::SHADER::ShadingClassPixelVariant>(index);
+        if (ASSETS::SHADER::ShadingClassUsesPixelVariant(variant, shadingClass->screenLayers, shadingClass->overlay,
+                                                         shadingClass->outline)) {
+            variants.push_back(variant);
+        }
+    }
+    size_t written = 0u;
+    for (size_t index = 0; index < variants.size(); ++index) {
+        if (progress && !progress(static_cast<float>(index) / static_cast<float>(variants.size()))) {
+            return written; // 取り消し（呼び出し側が書き出しを止める）
+        }
+        // 実行時（MeshletRenderBackend::ModuleClassState::Build）と同じ宏・入口・profile で編む。
+        const std::vector<const wchar_t*> defines = ASSETS::SHADER::ShadingClassPixelVariantDefineList(variants[index]);
+        std::string error{};
+        if (source.Precompile("main", L"ps_6_6", defines, outputDirectory, error)) {
+            ++written;
+        } else {
+            HIKARI_LOG_WARN("[GameExporter] " + label + " variant " +
+                            std::to_string(static_cast<size_t>(variants[index])) +
+                            " was not precompiled; the game compiles it at startup: " + error);
+        }
+    }
+    HIKARI_LOG_INFO("[GameExporter] precompiled " + std::to_string(written) + " of " + std::to_string(variants.size()) +
+                    " pixel variants of " + label);
+    return written;
+#endif
 }
 
 } // namespace HIKARI::EDITOR

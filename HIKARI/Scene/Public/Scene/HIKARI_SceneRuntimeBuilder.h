@@ -20,6 +20,7 @@ class ModelManager;
 class Material;
 struct MaterialAssetDescriptor;
 class ModelAsset;
+class ModelComponent;
 class GameObject;
 class IComponent;
 class SkyManager;
@@ -62,6 +63,12 @@ std::unique_ptr<Material> BuildRuntimeMaterialOverride(const AssetRegistry& asse
                                                        const MaterialAssetDescriptor& descriptor,
                                                        bool inheritModelTextures);
 
+// 項目コードが実行時の材質に書いた引数・貼り図（ModelComponent::GetRuntimeMaterialWrites）を、作り直した材質へ
+// 書き直す。実行時の上書きを作り直した後に必ず呼ぶ。取り込んだ材質の槽（上書きの無い槽）への貼り図は、
+// ModelView::SetMaterialTexture と同じく取り込んだ材質の写しを作ってから書く（modelAsset が無ければ書かない）。
+void ReapplyRuntimeMaterialWrites(ModelComponent& model, const ModelAsset* modelAsset,
+                                  const AssetRegistry& assetRegistry);
+
 class SceneRuntimeBuilder {
 public:
     SceneDependencySet CollectDependencies(const SceneDocument& document,
@@ -85,6 +92,8 @@ public:
                                 ModelManager& modelManager) const;
     bool InitializeRuntimeComponentAssets(GameObject& object, IComponent& component, const AssetRegistry& assetRegistry,
                                           ModelManager& modelManager, std::string& outDiagnostic) const;
+    // 物体の模型の材質（材質集・応答・場面の上書き）を作り直し、項目コードの実行時の書き込みを書き直す。
+    // 部品の資産を初期化した後と、実行時に模型・材質集を替えた後（ModelView::ApplyAppearance）に呼ぶ。
     void FinalizeRuntimeObjectAssets(GameObject& object, const AssetRegistry& assetRegistry) const;
     // 依頼された差分を document と世界の今の状態で分け直す（取り消しの組などでは同じ物体が追加・変更・削除のどれにも
     // 現れうる）。両方にあれば changed、document だけなら added、世界だけなら removed。重複は一つにまとめる。

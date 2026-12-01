@@ -153,21 +153,23 @@ bool GameUiPresentationService::ResolveDirectAssetPath(std::string_view relative
 
 bool GameUiPresentationService::SubmitSprite(std::string_view assetPathBelowAssets,
                                              const GameProjectUiSpriteRequest& request, const Affine2D& transform,
-                                             const GameUiClipRect& clip) noexcept {
+                                             const GameUiClipRect& clip, const GameUiUvRect& uv) noexcept {
     try {
         std::filesystem::path resolved{};
         return ResolveTexturePath(assetPathBelowAssets, resolved) &&
-               SubmitResolvedSprite(resolved, request, transform, clip);
+               SubmitResolvedSprite(resolved, request, transform, clip, uv);
     } catch (...) {
         return false;
     }
 }
 
 bool GameUiPresentationService::SubmitSpriteAsset(std::string_view assetGuid, const GameProjectUiSpriteRequest& request,
-                                                  const Affine2D& transform, const GameUiClipRect& clip) noexcept {
+                                                  const Affine2D& transform, const GameUiClipRect& clip,
+                                                  const GameUiUvRect& uv) noexcept {
     try {
         std::filesystem::path resolved{};
-        return ResolveTextureAsset(assetGuid, resolved) && SubmitResolvedSprite(resolved, request, transform, clip);
+        return ResolveTextureAsset(assetGuid, resolved) &&
+               SubmitResolvedSprite(resolved, request, transform, clip, uv);
     } catch (...) {
         return false;
     }
@@ -175,8 +177,15 @@ bool GameUiPresentationService::SubmitSpriteAsset(std::string_view assetGuid, co
 
 bool GameUiPresentationService::SubmitResolvedSprite(const std::filesystem::path& resolved,
                                                      const GameProjectUiSpriteRequest& request,
-                                                     const Affine2D& transform, const GameUiClipRect& clip) noexcept {
+                                                     const Affine2D& transform, const GameUiClipRect& clip,
+                                                     const GameUiUvRect& uv) noexcept {
     try {
+        if (!IsFinite(uv.u0) || !IsFinite(uv.v0) || !IsFinite(uv.u1) || !IsFinite(uv.v1) || uv.u0 == uv.u1 ||
+            uv.v0 == uv.v1 ||
+            (clip.enabled && (!IsFinite(clip.left) || !IsFinite(clip.top) || !IsFinite(clip.right) ||
+                              !IsFinite(clip.bottom)))) {
+            return false;
+        }
         if (!transform.IsFinite() || request.sourceId == 0u || request.width <= 0.0f || request.height <= 0.0f ||
             request.referenceWidth <= 0.0f || request.referenceHeight <= 0.0f || !IsFinite(request.referenceWidth) ||
             !IsFinite(request.referenceHeight) || !IsFinite(request.x) || !IsFinite(request.y) ||
@@ -195,6 +204,7 @@ bool GameUiPresentationService::SubmitResolvedSprite(const std::filesystem::path
         draw.request = request;
         draw.transform = transform;
         draw.clip = clip;
+        draw.uv = uv;
         draw.request.fillAmount = std::clamp(request.fillAmount, 0.0f, 1.0f);
         draw.request.effectProgress = std::clamp(request.effectProgress, 0.0f, 1.0f);
         draw.request.effectIntensity = std::clamp(request.effectIntensity, 0.0f, 8.0f);
@@ -282,10 +292,13 @@ std::shared_ptr<const TextStyleAsset> GameUiPresentationService::FindTextStyle(c
 bool GameUiPresentationService::SubmitStyledText(std::string_view fontAssetPathBelowAssets, std::string_view utf8Text,
                                                  const GameProjectUiTextRequest& request,
                                                  const GameUiTextEffectStyle& style, const Affine2D& transform,
-                                                 const GameUiClipRect& clip,
-                                                 const GameUiTextEditing& editing) noexcept {
+                                                 const GameUiClipRect& clip, const GameUiTextEditing& editing,
+                                                 const GameUiTextStroke& stroke) noexcept {
     try {
         constexpr size_t kMaximumUtf8Bytes = 64u * 1024u;
+        if (!IsFinite(stroke.weightPixels) || !IsFinite(stroke.outerPixels) || !IsFinite(stroke.outerColor)) {
+            return false;
+        }
         if (!transform.IsFinite() || request.sourceId == 0u || (utf8Text.empty() && !editing.feedback) ||
             utf8Text.size() > kMaximumUtf8Bytes || request.referenceWidth <= 0.0f || request.referenceHeight <= 0.0f ||
             request.maxWidth <= 0.0f || request.maxHeight <= 0.0f || request.pixelHeight <= 0.0f ||
@@ -315,13 +328,17 @@ bool GameUiPresentationService::SubmitStyledText(std::string_view fontAssetPathB
         draw.transform = transform;
         draw.clip = clip;
         draw.style = style;
+        draw.stroke = stroke;
         draw.editing = editing;
         draw.request.revealAmount = std::clamp(request.revealAmount, 0.0f, 1.0f);
         draw.request.effectProgress = std::clamp(request.effectProgress, 0.0f, 1.0f);
         draw.request.effectIntensity = std::clamp(request.effectIntensity, 0.0f, 8.0f);
-        draw.request.outlineWidth = std::clamp(request.outlineWidth, 0.0f, 12.0f);
-        draw.style.glowWidth = std::clamp(style.glowWidth, 0.0f, 12.0f);
+        // 太さの上限は距離場が表せる範囲（kSdfTextPixelDistanceScale と字の余白）から決まる。
+        draw.request.outlineWidth = std::clamp(request.outlineWidth, 0.0f, kGameUiMaximumOutlineUnits);
+        draw.style.glowWidth = std::clamp(style.glowWidth, 0.0f, kGameUiMaximumGlowUnits);
         draw.style.glowIntensity = std::clamp(style.glowIntensity, 0.0f, 8.0f);
+        draw.stroke.weightPixels = (std::max)(stroke.weightPixels, 0.0f);
+        draw.stroke.outerPixels = (std::max)(stroke.outerPixels, 0.0f);
         draw.submissionSequence = nextSequence_++;
         if (editing.feedback) {
             auto expected = MakeGameUiTextLayoutRequest(draw);
@@ -335,6 +352,28 @@ bool GameUiPresentationService::SubmitStyledText(std::string_view fontAssetPathB
         pendingTexts_.push_back(std::move(draw));
         return true;
     } catch (...) {
+        return false;
+    }
+}
+
+bool GameUiPresentationService::MeasureText(std::string_view fontAssetPathBelowAssets, std::string_view utf8Text,
+                                            const GameProjectUiTextRequest& request,
+                                            TEXT_RENDERING::SdfTextMeasurement& outMeasurement) noexcept {
+    outMeasurement = {};
+    try {
+        std::filesystem::path resolved{};
+        if (utf8Text.size() > TEXT_RENDERING::kSdfTextMaximumUtf8Bytes || !IsValidTextEnum(request) ||
+            !ResolveDirectAssetPath(fontAssetPathBelowAssets, resolved)) {
+            return false;
+        }
+        GameUiTextDraw draw{};
+        draw.absoluteFontAssetPath = TEXT::PathToUtf8(resolved);
+        draw.fontRevision = textAssets_.FontRevision(resolved);
+        draw.utf8Text.assign(utf8Text.data(), utf8Text.size());
+        draw.request = request;
+        return TEXT_RENDERING::MeasureSdfText(MakeGameUiTextLayoutRequest(draw), outMeasurement);
+    } catch (...) {
+        outMeasurement = {};
         return false;
     }
 }

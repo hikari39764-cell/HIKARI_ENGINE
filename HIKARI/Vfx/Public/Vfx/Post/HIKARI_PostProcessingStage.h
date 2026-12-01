@@ -109,9 +109,11 @@ public:
     // 現フレームの jitter と深度を保ったまま、DLSS/TAA の入力色に幾何の線を含める。
     RenderTarget2D* ResolvePreTemporal(RenderTarget2D& source, QuadDrawer& quad, RenderTarget2D& sceneDepthOwner,
                                        const RENDER3D::RenderTextureView* surfaceFeatureMask = nullptr,
-                                       MATH::Vec2 rasterJitterPixels = {});
+                                       MATH::Vec2 rasterJitterPixels = {},
+                                       const RENDER3D::RenderTextureView* screenLayers = nullptr);
     // stableSceneDepth は時間方向に均した出力の解像度の深度（R32_FLOAT）。あれば深度を読む全体の層はこちらを読む。
-    // screenLayers は着色の類の屏幕深度层（主の視点だけ。泛光の screenLayerScale が層 0 の画素の泛光を減らす）。
+    // screenLayers は着色の類の屏幕深度层（この視点が本帧に書いたもの。泛光の screenLayerScale が層 0 の画素の泛光を減らし、
+    // inputs に ScreenLayers を宣言した全体の層が t3 で読む）。
     RenderTarget2D* ResolveHdr(RenderTarget2D& source, QuadDrawer& quad, bool debugOutput, const char* temporalBackend,
                                bool lightingEnabled, RenderTarget2D* sceneDepthOwner,
                                const RENDER3D::RenderTextureView* surfaceFeatureMask = nullptr,
@@ -120,7 +122,9 @@ public:
     // ツールプレビュー用の HDR 解決：この段に渡された演出の画面効果（SetSequenceEffects）を掛け、柔光と bloom を合成する。
     // 本編と同じ pass を同じ順序で使い、ゲーム状態に紐づく後処理（画面衝撃・自動露出計測・サングレア・遷移・全体後処理の層）
     // は引き込まない。同じ入力なら同じ結果になる。戻り値は結果の入った目標（source か、この段の一時目標）。
-    RenderTarget2D* ResolveHdrPreview(RenderTarget2D& source, QuadDrawer& quad);
+    // screenLayers はその視点の屏幕深度层（泛光の screenLayerScale が使う。無い視点は nullptr）。
+    RenderTarget2D* ResolveHdrPreview(RenderTarget2D& source, QuadDrawer& quad,
+                                      const RENDER3D::RenderTextureView* screenLayers = nullptr);
     RenderTarget2D* ResolveDebugLdr(RenderTarget2D& source, DXGI_FORMAT outputFormat, QuadDrawer& quad);
     RenderTarget2D* ResolveLdr(RenderTarget2D& source, DXGI_FORMAT outputFormat, QuadDrawer& quad,
                                ID3D12Resource* sceneDepth, RenderTarget2D* lightTarget);
@@ -134,15 +138,18 @@ private:
         std::vector<std::unique_ptr<PostEffect>> passes;
         PostParameterBlock values{};
     };
-    // phase の層を並びの順に通す。特性マスクや深度を要る層は、それが無いフレームには飛ばす。
+    // phase の層を並びの順に通す。特性マスクや深度を要る層は、それが無いフレームには飛ばす。屏幕深度层を要る層は
+    // 層が無いビュー（工具の預覧、主でない視点）でも通し、着色器は 0（面が無い）を読む。
     RenderTarget2D* ExecuteGlobalLayers(PostEffectPhase phase, RenderTarget2D* output, QuadDrawer& quad,
                                         RenderTarget2D* sceneDepthOwner,
-                                        const RENDER3D::RenderTextureView* surfaceFeatureMask);
+                                        const RENDER3D::RenderTextureView* surfaceFeatureMask,
+                                        const RENDER3D::RenderTextureView* screenLayers);
     // 層のパラメーターに、このフレームの SDK の一時上書き（同じ効果の層すべて）を重ねる。
     CommonParams ResolveGlobalFrameParams(const ActiveGlobalLayer& layer) const noexcept;
     bool IsActionPostCurrent() const noexcept;
     RenderTarget2D* ApplyActionPost(RenderTarget2D& source, QuadDrawer& quad,
-                                    const RENDER3D::RenderTextureView* surfaceFeatureMask);
+                                    const RENDER3D::RenderTextureView* surfaceFeatureMask,
+                                    const RENDER3D::RenderTextureView* screenLayers);
     struct EffectChannelOverride {
         float value = 0.f;
         int32_t priority = 0;
@@ -153,7 +160,7 @@ private:
     std::string effectOverrideId_;
     bool EnsureToneMappingEffect();
     bool EnsureFxaaEffect();
-    // 縮小・拡大の効果は泛光と柔光で別（PostEffect の draw ごとの定数は一帧に効果ごと 32 回まで）。
+    // 縮小・拡大の効果は泛光と柔光で別（定数は描くたびに共有の upload から割り当てるので、回数の上限は無い）。
     struct BloomPassEffects {
         std::unique_ptr<PostEffect> downsample{};
         std::unique_ptr<PostEffect> upsample{};
@@ -174,7 +181,7 @@ private:
                                const RENDER3D::RenderTextureView* screenLayers = nullptr);
     BloomSettings SanitizeBloomSettings(const BloomSettings& settings) const;
     // 柔光と泛光を scene から作って合成し、結果の目標を返す（柔光を合成したら diffusionComposite_、無ければ scene に
-    // 泛光を加算）。主の視点の HDR 解決とツールの預覧が同じ手順を使う。screenLayers は主の視点だけ。
+    // 泛光を加算）。主の視点の HDR 解決とツールの預覧が同じ手順を使う。screenLayers はその視点の層（無ければ nullptr）。
     RenderTarget2D* ApplyGlow(RenderTarget2D& scene, QuadDrawer& quad, const RENDER3D::RenderTextureView* screenLayers,
                               bool& bloomApplied, bool& diffusionApplied);
     // 柔光を場面色へ合成した色を diffusionComposite_ に書いて返す（場面色は読むだけ）。失敗したら nullptr。
@@ -221,6 +228,8 @@ private:
     // 同じく、時間方向に均した深度（無ければ displaySceneDepthOwner_ の深度を読む）。
     ID3D12Resource* displayStableSceneDepth_ = nullptr;
     const RENDER3D::RenderTextureView* displaySurfaceFeatureMask_ = nullptr;
+    // 同じく屏幕深度层（呼び出し側の一時の view なので写しを持つ。読めない時は既定値のまま）。
+    RENDER3D::RenderTextureView displayScreenLayers_{};
     uint64_t activeGlobalRegistryId_ = 0u;
     uint64_t activeGlobalRegistryRevision_ = 0u;
     BloomPassEffects bloomEffects_{};

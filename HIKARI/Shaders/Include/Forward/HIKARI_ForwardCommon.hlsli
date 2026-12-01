@@ -80,10 +80,16 @@ HIKARI_MESH_PASS_RESOURCE(Texture2D<float4>, HikariMeshPassScreenSpacePackedSurf
 HIKARI_MESH_PASS_RESOURCE(Texture2D<float>, HikariMeshPassRayTracedShadow, rayTracedShadow)
 // 着色の類の屏幕深度层（各通道 = 層の最も近い面の 1/視深度、0 = 空）。screenLayersValid の時だけ読む。
 HIKARI_MESH_PASS_RESOURCE(Texture2D<float4>, HikariMeshPassScreenLayers, screenLayers)
+// この視点・帧に層があるか（反射探针・場面の捕獲・層を書く面の無い視点は無い）。
+bool HikariHasScreenLayers()
+{
+    return gHikariMeshPass.screenLayersValid != 0u;
+}
+
 // 画素 pixel（描画の解像度、範囲外は端へ寄せる）の層の 1/視深度。層が無い視点・帧は 0。
 float4 HikariLoadScreenLayers(int2 pixel)
 {
-    if (gHikariMeshPass.screenLayersValid == 0u)
+    if (!HikariHasScreenLayers())
         return 0.0f.xxxx;
     const Texture2D<float4> layers = HikariMeshPassScreenLayers();
     uint width;

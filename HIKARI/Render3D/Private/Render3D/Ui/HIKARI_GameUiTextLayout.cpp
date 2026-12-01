@@ -60,6 +60,22 @@ TEXT_RENDERING::SdfTextLayoutRequest MakeGameUiTextLayoutRequest(const GameUiTex
 
 namespace {
 
+// 字（太らせ）→ 縁取り（SDK の単位）→ 二重目（px）の順に外へ。どれも距離場の端に着かないよう止める。
+GameUiTextFieldEdges ResolveTextEdges(const GameUiTextDraw& text, float revealAlpha) noexcept {
+    const float pixelHeight = text.request.pixelHeight;
+    GameUiTextFieldEdges edges{};
+    edges.fill = (std::max)(0.5f - GameUiTextFieldForPixels(text.stroke.weightPixels, pixelHeight),
+                            kGameUiTextFieldMinimumEdge);
+    edges.outline = (std::max)(edges.fill - text.request.outlineWidth * kGameUiOutlineUnitAtlasPixels *
+                                                TEXT_RENDERING::kSdfTextFieldPerAtlasPixel,
+                               kGameUiTextFieldMinimumEdge);
+    edges.outer = (std::max)(edges.outline - GameUiTextFieldForPixels(text.stroke.outerPixels, pixelHeight),
+                             kGameUiTextFieldMinimumEdge);
+    edges.outerColor = text.stroke.outerColor;
+    edges.outerColor.a *= revealAlpha;
+    return edges;
+}
+
 GameUiTextGlyphDraw MakeGlyphDraw(const GameUiTextDraw& text, const TEXT_RENDERING::SdfTextGlyphDraw& glyph,
                                   int textureHandle) {
     GameUiTextGlyphDraw draw{};
@@ -88,8 +104,8 @@ GameUiTextGlyphDraw MakeGlyphDraw(const GameUiTextDraw& text, const TEXT_RENDERI
     draw.request.rotationRadians = text.request.rotationRadians;
     draw.request.fillAmount = 1.0f;
     draw.request.effectProgress = text.request.effectProgress;
-    draw.request.effectIntensity = text.request.outlineWidth;
     draw.request.timeSeconds = text.request.timeSeconds;
+    draw.edges = ResolveTextEdges(text, glyph.revealAlpha);
     draw.request.directionX = text.request.shadowOffsetX;
     draw.request.directionY = text.request.shadowOffsetY;
     draw.request.tint = text.request.textColor;
@@ -154,7 +170,9 @@ bool BuildGameUiTextGlyphDraws(const std::vector<GameUiTextDraw>& texts, std::ve
                 GameUiTextGlyphDraw glow = draw;
                 glow.glyphSequence = glyphSequence++;
                 glow.request.effectProgress = 1.0f;
-                glow.request.effectIntensity = text.style.glowWidth;
+                glow.edges.outer = (std::max)(glow.edges.fill - text.style.glowWidth * kGameUiGlowUnitAtlasPixels *
+                                                                    TEXT_RENDERING::kSdfTextFieldPerAtlasPixel,
+                                              kGameUiTextFieldMinimumEdge);
                 glow.request.timeSeconds = text.style.glowIntensity;
                 glow.request.tint = text.style.glowColor;
                 glow.request.tint.a *= glyph.revealAlpha;

@@ -12,8 +12,12 @@
 namespace HIKARI::TEXT_RENDERING {
 
 inline constexpr float kSdfTextAtlasPixelHeight = 64.0f;
-inline constexpr float kSdfTextPixelDistanceScale = 16.0f;
+// 距離場の刻み：字の縁から 1 px（字の貼り図の px）離れるごとに値が変わる段数。字の周りの余白（16 px）と
+// 合わせて縁から ±16 px（字の高さの 25%）まで表せる。太い縁取り・太らせはこの範囲に収める。
+inline constexpr float kSdfTextPixelDistanceScale = 8.0f;
 inline constexpr uint8_t kSdfTextOnEdgeValue = 128u;
+// 距離場の値（0..1、0.5 が字の縁）で、字の貼り図の 1 px に当たる差。
+inline constexpr float kSdfTextFieldPerAtlasPixel = kSdfTextPixelDistanceScale / 255.0f;
 inline constexpr size_t kSdfTextMaximumUtf8Bytes = 64u * 1024u;
 inline constexpr uint32_t kSdfTextDefaultMaximumGlyphCount = 32768u;
 
@@ -123,6 +127,17 @@ bool BuildSdfTextGlyphDraws(std::span<const SdfTextLayoutRequest> requests, std:
                             uint32_t maximumGlyphCount = kSdfTextDefaultMaximumGlyphCount,
                             SdfTextLayoutLease* outLease = nullptr,
                             std::vector<SdfTextCaretStop>* outCaretStops = nullptr) noexcept;
+
+// 文字の外枠（送り幅で並べた行の最大幅と、行数から決まる高さ）。縁取り・影の太さは含まない。
+struct SdfTextMeasurement {
+    float width = 0.0f;
+    float height = 0.0f;
+    uint32_t lineCount = 0u;
+};
+
+// どのスレッドからも呼べる計測。字形の貼り図は作らず、BuildSdfTextGlyphDraws と同じ送り幅・行分け
+// （wrap / maxWidth / letterSpacing / lineHeightMultiplier）で測る。字体が読めない・値が有限でなければ false。
+bool MeasureSdfText(const SdfTextLayoutRequest& request, SdfTextMeasurement& outMeasurement) noexcept;
 
 // Renderer shutdown owner だけが呼ぶ。各 consumer は個別 atlas を持たない。
 void ShutdownSdfTextLayout() noexcept;

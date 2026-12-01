@@ -177,7 +177,7 @@ bool ResolveShaders(ID3D12Device* device, ASSETS::SHADER::ShaderAssetEntryLease&
 
 float ResolveOutlineFieldWidth(float outlineWidth) noexcept {
     const float fieldWidth =
-        outlineWidth * TEXT_RENDERING::kSdfTextAtlasPixelHeight * TEXT_RENDERING::kSdfTextPixelDistanceScale / 255.0f;
+        outlineWidth * TEXT_RENDERING::kSdfTextAtlasPixelHeight * TEXT_RENDERING::kSdfTextFieldPerAtlasPixel;
     return std::clamp(fieldWidth, 0.0f, 0.49f);
 }
 } // namespace

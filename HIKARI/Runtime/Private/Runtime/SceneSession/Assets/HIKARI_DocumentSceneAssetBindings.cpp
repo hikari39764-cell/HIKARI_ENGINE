@@ -30,7 +30,6 @@
 #include "Render3D/Lighting/HIKARI_PanoramaSkyLayerStage.h"
 #include "Render3D/Lighting/HIKARI_SkyRenderer.h"
 #include "Render3D/Material/HIKARI_MaterialRuntimeBuilder.h"
-#include "Render3D/Material/Program/HIKARI_MaterialParameterProjection.h"
 #include "Runtime/HIKARI_RuntimeLaunchConfig.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelComponent.h"
 #include "Scene/Components/Rendering/Model/HIKARI_ModelRenderableAssetResolver.h"
@@ -707,41 +706,6 @@ int DocumentSceneAssetBindings::RebindModelComponents(DocumentSceneBase& scene) 
     }
     return reboundCount;
 }
-
-namespace {
-
-// 項目コードが実行時の材質に書いた引数・貼り図を、作り直した材質へ書き直す。取り込んだ材質の槽（上書きの無い槽）
-// への貼り図は、SetMaterialTexture と同じく取り込んだ材質の写しを作ってから書く。
-void ReapplyRuntimeMaterialWrites(ModelComponent& model, const ModelAsset* modelAsset, const AssetRegistry& registry) {
-    if (model.GetRuntimeMaterialWrites().empty()) {
-        return;
-    }
-    MaterialRuntimeBuilder builder{};
-    const std::vector<RuntimeMaterialWrite> writes = model.GetRuntimeMaterialWrites();
-    for (const RuntimeMaterialWrite& write : writes) {
-        Material* material = model.GetRuntimeMaterialOverride(write.materialIndex);
-        if (material == nullptr && write.texture && modelAsset != nullptr &&
-            write.materialIndex < modelAsset->materials.size()) {
-            auto copy = std::make_unique<Material>();
-            if (builder.BuildModelMaterialCopy(*modelAsset, write.materialIndex,
-                                               RENDER3D::MATERIAL::GetRuntimeMaterialProgramRegistry(), *copy)) {
-                model.SetRuntimeMaterialOverride(write.materialIndex, std::move(copy));
-                material = model.GetRuntimeMaterialOverride(write.materialIndex);
-            }
-        }
-        if (material == nullptr) {
-            continue;
-        }
-        std::string error{};
-        if (write.texture) {
-            (void)builder.SetMaterialTexture(*material, write.id, write.textureGuid, registry, error);
-        } else if (material->GetMaterialParameterProjection() != nullptr) {
-            (void)RENDER3D::MATERIAL::SetMaterialProgramParameter(*material, write.id, write.value, error);
-        }
-    }
-}
-
-} // namespace
 
 int DocumentSceneAssetBindings::RebuildMaterialOverrides(DocumentSceneBase& scene) {
     int rebuiltCount = 0;

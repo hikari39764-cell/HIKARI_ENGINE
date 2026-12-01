@@ -7,6 +7,7 @@
 #include "Core/HIKARI_RateLimitedReport.h"
 #include "Diagnostics/HIKARI_DebugLogBuffer.h"
 #include "RenderCore/Resources/Descriptors/HIKARI_FrameTransientDescriptors.h"
+#include "RenderContracts/Shader/HIKARI_PostEffectShaderContract.h"
 
 namespace HIKARI {
 namespace POST {
@@ -102,16 +103,21 @@ bool PostChain::EnsureTempSize(int w, int h) {
 
 RenderTarget2D* PostChain::Execute(RenderTarget2D& src, QuadDrawer& quad, const CommonParams& params, int tempWidth,
                                    int tempHeight, const RENDER3D::RenderTextureView* surfaceFeatureMask,
-                                   ID3D12Resource* sceneDepth) {
+                                   ID3D12Resource* sceneDepth, const RENDER3D::RenderTextureView* screenLayers,
+                                   bool bindAuxiliary) {
     if (effects_.empty()) {
         return &src;
     }
-    // t2 の貼り図は view の形式のまま読む（特性マスクは R32G32_UINT、泛光の先頭の段は屏幕深度层の RGBA16F）。
-    if (surfaceFeatureMask &&
-        (!surfaceFeatureMask->IsSampleable() || !surfaceFeatureMask->resource ||
-         surfaceFeatureMask->format == DXGI_FORMAT_UNKNOWN ||
-         !(surfaceFeatureMask->state & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) || !context_.device ||
-         !context_.srvHeap || !context_.deferredReleaseQueue || context_.currentFrameRetireFenceValue == 0u))
+    // t2・t3 の貼り図は view の形式のまま読む（特性マスクは R32G32_UINT、屏幕深度层は RGBA16F）。
+    const auto readable = [](const RENDER3D::RenderTextureView* view) {
+        return view == nullptr ||
+               (view->IsSampleable() && view->resource && view->format != DXGI_FORMAT_UNKNOWN &&
+                (view->state & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
+    };
+    const bool auxiliary = bindAuxiliary || surfaceFeatureMask || sceneDepth || screenLayers;
+    if (!readable(surfaceFeatureMask) || !readable(screenLayers) ||
+        (auxiliary && (!context_.device || !context_.srvHeap || !context_.deferredReleaseQueue ||
+                       context_.currentFrameRetireFenceValue == 0u)))
         return &src;
 
     int w = tempWidth > 0 ? tempWidth : src.GetWidth();
@@ -141,10 +147,11 @@ RenderTarget2D* PostChain::Execute(RenderTarget2D& src, QuadDrawer& quad, const 
 
         dst->BeginCapture(0, 0, 0, 0);
 
-        if (surfaceFeatureMask || sceneDepth) {
-            // 入力の記述子は一フレームだけの区画から取る（返さない）。
+        if (auxiliary) {
+            // 入力の記述子（t0 と補助の t1〜t3）は一フレームだけの区画から取る（返さない）。
             const RENDER3D::FrameTransientDescriptorSpan inputs = RENDER3D::AllocateFrameTransientDescriptors(
-                context_, 3u, RENDER3D::FrameTransientDescriptorUser::PostChain);
+                context_, 1u + ASSETS::SHADER::kPostEffectAuxiliaryTextureCount,
+                RENDER3D::FrameTransientDescriptorUser::PostChain);
             if (!inputs) {
                 ReportSkippedEffect(debugName_);
                 dst->EndCapture();
@@ -154,13 +161,17 @@ RenderTarget2D* PostChain::Execute(RenderTarget2D& src, QuadDrawer& quad, const 
             view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
             view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
             view.Texture2D.MipLevels = 1u;
-            view.Format = cur->GetFormat();
-            context_.device->CreateShaderResourceView(cur->GetResource(), &view, inputs.Cpu(0u));
-            view.Format = DXGI_FORMAT_R32_FLOAT;
-            context_.device->CreateShaderResourceView(sceneDepth, &view, inputs.Cpu(1u));
-            view.Format = surfaceFeatureMask ? surfaceFeatureMask->format : DXGI_FORMAT_R32G32_UINT;
-            context_.device->CreateShaderResourceView(surfaceFeatureMask ? surfaceFeatureMask->resource : nullptr,
-                                                      &view, inputs.Cpu(2u));
+            // 渡さない枠は資源なしの記述子（着色器は大きさ 0 の貼り図として読み、値は 0）。
+            const auto describe = [&](ID3D12Resource* resource, DXGI_FORMAT format, uint32_t slot) {
+                view.Format = format;
+                context_.device->CreateShaderResourceView(resource, &view, inputs.Cpu(slot));
+            };
+            describe(cur->GetResource(), cur->GetFormat(), 0u);
+            describe(sceneDepth, DXGI_FORMAT_R32_FLOAT, 1u);
+            describe(surfaceFeatureMask ? surfaceFeatureMask->resource : nullptr,
+                     surfaceFeatureMask ? surfaceFeatureMask->format : DXGI_FORMAT_R32G32_UINT, 2u);
+            describe(screenLayers ? screenLayers->resource : nullptr,
+                     screenLayers ? screenLayers->format : DXGI_FORMAT_R16G16B16A16_FLOAT, 3u);
             quad.SetInputTexture(context_.srvHeap, inputs.Gpu(0u), inputs.Gpu(1u));
         } else {
             quad.SetInputTexture(cur->GetSrvHeap(), cur->GetSrvGpu());

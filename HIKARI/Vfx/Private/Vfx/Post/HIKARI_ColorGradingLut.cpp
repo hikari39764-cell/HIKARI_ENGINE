@@ -9,6 +9,7 @@
 #include "Gfx/HIKARI_DXCheck.h"
 #include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
 #include "Gfx/HIKARI_VideoMemory.h"
+#include "RenderContracts/Shader/HIKARI_PostEffectShaderContract.h"
 #include "RenderCore/Targets/HIKARI_RenderTarget2D.h"
 #include "Render3D/Color/HIKARI_ColorGradingBake.h"
 #include "RenderCore/Resources/Descriptors/HIKARI_RenderResourceDescriptorPool.h"
@@ -120,7 +121,8 @@ bool ColorGradingLut::Upload(const GFX::Context& context) {
 
 ToneMappingInputs::ToneMappingInputs(const GFX::Context& context, QuadDrawer& quad, RenderTarget2D& source,
                                      ID3D12Resource* gradingLut, ID3D12Resource* sceneDepth)
-    : views_(RENDER3D::AllocateFrameTransientDescriptors(context, 3u, RENDER3D::FrameTransientDescriptorUser::ToneMapping)) {
+    : views_(RENDER3D::AllocateFrameTransientDescriptors(context, 1u + ASSETS::SHADER::kPostEffectAuxiliaryTextureCount,
+                                                         RENDER3D::FrameTransientDescriptorUser::ToneMapping)) {
     if (!views_ || context.device == nullptr || context.srvHeap == nullptr) {
         views_ = {};
         return;
@@ -133,6 +135,7 @@ ToneMappingInputs::ToneMappingInputs(const GFX::Context& context, QuadDrawer& qu
     context.device->CreateShaderResourceView(source.GetResource(), &view, views_.Cpu(0u));
     view.Format = DXGI_FORMAT_R32_FLOAT;
     context.device->CreateShaderResourceView(sceneDepth, &view, views_.Cpu(2u));
+    context.device->CreateShaderResourceView(nullptr, &view, views_.Cpu(3u));
     view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
     view.Format = kLutFormat;
     view.Texture3D.MostDetailedMip = 0u;

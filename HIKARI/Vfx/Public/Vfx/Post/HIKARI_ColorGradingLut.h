@@ -47,7 +47,7 @@ private:
     bool active_ = false;
 };
 
-// トーンマッピングの入力（t0 = 場面の HDR、t1 = 色調整の LUT か空、t2 = 空）を描画へ束ねる。記述子は一フレームだけの
+// トーンマッピングの入力（t0 = 場面の HDR、t1 = 色調整の LUT か空、t2 = 場景の深度か空、t3 = 空）を描画へ束ねる。記述子は一フレームだけの
 // 区画（RENDER3D::AllocateFrameTransientDescriptors）から取り、返さない。LUT が無くても補助表を必ず束ね、shader が
 // 宣言する全レジスターを有効にしておく。
 class ToneMappingInputs {

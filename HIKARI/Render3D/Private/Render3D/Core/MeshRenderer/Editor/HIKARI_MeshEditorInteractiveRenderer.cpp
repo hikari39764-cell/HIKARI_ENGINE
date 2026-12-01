@@ -18,6 +18,7 @@
 #include "Render3D/Lighting/HIKARI_IblEnvironment.h"
 #include "Render3D/Lighting/HIKARI_LightProbeVolumeRuntime.h"
 #include "Render3D/Reflection/HIKARI_ReflectionProbeRuntime.h"
+#include "Render3D/Surface/HIKARI_SceneScreenLayerBuffer.h"
 #include "RenderCore/Resources/HIKARI_TextureResourceSystem.h"
 
 namespace HIKARI::MESHRENDERER {
@@ -221,6 +222,17 @@ EditorInteractiveMeshRenderResult RenderEditorInteractiveOpaque(const RENDER3D::
     MeshPassResources passResources = settings.passResources;
     passResources.compositionTarget = settings.targetAccess;
     passResources.fallbackAoTextureHandle = gMeshRendererState.fallbackTextureHandle;
+    // この視点の屏幕深度层：主の視点と同じく前向き不透明の前に、模块の着色の類の面だけを書く（この視点の相机・揺らしなし）。
+    // 書く面が無い視点は保管を手放し、前向きと後処理は層なしで描く。
+    if (settings.screenLayerBuffer != nullptr &&
+        settings.screenLayerBuffer->Ensure(graphics, screenWidth, screenHeight,
+                                           HasLayerScreenLayerWork(layer, sceneSource))) {
+        if (RenderEditorInteractiveScreenLayersPass(graphics, *settings.screenLayerBuffer, layer, overrides))
+            passResources.screenLayers = settings.screenLayerBuffer->GetView();
+        // 層の段は自分の RTV を差したので、この視点の色と深度に戻す（戻せなければ前向きが層に描かれる）。
+        if (!settings.targetAccess.Rebind())
+            return EditorInteractiveMeshRenderResult::ForwardPassFailed;
+    }
     // モジュールの面（地形と草など）：主視点がこのフレームに準備したものを、この視点の相机で描く。主視点と同じく不透明の
     // 網より先に描き、深度は Forward で書く（この経路には深度の前段が無い）。
     const SurfaceRecordCamera surfaceCamera{&overrides, cameraData.viewProj, cameraPosition};

@@ -31,6 +31,7 @@
 #include "Render3D/Vfx/HIKARI_ParticleRenderInput.h"
 #include "Render3D/Vfx/HIKARI_ParticleGpuDrivenPass.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveViewGuides.h"
+#include "Render3D/Surface/HIKARI_SceneScreenLayerBuffer.h"
 #include "Render3D/Views/HIKARI_EditorInteractiveStylizedView.h"
 #include "Vfx/Post/HIKARI_ColorGradingLut.h"
 #include "Vfx/Post/HIKARI_PostCommon.h"
@@ -69,6 +70,8 @@ struct InteractiveViewState {
     std::unique_ptr<RenderTarget2D> displayTarget{};
     std::unique_ptr<RenderTarget2D> antialiasedTarget{};
     EditorInteractiveStylizedView stylizedView{};
+    // この視点の屏幕深度层（模块の着色の類が前向き不透明の前に書く）。主の視点の層とは別に持ち、視点と一緒に退休する。
+    SURFACE::SceneScreenLayerBuffer screenLayers{};
     std::array<RenderResourceView, GFX::kFrameResourceCount> opaqueSceneColorSrvs{};
     std::array<RenderResourceView, GFX::kFrameResourceCount> sceneDepthSrvs{};
     std::array<uint64_t, GFX::kFrameResourceCount> opaqueSceneColorSrvGenerations{};
@@ -194,6 +197,7 @@ void RetireViewResources(InteractiveViewState& state) {
     // descriptor owner defers the actual slot reuse to this frame's
     // fence just like the explicit view-owned descriptor arrays.
     state.stylizedView.Shutdown();
+    state.screenLayers.Release();
     RetireDescriptorSet(state.outputSrvs, context, "EditorInteractiveView.OutputSRV");
     RetireDescriptorSet(state.opaqueSceneColorSrvs, context, "EditorInteractiveView.OpaqueSceneColorSRV");
     RetireDescriptorSet(state.sceneDepthSrvs, context, "EditorInteractiveView.SceneDepthSRV");
@@ -631,6 +635,7 @@ MESHRENDERER::EditorInteractiveRenderSettings ResolveRenderSettings(
     settings.renderVisibilityOverlay = stylized.renderVisibilityOverlay;
     settings.writeStylizedFeatureMask = stylized.writeFeatureMask;
     settings.stylizedSurfaceBuffer = &state.stylizedView.GetSurfaceBuffer();
+    settings.screenLayerBuffer = &state.screenLayers;
     settings.passResources.compositionDepth =
         state.target != nullptr ? state.target->GetReadOnlyDsvHandle() : D3D12_CPU_DESCRIPTOR_HANDLE{};
     settings.sceneDsv = state.target != nullptr ? state.target->GetDsvHandle() : D3D12_CPU_DESCRIPTOR_HANDLE{};
@@ -1015,15 +1020,16 @@ bool RenderPending(const SceneEnvironment& environment, const LIGHTING::SceneLig
         EnsureDisplayPipeline() && EnsurePreviewPostStage()) {
         g_previewPostStage->UpdateCommonParams(0.0f, static_cast<int>(width), static_cast<int>(height));
         g_previewPostStage->SetExposureFrame(viewExposure);
-        // HDR lighting と display が参照する同じ view 環境を使う。
-        // 屏幕深度层はツールの視点に無いので、層の割合は使われない。
+        // HDR lighting と display が参照する同じ view 環境を使う。この視点の屏幕深度层で泛光の層の割合も本編と同じに掛ける。
         g_previewPostStage->SetBloomSettings(effectiveEnvironment.bloom);
         g_previewPostStage->SetDiffusionSettings(effectiveEnvironment.diffusion);
         g_previewPostStage->SetSequenceEffects(sequencePostEffects);
         // ツールプレビューは専用の入口を使う。ResolveHdr は画面衝撃・
         // 自動露出計測・サングレア・遷移などゲーム状態に紐づく段を含み、
         // 静止中のプレビューでもフレーム毎に結果が揺れる (ちらつきの原因)。
-        RenderTarget2D* bloomed = g_previewPostStage->ResolveHdrPreview(*displaySource, *g_displayQuad);
+        const RenderTextureView screenLayers = selected->screenLayers.GetView();
+        RenderTarget2D* bloomed = g_previewPostStage->ResolveHdrPreview(
+            *displaySource, *g_displayQuad, screenLayers.IsSampleable() ? &screenLayers : nullptr);
         if (bloomed != nullptr && bloomed != displaySource) {
             displaySource = bloomed;
         }

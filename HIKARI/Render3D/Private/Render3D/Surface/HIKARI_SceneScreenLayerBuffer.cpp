@@ -1,5 +1,6 @@
 #include "Render3D/Surface/HIKARI_SceneScreenLayerBuffer.h"
 #include <d3dx12.h>
+#include "Core/HIKARI_TimeService.h"
 #include "Core/Numeric/HIKARI_NonZero.h"
 #include "Gfx/HIKARI_GpuDeferredReleaseQueue.h"
 #include "Gfx/HIKARI_VideoMemory.h"
@@ -31,9 +32,11 @@ bool SceneScreenLayerBuffer::Ensure(const GFX::Context& graphics, uint32_t width
     frameSlot_ = graphics.frameIndex;
     if (!texture_ || width_ != width || height_ != height) {
         const auto completed = graphics.frameFence->GetCompletedValue();
-        if (completed == UINT64_MAX || completed < lastRetireFence_)
+        if (completed == UINT64_MAX)
             return false;
-        Discard(false, true);
+        // GPU がまだ古い貼图を読んでいれば、本帧の fence まで遅らせて捨て、新しい貼图はすぐ作る。
+        // ここで諦めると、大きさを変えた直後の帧は層なしで描かれ、描き直さない工具の視点ではそのまま残る。
+        Discard(false, completed >= lastRetireFence_);
         const auto heap = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
         const auto desc =
             CD3DX12_RESOURCE_DESC::Tex2D(kFormat, width, height, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
@@ -146,13 +149,15 @@ void SceneScreenLayerBuffer::EndWrite(ID3D12GraphicsCommandList* commands, bool 
         return;
     Transition(commands, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     written_ = succeeded;
+    writtenFrame_ = TIME::GetFrameContext().frameIndex;
 }
 
 RenderTextureView SceneScreenLayerBuffer::GetView() const {
+    const bool current = written_ && writtenFrame_ == TIME::GetFrameContext().frameIndex;
     return {texture_.Get(), srvs_[frameSlot_].gpu,
             kFormat,        width_,
             height_,        1,
-            state_,         bool(texture_) && ready_ && written_ && descriptorGenerations_[frameSlot_] == generation_};
+            state_,         bool(texture_) && ready_ && current && descriptorGenerations_[frameSlot_] == generation_};
 }
 
 } // namespace HIKARI::RENDER3D::SURFACE

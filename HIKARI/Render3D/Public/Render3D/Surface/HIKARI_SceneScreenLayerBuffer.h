@@ -11,8 +11,9 @@ namespace HIKARI::RENDER3D::SURFACE {
 
 // 屏幕深度层：模块の着色の類が前向き不透明の前に、自分の面を最大 4 層へ書く（類が層を決める。角色・頭髪・顔など）。
 // 各通道 = その層で最も近い面の 1/視深度（MAX で混ぜる。0 = その画素に層の面が無い）。描画の解像度・揺らしは前向きと
-// 同じ。主の視点だけが持つ（他の視点では索引表の screenLayersValid が 0 で、類は空の層を読む）。保管だけを所有し、
-// 描くのは描画の側。
+// 同じ。視点ごとに一つ持つ：主の視点は ScreenSpaceRuntimeState、編集器の交互の視点（工具の預覧・capture_views）は
+// その視点の状態。反射探针と場面の捕獲は持たない（索引表の screenLayersValid が 0 で、類は空の層を読む）。保管だけを
+// 所有し、描くのは描画の側。
 class SceneScreenLayerBuffer final {
 public:
     SceneScreenLayerBuffer() = default;
@@ -27,7 +28,8 @@ public:
     void EndWrite(ID3D12GraphicsCommandList* commands, bool succeeded);
     void Release();
     D3D12_CPU_DESCRIPTOR_HANDLE GetRtv() const { return rtv_; }
-    // 書けた帧だけ有効（無効なら読む側は全 0 の代わりを使う）。
+    // この帧に書けた時だけ有効（無効なら読む側は全 0 の代わりを使う）。層を書かなかった帧（描くものが無く管線が
+    // 早く抜けた帧など）は前の帧の中身を返さない。
     RenderTextureView GetView() const;
     uint32_t GetWidth() const { return width_; }
     uint32_t GetHeight() const { return height_; }
@@ -46,6 +48,8 @@ private:
     GFX::Context context_{};
     uint64_t generation_ = 0;
     uint64_t lastRetireFence_ = 0, workingSetBytes_ = 0;
+    // 層を書き終えた帧の番号（TIME::GetFrameContext().frameIndex）。
+    uint64_t writtenFrame_ = 0;
     uint32_t width_ = 0, height_ = 0, frameSlot_ = 0;
     D3D12_RESOURCE_STATES state_ = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     bool ready_ = false, written_ = false;

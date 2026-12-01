@@ -5,6 +5,7 @@
 #include "Scene/Ui/HIKARI_GameUiPresentationService.h"
 
 #include "Runtime/Game/HIKARI_GameHost.h"
+#include "HIKARI/Game/Ui.h"
 
 #include <algorithm>
 #include <array>
@@ -293,7 +294,19 @@ void AlignmentOf(Align align, float& pivotX, float& pivotY, GameProjectUiTextAli
                         : (row == 1 ? GameProjectUiVerticalAlign::Center : GameProjectUiVerticalAlign::Bottom);
 }
 
-bool SubmitSprite(GameHost* host, std::string_view guid, float x, float y, float w, float h, Color tint) {
+GAME_UI::GameUiClipRect ClipOf(const Rect& rect) noexcept {
+    GAME_UI::GameUiClipRect clip{};
+    clip.enabled = rect.width > 0.0f && rect.height > 0.0f;
+    if (clip.enabled) {
+        clip.left = rect.x;
+        clip.top = rect.y;
+        clip.right = rect.x + rect.width;
+        clip.bottom = rect.y + rect.height;
+    }
+    return clip;
+}
+
+bool SubmitSprite(GameHost* host, std::string_view guid, float x, float y, float w, float h, const ImageStyle& style) {
     GAME_UI::GameUiPresentationService* ui = UiOf(host);
     if (ui == nullptr || guid.empty() || !(w > 0.0f) || !(h > 0.0f)) {
         return false;
@@ -307,8 +320,52 @@ bool SubmitSprite(GameHost* host, std::string_view guid, float x, float y, float
     request.y = y;
     request.width = w;
     request.height = h;
-    request.tint = ToUi(tint);
-    return ui->SubmitSpriteAsset(guid, request);
+    request.pivotX = style.pivotX;
+    request.pivotY = style.pivotY;
+    request.rotationRadians = style.rotation;
+    request.tint = ToUi(style.tint);
+    const GAME_UI::GameUiUvRect uv{style.u0, style.v0, style.u1, style.v1};
+    return ui->SubmitSpriteAsset(guid, request, {}, ClipOf(style.clip), uv);
+}
+
+ImageStyle TintedImage(Color tint) noexcept {
+    ImageStyle style{};
+    style.tint = tint;
+    return style;
+}
+
+// (x, y) が枠の align の所に来る文字の要求。文字の枠は左上が基準なので、枠を全体の大きさ分ずらして表す：中央揃えなら (x, y) が
+// 文字の中央、下揃えなら下の縁（ずらさないと枠の左上が (x, y) に来て、中央・下・右が画面の外へ出る）。回転の中心も (x, y)。
+GameProjectUiTextRequest TextRequestAt(GameHost& host, float x, float y, float size, Color color, Align align,
+                                       float wrapWidth) {
+    GameProjectUiTextRequest request{};
+    request.sourceId = kUiSource;
+    request.order = static_cast<int32_t>(host.NextUiOrder());
+    request.referenceWidth = kCanvasWidth;
+    request.referenceHeight = kCanvasHeight;
+    request.maxWidth = wrapWidth > 0.0f ? wrapWidth : kCanvasWidth;
+    request.maxHeight = kCanvasHeight;
+    request.pixelHeight = size;
+    request.textColor = ToUi(color);
+    request.wrap = wrapWidth > 0.0f ? GameProjectUiTextWrap::Character : GameProjectUiTextWrap::None;
+    AlignmentOf(align, request.pivotX, request.pivotY, request.horizontalAlign, request.verticalAlign);
+    request.x = x - request.pivotX * request.maxWidth;
+    request.y = y - request.pivotY * request.maxHeight;
+    return request;
+}
+
+GameProjectUiTextRequest StyledTextRequestAt(GameHost& host, float x, float y, const TextStyle& style) {
+    GameProjectUiTextRequest request =
+        TextRequestAt(host, x, y, style.size, style.color, style.align, style.maxWidth);
+    request.rotationRadians = style.rotation;
+    request.letterSpacing = style.letterSpacing;
+    request.lineHeightMultiplier = style.lineHeight;
+    request.outlineWidth = GAME_UI::GameUiOutlineUnitsForPixels(style.outline, style.size);
+    request.outlineColor = ToUi(style.outlineColor);
+    request.shadowOffsetX = GAME_UI::GameUiAtlasPixelsForPixels(style.shadowX, style.size);
+    request.shadowOffsetY = GAME_UI::GameUiAtlasPixelsForPixels(style.shadowY, style.size);
+    request.shadowColor = ToUi(style.shadowColor);
+    return request;
 }
 
 } // namespace
@@ -323,31 +380,56 @@ bool Text(std::string_view text, float x, float y, float size, Color color, Alig
     if (font.empty()) {
         return false;
     }
-    GameProjectUiTextRequest request{};
-    request.sourceId = kUiSource;
-    request.order = static_cast<int32_t>(host->NextUiOrder());
-    request.referenceWidth = kCanvasWidth;
-    request.referenceHeight = kCanvasHeight;
-    request.x = x;
-    request.y = y;
-    request.maxWidth = kCanvasWidth;
-    request.maxHeight = kCanvasHeight;
-    request.pixelHeight = size;
-    request.textColor = ToUi(color);
-    request.wrap = GameProjectUiTextWrap::None;
-    float anchorX = 0.0f;
-    float anchorY = 0.0f;
-    AlignmentOf(align, anchorX, anchorY, request.horizontalAlign, request.verticalAlign);
-    // 文字の枠は左上が基準（pivot は回転の中心にしか効かない）。(x, y) が枠のどこに当たるかは、枠を全体の大きさ分ずらして表す：
-    // 中央揃えなら (x, y) が文字の中央、下揃えなら下の縁になる（ずらさないと、枠の左上が (x, y) に来て、中央・下・右が画面の外へ出る）。
-    request.x = x - anchorX * request.maxWidth;
-    request.y = y - anchorY * request.maxHeight;
-    return ui->SubmitText(font, text, request);
+    return ui->SubmitText(font, text, TextRequestAt(*host, x, y, size, color, align, 0.0f));
+}
+
+bool Text(std::string_view text, float x, float y, const TextStyle& style) {
+    GameHost* host = CurrentHost("Ui::Text");
+    GAME_UI::GameUiPresentationService* ui = UiOf(host);
+    if (ui == nullptr || text.empty() || !(style.size > 0.0f)) {
+        return false;
+    }
+    const std::string& font = UiFontOf(*host);
+    if (font.empty()) {
+        return false;
+    }
+    GAME_UI::GameUiTextStroke stroke{};
+    stroke.weightPixels = style.weight;
+    stroke.outerPixels = style.outerOutline;
+    stroke.outerColor = ToUi(style.outerOutlineColor);
+    return ui->SubmitStyledText(font, text, StyledTextRequestAt(*host, x, y, style), {}, {}, ClipOf(style.clip), {},
+                                stroke);
+}
+
+bool Measure(std::string_view text, const TextStyle& style, TextSize& outSize) {
+    outSize = {};
+    GameHost* host = CurrentHost("Ui::Measure");
+    GAME_UI::GameUiPresentationService* ui = UiOf(host);
+    if (ui == nullptr || !(style.size > 0.0f)) {
+        return false;
+    }
+    const std::string& font = UiFontOf(*host);
+    if (font.empty()) {
+        return false;
+    }
+    TEXT_RENDERING::SdfTextMeasurement measured{};
+    if (!ui->MeasureText(font, text, StyledTextRequestAt(*host, 0.0f, 0.0f, style), measured)) {
+        return false;
+    }
+    outSize.width = measured.width;
+    outSize.height = measured.height;
+    return true;
 }
 
 bool Image(const Texture& texture, float x, float y, float w, float h, Color tint) {
     GameHost* host = CurrentHost("Ui::Image");
-    return host != nullptr && texture.IsSet() && SubmitSprite(host, GuidOf(texture.guid), x, y, w, h, tint);
+    return host != nullptr && texture.IsSet() &&
+           SubmitSprite(host, GuidOf(texture.guid), x, y, w, h, TintedImage(tint));
+}
+
+bool Image(const Texture& texture, float x, float y, float w, float h, const ImageStyle& style) {
+    GameHost* host = CurrentHost("Ui::Image");
+    return host != nullptr && texture.IsSet() && SubmitSprite(host, GuidOf(texture.guid), x, y, w, h, style);
 }
 
 bool Bar(const Texture& image, float x, float y, float w, float h, float fill01, Color fill, Color back) {
@@ -356,8 +438,14 @@ bool Bar(const Texture& image, float x, float y, float w, float h, float fill01,
         return false;
     }
     const float amount = std::isfinite(fill01) ? std::clamp(fill01, 0.0f, 1.0f) : 0.0f;
-    const bool backDrawn = SubmitSprite(host, GuidOf(image.guid), x, y, w, h, back);
-    return amount <= 0.0f ? backDrawn : SubmitSprite(host, GuidOf(image.guid), x, y, w * amount, h, fill) && backDrawn;
+    const bool backDrawn = SubmitSprite(host, GuidOf(image.guid), x, y, w, h, TintedImage(back));
+    if (amount <= 0.0f) {
+        return backDrawn;
+    }
+    // 満ちている所は絵の左から amount の所までを切り出して描く（絵を縮めない）。
+    ImageStyle filled = TintedImage(fill);
+    filled.u1 = amount;
+    return SubmitSprite(host, GuidOf(image.guid), x, y, w * amount, h, filled) && backDrawn;
 }
 
 bool WorldToScreen(Vec3 world, float& x, float& y) {

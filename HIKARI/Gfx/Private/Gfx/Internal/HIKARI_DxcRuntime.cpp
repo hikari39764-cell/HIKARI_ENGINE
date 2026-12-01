@@ -297,4 +297,12 @@ bool AcquireDxcRuntime(DxcRuntimePurpose purpose, DxcRuntimeSnapshot& outRuntime
 
 std::mutex& GetDxcInvocationMutex() noexcept { return gInvocationMutex; }
 
+const char* PinnedDxcCompilerSha256() noexcept { return CONFIG::kDxcCookCompilerSha256; }
+
+bool IsPinnedDxcCompiler(const DxcRuntimeSnapshot& runtime) noexcept {
+    HASH::Sha256Digest pinned{};
+    return HASH::ParseSha256(CONFIG::kDxcCookCompilerSha256, pinned) && !runtime.compilerBinaryHash.IsZero() &&
+           runtime.compilerBinaryHash == pinned;
+}
+
 } // namespace HIKARI::GFX::INTERNAL

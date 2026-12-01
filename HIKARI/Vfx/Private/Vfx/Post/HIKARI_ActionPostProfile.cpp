@@ -92,7 +92,8 @@ void PostProcessingStage::ClearActionPostFrame(uint64_t worldId) {
 }
 
 RenderTarget2D* PostProcessingStage::ApplyActionPost(RenderTarget2D& source, QuadDrawer& quad,
-                                                     const RENDER3D::RenderTextureView* surfaceFeatureMask) {
+                                                     const RENDER3D::RenderTextureView* surfaceFeatureMask,
+                                                     const RENDER3D::RenderTextureView* screenLayers) {
     if (!IsActionPostCurrent()) {
         ClearActionPostFrame();
         return &source;
@@ -107,8 +108,11 @@ RenderTarget2D* PostProcessingStage::ApplyActionPost(RenderTarget2D& source, Qua
     params.intensity = 1.0f;
     params.combo = 0.0f;
     std::copy(actionPostValues_.begin(), actionPostValues_.end(), std::begin(params.user));
+    // 屏幕深度层は全体の層と同じく、無いビューでも空の記述子で通す（着色器は 0 を読む）。
+    const bool layers = actionPostEffect_->requiresScreenLayers;
     auto* output = actionPostChain_.Execute(
-        source, quad, params, 0, 0, actionPostEffect_->requiresSurfaceFeatureMask ? surfaceFeatureMask : nullptr);
+        source, quad, params, 0, 0, actionPostEffect_->requiresSurfaceFeatureMask ? surfaceFeatureMask : nullptr,
+        nullptr, layers ? screenLayers : nullptr, layers);
     if (!output || output == &source) {
         ClearActionPostFrame();
         return &source;

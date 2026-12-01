@@ -318,15 +318,22 @@ bool RenderGeometryAuxSecondPhase(const GFX::Context& graphics, RENDER3D::SURFAC
     return written;
 }
 
-bool HasScreenLayerWork() {
+bool INTERNAL::HasLayerScreenLayerWork(const RENDER3D::GPUDRIVEN::GpuDrivenLayer& layer,
+                                  const RENDER3D::GPUDRIVEN::GpuDrivenSceneSource& sceneSource) {
+    constexpr auto forward = RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque;
     return gMeshRendererState.meshletRenderBackend.HasScreenLayerPipelines() &&
-           gMeshRendererState.gpuDrivenSceneSource.moduleShadingLighting != 0u &&
-           HasGpuDrivenPassSource(RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque) &&
-           gMeshRendererState.gpuDrivenLayer.IsMeshShaderConsumable(
-               RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque);
+           sceneSource.moduleShadingLighting != 0u && layer.GetPassExecutionState(forward).hasSource &&
+           layer.IsMeshShaderConsumable(forward);
 }
 
-bool RenderScreenLayersPass(const GFX::Context& graphics, RENDER3D::SURFACE::SceneScreenLayerBuffer& layers) {
+bool HasScreenLayerWork() {
+    return INTERNAL::HasLayerScreenLayerWork(gMeshRendererState.gpuDrivenLayer, gMeshRendererState.gpuDrivenSceneSource);
+}
+
+namespace {
+// 層を 0 で消して描画先にし、層の大きさの視口で draw を記録する（draw は前向き不透明の可視範囲で類の面を描く）。
+template <class Draw>
+bool RecordScreenLayers(const GFX::Context& graphics, RENDER3D::SURFACE::SceneScreenLayerBuffer& layers, Draw&& draw) {
     if (graphics.cmdList == nullptr || !layers.BeginWrite(graphics.cmdList))
         return false;
     GFX::PIX::ScopedGpuEvent pix(graphics.cmdList, GFX::PIX::kColorRender, "ShadingClass.ScreenLayers");
@@ -339,14 +346,36 @@ bool RenderScreenLayersPass(const GFX::Context& graphics, RENDER3D::SURFACE::Sce
     const D3D12_RECT scissor{0, 0, static_cast<LONG>(layers.GetWidth()), static_cast<LONG>(layers.GetHeight())};
     graphics.cmdList->RSSetViewports(1, &viewport);
     graphics.cmdList->RSSetScissorRects(1, &scissor);
-    // 前向き不透明の可視範囲を使う（類の AS が模块の類の面だけを残す）。
-    const bool written =
-        ExecuteGeometryBackendPlan(graphics, RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque, MeshPassResources{},
-                                   MeshDrawPassKind::ScreenLayers, RENDER3D::MESHLET::MeshletPipelineKind::ScreenLayers)
-            .gpuBackendExecuted;
+    const bool written = draw();
     layers.EndWrite(graphics.cmdList, written);
     return written;
 }
+} // namespace
+
+bool RenderScreenLayersPass(const GFX::Context& graphics, RENDER3D::SURFACE::SceneScreenLayerBuffer& layers) {
+    // 前向き不透明の可視範囲を使う（類の AS が模块の類の面だけを残す）。
+    return RecordScreenLayers(graphics, layers, [&] {
+        return ExecuteGeometryBackendPlan(graphics, RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque,
+                                          MeshPassResources{}, MeshDrawPassKind::ScreenLayers,
+                                          RENDER3D::MESHLET::MeshletPipelineKind::ScreenLayers)
+            .gpuBackendExecuted;
+    });
+}
+
+#if defined(HIKARI_WITH_EDITOR)
+bool INTERNAL::RenderEditorInteractiveScreenLayersPass(const GFX::Context& graphics,
+                                                       RENDER3D::SURFACE::SceneScreenLayerBuffer& layers,
+                                                       RENDER3D::GPUDRIVEN::GpuDrivenLayer& layer,
+                                                       const MeshFrameBindingOverrides& bindingOverrides) {
+    return RecordScreenLayers(graphics, layers, [&] {
+        return ExecuteEditorInteractiveGeometryBackendPlan(
+                   graphics, RENDER3D::GPUDRIVEN::GpuDrivenPassKind::ForwardOpaque, MeshPassResources{},
+                   MeshDrawPassKind::ScreenLayers, RENDER3D::MESHLET::MeshletPipelineKind::ScreenLayers, layer,
+                   bindingOverrides)
+            .gpuBackendExecuted;
+    });
+}
+#endif
 
 bool HasShadingClassOverlayWork() {
     return gMeshRendererState.meshletRenderBackend.HasShadingClassOverlayPipelines() &&

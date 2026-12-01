@@ -296,8 +296,143 @@ void CheckToneMappingUnderDescriptorPressure(HIKARI::TESTS::INTERNAL::GpuContrac
               "full region fallback, slot reuse fence check and buffer SRV dedup passed.");
 }
 
+// 屏幕深度层（t3）：層の無いビューは空の記述子で 0 を読み、あれば層 0 の視深度（1/値）を読む。
+// 二回の描画を一つの提出にまとめ、まだ使っていない fence で待つ（使い終えた値で待つと GPU を待たずに返る）。
+void CheckPostScreenLayerDraw(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu, HIKARI::GFX::Context& context,
+                              HIKARI::GFX::GpuDeferredReleaseQueue& retirement, HIKARI::POST::QuadDrawer& quad,
+                              const HIKARI::POST::PostEffectDefinition& definition,
+                              const HIKARI::AssetRegistry& registry, uint64_t fence) {
+    using namespace HIKARI;
+    using Microsoft::WRL::ComPtr;
+    context.currentFrameRetireFenceValue = fence;
+    GFX::PublishCurrentContext(context);
+    RENDER3D::UpdateRenderResourceDescriptorPoolContext(context);
+    POST::PostEffect::UpdateContext(context);
+    const auto buffer = [&](D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state, UINT64 size) {
+        ComPtr<ID3D12Resource> result;
+        const CD3DX12_HEAP_PROPERTIES properties(type);
+        const auto desc = CD3DX12_RESOURCE_DESC::Buffer(size);
+        assert(SUCCEEDED(gpu.device->CreateCommittedResource(&properties, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr,
+                                                             IID_PPV_ARGS(&result))));
+        return result;
+    };
+    constexpr UINT64 kReadbackStride = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
+    auto upload = buffer(D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, 256u);
+    auto readback = buffer(D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, 2u * kReadbackStride);
+    ComPtr<ID3D12Resource> layers;
+    const CD3DX12_HEAP_PROPERTIES gpuHeap(D3D12_HEAP_TYPE_DEFAULT);
+    const auto layerDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R16G16B16A16_FLOAT, 4u, 1u, 1u, 1u);
+    assert(SUCCEEDED(gpu.device->CreateCommittedResource(&gpuHeap, D3D12_HEAP_FLAG_NONE, &layerDesc,
+                                                         D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&layers))));
+    void* mapped = nullptr;
+    assert(SUCCEEDED(upload->Map(0u, nullptr, &mapped)));
+    const uint16_t texels[16]{0x3800u}; // 画素 0 の層 0 = 1/視深度 0.5（視深度 2）、他は面が無い。
+    std::memcpy(mapped, texels, sizeof(texels));
+    upload->Unmap(0u, nullptr);
+    gpu.ResetCommands();
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{0u, {DXGI_FORMAT_R16G16B16A16_FLOAT, 4u, 1u, 1u, 256u}};
+    CD3DX12_TEXTURE_COPY_LOCATION from(upload.Get(), footprint), to(layers.Get(), 0u);
+    gpu.commands->CopyTextureRegion(&to, 0u, 0u, 0u, &from, nullptr);
+    auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(layers.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+                                                        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    gpu.commands->ResourceBarrier(1u, &barrier);
+    auto descriptor = RENDER3D::AllocateTexture2DSrvDescriptor(layers.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT);
+    assert(descriptor.IsValid());
+    const RENDER3D::RenderTextureView layerView{layers.Get(), descriptor.gpu, DXGI_FORMAT_R16G16B16A16_FLOAT, 4u, 1u, 1u,
+                                                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, true};
+    RenderTarget2D source;
+    source.UpdateContext(context);
+    assert(source.Init(GFX::VIDEO_MEMORY::Owner::Post, 4, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, false));
+    source.BeginCapture(0, 0, 0, 0);
+    source.EndCapture();
+    POST::PostEffect effect;
+    assert(effect.LoadPixelShader(definition.passes[0], &registry, &definition));
+    POST::PostChain chain;
+    chain.UpdateContext(context);
+    chain.Add(&effect);
+    POST::CommonParams params{};
+    params.intensity = 1.f;
+    params.resolutionX = 4.f;
+    params.resolutionY = 1.f;
+    for (const bool present : {false, true}) {
+        auto* output = chain.Execute(source, quad, params, 0, 0, nullptr, nullptr, present ? &layerView : nullptr, true);
+        assert(output != &source);
+        barrier = CD3DX12_RESOURCE_BARRIER::Transition(output->GetResource(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                                                       D3D12_RESOURCE_STATE_COPY_SOURCE);
+        gpu.commands->ResourceBarrier(1u, &barrier);
+        footprint.Offset = present ? kReadbackStride : 0u;
+        from = CD3DX12_TEXTURE_COPY_LOCATION(output->GetResource(), 0u);
+        to = CD3DX12_TEXTURE_COPY_LOCATION(readback.Get(), footprint);
+        gpu.commands->CopyTextureRegion(&to, 0u, 0u, 0u, &from, nullptr);
+        barrier = CD3DX12_RESOURCE_BARRIER::Transition(output->GetResource(), D3D12_RESOURCE_STATE_COPY_SOURCE,
+                                                       D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        gpu.commands->ResourceBarrier(1u, &barrier);
+    }
+    gpu.SubmitAndWait(fence);
+    assert(SUCCEEDED(readback->Map(0u, nullptr, &mapped)));
+    for (const bool present : {false, true}) {
+        const auto* pixels =
+            reinterpret_cast<const uint16_t*>(static_cast<const uint8_t*>(mapped) + (present ? kReadbackStride : 0u));
+        for (uint32_t pixel = 0u; pixel < 4u; ++pixel) {
+            const uint16_t expected = present && pixel == 0u ? 0x4000u : 0u; // 視深度 2 × 強さ 1
+            if (pixels[pixel * 4u] != expected || pixels[pixel * 4u + 2u] != expected)
+                std::fprintf(stderr, "screen layer draw present=%d pixel=%u rgba=%04x %04x %04x %04x\n", present ? 1 : 0,
+                             pixel, pixels[pixel * 4u], pixels[pixel * 4u + 1u], pixels[pixel * 4u + 2u],
+                             pixels[pixel * 4u + 3u]);
+            assert(pixels[pixel * 4u] == expected && pixels[pixel * 4u + 2u] == expected);
+        }
+    }
+    readback->Unmap(0u, nullptr);
+    std::puts("Post screen layers GPU: empty view reads 0, layer 0 view depth reaches the project shader.");
+
+    // 同じ効果を一フレームに 300 回描いても飛ばさない（定数は描くたびに共有の upload から 512 byte ずつ割り当て、64 KiB の
+    // 頁を足していく。300 回で頁が 3 枚になる。以前は効果ごと一フレーム 32 回で打ち切っていた）。描くたびに強さを変え、
+    // 結果を一つずつ写して、どの描画も自分の定数を読んだか見る。
+    constexpr uint32_t kDraws = 300u;
+    const uint64_t manyFence = fence + 1u;
+    context.currentFrameRetireFenceValue = manyFence;
+    GFX::PublishCurrentContext(context);
+    POST::PostEffect::UpdateContext(context);
+    chain.UpdateContext(context);
+    auto manyReadback = buffer(D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, kDraws * kReadbackStride);
+    gpu.ResetCommands();
+    for (uint32_t draw = 0u; draw < kDraws; ++draw) {
+        params.intensity = static_cast<float>(draw + 1u) / 128.0f; // 画素 0 = 視深度 2 × 強さ = (draw + 1) / 64
+        auto* output = chain.Execute(source, quad, params, 0, 0, nullptr, nullptr, &layerView, true);
+        assert(output != nullptr && output != &source);
+        barrier = CD3DX12_RESOURCE_BARRIER::Transition(output->GetResource(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                                                       D3D12_RESOURCE_STATE_COPY_SOURCE);
+        gpu.commands->ResourceBarrier(1u, &barrier);
+        footprint.Offset = draw * kReadbackStride;
+        from = CD3DX12_TEXTURE_COPY_LOCATION(output->GetResource(), 0u);
+        to = CD3DX12_TEXTURE_COPY_LOCATION(manyReadback.Get(), footprint);
+        gpu.commands->CopyTextureRegion(&to, 0u, 0u, 0u, &from, nullptr);
+        barrier = CD3DX12_RESOURCE_BARRIER::Transition(output->GetResource(), D3D12_RESOURCE_STATE_COPY_SOURCE,
+                                                       D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        gpu.commands->ResourceBarrier(1u, &barrier);
+    }
+    gpu.SubmitAndWait(manyFence);
+    assert(SUCCEEDED(manyReadback->Map(0u, nullptr, &mapped)));
+    for (uint32_t draw = 0u; draw < kDraws; ++draw) {
+        const auto* pixels =
+            reinterpret_cast<const uint16_t*>(static_cast<const uint8_t*>(mapped) + draw * kReadbackStride);
+        const float value = DirectX::PackedVector::XMConvertHalfToFloat(pixels[0]);
+        const float expected = static_cast<float>(draw + 1u) / 64.0f;
+        if (value != expected)
+            std::fprintf(stderr, "post draw %u of one frame read %f, expected %f\n", draw, value, expected);
+        assert(value == expected);
+    }
+    manyReadback->Unmap(0u, nullptr);
+    chain.Finalize();
+    source.Finalize();
+    RENDER3D::RetireRenderResourceDescriptor(descriptor, context, "PostLayerContract");
+    retirement.Collect(manyFence);
+    std::printf("Post constants: %u draws of one effect in one frame, each read its own constants.\n", kDraws);
+}
+
 void CheckPostSurfaceDraw(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu,
                           std::shared_ptr<const HIKARI::POST::PostEffectDefinition> definition,
+                          std::shared_ptr<const HIKARI::POST::PostEffectDefinition> layerDefinition,
                           const HIKARI::AssetRegistry& registry) {
     using namespace HIKARI;
     using Microsoft::WRL::ComPtr;
@@ -354,7 +489,7 @@ void CheckPostSurfaceDraw(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu,
         true};
     {
         POST::PostEffect effect;
-        assert(effect.LoadPixelShader(definition->passes[0], &registry, true));
+        assert(effect.LoadPixelShader(definition->passes[0], &registry, definition.get()));
         POST::QuadDrawer quad;
         assert(quad.Init(context));
         RenderTarget2D source;
@@ -546,11 +681,14 @@ void CheckPostSurfaceDraw(HIKARI::TESTS::INTERNAL::GpuContractDevice& gpu,
         }
         std::puts("Post Geometry Ink GPU: pre-temporal routing, fractional coverage, HDR color and alpha passed.");
         CheckToneMappingUnderDescriptorPressure(gpu, context, quad, readback.Get(), bloom);
+        CheckPostScreenLayerDraw(gpu, context, retirement, quad, *layerDefinition, registry, 14u);
         source.Finalize();
         quad.Finalize();
     }
     RENDER3D::RetireRenderResourceDescriptor(maskDescriptor, context, "PostMaskContract");
-    retirement.Collect(13u);
+    // 共有の定数の upload は、この退役の列が生きているうちに返す（最後に描いたのは fence 15）。
+    POST::PostEffect::ReleaseSharedConstants();
+    retirement.Collect(15u);
     RENDER3D::ShutdownRenderResourceDescriptorPool();
     POST::PostEffect::UpdateContext({});
     GFX::ClearCurrentContext();
@@ -645,6 +783,37 @@ float4 main(HikariPostEffectInput input) : SV_TARGET { return float4(input.uv, g
     assert(database.ImportAsset(effectGuid));
     const auto& effectDependencies = database.FindByGuid(effectGuid)->artifactManifest.dependencies;
     assert(effectDependencies.size() == 1u && effectDependencies.front().guid == shaderGuid);
+    // 着色の類の屏幕深度层（t3）を読む効果は inputs に ScreenLayers を宣言する。
+    SHADER::ShaderSourceManifest layerManifest = manifest;
+    layerManifest.programId = "Contract.ProjectPostScreenLayers";
+    layerManifest.sourcePath = "Post/LayerProbe.hlsl";
+    assert(SHADER::SerializeCanonicalShaderSourceManifest(layerManifest, text, error));
+    std::ofstream(root / "Assets/Shaders/Post/LayerProbe.hshader") << text;
+    std::ofstream(root / "Assets/Shaders/Post/LayerProbe.hlsl") << R"hlsl(
+#include "HIKARI/PostEffect.hlsli"
+Texture2D<float4> sceneColor : register(t0);
+SamplerState linearClamp : register(s0);
+float4 main(HikariPostEffectInput input) : SV_TARGET {
+    float3 color = sceneColor.Sample(linearClamp, input.uv).rgb;
+    return float4(color + HikariPostScreenLayerDepth(0u, input.uv) * gIntensity, 1);
+}
+)hlsl";
+    assert(database.ScanAssets(true));
+    const auto layerShaderGuid = database.FindByPath("Assets/Shaders/Post/LayerProbe.hshader")->guid;
+    if (!database.ImportAsset(layerShaderGuid)) {
+        std::fprintf(stderr, "Screen layer post shader import failed: %s\n",
+                     database.FindByGuid(layerShaderGuid)->lastImportMessage.c_str());
+        assert(false);
+    }
+    const nlohmann::json layerDefinition{
+        {"formatVersion", 1},
+        {"name", "Project Screen Layers"},
+        {"inputs", {"ScreenLayers"}},
+        {"passes", {{{"name", "Layers"}, {"shaderAssetGuid", layerShaderGuid.value}}}}};
+    assert(SERIALIZATION::JSON::WriteJsonFile(root / "Assets/LayerProbe.hposteffect", layerDefinition));
+    assert(database.ScanAssets(true));
+    const auto layerEffectGuid = database.FindByPath("Assets/LayerProbe.hposteffect")->guid;
+    assert(database.ImportAsset(layerEffectGuid));
     POST::PostProfileAsset profile;
     profile.effectId = effectGuid.value;
     assert(POST::SavePostProfileAsset(root / "Assets/Classifier.hpostprofile", profile, error));
@@ -653,6 +822,8 @@ float4 main(HikariPostEffectInput input) : SV_TARGET { return float4(input.uv, g
     assert(database.ImportAsset(profileGuid));
     assert(database.FindByGuid(profileGuid)->artifactManifest.dependencies.front().guid == effectGuid);
     POST::PostEffectDefinition effect;
+    assert(POST::ReadPostEffectDefinition(layerDefinition, effect, error) && effect.requiresScreenLayers &&
+           !effect.requiresSurfaceFeatureMask && !effect.requiresSceneDepth);
     assert(POST::ReadPostEffectDefinition(definition, effect, error));
     auto duplicated = definition;
     duplicated["passes"].push_back(definition["passes"][0]);
@@ -711,7 +882,7 @@ float4 main(HikariPostEffectInput input) : SV_TARGET { return float4(input.uv, g
     options.contentRoot = testRoot / "ProjectPostCooked";
     options.sceneGuids = {sceneGuid.value};
     options.startupSceneGuid = sceneGuid.value;
-    options.assetRoots = {"Assets/Classifier.hpostprofile"};
+    options.assetRoots = {"Assets/Classifier.hpostprofile", "Assets/LayerProbe.hposteffect"};
     auto cooked = ASSETS::COOKING::AssetCooker{}.Cook(options);
     if (!cooked.success)
         std::fprintf(stderr, "%s\n", cooked.message.c_str());
@@ -730,15 +901,26 @@ float4 main(HikariPostEffectInput input) : SV_TARGET { return float4(input.uv, g
     if (!publishedEffect)
         std::fprintf(stderr, "Cooked Post effect load failed: %s\n", error.c_str());
     assert(publishedEffect && publishedEffect->requiresSurfaceFeatureMask);
+    const auto layerEffect = store.LoadEffect(layerEffectGuid.value, error);
+    if (!layerEffect)
+        std::fprintf(stderr, "Cooked screen layer effect load failed: %s\n", error.c_str());
+    assert(layerEffect && layerEffect->requiresScreenLayers && !layerEffect->requiresSurfaceFeatureMask);
     TESTS::INTERNAL::GpuContractDevice gpu;
     GFX::Context context{};
     context.device = gpu.device.Get();
     context.deviceGeneration = 1u;
     POST::PostEffect::UpdateContext(context);
+    // 項目の着色器は、効果が宣言した入力の貼り図だけを使える（t2 = 特性マスク、t3 = 屏幕深度层）。
     POST::PostEffect pass;
-    assert(!pass.LoadPixelShader(publishedEffect->passes[0], &registry, false));
-    assert(pass.LoadPixelShader(publishedEffect->passes[0], &registry, true));
-    CheckPostSurfaceDraw(gpu, publishedEffect, registry);
+    assert(!pass.LoadPixelShader(publishedEffect->passes[0], &registry));
+    assert(!pass.LoadPixelShader(publishedEffect->passes[0], &registry, layerEffect.get()));
+    assert(pass.LoadPixelShader(publishedEffect->passes[0], &registry, publishedEffect.get()));
+    POST::PostEffect layerPass;
+    assert(!layerPass.LoadPixelShader(layerEffect->passes[0], &registry, publishedEffect.get()));
+    assert(layerPass.LoadPixelShader(layerEffect->passes[0], &registry, layerEffect.get()));
+    // 屏幕深度层を読む効果も行動の後処理に使える（全体の層と同じく t3 を束ねる）。
+    assert(POST::IsActionPostEffectCompatible(*layerEffect));
+    CheckPostSurfaceDraw(gpu, publishedEffect, layerEffect, registry);
     POST::PostEffect::UpdateContext(context);
     POST::PostProcessingStage stage;
     stage.UpdateContext(context);
