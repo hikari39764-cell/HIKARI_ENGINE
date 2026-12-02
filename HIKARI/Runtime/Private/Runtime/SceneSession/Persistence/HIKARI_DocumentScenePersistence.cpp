@@ -45,7 +45,7 @@ void LogPartitionedSave(const SceneDocument& document, const SceneSaveReport& re
 }
 } // namespace
 
-bool DocumentSceneBase::OpenSceneAssetNow(const AssetGuid& sceneGuid) {
+bool DocumentSceneBase::OpenSceneAssetNow(const AssetGuid& sceneGuid, bool rescanAssets) {
     if (!IsValidAssetGuid(sceneGuid.value)) {
         return false;
     }
@@ -55,11 +55,15 @@ bool DocumentSceneBase::OpenSceneAssetNow(const AssetGuid& sceneGuid) {
     }
     // ReloadAssets は Database のレコードを置き換えるため、借用した GUID を保持しない。
     const AssetGuid requestedGuid = sceneGuid;
+    if (!rescanAssets && state_->assets.Database().FindByGuid(requestedGuid) != nullptr) {
+        return OpenSceneAssetWithCurrentAssets(requestedGuid, {}, false);
+    }
     return ReloadAssets() && OpenSceneAssetWithCurrentAssets(requestedGuid);
 }
 
 bool DocumentSceneBase::OpenSceneAssetWithCurrentAssets(const AssetGuid& sceneGuid,
-                                                        const std::filesystem::path& contentPath) {
+                                                        const std::filesystem::path& contentPath,
+                                                        bool assetsJustReloaded) {
     state_->identity.loadError.clear();
     if (!IsValidAssetGuid(sceneGuid.value) || !SERVICES::IsRuntimeSceneGuidAllowed(sceneGuid.value)) {
         return false;
@@ -121,7 +125,7 @@ bool DocumentSceneBase::OpenSceneAssetWithCurrentAssets(const AssetGuid& sceneGu
     state_->identity.documentDirty = false;
 
     bool oldWorldDetached = false;
-    if (RebuildRuntimeWorld(false, true, &oldWorldDetached)) {
+    if (RebuildRuntimeWorld(false, assetsJustReloaded, &oldWorldDetached)) {
         state_->identity.loadError.clear();
         if (!contentPath.empty())
             HIKARI_LOG_INFO("[SceneAsset] opened " + sceneGuid.value + " from snapshot " +

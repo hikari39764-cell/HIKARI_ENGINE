@@ -158,7 +158,9 @@ public:
     bool BeginRuntimePlay(std::string_view spawnPointId = {}, uint64_t entryUserData = 0);
     bool EndRuntimePlay();
     bool IsRuntimePlayActive() const;
-    bool OpenSceneAssetNow(const AssetGuid& sceneGuid);
+    // rescanAssets が false（Play 中・書き出したゲームの場面の切り替え）なら資産の全走査をせず、今の資産の一覧で開く。
+    // 新しい場面が要る資産の記述が無い・古い時だけ世界の作り直しが読み直す。Database が知らない場面は全走査してから開く。
+    bool OpenSceneAssetNow(const AssetGuid& sceneGuid, bool rescanAssets = true);
     bool OpenStartupSceneAsset();
     bool CreateTransientEmptySceneDocument();
     bool HasUnsavedSceneChanges() const;
@@ -215,7 +217,9 @@ protected:
 private:
     friend class DocumentSceneAssetBindings;
     // contentPath を渡すと、資産の文件の代わりにその文件の内容で開く（身元は sceneGuid の資産のまま）。
-    bool OpenSceneAssetWithCurrentAssets(const AssetGuid& sceneGuid, const std::filesystem::path& contentPath = {});
+    // assetsJustReloaded は直前に資産を読み直したか。false なら、場面が要る記述が無い・古い時に世界の作り直しが読み直す。
+    bool OpenSceneAssetWithCurrentAssets(const AssetGuid& sceneGuid, const std::filesystem::path& contentPath = {},
+                                         bool assetsJustReloaded = true);
     bool OpenStartupSceneAssetWithCurrentAssets();
     // 場面が持つ開発コマンド（freecam・teleport・reload）を実行時コマンド表へ登録する。
     void RegisterSceneDebugCommands(INPUT::InputService& input);
