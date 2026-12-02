@@ -71,16 +71,14 @@ void ModelMaterialWorkspaceController::ApplyWorkspaceActivation(DocumentSceneBas
 
 bool ModelMaterialWorkspaceController::SaveMaterialDocument(DocumentSceneBase& scene, std::string& outMessage) {
     authoringDocument_.EndMaterialGesture(false);
-    if (authoringDocument_.IsMaterialDirty() && !SaveMaterial(scene, false, outMessage)) {
-        return false;
-    }
-    if (authoringDocument_.IsBindingDirty()) {
-        return SaveBindings(scene, false, outMessage);
-    }
-    if (!authoringDocument_.IsMaterialDirty()) {
+    if (!HasUnsavedChanges()) {
         outMessage = "material workspace is already saved";
         return true;
     }
+    if (!SaveUnsavedChanges(scene, outMessage))
+        return false;
+    // 保存の途中の預覧の言葉ではなく、何を保存したかを返す。
+    outMessage = "saved " + DescribeOpenDocument();
     return true;
 }
 
@@ -148,6 +146,14 @@ bool ModelMaterialWorkspaceController::HasPendingTransition() const noexcept {
     return pendingTransition_.kind != PendingTransitionKind::None;
 }
 
+std::string ModelMaterialWorkspaceController::DescribeOpenDocument() const {
+    if (authoringDocument_.HasMaterial())
+        return "material " + authoringDocument_.GetMaterialSourcePath().generic_string();
+    if (modelGuid_.IsValid())
+        return "model " + modelGuid_.value;
+    return "no document";
+}
+
 const AssetGuid& ModelMaterialWorkspaceController::GetModelGuid() const noexcept { return modelGuid_; }
 
 const std::vector<ModelMaterialSlotView>& ModelMaterialWorkspaceController::GetSlotViews() const noexcept {
@@ -168,7 +174,7 @@ const ModelMaterialSlotView* ModelMaterialWorkspaceController::GetSelectedSlot()
 const ModelMaterialWorkspaceStats& ModelMaterialWorkspaceController::GetStats() const noexcept { return stats_; }
 
 bool ModelMaterialWorkspaceController::OpenModel(DocumentSceneBase& scene, const AssetGuid& guid,
-                                                 std::string& outMessage) {
+                                                 std::string& outMessage, UnsavedChangesPolicy policy) {
     if (!guid.IsValid()) {
         outMessage = "select a valid model asset";
         return false;
@@ -177,14 +183,12 @@ bool ModelMaterialWorkspaceController::OpenModel(DocumentSceneBase& scene, const
         outMessage = "model is already open";
         return true;
     }
-    if (guid != modelGuid_ && !executingPendingTransition_ &&
-        (authoringDocument_.IsBindingDirty() || authoringDocument_.IsMaterialDirty() ||
-         authoringDocument_.IsAbPreviewActive())) {
+    if (guid != modelGuid_ && !executingPendingTransition_ && HasUnsavedChanges()) {
         PendingTransition transition{};
         transition.kind = PendingTransitionKind::OpenModel;
         transition.assetGuid = guid;
-        QueuePendingTransition(std::move(transition), outMessage);
-        return false;
+        if (!ResolveUnsavedBeforeOpen(scene, std::move(transition), policy, outMessage))
+            return false;
     }
 
     AssetDatabase& assetDatabase = scene.GetAssetDatabase();

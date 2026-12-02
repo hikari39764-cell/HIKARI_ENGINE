@@ -35,8 +35,7 @@ bool ModelMaterialWorkspaceController::SwitchAuthoringMode(DocumentSceneBase& sc
     if (mode == authoringMode_) {
         return mode != AuthoringMode::MaterialAsset || EnsureMaterialSpherePreview(scene, outMessage);
     }
-    if (!executingPendingTransition_ && (authoringDocument_.IsMaterialDirty() || authoringDocument_.IsBindingDirty() ||
-                                         authoringDocument_.IsAbPreviewActive())) {
+    if (!executingPendingTransition_ && HasUnsavedChanges()) {
         PendingTransition transition{};
         transition.kind = PendingTransitionKind::SwitchAuthoringMode;
         transition.mode = mode;
