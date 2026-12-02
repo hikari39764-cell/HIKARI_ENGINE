@@ -6,6 +6,7 @@
 
 #include "Scene/HIKARI_RuntimeSceneContext.h"
 #include "Core/HIKARI_Logger.h"
+#include "Core/HIKARI_StartupTimer.h"
 #include "Runtime/SceneSession/HIKARI_IScene.h"
 #include "Runtime/SceneSession/HIKARI_SceneManager.h"
 #include "Core/HIKARI_AssetGuid.h"
@@ -139,7 +140,7 @@ void SceneTransitionBus::Update(float dt) {
 
     case TransitionState::SwitchingScene: {
         if (!pendingRequest_->targetSceneAssetGuid.empty()) {
-            // Scene Asset GUID は現在の DocumentScene に直接渡す。
+            // Scene Asset GUID は現在の DocumentScene に直接渡す。切り替えのたびに資産を全走査しない（主線程が止まる）。
             RuntimeSceneContext::SetPendingSceneEntry(pendingRequest_->targetSceneAssetGuid,
                                                       pendingRequest_->targetSpawnPointId, pendingRequest_->userData);
             IScene* currentScene = sceneManager_.GetCurrentScene();
@@ -147,8 +148,10 @@ void SceneTransitionBus::Update(float dt) {
             bool opened = false;
             switchInProgress_ = true;
             try {
-                opened =
-                    documentScene && documentScene->OpenSceneAssetNow(AssetGuid{pendingRequest_->targetSceneAssetGuid});
+                // 切り替えの 1 フレームで主線程が止まる長さ（場面の読み込みと World の作り直し）。
+                CORE::StartupTimer openTimer("SceneTransition.open_scene");
+                opened = documentScene &&
+                         documentScene->OpenSceneAssetNow(AssetGuid{pendingRequest_->targetSceneAssetGuid}, false);
             } catch (const std::exception& exception) {
                 HIKARI_LOG_ERROR(std::string("[SceneTransition] scene load failed: ") + exception.what());
             } catch (...) {
