@@ -180,17 +180,31 @@ void LayoutContracts() {
     const auto arranged = Json(material);
     CHECK(!UI::AutoLayoutMaterialGraph(graph));
     CHECK(Json(material) == arranged);
+    CHECK(UI::FindOverlappingMaterialGraphNodes(graph).empty());
+    // 同点の順序は graph.nodes の並びで決まる。並びを替えても重ならず、同じ入力からは同じ結果になる。
     auto reversed = graph;
     std::reverse(reversed.nodes.begin(), reversed.nodes.end());
     std::reverse(reversed.edges.begin(), reversed.edges.end());
+    auto reversedAgain = reversed;
     UI::AutoLayoutMaterialGraph(reversed);
-    for (const auto& node : graph.nodes) {
-        const auto* other = FindMaterialGraphNode(reversed, node.id);
+    UI::AutoLayoutMaterialGraph(reversedAgain);
+    CHECK(UI::FindOverlappingMaterialGraphNodes(reversed).empty());
+    for (const auto& node : reversed.nodes) {
+        const auto* other = FindMaterialGraphNode(reversedAgain, node.id);
         CHECK(other->position.x == node.position.x && other->position.y == node.position.y);
+    }
+    // 出力が一番右の列にあり、源の節はそれより左にある。
+    const auto* outputNode = FindMaterialGraphNode(graph, graph.outputNodeId);
+    CHECK(outputNode != nullptr);
+    for (const auto& edge : graph.edges) {
+        const auto* from = FindMaterialGraphNode(graph, edge.sourceNodeId);
+        const auto* to = FindMaterialGraphNode(graph, edge.targetNodeId);
+        CHECK(from != nullptr && to != nullptr && from->position.x < to->position.x);
     }
     auto& selected = graph.nodes.back();
     const auto selectedId = selected.id;
     selected.position = graph.nodes.front().position;
+    CHECK(!UI::FindOverlappingMaterialGraphNodes(graph).empty());
     const auto outside = graph.nodes.front().position;
     CHECK(UI::AutoLayoutMaterialGraph(graph, {selectedId}));
     CHECK(graph.nodes.front().position.x == outside.x && graph.nodes.front().position.y == outside.y);

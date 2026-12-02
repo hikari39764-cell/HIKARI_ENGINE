@@ -176,6 +176,15 @@ public:
     int RebuildMaterialOverridesForMaterial(const AssetGuid& materialGuid);
     int ApplyRuntimeMaterialOverridePreview(const AssetGuid& materialGuid, const MaterialAssetData& data);
     int ApplyRuntimeMaterialOverridePreview(const AssetGuid& materialGuid, const PbrMaterialAssetData& data);
+    // 材質工作区の熱プレビュー：この模型の材質槽（材質セットに従い、場面の個別の上書きが無い所）へ編集中の材質を当てる。
+    // 保存済みへ戻すのは RebuildMaterialOverrides。
+    int ApplyRuntimeModelSlotMaterialPreview(const AssetGuid& modelGuid, const AssetGuid& materialSetGuid,
+                                             uint32_t materialIndex, const MaterialAssetData& data);
+    // この材質を実際に描いている物体（材質セットと場面の個別の上書きを解いた結果）。
+    std::vector<SceneObjectId> FindMaterialUsers(const AssetGuid& materialGuid);
+    // この模型の材質槽を材質セットから描いている物体。materialIndex が UINT32_MAX なら槽を問わない。
+    std::vector<SceneObjectId> FindModelMaterialSlotUsers(const AssetGuid& modelGuid, const AssetGuid& materialSetGuid,
+                                                          uint32_t materialIndex);
     // 通常描画の前に呼ぶ差し込み口。nullptr で外す（持ち主は挿した側で、場面より先に外す）。
     void SetRenderHook(IDocumentSceneRenderHook* hook) noexcept;
     // 描画資産の文脈を整えてから、システムの PreRender を一度走らせる（通常の描画と、場面を組み直す側が使う）。

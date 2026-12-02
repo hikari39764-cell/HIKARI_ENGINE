@@ -7,6 +7,7 @@
 
 #include <exception>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -192,6 +193,80 @@ void QueueNewModelAndTextureImports(AssetDatabase& database, std::unordered_set<
 
 std::optional<uint32_t> ResolveOverrideSlot(const ModelAsset* model, const ModelMaterialOverrideSlot& slot) {
     return model != nullptr ? ASSETS::MODELS::FindMaterialSlotIndex(model->materials, slot.slotId) : std::nullopt;
+}
+
+// 模型部品の材質槽ごとの実効の材質。RebuildMaterialOverrides と同じ順で解く：程序化の形は自分の選択、模型は
+// 材質セット（明示か既定）、その上に場面の個別の上書き。熱プレビューと「この材質を使う物体」の検索が共有する。
+struct EffectiveMaterialBinding {
+    AssetGuid guid{};
+    bool inheritModelTextures = false;
+    // 場面の個別の上書き（材質セットより優先）か。
+    bool sceneOverride = false;
+};
+
+struct EffectiveMaterialBindings {
+    std::unordered_map<uint32_t, EffectiveMaterialBinding> byIndex{};
+    // 模型が使っている材質セット（明示か既定）。無ければ nullptr。
+    const ModelMaterialBindingAssetDescriptor* materialSet = nullptr;
+};
+
+EffectiveMaterialBindings ResolveEffectiveMaterialBindings(const AssetRegistry& registry, const GameObject& object,
+                                                           const ModelComponent& modelComponent,
+                                                           const ModelAsset* modelAsset) {
+    EffectiveMaterialBindings result{};
+    if (const auto* procedural = object.GetComponent<ProceduralMeshComponent>()) {
+        const std::string& selection = procedural->GetMaterialSelection();
+        if (!selection.empty()) {
+            result.byIndex[0u] = EffectiveMaterialBinding{AssetGuid{selection}, false, true};
+        }
+        return result;
+    }
+    if (modelAsset != nullptr) {
+        const auto materialSet = ASSETS::MODELS::ResolveModelMaterialBindings(
+            registry, AssetGuid{modelComponent.GetAssetId()}, modelComponent.GetMaterialSetAssetGuid(),
+            modelAsset->materials, !modelComponent.HasAuthoredMaterialSetSelection());
+        result.materialSet = materialSet.bindingDescriptor;
+        for (const auto& binding : materialSet.bindings) {
+            if (binding.materialAssetGuid.IsValid()) {
+                result.byIndex[binding.materialIndex] =
+                    EffectiveMaterialBinding{binding.materialAssetGuid, true, false};
+            }
+        }
+    }
+    for (const ModelMaterialOverrideSlot& slot : modelComponent.GetMaterialOverrides()) {
+        if (!slot.materialAssetGuid.IsValid()) {
+            continue;
+        }
+        if (const auto resolution = ResolveOverrideSlot(modelAsset, slot)) {
+            result.byIndex[*resolution] = EffectiveMaterialBinding{slot.materialAssetGuid, false, true};
+        }
+    }
+    return result;
+}
+
+// 材質工作区が編集している材質セットに、この部品が従っているか（明示の選択か、無ければ模型の既定）。
+bool FollowsMaterialSet(const ModelComponent& modelComponent, const EffectiveMaterialBindings& bindings,
+                        const AssetGuid& materialSetGuid) {
+    if (modelComponent.HasAuthoredMaterialSetSelection()) {
+        return modelComponent.GetMaterialSetAssetGuid() == materialSetGuid;
+    }
+    return bindings.materialSet == nullptr || !materialSetGuid.IsValid() || bindings.materialSet->id == materialSetGuid;
+}
+
+// 模型の材質槽の熱プレビュー・検索の対象か。materialIndex が UINT32_MAX なら槽を問わない。
+bool UsesModelMaterialSlot(const GameObject& object, const ModelComponent& modelComponent,
+                           const EffectiveMaterialBindings& bindings, const AssetGuid& modelGuid,
+                           const AssetGuid& materialSetGuid, uint32_t materialIndex) {
+    if (object.GetComponent<ProceduralMeshComponent>() != nullptr ||
+        AssetGuid{modelComponent.GetAssetId()} != modelGuid ||
+        !FollowsMaterialSet(modelComponent, bindings, materialSetGuid)) {
+        return false;
+    }
+    if (materialIndex == (std::numeric_limits<uint32_t>::max)()) {
+        return true;
+    }
+    const auto found = bindings.byIndex.find(materialIndex);
+    return found == bindings.byIndex.end() || !found->second.sceneOverride;
 }
 
 bool HasMissingAssetDescriptors(const AssetRegistry& registry, AssetType expectedType,
@@ -806,24 +881,33 @@ int DocumentSceneAssetBindings::RebuildMaterialOverridesForMaterial(DocumentScen
     return RebuildMaterialOverrides(scene);
 }
 
+bool DocumentSceneAssetBindings::PrepareMaterialPreview(const AssetGuid& identity, const MaterialAssetData& data,
+                                                        MaterialAssetData& outData, MaterialCompileResult& outCompile) {
+    outData = data;
+    outCompile = CompileMaterialAsset(outData, ASSETS::MATERIAL::MakeMaterialCompileOptions(database_));
+    if (outData.kind == MaterialAssetKind::Instance) {
+        ASSETS::MATERIAL::MaterialAssetAuthoringService service(database_);
+        const ASSETS::MATERIAL::MaterialInstanceResolveResult resolved = service.ResolveInstance(outData);
+        if (!resolved.success) {
+            HIKARI_LOG_WARN("[MaterialRuntime][HotPreview] instance composition failed: " + identity.value);
+            return false;
+        }
+        outData = resolved.resolvedMaterial;
+        outCompile = resolved.compile;
+    }
+    return true;
+}
+
 int DocumentSceneAssetBindings::ApplyMaterialOverridePreview(DocumentSceneBase& scene, const AssetGuid& materialGuid,
                                                              const MaterialAssetData& data) {
     if (!materialGuid.IsValid()) {
         return 0;
     }
 
-    MaterialAssetData effectiveData = data;
-    MaterialCompileResult effectiveCompile =
-        CompileMaterialAsset(effectiveData, ASSETS::MATERIAL::MakeMaterialCompileOptions(database_));
-    if (effectiveData.kind == MaterialAssetKind::Instance) {
-        ASSETS::MATERIAL::MaterialAssetAuthoringService service(database_);
-        const ASSETS::MATERIAL::MaterialInstanceResolveResult resolved = service.ResolveInstance(effectiveData);
-        if (!resolved.success) {
-            HIKARI_LOG_WARN("[MaterialRuntime][HotPreview] instance composition failed: " + materialGuid.value);
-            return 0;
-        }
-        effectiveData = resolved.resolvedMaterial;
-        effectiveCompile = resolved.compile;
+    MaterialAssetData effectiveData{};
+    MaterialCompileResult effectiveCompile{};
+    if (!PrepareMaterialPreview(materialGuid, data, effectiveData, effectiveCompile)) {
+        return 0;
     }
 
     int rebuiltCount = 0;
@@ -832,60 +916,116 @@ int DocumentSceneAssetBindings::ApplyMaterialOverridePreview(DocumentSceneBase& 
     scene.state_->runtime.world.ForEachObjectWith<ModelComponent>(
         [this, &rebuiltCount, &materialBuilder, &programRegistry, &materialGuid, &effectiveData,
          &effectiveCompile](GameObject& object, ModelComponent& modelComponent) {
-            const auto applyPreview = [this, &rebuiltCount, &materialBuilder, &programRegistry, &materialGuid,
-                                       &effectiveData, &effectiveCompile,
-                                       &modelComponent](uint32_t materialIndex, bool inheritModelTextures) {
+            const ModelAsset* modelAsset = ResolveRenderableModelAsset(object, modelComponent);
+            const EffectiveMaterialBindings bindings =
+                ResolveEffectiveMaterialBindings(registry_, object, modelComponent, modelAsset);
+            for (const auto& [materialIndex, effectiveBinding] : bindings.byIndex) {
+                if (effectiveBinding.guid != materialGuid) {
+                    continue;
+                }
                 auto runtimeMaterial = std::make_unique<Material>();
                 if (materialBuilder.BuildRuntimeMaterial(effectiveData, effectiveCompile, registry_, programRegistry,
                                                          *runtimeMaterial, materialGuid.value)) {
-                    runtimeMaterial->SetInheritModelTextures(inheritModelTextures);
+                    runtimeMaterial->SetInheritModelTextures(effectiveBinding.inheritModelTextures);
                     modelComponent.SetRuntimeMaterialOverride(materialIndex, std::move(runtimeMaterial));
                     ++rebuiltCount;
                 } else {
                     modelComponent.ClearRuntimeMaterialOverride(materialIndex);
-                }
-            };
-
-            struct EffectiveMaterialBinding {
-                AssetGuid guid{};
-                bool inheritModelTextures = false;
-            };
-            std::unordered_map<uint32_t, EffectiveMaterialBinding> effectiveMaterialByIndex{};
-            const ModelAsset* modelAsset = ResolveRenderableModelAsset(object, modelComponent);
-            if (modelAsset != nullptr) {
-                const auto materialSet = ASSETS::MODELS::ResolveModelMaterialBindings(
-                    registry_, AssetGuid{modelComponent.GetAssetId()}, modelComponent.GetMaterialSetAssetGuid(),
-                    modelAsset->materials, !modelComponent.HasAuthoredMaterialSetSelection());
-                for (const auto& binding : materialSet.bindings) {
-                    if (binding.materialAssetGuid.IsValid()) {
-                        effectiveMaterialByIndex[binding.materialIndex] =
-                            EffectiveMaterialBinding{binding.materialAssetGuid, true};
-                    }
-                }
-            }
-
-            for (const ModelMaterialOverrideSlot& slot : modelComponent.GetMaterialOverrides()) {
-                if (slot.materialAssetGuid != materialGuid) {
-                    continue;
-                }
-
-                const auto resolution = ResolveOverrideSlot(modelAsset, slot);
-                if (!resolution.has_value()) {
-                    continue;
-                }
-
-                effectiveMaterialByIndex[*resolution] = EffectiveMaterialBinding{slot.materialAssetGuid, false};
-            }
-
-            for (const auto& [materialIndex, effectiveBinding] : effectiveMaterialByIndex) {
-                if (effectiveBinding.guid == materialGuid) {
-                    applyPreview(materialIndex, effectiveBinding.inheritModelTextures);
                 }
             }
             ReapplyRuntimeMaterialWrites(modelComponent, modelAsset, registry_);
         });
 
     return rebuiltCount;
+}
+
+int DocumentSceneAssetBindings::ApplyModelSlotMaterialPreview(DocumentSceneBase& scene, const AssetGuid& modelGuid,
+                                                              const AssetGuid& materialSetGuid, uint32_t materialIndex,
+                                                              const MaterialAssetData& data) {
+    if (!modelGuid.IsValid()) {
+        return 0;
+    }
+    MaterialAssetData effectiveData{};
+    MaterialCompileResult effectiveCompile{};
+    if (!PrepareMaterialPreview(modelGuid, data, effectiveData, effectiveCompile)) {
+        return 0;
+    }
+
+    int rebuiltCount = 0;
+    MaterialRuntimeBuilder materialBuilder{};
+    auto& programRegistry = RENDER3D::MATERIAL::GetRuntimeMaterialProgramRegistry();
+    const std::string identity = "ModelMaterial/" + modelGuid.value + "/" + std::to_string(materialIndex);
+    scene.state_->runtime.world.ForEachObjectWith<ModelComponent>(
+        [&](GameObject& object, ModelComponent& modelComponent) {
+            const ModelAsset* modelAsset = ResolveRenderableModelAsset(object, modelComponent);
+            if (modelAsset == nullptr || materialIndex >= modelAsset->materials.size()) {
+                return;
+            }
+            const EffectiveMaterialBindings bindings =
+                ResolveEffectiveMaterialBindings(registry_, object, modelComponent, modelAsset);
+            if (!UsesModelMaterialSlot(object, modelComponent, bindings, modelGuid, materialSetGuid, materialIndex)) {
+                return;
+            }
+            // 材質工作区の預覧と同じく、取り込みの貼り図は模型から継承する。
+            auto runtimeMaterial = std::make_unique<Material>();
+            if (materialBuilder.BuildRuntimeMaterial(effectiveData, effectiveCompile, registry_, programRegistry,
+                                                     *runtimeMaterial, identity)) {
+                runtimeMaterial->SetInheritModelTextures(true);
+                modelComponent.SetRuntimeMaterialOverride(materialIndex, std::move(runtimeMaterial));
+                ++rebuiltCount;
+            }
+            ReapplyRuntimeMaterialWrites(modelComponent, modelAsset, registry_);
+        });
+    return rebuiltCount;
+}
+
+std::vector<SceneObjectId> DocumentSceneAssetBindings::FindMaterialUsers(DocumentSceneBase& scene,
+                                                                         const AssetGuid& materialGuid) {
+    std::vector<SceneObjectId> users{};
+    if (!materialGuid.IsValid()) {
+        return users;
+    }
+    scene.state_->runtime.world.ForEachObjectWith<ModelComponent>(
+        [&](GameObject& object, ModelComponent& modelComponent) {
+            const SceneObjectId id = object.GetDocumentId();
+            if (id.value == 0u) {
+                return;
+            }
+            const ModelAsset* modelAsset = ResolveRenderableModelAsset(object, modelComponent);
+            const EffectiveMaterialBindings bindings =
+                ResolveEffectiveMaterialBindings(registry_, object, modelComponent, modelAsset);
+            for (const auto& [materialIndex, effectiveBinding] : bindings.byIndex) {
+                if (effectiveBinding.guid == materialGuid) {
+                    users.push_back(id);
+                    return;
+                }
+            }
+        });
+    return users;
+}
+
+std::vector<SceneObjectId> DocumentSceneAssetBindings::FindModelMaterialSlotUsers(DocumentSceneBase& scene,
+                                                                                  const AssetGuid& modelGuid,
+                                                                                  const AssetGuid& materialSetGuid,
+                                                                                  uint32_t materialIndex) {
+    std::vector<SceneObjectId> users{};
+    if (!modelGuid.IsValid()) {
+        return users;
+    }
+    scene.state_->runtime.world.ForEachObjectWith<ModelComponent>(
+        [&](GameObject& object, ModelComponent& modelComponent) {
+            const SceneObjectId id = object.GetDocumentId();
+            if (id.value == 0u || AssetGuid{modelComponent.GetAssetId()} != modelGuid) {
+                return;
+            }
+            const ModelAsset* modelAsset = ResolveRenderableModelAsset(object, modelComponent);
+            const EffectiveMaterialBindings bindings =
+                ResolveEffectiveMaterialBindings(registry_, object, modelComponent, modelAsset);
+            if (UsesModelMaterialSlot(object, modelComponent, bindings, modelGuid, materialSetGuid, materialIndex)) {
+                users.push_back(id);
+            }
+        });
+    return users;
 }
 
 int DocumentSceneAssetBindings::ApplyMaterialOverridePreview(DocumentSceneBase& scene, const AssetGuid& materialGuid,
@@ -930,6 +1070,22 @@ int DocumentSceneBase::ApplyRuntimeMaterialOverridePreview(const AssetGuid& mate
 int DocumentSceneBase::ApplyRuntimeMaterialOverridePreview(const AssetGuid& materialGuid,
                                                            const PbrMaterialAssetData& data) {
     return state_->assets.ApplyMaterialOverridePreview(*this, materialGuid, data);
+}
+
+int DocumentSceneBase::ApplyRuntimeModelSlotMaterialPreview(const AssetGuid& modelGuid,
+                                                            const AssetGuid& materialSetGuid, uint32_t materialIndex,
+                                                            const MaterialAssetData& data) {
+    return state_->assets.ApplyModelSlotMaterialPreview(*this, modelGuid, materialSetGuid, materialIndex, data);
+}
+
+std::vector<SceneObjectId> DocumentSceneBase::FindMaterialUsers(const AssetGuid& materialGuid) {
+    return state_->assets.FindMaterialUsers(*this, materialGuid);
+}
+
+std::vector<SceneObjectId> DocumentSceneBase::FindModelMaterialSlotUsers(const AssetGuid& modelGuid,
+                                                                         const AssetGuid& materialSetGuid,
+                                                                         uint32_t materialIndex) {
+    return state_->assets.FindModelMaterialSlotUsers(*this, modelGuid, materialSetGuid, materialIndex);
 }
 
 } // namespace HIKARI

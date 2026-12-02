@@ -11,6 +11,7 @@
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Scene/HIKARI_CameraDirector.h"
 #include "Scene/HIKARI_World.h"
+#include "Animation/Sequencer/HIKARI_AnimationTrackDriver.h"
 #include "Scene/Sequencer/Drivers/HIKARI_CameraSequenceTrackDriver.h"
 #include "Scene/Sequencer/Drivers/HIKARI_ObjectTrackDriver.h"
 #include "Scene/Sequencer/Runtime/HIKARI_SequencePlaybackService.h"
@@ -28,7 +29,7 @@ constexpr std::string_view kWaitingPoseBusy = "objectPoseBusy";
 // 物体姿勢を世界へ書いている会話（プロセスで同時に一つだけ）。二つが同じ物体へ書くと、元の姿勢の記録が互いの姿勢になる。
 const SequenceFramePreview* g_poseOwner = nullptr;
 
-// 物体轨だけを残した写し。結び先は必須にしない（結ばれていない轨は動かさないだけで、他の轨は評価する）。
+// 物体轨と动画轨だけを残した写し。結び先は必須にしない（結ばれていない轨は動かさないだけで、他の轨は評価する）。
 CinematicSequence ObjectTracksOnly(const CinematicSequence& sequence) {
     CinematicSequence reduced;
     reduced.id = sequence.id;
@@ -38,6 +39,7 @@ CinematicSequence ObjectTracksOnly(const CinematicSequence& sequence) {
     for (auto& binding : reduced.bindings)
         binding.required = false;
     reduced.objectTracks = sequence.objectTracks;
+    reduced.animationTracks = sequence.animationTracks;
     return reduced;
 }
 
@@ -101,7 +103,9 @@ EditorOperationResult SequenceFramePreview::Start(DocumentSceneBase& scene, cons
     scene_ = &scene;
     // 物体轨を世界へ書く再生器。不正な物体轨は、この預覧の物体轨だけを諦める（镜头と画面効果は撮る）。
     keyed_ = std::any_of(sequence_.objectTracks.begin(), sequence_.objectTracks.end(),
-                         [](const auto& track) { return track.enabled && !track.keys.empty(); });
+                         [](const auto& track) { return track.enabled && !track.keys.empty(); }) ||
+             std::any_of(sequence_.animationTracks.begin(), sequence_.animationTracks.end(),
+                         [](const auto& track) { return track.enabled && !track.clips.empty(); });
     objectPlayback_.reset();
     objectHandle_ = {};
     objectRejection_.clear();
@@ -109,9 +113,12 @@ EditorOperationResult SequenceFramePreview::Start(DocumentSceneBase& scene, cons
     if (keyed_) {
         objectSequence_ = ObjectTracksOnly(sequence_);
         NormalizeCinematicSequence(objectSequence_);
-        if (SEQUENCER::ValidateObjectTracks(objectSequence_.objectTracks, objectRejection_)) {
+        if (SEQUENCER::ValidateObjectTracks(objectSequence_.objectTracks, objectRejection_) &&
+            SEQUENCER::ValidateAnimationTracks(objectSequence_.animationTracks, objectSequence_.bindings,
+                                               objectRejection_)) {
             objectPlayback_ = std::make_unique<SEQUENCER::SequencePlaybackService>();
             (void)objectPlayback_->RegisterDriver(std::make_unique<SEQUENCER::ObjectTrackDriver>(scene.GetWorld()));
+            (void)objectPlayback_->RegisterDriver(std::make_unique<SEQUENCER::AnimationTrackDriver>(scene.GetWorld()));
         }
     }
     submitted_ = false;
@@ -417,6 +424,8 @@ EditorOperationResult SequenceFramePreview::BuildResult() const {
                             {{"cameraAnimation", true},
                              {"transitions", true},
                              {"objectTracks", !objectSkippedAny_},
+                             // 动画轨の層は書くが、姿勢は次の世界の更新で読まれるので撮った絵に出る保証が無い。
+                             {"animationTracks", false},
                              {"sequenceScreenEffects", true},
                              {"audioCuesListed", true},
                              {"vfxCues", false},

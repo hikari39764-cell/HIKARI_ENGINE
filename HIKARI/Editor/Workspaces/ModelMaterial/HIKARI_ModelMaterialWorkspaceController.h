@@ -4,8 +4,10 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -22,10 +24,13 @@
 #include "Editor/Views/Director/HIKARI_EditorDirectorCameraController.h"
 #include "Editor/Views/HIKARI_EditorViewInputRouter.h"
 #include "Editor/Workspaces/HIKARI_EditorWorkspace.h"
+#include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphMeasurement.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialWorkspaceDocument.h"
 #include "Render3D/Lighting/HIKARI_LightingProviderContract.h"
+#include "Render3D/Debug/HIKARI_DebugCameraController3D.h"
 #include "Render3D/Lighting/HIKARI_SceneEnvironment.h"
 #include "Render3D/Material/Program/HIKARI_MaterialProgramRegistry.h"
+#include "Scene/HIKARI_SceneObjectId.h"
 #include "Core/Numeric/HIKARI_NonZero.h"
 
 namespace HIKARI {
@@ -135,9 +140,14 @@ struct AiMaterialGraphEditRequest {
 struct MaterialGraphNodeCreateRequest {
     std::string nodeType{};
     std::string displayName{};
+    // 新しい節の入力へ繋ぐ元（その節の右に、出力引脚と同じ高さで置く）。
     std::string connectSourceNodeId{}, connectSourcePin{};
+    // 新しい節の出力を繋ぐ先（その節の左に、入力引脚と同じ高さで置く）。
+    std::string connectTargetNodeId{}, connectTargetPin{};
     MATH::Vec2 position{};
     bool manualPosition = false;
+    // manualPosition の位置が他の節と重なるなら、重ならない所まで下げる（画布の真ん中へ足す時）。
+    bool avoidOverlap = false;
     std::string valueType{};
     bool valueSet = false;
     float valueX = 0.0f;
@@ -157,6 +167,13 @@ struct MaterialGraphNodeCreateRequest {
 struct ModelMaterialWorkspaceResult {
     bool exitToSceneRequested = false;
     std::string statusMessage{};
+};
+
+// 節の自動整列の範囲：全体、選択だけ、重なっている節だけ。
+enum class MaterialGraphLayoutScope : uint8_t {
+    All,
+    Selection,
+    Overlapping,
 };
 
 class ModelMaterialWorkspaceController {
@@ -193,6 +210,9 @@ public:
                                     const MaterialGraphData& fragment, MATH::Vec2 offset, bool arrange,
                                     std::string label);
     bool ArrangeSelectedGraphNodes(DocumentSceneBase& scene, std::string& outMessage);
+    // 選んだ節を揃える／等間隔にする（一つの取り消し単位）。
+    bool AlignSelectedGraphNodes(NodeGraphAlign mode, std::string& outMessage);
+    bool DistributeSelectedGraphNodes(NodeGraphDistribute mode, std::string& outMessage);
     void FrameMaterialGraph(bool selection, const MATH::Vec2& viewportSize) noexcept;
     void FramePreviewCamera() noexcept;
     void SetSelectedGraphNodesCollapsed(bool collapsed) noexcept;
@@ -216,7 +236,7 @@ public:
     bool QueryAiMaterialGraph(DocumentSceneBase& scene, const std::string& nameFilter, std::string& outMessage,
                               std::vector<std::string>& outDetails, std::string& outCode);
     bool LayoutMaterialGraph(DocumentSceneBase& scene, std::string& outMessage, std::string& outCode,
-                             bool selectionOnly = false);
+                             MaterialGraphLayoutScope scope = MaterialGraphLayoutScope::All);
     void AppendAiCompileDiagnostics(std::vector<std::string>& outDetails) const;
     // 文書の状態。シェル、AI の文脈、バックグラウンドのセッションで共有する。
     // 表示中の文書があるか。DescribeDocumentState の open と同じ判定。
@@ -254,7 +274,28 @@ public:
         MaterialAsset,
     };
 
+    // 預覧の見方。Scene は主場面の完全な描画管線で、この材質を使う物体を環視する。Studio は隔離した簡化預覧。
+    enum class PreviewViewMode : uint8_t {
+        Scene,
+        Studio,
+    };
+
 private:
+    struct ScenePreviewTarget {
+        SceneObjectId id{};
+        std::string label{};
+    };
+
+    // 場面中で見る時の環視相机（場面の編集相机を動かす。工作区を出ると場面側が元の視点へ戻す）。
+    struct ScenePreviewOrbit {
+        MATH::Vec3 center{};
+        float radius = 1.0f;
+        float yaw = 0.0f;
+        float pitch = -0.35f;
+        float distance = 5.0f;
+        bool valid = false;
+    };
+
     struct SlotState {
         ModelMaterialSlotView view{};
         std::shared_ptr<Material> previewMaterial{};
@@ -362,7 +403,20 @@ private:
 
     void DrawPreviewWindow(DocumentSceneBase& scene, EditorWorkspaceHost& workspaceHost,
                            ModelMaterialWorkspaceResult& result, EditorCommandRouter& commandRouter);
-    void DrawPreviewToolbar(ModelMaterialWorkspaceResult& result, EditorCommandRouter& commandRouter);
+    void DrawPreviewToolbar(DocumentSceneBase& scene, ModelMaterialWorkspaceResult& result,
+                            EditorCommandRouter& commandRouter);
+    // 「場面中で見る」：目標の選択（工具栏）と、主場面の描画を表示して環視する画布。
+    void DrawScenePreviewTargetControls(DocumentSceneBase& scene);
+    void DrawScenePreviewCanvas(DocumentSceneBase& scene, EditorCommandRouter& commandRouter);
+    // 開いた文書が変わったら目標を集め直し、既定の見方（使う物体があれば場面、無ければ工作室）を決める。
+    void UpdateScenePreviewTargets(DocumentSceneBase& scene);
+    void SelectScenePreviewTarget(DocumentSceneBase& scene, SceneObjectId id);
+    void FrameScenePreviewTarget(DocumentSceneBase& scene, float aspect);
+    void ApplyScenePreviewCamera(DocumentSceneBase& scene) const;
+    // 編集中の材質を場面へ熱プレビューする。保存済みの内容に戻ったら（撤销・放弃）場面を保存済みの束縛から作り直す。
+    void UpdateSceneHotPreview(DocumentSceneBase& scene, std::string& outMessage);
+    // 場面へ当てた熱プレビューを外し、保存済みの束縛から作り直す（工作区を出る時）。
+    void RestoreSceneHotPreview(DocumentSceneBase& scene);
     void DrawPreviewCameraControls();
     void DrawPreviewEnvironmentControls();
     void DrawPreviewLightingPanel();
@@ -379,7 +433,7 @@ private:
     void DrawInstanceWindow(DocumentSceneBase& scene);
     void DrawGraphWindow(DocumentSceneBase& scene);
     void DrawMaterialGraphNodePalette(DocumentSceneBase& scene, MaterialAssetData& source, MaterialGraphData& graph,
-                                      MATH::Vec2 position);
+                                      MATH::Vec2 position, bool avoidOverlap = false);
     bool DrawMaterialGraphToolbar(DocumentSceneBase& scene, MaterialAssetData& source, MaterialGraphData& graph,
                                   bool& requestFrameAll, bool& requestFocusSelection, bool& requestDeleteNode,
                                   bool& requestDeleteEdge);
@@ -388,11 +442,28 @@ private:
                                               std::string completedTargetPin, bool linkReleased, bool mouseInsideCanvas,
                                               bool pointerOverNode, const std::string& hoveredNodeId,
                                               const std::string& hoveredEdgeId, MATH::Vec2 canvasOrigin,
-                                              MATH::Vec2 pointer, bool requestDeleteNode, bool requestDeleteEdge);
+                                              MATH::Vec2 pointer, bool contextMenuRequested, bool requestDeleteNode,
+                                              bool requestDeleteEdge);
+    // 選んだ節の置き場所を arrange が返した位置へ動かし、一つの取り消し単位にする。minimumCount 未満なら何もしない。
+    bool EditSelectedGraphNodePositions(
+        size_t minimumCount, const char* label,
+        const std::function<std::vector<MATH::Vec2>(std::span<const NodeGraphItemBounds>)>& arrange,
+        std::string& outMessage);
+    // 画布の操作の途中経過（拖動・枠選択・視点移動）を捨てる。
+    void ResetGraphInteraction() noexcept;
+    // 開いた直後の重なりの案内（画布の上端）。押された操作は operationRegistry_ へ流す。
+    void DrawGraphOverlapHint(const MATH::Vec2& origin, const MATH::Vec2& size);
+    // 画布の真ん中（図の座標）。足す節の置き場所に使う。
+    MATH::Vec2 GraphCanvasCenter() const noexcept;
+    // 拖線中の強調表示用：この入力引脚へ今の拖線の元を繋げるか（拖線の間だけ結果を覚える）。
+    bool CanConnectDraggedLink(const MaterialGraphData& graph, const std::string& nodeId, const std::string& pin);
     bool DrawMaterialGraphInspector(DocumentSceneBase& scene, MaterialAssetData& source, MaterialGraphData& graph);
+    // x / y / width は画面の画素（節の拡縮 zoom を掛けた値）。clipHeight が正なら、その高さで部品を切る。
+    // measurement があれば、描いた高さと引脚の行の位置を図の座標で返す（Authoring の節の枠に使う）。
     bool DrawMaterialGraphNodeInlineControls(DocumentSceneBase& scene, MaterialAssetData& source,
                                              MaterialGraphData& graph, MaterialGraphNodeData& node, float x, float y,
-                                             float width);
+                                             float width, float zoom = 1.0f, float clipHeight = 0.0f,
+                                             MATERIAL_GRAPH_UI::NodeInlineMeasurement* measurement = nullptr);
     bool DrawMaterialGraphVariableInlineControl(DocumentSceneBase& scene, MaterialAssetData& source,
                                                 MaterialGraphNodeData& node);
     bool DrawMaterialGraphRampNodeInlineControls(DocumentSceneBase& scene, MaterialAssetData& source,
@@ -434,6 +505,21 @@ private:
 
     EditorDirectorCameraController cameraController_{};
     std::optional<Camera3D> materialWorkspaceEnterCamera_{};
+    // 場面中で見る時は場面の編集相机の操作器も動かすので、入った時の姿勢を控えて出る時に戻す。
+    std::optional<DebugCameraController3D> materialWorkspaceEnterDebugCamera_{};
+    PreviewViewMode previewViewMode_ = PreviewViewMode::Studio;
+    // 既定の見方を決めた文書（材質 guid か模型 guid）と、目標を集めた条件（文書 + 部位 + 場面と資産の版）。
+    std::string scenePreviewDocumentKey_{};
+    std::string scenePreviewTargetsKey_{};
+    std::vector<ScenePreviewTarget> scenePreviewTargets_{};
+    SceneObjectId scenePreviewTarget_{};
+    ScenePreviewOrbit scenePreviewOrbit_{};
+    bool scenePreviewFramePending_ = false;
+    // 文書を開いた時点で使う物体が見つからず工作室にした（場面の読み込み待ちの間など）。利用者が見方を選ぶ前に
+    // 物体が見つかれば場面中に切り替える。
+    bool scenePreviewDefaultPending_ = false;
+    // 場面へ熱プレビューを当てたまま（保存済みと違う内容）か。
+    bool sceneHotPreviewActive_ = false;
     ToolPreviewCameraStateStore cameraStateStore_{};
     EditorViewInputRouter inputRouter_{};
     uint64_t cameraRevision_ = 1u;
@@ -452,7 +538,8 @@ private:
     SceneEnvironment previewEnvironment_{};
     RENDER3D::LIGHTING::SceneLightingSet previewLighting_{};
     PreviewDebugMode previewDebugMode_ = PreviewDebugMode::Lit;
-    PreviewEnvironmentMode previewEnvironmentMode_ = PreviewEnvironmentMode::StudioInspect;
+    // 工作室の既定は場面の環境に合わせる（中性灯光の確認は選んだ時だけ）。
+    PreviewEnvironmentMode previewEnvironmentMode_ = PreviewEnvironmentMode::SceneMatch;
     AuthoringMode authoringMode_ = AuthoringMode::ModelMaterials;
     bool previewLightingInitialized_ = false;
     bool previewSpatialAaEnabled_ = true;
@@ -496,8 +583,35 @@ private:
     std::string edgeTargetPin_{};
     std::string rewiredGraphEdgeId_{};
     bool graphLinkDragActive_ = false;
-    std::string draggedGraphNodeId_{};
+    // 画布の操作。拖動で動かす節、選択済みの節を押した時の「動かさず離したら単独選択」、枠選択、
+    // 右ボタンと Space の視点移動、分組の拖動と名前の変更。
+    std::vector<std::string> graphDragNodeIds_{};
+    std::string graphDragGroupId_{};
     bool graphNodeDragStarted_ = false;
+    std::string graphPendingSelectNodeId_{};
+    bool graphBoxSelecting_ = false;
+    MATH::Vec2 graphBoxStart_{};
+    NodeGraphSelectMode graphBoxMode_ = NodeGraphSelectMode::Replace;
+    std::vector<std::string> graphBoxBaseSelection_{};
+    NodeGraphPanGesture graphPan_{};
+    std::string renamingGraphGroupId_{};
+    std::array<char, 128> graphGroupNameBuffer_{};
+    bool graphGroupRenameFocus_ = false;
+    // 直前のフレームの画布の大きさ（画面の画素）。ツールバーが画布の真ん中を知るために使う。
+    MATH::Vec2 graphCanvasSize_{};
+    // 内联区の実測（節の枠・引脚の位置・整列が推定より先に使う）。文書を替えたら捨てる。
+    MATERIAL_GRAPH_UI::NodeInlineMeasurements graphInlineMeasurements_{};
+    MATERIAL_GRAPH_UI::NodeInlineMeasurement* inlineProbe_ = nullptr;
+    float inlineProbeTop_ = 0.0f;
+    float inlineUiScale_ = 1.0f;
+    // 開いた直後に一度だけ重なりを数える。数えた結果（案内を出す間だけ持つ）。
+    bool graphOverlapCheckPending_ = false;
+    std::vector<std::string> graphOverlappingNodeIds_{};
+    std::unordered_map<std::string, bool> graphLinkCompatibility_{};
+    int graphLinkCompatBudget_ = 0;
+    // 重なりの案内の帯の位置（画面）。帯の上では画布の操作を始めない。無ければ範囲外に置く。
+    MATH::Vec2 graphOverlapHintMin_{1.0e9f, 1.0e9f};
+    MATH::Vec2 graphOverlapHintMax_{-1.0e9f, -1.0e9f};
     NodeGraphCanvasState graphCanvas_{};
     std::string graphCanvasDocumentKey_{};
     std::filesystem::path rampPresetProjectRoot_{};

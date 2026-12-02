@@ -43,22 +43,24 @@ std::vector<CinematicsWorkspaceController::Channel> CinematicsWorkspaceControlle
         timingCurve_ = shot->camera.timing;
         if (timingCurve_.keys.empty())
             timingCurve_.keys = {{0, 0, 1, 1}, {end, end, 1, 1}};
-        result.push_back({"timing", "整体运镜 · 节奏", &timingCurve_, start, end});
+        result.push_back({"timing", TEXT::Localize("cine.cameraTiming"), &timingCurve_, start, end});
         auto& timing = result.back();
         timing.locked = {0, timingCurve_.keys.size() - 1};
         timing.monotonic = true;
         timing.valueScale = 100.f / (std::max)(.001f, shot->durationSeconds);
         timing.valueOffset = -shot->sourceOffsetSeconds * timing.valueScale;
-        timing.unit = "%（速度：%/s）";
+        timing.unit = TEXT::Localize("cine.unitPercent");
         SEQUENCER::ShotCamera resolved;
         if (SEQUENCER::ResolveSequenceShotCamera(sequence, previewBindings_, *shot, scene.GetWorld(),
                                                  scene.GetCameraDirector(), resolved)) {
-            constexpr const char* names[]{"位置 X", "位置 Y", "位置 Z", "视野 FOV"};
+            const std::string& position = TEXT::Localize("cine.position");
+            const std::string names[]{position + " X", position + " Y", position + " Z",
+                                      TEXT::Localize("cine.channelFov")};
             for (unsigned i = 0; i < poseCurves_.size(); ++i) {
                 poseCurves_[i] = SEQUENCER::GetShotPoseCurve(resolved, i);
                 result.push_back({"pose/" + std::to_string(i), names[i], &poseCurves_[i], start, end, 0});
                 auto& c = result.back();
-                c.unit = i == 3 ? "度（速度：度/s）" : "m（速度：m/s）";
+                c.unit = TEXT::Localize(i == 3 ? "cine.unitDegrees" : "cine.unitMeters");
                 if (!curveView_.allowStationOffsets)
                     for (size_t key = 0; key < shot->camera.keys.size(); ++key)
                         if (shot->camera.keys[key].reference.IsValid())
@@ -144,7 +146,7 @@ bool CinematicsWorkspaceController::DrawChannelLanes(DocumentSceneBase& scene, C
 bool CinematicsWorkspaceController::DrawChannelCurve(DocumentSceneBase& scene, CinematicSequence& sequence) {
     auto channels = CollectChannels(scene, sequence);
     if (channels.empty()) {
-        ImGui::TextDisabled("选择一个镜头以编辑关键帧");
+        ImGui::TextDisabled("%s", TEXT::Localize("cine.selectShotForKeys").c_str());
         return false;
     }
     auto found =
@@ -163,16 +165,17 @@ bool CinematicsWorkspaceController::DrawChannelCurve(DocumentSceneBase& scene, C
         ImGui::EndCombo();
     }
     ImGui::SameLine();
-    if (ImGui::Checkbox("叠加同类通道", &curveView_.overlay))
+    if (ImGui::Checkbox(TEXT::Localize("cine.curveOverlay").c_str(), &curveView_.overlay))
         curveView_.fitted = false;
     ImGui::SameLine();
-    ImGui::Checkbox("允许本演出机位偏移", &curveView_.allowStationOffsets);
+    ImGui::Checkbox(TEXT::Localize("cine.curveAllowStationOffsets").c_str(), &curveView_.allowStationOffsets);
     found =
         std::find_if(channels.begin(), channels.end(), [&](const auto& c) { return c.id == curveView_.activeChannel; });
     for (auto& c : channels)
         c.visible = c.id == found->id || (curveView_.overlay && c.unit == found->unit && c.offset == found->offset);
     ImGui::TextDisabled(
-        "%s · %s", found->id == "timing" ? "播放时间 → 运镜进度；起终点受保护" : "素材时间 → 属性；位置关键帧共用时间",
+        "%s · %s",
+        TEXT::Localize(found->id == "timing" ? "cine.curveHintTiming" : "cine.curveHintSource").c_str(),
         found->unit.c_str());
     const auto beforePose = poseCurves_;
     const auto beforeTiming = timingCurve_;

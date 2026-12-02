@@ -13,6 +13,7 @@
 #include "RenderContracts/Material/HIKARI_MaterialAssetData.h"
 #include "Editor/Commands/HIKARI_EditorOperationRegistry.h"
 #include "Editor/Commands/HIKARI_EditorOperationContext.h"
+#include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphUi.h"
 #include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialWorkspaceController.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "Assets/Material/Serialization/HIKARI_MaterialSourceJson.h"
@@ -193,7 +194,11 @@ void RegisterModelMaterialAssetOperations(EditorOperationRegistry& registry,
 
                 const std::string displayName = parameters.value("name", std::string{});
                 ASSETS::MATERIAL::MaterialAssetAuthoringService service(scene->GetAssetDatabase());
-                const ASSETS::MATERIAL::MaterialAuthoringResult created = service.Create(templateId, displayName);
+                // テンプレートの座標は固定値なので、保存する前に図を並べ直す（位置だけ。コンパイル結果は変わらない）。
+                MaterialAssetData templateSource =
+                    ASSETS::MATERIAL::CreateMaterialFromTemplate(templateId, displayName);
+                (void)MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(templateSource.graph);
+                const ASSETS::MATERIAL::MaterialAuthoringResult created = service.Create(templateSource);
                 if (!created.success) {
                     return OperationFailure("CREATE_FAILED", created.message);
                 }

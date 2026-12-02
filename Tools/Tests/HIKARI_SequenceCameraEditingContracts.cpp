@@ -9,6 +9,7 @@
 #include "Scene/Sequencer/Serialization/HIKARI_CinematicSequenceJson.h"
 #include "Scene/Sequencer/Drivers/HIKARI_CameraSequenceTrackDriver.h"
 #include "Scene/Sequencer/Drivers/HIKARI_SequenceTextPresenter.h"
+#include "Scene/Sequencer/Tracks/HIKARI_ShotKeyReduction.h"
 #include "Scene/Components/HIKARI_CameraComponent.h"
 #include "Scene/HIKARI_GameObject.h"
 #include "Scene/HIKARI_World.h"
@@ -167,9 +168,105 @@ void SequenceTextTrackContracts() {
     Check(draws[0].request.order == 46 && std::abs(draws[0].request.textColor.a - 0.75f) < 1.0e-4f);
 }
 
+// 逐フレームで焼いた镜头の键は、誤差の上限の中で少数の键になり、全時間で姿勢が上限内に収まる。
+void ShotKeyReductionContracts() {
+    using namespace HIKARI;
+    using namespace HIKARI::SEQUENCER;
+    const auto bake = [](float seconds, ShotInterpolation interpolation) {
+        ShotCamera shot;
+        shot.useScenePose = false;
+        const int count = static_cast<int>(seconds * 60.0f) + 1;
+        for (int i = 0; i < count; ++i) {
+            const float t = static_cast<float>(i) / 60.0f, u = t / seconds, eased = u * u * (3.0f - 2.0f * u);
+            ShotPose key;
+            key.time = t;
+            key.position = {3.0f * std::sin(u * 1.5f), 2.0f + 0.5f * u, -8.0f + 6.0f * eased};
+            key.rotation = MATH::NormalizeQ({0.0f, std::sin(0.2f * eased), 0.0f, std::cos(0.2f * eased)});
+            key.fov = 40.0f + 12.0f * eased;
+            key.interpolation = interpolation;
+            shot.keys.push_back(key);
+        }
+        NormalizeShotCamera(shot);
+        return shot;
+    };
+    const ShotKeyTolerance tolerance;
+    for (const auto interpolation : {ShotInterpolation::Linear, ShotInterpolation::Spline}) {
+        auto shot = bake(4.0f, interpolation);
+        const auto original = shot;
+        const auto result = ReduceShotPoseKeys(shot, tolerance);
+        Check(result.keysBefore == 241 && result.keysAfter == shot.keys.size());
+        Check(result.keysAfter < 60 && result.keysAfter >= 2);
+        Check(result.error.Within(tolerance));
+        Check(MeasureShotPoseError(original, shot, 0.0f, 4.0f, 1.0f / 240.0f).Within(tolerance));
+        // 首尾の键は残り、時刻の順に並ぶ。
+        Check(shot.keys.front().time == 0.0f && std::abs(shot.keys.back().time - 4.0f) < 1.0e-3f);
+        for (size_t i = 1; i < shot.keys.size(); ++i)
+            Check(shot.keys[i].time > shot.keys[i - 1].time);
+    }
+    // 上限を締めると键が増え、それでも上限内に収まる。
+    {
+        auto loose = bake(4.0f, ShotInterpolation::Linear), tight = loose;
+        ReduceShotPoseKeys(loose, tolerance);
+        const auto original = tight;
+        ReduceShotPoseKeys(tight, {0.2f, 0.005f, 0.005f});
+        Check(tight.keys.size() >= loose.keys.size());
+        Check(MeasureShotPoseError(original, tight, 0.0f, 4.0f, 1.0f / 240.0f).Within({0.2f, 0.005f, 0.005f}));
+    }
+    // Hold の跳びは残る（跳ぶ時刻の前後で姿勢が変わらない）。
+    {
+        auto shot = bake(2.0f, ShotInterpolation::Linear);
+        for (auto& key : shot.keys)
+            if (key.time >= 1.0f)
+                key.position.x += 5.0f;
+        shot.keys[59].interpolation = ShotInterpolation::Hold;
+        const auto original = shot;
+        ReduceShotPoseKeys(shot, tolerance);
+        Check(MeasureShotPoseError(original, shot, 0.0f, 2.0f, 1.0f / 240.0f).Within(tolerance));
+    }
+    // 键が足りない・共有機位の镜头は触らない。
+    {
+        auto two = bake(0.02f, ShotInterpolation::Linear);
+        const auto before = two;
+        const auto result = ReduceShotPoseKeys(two, tolerance);
+        Check(result.skipped == ShotKeyReductionSkip::TooFewKeys && two.keys.size() == before.keys.size());
+        auto shared = bake(1.0f, ShotInterpolation::Linear);
+        shared.keys[10].reference = {1};
+        Check(ReduceShotPoseKeys(shared, tolerance).skipped == ShotKeyReductionSkip::SharedReference);
+        Check(shared.keys.size() == 61);
+    }
+    // 外部の演出ファイルを渡すと、全镜头の精簡の結果と全時間（60 Hz と 240 Hz）の最大誤差を出して確かめる。
+    char* filename = nullptr;
+    size_t size = 0;
+    if (_dupenv_s(&filename, &size, "HIKARI_SHOT_KEYS_FIXTURE") != 0 || !filename)
+        return;
+    const std::filesystem::path path(filename);
+    std::free(filename);
+    std::ifstream stream(path);
+    nlohmann::json asset;
+    stream >> asset;
+    CinematicSequence sequence;
+    DeserializeCinematicSequenceJson(asset.contains("sequence") ? asset.at("sequence") : asset, sequence);
+    for (const auto& clip : sequence.cameraCutTrack.clips) {
+        auto shot = clip.camera;
+        const auto original = shot;
+        const auto result = ReduceShotPoseKeys(shot, tolerance);
+        const float end = original.keys.empty() ? 0.0f : original.keys.back().time;
+        const auto at60 = MeasureShotPoseError(original, shot, 0.0f, end, 1.0f / 60.0f);
+        const auto at240 = MeasureShotPoseError(original, shot, 0.0f, end, 1.0f / 240.0f);
+        std::cout << "shot " << clip.id << " \"" << original.name << "\": " << result.keysBefore << " -> "
+                  << result.keysAfter << " keys, samples max " << result.error.positionMillimeters << " mm / "
+                  << result.error.angleDegrees << " deg / " << result.error.fovDegrees << " deg, 60Hz max "
+                  << at60.positionMillimeters << " mm / " << at60.angleDegrees << " deg / " << at60.fovDegrees
+                  << " deg, 240Hz max " << at240.positionMillimeters << " mm / " << at240.angleDegrees << " deg / "
+                  << at240.fovDegrees << " deg, skipped " << ToString(result.skipped) << std::endl;
+        Check(at240.Within(tolerance));
+    }
+}
+
 void CurveEditingContracts();
 void SequenceCameraEditingContracts() {
     CurveEditingContracts();
+    ShotKeyReductionContracts();
     SequenceTextTrackContracts();
     using namespace HIKARI;
     using namespace HIKARI::EDITOR;

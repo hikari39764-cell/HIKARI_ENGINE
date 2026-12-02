@@ -1,4 +1,5 @@
 #include "Editor/Widgets/HIKARI_ScalarCurveEditor.h"
+#include "Core/Text/HIKARI_Localization.h"
 #include "imgui_internal.h"
 #include <algorithm>
 #include <cmath>
@@ -325,7 +326,7 @@ bool DrawCurveEditorCanvas(std::span<CurveEditChannel> channels, float playhead,
     }
     if (hovered && hit && !ImGui::IsMouseDragging(0))
         ImGui::SetTooltip("%s · #%zu%s", hit->key.channel.c_str(), hit->key.index + 1,
-                          hit->gesture == Gesture::Keys ? "" : " · 拖动调整速度与影响范围；Alt 拆分切线");
+                          hit->gesture == Gesture::Keys ? "" : TEXT::Localize("cine.curveHandleTip").c_str());
     if (hovered && ImGui::IsMouseDoubleClicked(0) && !hit && io.MousePos.x >= left &&
         (layout.lanes || io.MousePos.y >= top)) {
         float t = timeAt(io.MousePos.x);
@@ -357,15 +358,15 @@ bool DrawCurveEditorCanvas(std::span<CurveEditChannel> channels, float playhead,
     if (ImGui::BeginPopupContextItem("curveContext")) {
         if (hit && !hit->key.channel.empty())
             edit.Select(hit->key);
-        for (const auto& preset : kCurveKeyPresetNames)
-            if (ImGui::MenuItem(preset.name, nullptr, false, !edit.selection.empty()))
+        for (const auto& preset : kCurveKeyPresetLabelKeys)
+            if (ImGui::MenuItem(TEXT::Localize(preset.name).c_str(), nullptr, false, !edit.selection.empty()))
                 changed |= edit.ApplyPreset(channels, preset.value);
         ImGui::Separator();
-        if (ImGui::MenuItem("复制", "Ctrl+C"))
+        if (ImGui::MenuItem(TEXT::Localize("cine.curveCopy").c_str(), "Ctrl+C"))
             edit.Copy(channels);
-        if (ImGui::MenuItem("粘贴", "Ctrl+V"))
+        if (ImGui::MenuItem(TEXT::Localize("cine.curvePaste").c_str(), "Ctrl+V"))
             changed |= edit.Paste(channels, playhead, view.activeChannel);
-        if (ImGui::MenuItem("删除", "Delete", false, !edit.selection.empty()))
+        if (ImGui::MenuItem(TEXT::Localize("cine.curveDelete").c_str(), "Delete", false, !edit.selection.empty()))
             changed |= edit.Delete(channels);
         ImGui::EndPopup();
     }

@@ -158,17 +158,43 @@ bool ModelMaterialWorkspaceController::RefreshMaterialPreviews(DocumentSceneBase
     }
     const bool authoredPreviewUpdated =
         RebuildAuthoredPreview(scene.GetAssetDatabase(), scene.GetAssetRegistry(), outMessage);
-    if (!authoringDocument_.HasMaterial() || !authoringDocument_.GetCompileResult().success ||
-        !authoringDocument_.GetMaterialAssetGuid().IsValid() ||
-        !IsRenderableMaterialAsset(authoringDocument_.GetMaterial().kind)) {
-        return authoredPreviewUpdated;
-    }
+    UpdateSceneHotPreview(scene, outMessage);
+    return authoredPreviewUpdated;
+}
 
-    const int runtimeBindingCount = scene.ApplyRuntimeMaterialOverridePreview(authoringDocument_.GetMaterialAssetGuid(),
-                                                                              authoringDocument_.GetMaterial());
+void ModelMaterialWorkspaceController::UpdateSceneHotPreview(DocumentSceneBase& scene, std::string& outMessage) {
+    if (!authoringDocument_.HasMaterial() || !authoringDocument_.GetCompileResult().success ||
+        authoringDocument_.GetMaterial().domain == MaterialDomain::Particle ||
+        !IsRenderableMaterialAsset(authoringDocument_.GetMaterial().kind)) {
+        return;
+    }
+    if (!authoringDocument_.IsMaterialDirty() && !authoringDocument_.IsAbPreviewActive()) {
+        // 保存済みの内容へ戻った（撤销・放弃・保存）：当てた熱プレビューを外す。取り込みの下書きは手を付けるまで当てない。
+        RestoreSceneHotPreview(scene);
+        return;
+    }
+    const MaterialAssetData& material = authoringDocument_.GetMaterial();
+    int runtimeBindingCount = 0;
+    if (authoringDocument_.GetMaterialAssetGuid().IsValid()) {
+        runtimeBindingCount +=
+            scene.ApplyRuntimeMaterialOverridePreview(authoringDocument_.GetMaterialAssetGuid(), material);
+    }
+    // 模型の材質（HMODEL の取り込み材質の下書き・材質セットの束縛）は、この模型を置いた物体の同じ槽へ当てる。
+    if (authoringMode_ == AuthoringMode::ModelMaterials && modelGuid_.IsValid()) {
+        if (const ModelMaterialSlotView* slot = GetSelectedSlot()) {
+            runtimeBindingCount += scene.ApplyRuntimeModelSlotMaterialPreview(
+                modelGuid_, authoringDocument_.GetBindingAssetGuid(), slot->materialIndex, material);
+        }
+    }
     if (runtimeBindingCount > 0) {
+        sceneHotPreviewActive_ = true;
         outMessage += "; runtime hot preview updated " + std::to_string(runtimeBindingCount) + " binding(s)";
     }
-    return authoredPreviewUpdated;
+}
+
+void ModelMaterialWorkspaceController::RestoreSceneHotPreview(DocumentSceneBase& scene) {
+    if (std::exchange(sceneHotPreviewActive_, false)) {
+        (void)scene.RebuildMaterialOverrides();
+    }
 }
 } // namespace HIKARI::EDITOR

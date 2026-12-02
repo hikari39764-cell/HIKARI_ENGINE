@@ -85,20 +85,31 @@ bool ModelMaterialWorkspaceController::DrawGraphParameter(MaterialAssetData& sou
         return false;
     }
     ImGui::PushID(id.data(), id.data() + id.size());
+    const float rowTop = ImGui::GetCursorScreenPos().y;
+    // 内联の引脚は、この行の中心に合わせて置く（図の座標、内联区の上端から）。
+    const auto recordRow = [&]() {
+        if (inlineProbe_ != nullptr && !pin.empty()) {
+            inlineProbe_->pinCenters.emplace_back(
+                std::string(pin), ((rowTop + ImGui::GetItemRectMax().y) * 0.5f - inlineProbeTop_) / inlineUiScale_);
+        }
+    };
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(label);
     ImGui::SameLine();
     if (node && !pin.empty() && !UI::InputUsesParameterDefault(graph, *node, pin, id)) {
         ImGui::TextDisabled(TEXT::Localize("editor.ui.linked.a089f6").c_str());
+        recordRow();
         ImGui::PopID();
         return false;
     }
-    ImGui::SetNextItemWidth((std::max)(72.0f, width - ImGui::CalcTextSize(label).x - 18.0f));
+    ImGui::SetNextItemWidth(
+        (std::max)(72.0f * inlineUiScale_, width - ImGui::CalcTextSize(label).x - 18.0f * inlineUiScale_));
     MaterialValueData value = parameter ? parameter->defaultValue : *fallback;
     const std::string editLabel = "Edit " + std::string(parameter ? parameter->displayName : label);
     const bool changed = UI::DrawCompactMaterialValue(
         value, node && parameter && UI::LooksLikeColor(parameter->displayName, parameter->id));
     const bool capturesPointer = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    recordRow();
     if (changed || ImGui::IsItemActive() || ImGui::IsItemDeactivated()) {
         auto before = source;
         if (changed) {

@@ -1,6 +1,8 @@
 #include "Editor/Authoring/HIKARI_SequenceCameraEditing.h"
+#include "Core/Text/HIKARI_Localization.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace HIKARI::EDITOR {
 void ApplyResolvedShotPoseCurves(SEQUENCER::ShotCamera& camera, const SEQUENCER::ShotCamera& resolved,
@@ -101,5 +103,74 @@ uint64_t DuplicateSequenceShot(CinematicSequence& sequence, uint64_t shotId) {
     const auto id = copy.id;
     clips.push_back(std::move(copy));
     return id;
+}
+SequenceKeyReduction ReduceSequenceShotKeys(CinematicSequence& sequence, std::optional<uint64_t> shotId,
+                                            const SEQUENCER::ShotKeyTolerance& tolerance) {
+    SequenceKeyReduction result;
+    result.found = !shotId.has_value();
+    for (auto& clip : sequence.cameraCutTrack.clips) {
+        if (shotId && clip.id != *shotId)
+            continue;
+        result.found = true;
+        ShotKeyReductionEntry entry;
+        entry.shotId = clip.id;
+        entry.name = clip.camera.name;
+        entry.reduction = SEQUENCER::ReduceShotPoseKeys(clip.camera, tolerance);
+        result.keysBefore += entry.reduction.keysBefore;
+        result.keysAfter += entry.reduction.keysAfter;
+        result.error.positionMillimeters =
+            (std::max)(result.error.positionMillimeters, entry.reduction.error.positionMillimeters);
+        result.error.angleDegrees = (std::max)(result.error.angleDegrees, entry.reduction.error.angleDegrees);
+        result.error.fovDegrees = (std::max)(result.error.fovDegrees, entry.reduction.error.fovDegrees);
+        result.shots.push_back(std::move(entry));
+    }
+    return result;
+}
+
+std::string DescribeSequenceKeyReduction(const SequenceKeyReduction& reduction) {
+    using SEQUENCER::ShotKeyReductionSkip;
+    // 編集器の状態欄とエージェントの回執が同じ文を使う。言語は編集器の表示言語に従う（cine.documentUpdated と同じ扱い）。
+    const auto format = [](const char* key, auto... arguments) {
+        char text[320];
+        std::snprintf(text, sizeof(text), TEXT::Localize(key).c_str(), arguments...);
+        return std::string(text);
+    };
+    const auto reason = [](ShotKeyReductionSkip skip) -> const std::string& {
+        static const std::string none;
+        switch (skip) {
+        case ShotKeyReductionSkip::TooFewKeys: return TEXT::Localize("cine.reduceSkipTooFew");
+        case ShotKeyReductionSkip::SharedReference: return TEXT::Localize("cine.reduceSkipShared");
+        case ShotKeyReductionSkip::NoGain: return TEXT::Localize("cine.reduceSkipNoGain");
+        case ShotKeyReductionSkip::OverTolerance: return TEXT::Localize("cine.reduceSkipOverTolerance");
+        case ShotKeyReductionSkip::None: break;
+        }
+        return none;
+    };
+    const auto errorText = [&](const SEQUENCER::ShotPoseError& error) {
+        return format("cine.reduceError", static_cast<double>(error.positionMillimeters),
+                      static_cast<double>(error.angleDegrees), static_cast<double>(error.fovDegrees));
+    };
+    if (reduction.shots.empty())
+        return TEXT::Localize(reduction.found ? "cine.reduceNoShots" : "cine.reduceShotNotFound");
+    if (reduction.shots.size() == 1) {
+        const auto& entry = reduction.shots.front();
+        if (entry.reduction.skipped != ShotKeyReductionSkip::None)
+            return format("cine.reduceSingleSkipped", static_cast<int>(entry.reduction.keysBefore),
+                          reason(entry.reduction.skipped).c_str());
+        return format("cine.reduceSingleDone", static_cast<int>(entry.reduction.keysBefore),
+                      static_cast<int>(entry.reduction.keysAfter), errorText(entry.reduction.error).c_str());
+    }
+    std::string text = format("cine.reduceMultiHead", static_cast<int>(reduction.shots.size()));
+    for (size_t i = 0; i < reduction.shots.size(); ++i) {
+        const auto& entry = reduction.shots[i];
+        if (i)
+            text += TEXT::Localize("cine.reduceListSeparator");
+        text += entry.name + " " + std::to_string(entry.reduction.keysBefore) + " → " +
+                std::to_string(entry.reduction.keysAfter);
+        if (entry.reduction.skipped != ShotKeyReductionSkip::None)
+            text += format("cine.reduceEntrySkipped", reason(entry.reduction.skipped).c_str());
+    }
+    return text + format("cine.reduceMultiTotal", static_cast<int>(reduction.keysBefore),
+                         static_cast<int>(reduction.keysAfter), errorText(reduction.error).c_str());
 }
 } // namespace HIKARI::EDITOR

@@ -27,6 +27,8 @@ bool ModelMaterialWorkspaceController::PrepareBackgroundPreview(DocumentSceneBas
     if (!IsPreviewReady() && !RefreshMaterialPreviews(scene, message))
         return false;
     InitializePreviewLighting();
+    previewEnvironment_.styleShading = scene.GetSceneEnvironment().styleShading;
+    MarkPreviewLightingChanged();
     auto& view = views.GetModelMaterialPreviewView();
     view.extent = {width, height};
     auto& camera = cameraController_.GetCamera();

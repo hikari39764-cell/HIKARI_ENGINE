@@ -23,7 +23,8 @@
 namespace HIKARI::EDITOR {
 
 void ModelMaterialWorkspaceController::DrawMaterialGraphNodePalette(DocumentSceneBase& scene, MaterialAssetData& source,
-                                                                    MaterialGraphData& graph, MATH::Vec2 position) {
+                                                                    MaterialGraphData& graph, MATH::Vec2 position,
+                                                                    bool avoidOverlap) {
     constexpr std::array<std::string_view, 4u> categories{"Ready-made Shading", "Surface", "Advanced / Inputs",
                                                           "Advanced / Math & Masks"};
     constexpr std::string_view otherCategory = "Other";
@@ -70,6 +71,7 @@ void ModelMaterialWorkspaceController::DrawMaterialGraphNodePalette(DocumentScen
             request.displayName = std::string(label);
         request.position = position;
         request.manualPosition = true;
+        request.avoidOverlap = avoidOverlap;
         if (graphLinkCreatePending_) {
             request.connectSourceNodeId = edgeSourceNodeId_;
             request.connectSourcePin = edgeSourcePin_;
@@ -146,6 +148,7 @@ void ModelMaterialWorkspaceController::DrawMaterialGraphNodePalette(DocumentScen
             request.displayName = choice.label;
             request.position = position;
             request.manualPosition = true;
+            request.avoidOverlap = avoidOverlap;
             request.allowFunctionCall = true;
             request.functionAssetGuid = choice.guid;
             request.functionInputs = choice.functionInputs;

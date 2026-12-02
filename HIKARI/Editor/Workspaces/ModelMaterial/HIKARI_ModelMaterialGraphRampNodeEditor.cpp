@@ -70,7 +70,7 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphRampNodeInlineControls(D
         trackItem();
         bound = FindMaterialChoice(resource->assetGuid);
         if (bound != nullptr && bound->rampPreview.has_value()) {
-            MATERIAL_GRAPH_UI::DrawRampStrip(*bound->rampPreview, width, 20.0f);
+            MATERIAL_GRAPH_UI::DrawRampStrip(*bound->rampPreview, width, 20.0f * inlineUiScale_);
             trackItem();
             if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
                 (void)BeginInlineRampEdit(scene, bound->guid, statusMessage_);
@@ -81,7 +81,7 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphRampNodeInlineControls(D
             ImGui::OpenPopup("##NewRampPreset");
         }
         trackItem();
-        if (width >= 200.0f) {
+        if (width >= 200.0f * inlineUiScale_) {
             ImGui::SameLine();
         }
         ImGui::BeginDisabled(bound == nullptr);
@@ -123,7 +123,7 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphRampNodeInlineControls(D
             const char* layerPreview = layerChoice != nullptr               ? layerChoice->label.c_str()
                                        : layerResource->assetGuid.IsValid() ? "Missing Ramp"
                                                                             : "None (disabled)";
-            ImGui::SetNextItemWidth((std::max)(96.0f, width - 62.0f));
+            ImGui::SetNextItemWidth((std::max)(96.0f * inlineUiScale_, width - 62.0f * inlineUiScale_));
             if (ImGui::BeginCombo("##RampAsset", layerPreview)) {
                 if (ImGui::Selectable(TEXT::LocalizeWindow("ui.input.none", "None").c_str(),
                                       !layerResource->assetGuid.IsValid())) {
@@ -148,7 +148,7 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphRampNodeInlineControls(D
             trackItem();
             layerChoice = FindMaterialChoice(layerResource->assetGuid);
             if (layerChoice != nullptr && layerChoice->rampPreview.has_value()) {
-                MATERIAL_GRAPH_UI::DrawRampStrip(*layerChoice->rampPreview, width, 12.0f);
+                MATERIAL_GRAPH_UI::DrawRampStrip(*layerChoice->rampPreview, width, 12.0f * inlineUiScale_);
                 trackItem();
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
                     (void)BeginInlineRampEdit(scene, layerChoice->guid, statusMessage_);

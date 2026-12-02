@@ -24,7 +24,7 @@ struct SequenceValidationIssue {
     std::string track{};
     std::string message{};
 };
-// 保存前の検査（演出キュー・イベント・文字の各トラック）。保存と校验コマンドが同じ検査を使う。問題が無ければ空。
+// 保存前の検査（演出キュー・イベント・文字・动画轨・变速）。保存と校验コマンドが同じ検査を使う。問題が無ければ空。
 std::vector<SequenceValidationIssue> ValidateSequenceTracks(const CinematicSequence& sequence);
 
 bool LoadSequenceAsset(const std::filesystem::path& path, const AssetGuid& authoritativeGuid, SequenceAsset& outAsset,

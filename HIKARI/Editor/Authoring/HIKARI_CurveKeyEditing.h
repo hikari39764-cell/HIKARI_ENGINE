@@ -24,11 +24,12 @@ struct CurveEditChannel {
     std::string unit;
 };
 enum class CurveKeyPreset { Linear, Hold, Ease, EaseIn, EaseOut, Bezier, Continuous, Auto };
-inline constexpr TEXT::EnumName<CurveKeyPreset> kCurveKeyPresetNames[] = {
-    {CurveKeyPreset::Linear, "线性"},           {CurveKeyPreset::Hold, "保持"},
-    {CurveKeyPreset::Ease, "缓动 Easy Ease"},   {CurveKeyPreset::EaseIn, "缓入 Ease In"},
-    {CurveKeyPreset::EaseOut, "缓出 Ease Out"}, {CurveKeyPreset::Bezier, "贝塞尔"},
-    {CurveKeyPreset::Continuous, "连续贝塞尔"}, {CurveKeyPreset::Auto, "自动贝塞尔"}};
+// 菜单に出す名前の文字表の鍵（表示のたびに TEXT::Localize で引く）。
+inline constexpr TEXT::EnumName<CurveKeyPreset> kCurveKeyPresetLabelKeys[] = {
+    {CurveKeyPreset::Linear, "cine.presetLinear"},         {CurveKeyPreset::Hold, "cine.presetHold"},
+    {CurveKeyPreset::Ease, "cine.presetEase"},             {CurveKeyPreset::EaseIn, "cine.presetEaseIn"},
+    {CurveKeyPreset::EaseOut, "cine.presetEaseOut"},       {CurveKeyPreset::Bezier, "cine.presetBezier"},
+    {CurveKeyPreset::Continuous, "cine.presetContinuous"}, {CurveKeyPreset::Auto, "cine.presetAuto"}};
 struct CurveKeyClipboard {
     std::string channel;
     ScalarCurveKey key;

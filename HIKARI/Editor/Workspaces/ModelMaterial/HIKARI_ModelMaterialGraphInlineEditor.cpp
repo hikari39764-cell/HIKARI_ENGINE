@@ -13,19 +13,36 @@
 #include "Render3D/Core/HIKARI_MeshRenderer.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 namespace HIKARI::EDITOR {
-bool ModelMaterialWorkspaceController::DrawMaterialGraphNodeInlineControls(DocumentSceneBase& scene,
-                                                                           MaterialAssetData& source,
-                                                                           MaterialGraphData& graph,
-                                                                           MaterialGraphNodeData& node, float x,
-                                                                           float y, float width) {
+bool ModelMaterialWorkspaceController::DrawMaterialGraphNodeInlineControls(
+    DocumentSceneBase& scene, MaterialAssetData& source, MaterialGraphData& graph, MaterialGraphNodeData& node, float x,
+    float y, float width, float zoom, float clipHeight, MATERIAL_GRAPH_UI::NodeInlineMeasurement* measurement) {
     const ImVec2 restore = ImGui::GetCursorScreenPos();
     bool capturesPointer = false;
     ImGui::PushID(node.id.c_str());
     ImGui::SetCursorScreenPos({x, y});
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f, 4.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(5.0f, 4.0f));
-    ImGui::PushClipRect({x, y}, {x + width, y + MATERIAL_GRAPH_UI::NodeInlineHeight(node.kind)}, true);
+    // 部品は画素の大きさで描かれるので、節の拡縮に合わせて文字・余白・幅を同じ比で変える。
+    // 画面の高さを図の座標へ戻した値を、実測として呼び手へ返す。
+    const float previousFontScale = ImGui::GetCurrentWindow()->FontWindowScale;
+    ImGui::SetWindowFontScale(previousFontScale * zoom);
+    const ImGuiStyle& style = ImGui::GetStyle();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(style.FramePadding.x * zoom, style.FramePadding.y * zoom));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f * zoom, 4.0f * zoom));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(5.0f * zoom, 4.0f * zoom));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, style.FrameRounding * zoom);
+    ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, style.GrabMinSize * zoom);
+    ImGui::PushStyleVar(ImGuiStyleVar_SeparatorTextPadding,
+                        ImVec2(style.SeparatorTextPadding.x * zoom, style.SeparatorTextPadding.y * zoom));
+    ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, style.IndentSpacing * zoom);
+    // 描いた行から引脚の位置を拾う（DrawGraphParameter が inlineProbe_ へ書く）。
+    const float previousUiScale = inlineUiScale_;
+    MATERIAL_GRAPH_UI::NodeInlineMeasurement probe{};
+    inlineUiScale_ = zoom;
+    inlineProbe_ = measurement != nullptr ? &probe : nullptr;
+    inlineProbeTop_ = y;
+    ImGui::PushClipRect({x - 1.0f, y}, {x + width + 1.0f, clipHeight > 0.0f ? y + clipHeight : y + 1.0e6f}, true);
+    ImGui::PushTextWrapPos(x + width - ImGui::GetWindowPos().x + ImGui::GetScrollX());
     ImGui::BeginGroup();
     ImGui::PushItemWidth(width);
     if (node.kind == MaterialNodeKind::FunctionCall && !node.assetReference.IsValid()) {
@@ -394,9 +411,18 @@ bool ModelMaterialWorkspaceController::DrawMaterialGraphNodeInlineControls(Docum
     }
     ImGui::PopItemWidth();
     ImGui::EndGroup();
-    ImGui::PopClipRect();
-    ImGui::PopStyleVar(2);
+    // 実測：グループの外枠（カーソルの進みと同じ）を図の座標に戻す。
+    if (measurement != nullptr) {
+        probe.height = ImGui::GetItemRectSize().y / zoom;
+        *measurement = std::move(probe);
+    }
     capturesPointer = capturesPointer || ImGui::IsItemHovered();
+    ImGui::PopTextWrapPos();
+    ImGui::PopClipRect();
+    inlineProbe_ = nullptr;
+    inlineUiScale_ = previousUiScale;
+    ImGui::PopStyleVar(7);
+    ImGui::SetWindowFontScale(previousFontScale);
     ImGui::PopID();
     ImGui::SetCursorScreenPos(restore);
     return capturesPointer;

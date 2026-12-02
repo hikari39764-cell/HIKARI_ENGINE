@@ -39,7 +39,7 @@ bool ModelMaterialWorkspaceController::DrawFaceRampNodeControl(DocumentSceneBase
     capturesPointer = ImGui::IsItemHovered() || ImGui::IsItemActive();
     bound = FindMaterialChoice(resource->assetGuid);
     if (bound != nullptr && bound->rampPreview.has_value()) {
-        MATERIAL_GRAPH_UI::DrawRampStrip(*bound->rampPreview, width, 20.0f);
+        MATERIAL_GRAPH_UI::DrawRampStrip(*bound->rampPreview, width, 20.0f * inlineUiScale_);
         capturesPointer = capturesPointer || ImGui::IsItemHovered();
         if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
             (void)BeginInlineRampEdit(scene, bound->guid, statusMessage_);

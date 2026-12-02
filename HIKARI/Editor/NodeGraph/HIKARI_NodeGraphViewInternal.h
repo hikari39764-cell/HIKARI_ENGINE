@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include "Core/Math/HIKARI_Math3D.h"
+#include "Editor/NodeGraph/HIKARI_NodeGraphCanvas.h"
 #include "HIKARI/Project/EditorNodeGraph.h"
 
 // NodeGraphView の三つの実装ファイル（操作・配置・描画）が共有する寸法と小さい道具。
@@ -30,7 +31,7 @@ inline constexpr float kMinZoom = 0.2f;
 // これより縮めたら、節は題だけを描く。
 inline constexpr float kDetailZoom = 0.55f;
 // これより動かさずに離したら、拖動ではなくクリック（画面の画素）。
-inline constexpr float kClickSlop = 4.0f;
+inline constexpr float kClickSlop = kNodeGraphClickSlop;
 // 題の左の畳む三角の幅（字の高さに対する比）と、題との間。
 inline constexpr float kCollapseGap = 4.0f;
 // 節の左上の外に出す順番の丸の半径。

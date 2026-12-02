@@ -41,6 +41,7 @@
 #include "Render3D/Lighting/HIKARI_PanoramaSkyLayerStage.h"
 #include "Render3D/Lighting/HIKARI_LocalLightList.h"
 #include "Scene/Features/HIKARI_RuntimeFeatureIds.h"
+#include "Animation/Sequencer/HIKARI_AnimationTrackDriver.h"
 #include "Scene/Sequencer/Drivers/HIKARI_CameraSequenceTrackDriver.h"
 #include "Scene/Sequencer/Drivers/HIKARI_ObjectTrackDriver.h"
 #include "Scene/Sequencer/Drivers/HIKARI_PresentationCueDriver.h"
@@ -193,6 +194,9 @@ DocumentSceneBase::DocumentSceneBase(std::string sceneId) : state_(std::make_uni
     // 物体轨を先に動かす（镜头が動く物体に結ばれていても同じフレームで追う）。
     (void)state_->camera.sequencePlayback.RegisterDriver(
         std::make_unique<SEQUENCER::ObjectTrackDriver>(state_->runtime.world));
+    // 动画轨（遮罩姿勢層）。Play と編集器のプレビューで同じ駆動器。
+    (void)state_->camera.sequencePlayback.RegisterDriver(
+        std::make_unique<SEQUENCER::AnimationTrackDriver>(state_->runtime.world));
     (void)state_->camera.sequencePlayback.RegisterDriver(std::make_unique<SEQUENCER::CameraSequenceTrackDriver>(
         state_->camera.director, state_->runtime.world, state_->camera.editorCamera, &state_->camera.presentation));
     (void)state_->camera.sequencePlayback.RegisterDriver(

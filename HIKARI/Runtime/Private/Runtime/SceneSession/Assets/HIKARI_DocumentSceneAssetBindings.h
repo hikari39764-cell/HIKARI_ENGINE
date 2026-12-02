@@ -4,6 +4,7 @@
 #include <functional>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Core/HIKARI_AssetGuid.h"
@@ -21,6 +22,7 @@
 #include "Assets/Models/HIKARI_ModelManager.h"
 #include "Render3D/Material/HIKARI_MaterialTextureUsage.h"
 #include "Scene/Lighting/HIKARI_LocalTextureResolver.h"
+#include "Scene/HIKARI_SceneObjectId.h"
 
 namespace HIKARI {
 
@@ -73,8 +75,22 @@ public:
                                      const MaterialAssetData& data);
     int ApplyMaterialOverridePreview(DocumentSceneBase& scene, const AssetGuid& materialGuid,
                                      const PbrMaterialAssetData& data);
+    // 材質工作区の熱プレビュー：この模型の材質槽（材質セットに従い、場面の個別の上書きが無い所）へ編集中の材質を当てる。
+    // 戻すのは RebuildMaterialOverrides（保存済みの束縛から作り直す）。
+    int ApplyModelSlotMaterialPreview(DocumentSceneBase& scene, const AssetGuid& modelGuid,
+                                      const AssetGuid& materialSetGuid, uint32_t materialIndex,
+                                      const MaterialAssetData& data);
+    // この材質を実際に描いている物体（材質セットと場面の個別の上書きを解いた結果）。
+    std::vector<SceneObjectId> FindMaterialUsers(DocumentSceneBase& scene, const AssetGuid& materialGuid);
+    // この模型の材質槽を材質セットから描いている物体。materialIndex が UINT32_MAX なら槽を問わない。
+    std::vector<SceneObjectId> FindModelMaterialSlotUsers(DocumentSceneBase& scene, const AssetGuid& modelGuid,
+                                                          const AssetGuid& materialSetGuid, uint32_t materialIndex);
 
 private:
+    // 熱プレビューの材質を組む（実例なら親と合成）。合成できなければ false。
+    bool PrepareMaterialPreview(const AssetGuid& identity, const MaterialAssetData& data, MaterialAssetData& outData,
+                                MaterialCompileResult& outCompile);
+
     AssetDatabase database_{};
     AssetRegistry registry_{};
     uint64_t registrySourceRevision_ = 0u;

@@ -19,7 +19,7 @@ bool CinematicsWorkspaceController::ConfigureCameraEditing(DocumentSceneBase& sc
     previewRate_ = std::clamp(parameters.value("speed", 1.f), .25f, 4.f);
     RestoreSequencePreviewBindings(scene.GetSceneDocument(), document.GetAssetGuid(), ActiveSequence(scene),
                                    previewBindings_);
-    message = "已打开镜头编辑与预览。";
+    message = "Opened shot editing and preview.";
     return true;
 }
 
@@ -129,6 +129,15 @@ void CinematicsWorkspaceController::ResetEditing(DocumentSceneBase& scene) {
     cursor_.Clear();
     selectedId_ = 0;
     selectedObjectKey_ = -1;
+    // 静音・独奏・锁定は編集器の状態で、別の演出を開いたら持ち越さない。
+    mutedLanes_.clear();
+    soloLanes_.clear();
+    lockedLanes_.clear();
+    collapsedEventGroups_.clear();
+    previewView_.reset();
+    scrollToLane_.clear();
+    linkedObject_ = {};
+    pendingTimelineRange_.reset();
     curveView_ = {};
     curveGestureBefore_.reset();
     selectionPreviewRange_.reset();

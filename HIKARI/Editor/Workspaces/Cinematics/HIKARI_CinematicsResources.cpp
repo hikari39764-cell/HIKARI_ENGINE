@@ -55,8 +55,12 @@ bool CinematicsWorkspaceController::DrawResources(DocumentSceneBase& scene, Cine
         }
         for (const auto& shot : sequence.cameraCutTrack.clips) {
             ImGui::PushID(static_cast<int>(shot.id));
-            char duration[32];
-            std::snprintf(duration, sizeof(duration), "  ·  %.1f s", shot.durationSeconds);
+            char duration[64];
+            if (shot.camera.keys.size() > 1)
+                std::snprintf(duration, sizeof(duration), TEXT::Localize("cine.shotListWithKeys").c_str(),
+                              shot.durationSeconds, static_cast<int>(shot.camera.keys.size()));
+            else
+                std::snprintf(duration, sizeof(duration), "  ·  %.1f s", shot.durationSeconds);
             const auto label = shot.camera.name + duration;
             if (ImGui::Selectable(label.c_str(), selectionKind_ == SelectionKind::Shot && selectedId_ == shot.id)) {
                 selectedId_ = shot.id;
@@ -70,6 +74,15 @@ bool CinematicsWorkspaceController::DrawResources(DocumentSceneBase& scene, Cine
         if (ConsumeEditorShortcut(EditorShortcutScope::Editing, ImGuiKey_Delete,
                                   ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)))
             changed |= DeleteSelectedClip(sequence);
+        // 逐フレームで焼いた键を、誤差の上限（検査器の「高级」）の中で少数にする。全镜头で取り消しは一歩。
+        if (std::any_of(sequence.cameraCutTrack.clips.begin(), sequence.cameraCutTrack.clips.end(),
+                        [](const SEQUENCER::CameraCutClip& shot) { return shot.camera.keys.size() >= 3; })) {
+            ImGui::Spacing();
+            if (IconTextButton(EditorGlyph::Filter, TEXT::Localize("cine.reduceAllShotKeys").c_str(),
+                               "reduceAllShotKeys", EditorButtonTone::Quiet, {},
+                               TEXT::Localize("cine.reduceAllShotKeysTip").c_str()))
+                changed |= ReduceShotKeys(sequence, true);
+        }
         if (sequence.cameraCutTrack.clips.empty() &&
             EmptyState(TEXT::Localize("cine.startFrame").c_str(), TEXT::Localize("cine.createFirst").c_str(),
                        TEXT::Localize("cine.createShotFromView").c_str())) {

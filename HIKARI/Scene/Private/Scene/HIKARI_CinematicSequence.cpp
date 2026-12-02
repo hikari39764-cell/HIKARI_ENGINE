@@ -19,6 +19,8 @@ void NormalizeCinematicSequence(CinematicSequence& sequence) {
     SEQUENCER::NormalizeCameraCutTrack(sequence.cameraCutTrack);
     SEQUENCER::NormalizeScreenEffects(sequence.screenEffects);
     SEQUENCER::NormalizeObjectTracks(sequence.objectTracks);
+    SEQUENCER::NormalizeAnimationTracks(sequence.animationTracks);
+    SEQUENCER::NormalizeSequenceSpeedTrack(sequence.speedTrack);
     sequence.durationSeconds =
         std::clamp((std::max)(MATH::FiniteOr(sequence.durationSeconds, kMinCinematicSequenceDurationSeconds),
                               GetCinematicSequenceContentEnd(sequence)),
@@ -92,7 +94,9 @@ float GetCinematicSequenceContentEnd(const CinematicSequence& sequence) noexcept
                        SEQUENCER::GetPresentationCueContentEnd(sequence.presentationCueTrack),
                        SEQUENCER::GetSequenceEventContentEnd(sequence.eventTrack),
                        SEQUENCER::GetSequenceTextContentEnd(sequence.textTrack),
-                       SEQUENCER::GetObjectTracksContentEnd(sequence.objectTracks)});
+                       SEQUENCER::GetObjectTracksContentEnd(sequence.objectTracks),
+                       SEQUENCER::GetAnimationTracksContentEnd(sequence.animationTracks),
+                       SEQUENCER::GetSequenceSpeedContentEnd(sequence.speedTrack)});
 }
 
 namespace {

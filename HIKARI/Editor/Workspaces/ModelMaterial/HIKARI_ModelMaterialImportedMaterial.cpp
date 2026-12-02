@@ -6,6 +6,7 @@
 #include "Assets/HIKARI_AssetDatabase.h"
 #include "Assets/Material/Authoring/HIKARI_MaterialTemplateFactory.h"
 #include "Assets/Material/HIKARI_MaterialAssetLookup.h"
+#include "Editor/Workspaces/ModelMaterial/HIKARI_ModelMaterialGraphUi.h"
 #include "Runtime/SceneSession/HIKARI_DocumentSceneBase.h"
 
 namespace HIKARI::EDITOR {
@@ -119,6 +120,8 @@ bool ModelMaterialWorkspaceController::OpenImportedMaterialDraft(DocumentSceneBa
                                      MaterialTemplateId::StandardPbr, source, unresolvedTextures, outMessage)) {
         return false;
     }
+    // テンプレート由来の固定座標を、見やすい並びへ（位置だけで、コンパイル結果には影響しない）。
+    (void)MATERIAL_GRAPH_UI::AutoLayoutMaterialGraph(source.graph, {}, &graphInlineMeasurements_);
     const MaterialCompileOptions compileOptions =
         ASSETS::MATERIAL::MakeMaterialCompileOptions(scene.GetAssetDatabase());
     const MaterialCompileResult compile = CompileMaterialAsset(source, compileOptions);

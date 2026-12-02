@@ -357,7 +357,8 @@ void RegisterModelMaterialOperations(EditorOperationRegistry& registry, ModelMat
                 EditorOperationParameter{"positionY", EditorOperationParameterType::Float, false,
                                          "manualPosition=true 时的画布 Y"},
                 EditorOperationParameter{"manualPosition", EditorOperationParameterType::Bool, false,
-                                         "true 使用给定位置，否则按分类自动排布"},
+                                         "true uses the given position; otherwise the node goes below the bounding box of the existing nodes "
+                                         "(left-aligned) and avoids overlap"},
                 EditorOperationParameter{"valueType", EditorOperationParameterType::String, false,
                                          "Constant/Parameter：Float1/Float2/Float3/Float4"},
                 EditorOperationParameter{"valueX", EditorOperationParameterType::Float, false, "初始值分量"},
