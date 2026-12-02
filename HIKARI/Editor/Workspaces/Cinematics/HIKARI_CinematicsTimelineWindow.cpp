@@ -111,8 +111,10 @@ bool CinematicsWorkspaceController::DrawTransport(DocumentSceneBase& scene, Cine
             cursor_.Play(options);
         }
     }
-    NextToolbarItem(90);
-    if (ImGui::Button(selectionPreviewRange_ ? "取消选区循环" : "选区循环")) {
+    const std::string& loopLabel =
+        TEXT::Localize(selectionPreviewRange_ ? "cine.selectionLoopCancel" : "cine.selectionLoop");
+    NextToolbarItem(ImGui::CalcTextSize(loopLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2);
+    if (ImGui::Button(loopLabel.c_str())) {
         if (selectionPreviewRange_)
             selectionPreviewRange_.reset();
         else {
@@ -146,11 +148,12 @@ bool CinematicsWorkspaceController::DrawTransport(DocumentSceneBase& scene, Cine
                 selectionPreviewRange_ = {first, last};
                 seek(first);
             } else
-                pendingStatusMessage_ = "请选择至少两个不同时刻的关键帧。";
+                pendingStatusMessage_ = TEXT::Localize("cine.selectionLoopNeedKeys");
         }
     }
-    NextToolbarItem(90);
-    if (ImGui::Button(previewRate_ < 0 ? "倒放预览" : "正放预览")) {
+    const std::string& directionLabel = TEXT::Localize(previewRate_ < 0 ? "cine.previewReverse" : "cine.previewForward");
+    NextToolbarItem(ImGui::CalcTextSize(directionLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2);
+    if (ImGui::Button(directionLabel.c_str())) {
         previewRate_ = -previewRate_;
         cursor_.SetPlaybackRate(previewRate_);
     }
@@ -893,7 +896,7 @@ bool CinematicsWorkspaceController::DrawTimeline(DocumentSceneBase& scene, Cinem
         }
     }
     // 事件段を足す行：ダブルクリックした時刻に、登記の一覧（か自由な名前）から選んで置く。
-    const float eventAddY = lane("＋ 事件");
+    const float eventAddY = lane(TEXT::Localize("cine.eventAdd"));
     draw->AddText({timeOriginX + 10, eventAddY + 7}, IM_COL32(95, 110, 126, 255),
                   TEXT::Localize(eventCatalog_.Empty() ? "cine.eventAddDoubleClickHint" : "cine.eventPickFromCatalogHint")
                       .c_str());

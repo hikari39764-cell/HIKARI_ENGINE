@@ -19,7 +19,7 @@ bool CinematicsWorkspaceController::ConfigureCameraEditing(DocumentSceneBase& sc
     previewRate_ = std::clamp(parameters.value("speed", 1.f), .25f, 4.f);
     RestoreSequencePreviewBindings(scene.GetSceneDocument(), document.GetAssetGuid(), ActiveSequence(scene),
                                    previewBindings_);
-    message = "已打开镜头编辑与预览。";
+    message = "Opened shot editing and preview.";
     return true;
 }
 

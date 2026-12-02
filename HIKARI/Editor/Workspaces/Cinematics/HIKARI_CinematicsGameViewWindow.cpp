@@ -94,14 +94,15 @@ void CinematicsWorkspaceController::DrawMonitor(DocumentSceneBase& scene, Editor
     ImGui::TextDisabled("%s", autoKey_ ? TEXT::Localize("cine.recordKeys").c_str()
                                        : TEXT::Localize("cine.updateBase").c_str());
     // 構図補助は実際の画面にも提供する。設定はこの視口が持ち、演出資産やゲーム描画へ保存しない。
-    NextToolbarItem(ImGui::CalcTextSize("构图辅助").x + ImGui::GetStyle().FramePadding.x * 2);
-    if (ImGui::Button("构图辅助"))
+    const std::string& guidesLabel = TEXT::Localize("ui.viewGuides.title");
+    NextToolbarItem(ImGui::CalcTextSize(guidesLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2);
+    if (ImGui::Button(guidesLabel.c_str()))
         ImGui::OpenPopup("cinematicsMonitorGuides");
     if (ImGui::BeginPopup("cinematicsMonitorGuides")) {
         DrawEditorViewGuidesMenu(view.visualization.guides);
         ImGui::Separator();
-        ImGui::TextDisabled("仅影响编辑器预览，不改变实际输出画幅");
-        if (ImGui::Button("关闭全部辅助"))
+        ImGui::TextDisabled("%s", TEXT::Localize("cine.monitorGuidesNote").c_str());
+        if (ImGui::Button(TEXT::Localize("cine.monitorGuidesClear").c_str()))
             view.visualization.guides = {};
         ImGui::EndPopup();
     }

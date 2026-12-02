@@ -1,4 +1,5 @@
 #include "Editor/Widgets/HIKARI_ScalarCurveEditor.h"
+#include "Core/Text/HIKARI_Localization.h"
 #include "Editor/Commands/HIKARI_EditorCommandRouter.h"
 #include <algorithm>
 #include <cmath>
@@ -60,54 +61,61 @@ bool DrawCurveEditorToolbar(std::span<CurveEditChannel> channels, float playhead
     auto& edit = view.editing;
     edit.Prune(channels);
     ImGui::BeginDisabled(edit.selection.empty());
-    if (ImGui::Button("插值 / 缓动"))
+    if (ImGui::Button(TEXT::Localize("cine.curveInterpolation").c_str()))
         ImGui::OpenPopup("curvePresets");
     if (ImGui::BeginPopup("curvePresets")) {
-        for (const auto& preset : kCurveKeyPresetNames)
-            if (ImGui::MenuItem(preset.name))
+        for (const auto& preset : kCurveKeyPresetLabelKeys)
+            if (ImGui::MenuItem(TEXT::Localize(preset.name).c_str()))
                 changed |= edit.ApplyPreset(channels, preset.value);
         ImGui::Separator();
-        if (ImGui::MenuItem("复制关键帧", "Ctrl+C"))
+        if (ImGui::MenuItem(TEXT::Localize("cine.curveCopyKeys").c_str(), "Ctrl+C"))
             edit.Copy(channels);
-        if (ImGui::MenuItem("复制缓动"))
+        if (ImGui::MenuItem(TEXT::Localize("cine.curveCopyEasing").c_str()))
             edit.Copy(channels);
-        if (ImGui::MenuItem("粘贴缓动", "Ctrl+Shift+V", false, edit.easing.has_value()))
+        if (ImGui::MenuItem(TEXT::Localize("cine.curvePasteEasing").c_str(), "Ctrl+Shift+V", false,
+                            edit.easing.has_value()))
             changed |= edit.PasteEasing(channels);
-        if (ImGui::MenuItem("删除关键帧", "Delete"))
+        if (ImGui::MenuItem(TEXT::Localize("cine.deleteKey").c_str(), "Delete"))
             changed |= edit.Delete(channels);
         ImGui::EndPopup();
     }
     ImGui::SameLine();
-    if (ImGui::Button("缓动 F9"))
+    if (ImGui::Button(TEXT::Localize("cine.curveEase").c_str()))
         changed |= edit.ApplyPreset(channels, CurveKeyPreset::Ease);
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("粘贴"))
+    if (ImGui::Button(TEXT::Localize("cine.curvePaste").c_str()))
         changed |= edit.Paste(channels, playhead, view.activeChannel);
     if (graph) {
         ImGui::SameLine();
-        if (ImGui::Checkbox("速度图", &view.speedGraph))
+        if (ImGui::Checkbox(TEXT::Localize("cine.curveSpeedGraph").c_str(), &view.speedGraph))
             view.fitted = false;
         ImGui::SameLine();
-        if (ImGui::Button("适应全部")) {
+        if (ImGui::Button(TEXT::Localize("cine.curveFitAll").c_str())) {
             view.fitted = false;
             view.fitSelection = false;
         }
         ImGui::SameLine();
-        if (ImGui::Button("适应选中")) {
+        if (ImGui::Button(TEXT::Localize("cine.curveFitSelected").c_str())) {
             view.fitted = false;
             view.fitSelection = true;
         }
     }
     ImGui::SameLine();
-    ImGui::Checkbox("吸附", &view.snap);
+    ImGui::Checkbox(TEXT::Localize("cine.curveSnap").c_str(), &view.snap);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(95);
-    ImGui::Combo("##curveAxis", &view.axis, "自由拖动\0仅时间\0仅数值\0");
+    // Combo の項目は「\0」で区切った一続きの文字列（最後は二つの \0 で終わる）。
+    std::string axisItems;
+    for (const char* key : {"cine.curveAxisFree", "cine.curveAxisTime", "cine.curveAxisValue"}) {
+        axisItems += TEXT::Localize(key);
+        axisItems.push_back('\0');
+    }
+    ImGui::Combo("##curveAxis", &view.axis, axisItems.c_str());
     ImGui::SameLine();
     ImGui::SetNextItemWidth(65);
     ImGui::DragFloat("fps", &view.fps, 1, 1, 240, "%.0f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::TextDisabled("已选 %zu · Shift 加选 · 拖框框选 · Alt 关闭吸附 · Alt+方向键逐帧移动", edit.selection.size());
+    ImGui::TextDisabled(TEXT::Localize("cine.curveSelectionHint").c_str(), edit.selection.size());
     // 数値入力もグラフと同じ変換を使い、未選択キーを移動しない。
     if (changed && graph)
         view.fitted = false;
@@ -121,20 +129,21 @@ bool DrawCurveEditorToolbar(std::span<CurveEditChannel> channels, float playhead
     const auto resolved = ResolvedScalarKey(c->curve->keys, first.index);
     float time = resolved.time + c->offset;
     ImGui::SetNextItemWidth(100);
-    if (ImGui::InputFloat("时间 (s)", &time, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue)) {
+    if (ImGui::InputFloat(TEXT::Localize("cine.curveKeyTime").c_str(), &time, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue)) {
         edit.Begin(channels);
         changed |= edit.Transform(channels, time - resolved.time - c->offset);
         edit.End();
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("%s%s", c->label.c_str(), CurveKeyEditing::Locked(*c, first.index) ? " · 机位/端点已锁定" : "");
+    ImGui::TextDisabled("%s%s", c->label.c_str(),
+                        CurveKeyEditing::Locked(*c, first.index) ? TEXT::Localize("cine.curveKeyLocked").c_str() : "");
     if (edit.selection.size() != 1)
         return changed;
     ImGui::SameLine();
     float value = resolved.value * c->valueScale + c->valueOffset;
     ImGui::SetNextItemWidth(100);
     ImGui::BeginDisabled(CurveKeyEditing::Locked(*c, first.index));
-    if (ImGui::InputFloat("数值", &value, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue)) {
+    if (ImGui::InputFloat(TEXT::Localize("cine.curveKeyValue").c_str(), &value, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue)) {
         edit.Begin(channels);
         changed |= edit.Transform(channels, 0, value - resolved.value * c->valueScale - c->valueOffset);
         edit.End();
@@ -147,12 +156,12 @@ bool DrawCurveEditorToolbar(std::span<CurveEditChannel> channels, float playhead
         float influence = (incoming ? resolved.shape.inWeight : resolved.shape.outWeight) * 100;
         ImGui::PushID(incoming ? "in" : "out");
         ImGui::SetNextItemWidth(100);
-        const bool slopeChanged = ImGui::InputFloat(incoming ? "进入速度" : "离开速度", &slope, 0, 0, "%.3f",
+        const bool slopeChanged = ImGui::InputFloat(TEXT::Localize(incoming ? "cine.curveSlopeIn" : "cine.curveSlopeOut").c_str(), &slope, 0, 0, "%.3f",
                                                     ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(90);
         const bool weightChanged =
-            ImGui::InputFloat("影响 %", &influence, 0, 0, "%.1f", ImGuiInputTextFlags_EnterReturnsTrue);
+            ImGui::InputFloat(TEXT::Localize("cine.curveInfluence").c_str(), &influence, 0, 0, "%.1f", ImGuiInputTextFlags_EnterReturnsTrue);
         if (slopeChanged || weightChanged)
             changed |= CurveKeyEditing::SetHandle(*c, first.index, incoming, slope / c->valueScale, influence / 100);
         ImGui::PopID();
@@ -160,7 +169,7 @@ bool DrawCurveEditorToolbar(std::span<CurveEditChannel> channels, float playhead
     return changed;
 }
 bool DrawScalarCurve(ScalarCurve& curve, float duration, float playhead, ScalarCurveView& view, float height) {
-    CurveEditChannel channel{"value", "数值", &curve, 0, duration};
+    CurveEditChannel channel{"value", TEXT::Localize("cine.curveKeyValue"), &curve, 0, duration};
     std::span channels{&channel, size_t{1}};
     view.activeChannel = channel.id;
     bool changed = DrawCurveEditorToolbar(channels, playhead, view, true);

@@ -58,10 +58,10 @@ void CinematicsWorkspaceController::DrawDockSpace(bool reset) const {
         else
             monitor = center;
         ImGui::DockBuilderDockWindow("###Cinematics/Space", center);
-        ImGui::DockBuilderDockWindow("素材与镜头###Cinematics/Resources", left);
-        ImGui::DockBuilderDockWindow("画面###Cinematics/Monitor", monitor);
-        ImGui::DockBuilderDockWindow("属性与效果###Cinematics/Inspector", right);
-        ImGui::DockBuilderDockWindow("演出时间轴###Cinematics/Timeline", timeline);
+        ImGui::DockBuilderDockWindow("###Cinematics/Resources", left);
+        ImGui::DockBuilderDockWindow("###Cinematics/Monitor", monitor);
+        ImGui::DockBuilderDockWindow("###Cinematics/Inspector", right);
+        ImGui::DockBuilderDockWindow("###Cinematics/Timeline", timeline);
         ImGui::DockBuilderFinish(id);
     }
     HIKARI::EDITOR::DrawWorkspaceDockSpace(id, viewport);
@@ -226,7 +226,7 @@ CinematicsWorkspaceResult CinematicsWorkspaceController::Draw(DocumentSceneBase&
         if (!scene.PreviewSequence(previewView, GetSequenceDocument().GetAssetGuid(),
                                    previewBindings_, evaluation, previewChanged_)) {
             pendingStatusMessage_ = TEXT::Localize("cine.previewNotReady");
-            previewDiagnostic_ = "无法预览。请在“对象绑定”指定有效相机；缺失槽：";
+            previewDiagnostic_ = TEXT::Localize("cine.previewDiagnostic");
             for (const auto& binding : sequence.bindings) {
                 SceneObjectId object;
                 if (binding.required && !previewBindings_.Resolve(sequence.bindings, binding.id, object))

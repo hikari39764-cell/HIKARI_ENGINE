@@ -18,17 +18,26 @@
 namespace HIKARI::EDITOR {
 namespace {
 
+// 未保存の修正があって確認ダイアログが出ている時の返答（人がエディターで確認するまで先へ進めない）。
+void MarkPendingConfirmation(EditorOperationResult& result) {
+    result.code = "PENDING_CONFIRMATION";
+    result.message = "The current Sequence asset has unsaved changes; a confirmation dialog is open in the editor. "
+                     "A person must confirm it there before this operation can continue.";
+    result.hints = {
+        "Call cinematics.save first, then retry this operation.",
+    };
+}
+
 bool RequireSequenceAssetDocument(const CinematicsWorkspaceController& controller, EditorOperationResult& result) {
     if (controller.IsEditingSequenceAsset()) {
         return true;
     }
     result.code = "NO_SEQUENCE_ASSET";
-    result.message = "当前没有打开序列资产文档（Scene Cinematics 属于场景文档，"
-                     "请使用 scene.save / 场景撤销）。";
+    result.message = "No Sequence asset document is open (Scene Cinematics belong to the scene document; "
+                     "use scene.save / scene undo).";
     result.hints = {
-        "先用 cinematics.list_assets 查询序列资产，"
-        "再用 cinematics.open_asset 打开。",
-        "场景内嵌时间线请使用 scene.save / scene.undo_last。",
+        "Query Sequence assets with cinematics.list_assets, then open one with cinematics.open_asset.",
+        "For the timeline embedded in the scene use scene.save / scene.undo_last.",
     };
     return false;
 }
@@ -178,7 +187,7 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
                 EditorOperationResult result{};
                 result.ok = true;
                 result.code = "OK";
-                result.message = "序列文档状态已返回。";
+                result.message = "Sequence document state returned.";
                 AppendDocumentState(controller, result);
                 DocumentSceneBase* scene = sceneProvider();
                 if (scene == nullptr) {
@@ -275,7 +284,7 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
             const std::vector<const AssetRecord*> records =
                 scene->GetAssetDatabase().CollectByType(AssetType::Sequence);
             if (records.empty()) {
-                return OperationFailure("NO_SEQUENCE_ASSETS", "项目中还没有 Sequence 资产。");
+                return OperationFailure("NO_SEQUENCE_ASSETS", "The project has no Sequence assets.");
             }
             result.data["assets"] = nlohmann::json::array();
             for (const AssetRecord* record : records) {
@@ -287,7 +296,7 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
             }
             result.ok = true;
             result.code = "OK";
-            result.message = "已返回 " + std::to_string(records.size()) + " 个 Sequence 资产。";
+            result.message = "Returned " + std::to_string(records.size()) + " Sequence assets.";
             return result;
         },
     };
@@ -312,12 +321,7 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
                     return OperationOk(std::move(message));
                 }
                 if (controller.HasPendingSequenceConfirmation()) {
-                    result.code = "PENDING_CONFIRMATION";
-                    result.message = "当前序列资产有未保存修改，编辑器已弹出确认框；"
-                                     "需要用户在编辑器中确认后才能继续。";
-                    result.hints = {
-                        "先调用 cinematics.save 保存，再重试本操作。",
-                    };
+                    MarkPendingConfirmation(result);
                     return result;
                 }
                 result.code = "NEW_ASSET_FAILED";
@@ -336,7 +340,7 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
             "cinematics",
             {
                 EditorOperationParameter{"assetGuid", EditorOperationParameterType::String, true,
-                                         "Sequence 资产：GUID（cinematics.list_assets 可查）或项目路径"},
+                                         "Sequence asset: GUID (see cinematics.list_assets) or project path"},
             },
             [&controller, sceneProvider](const nlohmann::json& parameters) {
                 EditorOperationResult result{};
@@ -349,9 +353,9 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
                     FindOperationAsset(scene->GetAssetDatabase(), guidText, AssetType::Sequence);
                 if (record == nullptr) {
                     result.code = "ASSET_NOT_FOUND";
-                    result.message = "找不到该 Sequence 资产：" + guidText;
+                    result.message = "Sequence asset not found: " + guidText;
                     result.hints = {
-                        "先用 cinematics.list_assets 查询可用 guid。",
+                        "Query valid GUIDs with cinematics.list_assets first.",
                     };
                     return result;
                 }
@@ -361,12 +365,7 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
                     return OperationOk(std::move(message));
                 }
                 if (controller.HasPendingSequenceConfirmation()) {
-                    result.code = "PENDING_CONFIRMATION";
-                    result.message = "当前序列资产有未保存修改，编辑器已弹出确认框；"
-                                     "需要用户在编辑器中确认后才能继续。";
-                    result.hints = {
-                        "先调用 cinematics.save 保存，再重试本操作。",
-                    };
+                    MarkPendingConfirmation(result);
                     return result;
                 }
                 result.code = "OPEN_FAILED";
@@ -398,12 +397,7 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
                     return OperationOk(std::move(message));
                 }
                 if (controller.HasPendingSequenceConfirmation()) {
-                    result.code = "PENDING_CONFIRMATION";
-                    result.message = "当前序列资产有未保存修改，编辑器已弹出确认框；"
-                                     "需要用户在编辑器中确认后才能继续。";
-                    result.hints = {
-                        "先调用 cinematics.save 保存，再重试本操作。",
-                    };
+                    MarkPendingConfirmation(result);
                     return result;
                 }
                 result.code = "REVERT_FAILED";
@@ -432,12 +426,7 @@ void RegisterCinematicsOperations(EditorOperationRegistry& registry, CinematicsW
                     return OperationOk(std::move(message));
                 }
                 if (controller.HasPendingSequenceConfirmation()) {
-                    result.code = "PENDING_CONFIRMATION";
-                    result.message = "当前序列资产有未保存修改，编辑器已弹出确认框；"
-                                     "需要用户在编辑器中确认后才能继续。";
-                    result.hints = {
-                        "先调用 cinematics.save 保存，再重试本操作。",
-                    };
+                    MarkPendingConfirmation(result);
                     return result;
                 }
                 result.code = "CLOSE_FAILED";

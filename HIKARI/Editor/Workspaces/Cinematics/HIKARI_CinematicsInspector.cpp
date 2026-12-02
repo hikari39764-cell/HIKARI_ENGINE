@@ -113,7 +113,7 @@ bool CinematicsWorkspaceController::DrawInspector(DocumentSceneBase& scene, Cine
             ShotPose pose;
             if (!EvaluateSequenceShotPose(sequence, previewBindings_, *shot, scene.GetWorld(),
                                           scene.GetCameraDirector(), ShotSourceTime(*shot), pose)) {
-                ImGui::TextWrapped("机位引用无法解析，请检查对象绑定。");
+                ImGui::TextWrapped("%s", TEXT::Localize("cine.poseUnresolved").c_str());
                 return changed;
             }
             const ShotPose* key = FindShotPoseKey(shot->camera, ShotSourceTime(*shot));
@@ -121,15 +121,16 @@ bool CinematicsWorkspaceController::DrawInspector(DocumentSceneBase& scene, Cine
             if (shared) {
                 const auto reference = key ? key->reference : shot->camera.base.reference;
                 const auto* info = FindSequenceBinding(sequence.bindings, reference);
-                ImGui::TextWrapped("共享机位：%s", info ? info->name.c_str() : "");
+                ImGui::TextWrapped(TEXT::Localize("cine.sharedCameraName").c_str(), info ? info->name.c_str() : "");
                 SceneObjectId id;
-                if (previewBindings_.Resolve(sequence.bindings, reference, id) && ImGui::Button("编辑共享机位"))
+                if (previewBindings_.Resolve(sequence.bindings, reference, id) &&
+                    ImGui::Button(TEXT::Localize("cine.sharedCameraEdit").c_str()))
                     operations.Execute("gameplay_camera.reveal", {{"cameraId", id.value}});
-                ImGui::TextWrapped("此端点引用场景机位。修改共享机位会更新所有连接的演出。");
+                ImGui::TextWrapped("%s", TEXT::Localize("cine.sharedCameraNote").c_str());
             }
             if (key || shot->camera.keys.empty()) {
                 SequenceBindingId reference = key ? key->reference : shot->camera.base.reference;
-                if (binding("共享机位引用", reference)) {
+                if (binding(TEXT::Localize("cine.sharedCameraRef").c_str(), reference)) {
                     // 解除は現在の絶対姿勢を保持し、選択時は共有機位のゼロ偏移へ合わせる。
                     auto assigned = pose;
                     assigned.reference = reference;
@@ -204,7 +205,8 @@ bool CinematicsWorkspaceController::DrawInspector(DocumentSceneBase& scene, Cine
             ImGui::EndDisabled();
             auto* editableKey = FindShotPoseKey(shot->camera, ShotSourceTime(*shot));
             auto& interpolation = editableKey ? editableKey->interpolation : shot->camera.base.interpolation;
-            if (ImGui::BeginCombo("姿态路径插值", TEXT::EnumToName(kShotInterpolationNames, interpolation))) {
+            if (ImGui::BeginCombo(TEXT::Localize("cine.poseInterpolation").c_str(),
+                                  TEXT::EnumToName(kShotInterpolationNames, interpolation))) {
                 for (const auto& mode : kShotInterpolationNames)
                     if (ImGui::Selectable(mode.name, mode.value == interpolation)) {
                         interpolation = mode.value;
@@ -212,30 +214,29 @@ bool CinematicsWorkspaceController::DrawInspector(DocumentSceneBase& scene, Cine
                     }
                 ImGui::EndCombo();
             }
-            if (ImGui::Button("应用路径插值到全部姿态")) {
+            if (ImGui::Button(TEXT::Localize("cine.poseInterpolationApplyAll").c_str())) {
                 for (auto& k : shot->camera.keys) {
                     k.interpolation = interpolation;
                     k.customTangents = 0;
                 }
                 changed = true;
             }
-            ImGui::TextDisabled("此处调整路径与姿态连接；只调快慢请使用整体运镜曲线。");
+            ImGui::TextDisabled("%s", TEXT::Localize("cine.poseInterpolationHint").c_str());
         }
-        if (ImGui::CollapsingHeader("整体运镜 · 节奏")) {
+        if (ImGui::CollapsingHeader(TEXT::Localize("cine.cameraTiming").c_str())) {
             // 節奏の編集入口を一つにし、端点保護を迂回する数値フィールドを置かない。
-            if (ImGui::Button("编辑节奏曲线")) {
+            if (ImGui::Button(TEXT::Localize("cine.timingEditCurve").c_str())) {
                 curveView_.activeChannel = "timing";
                 curveView_.fitted = false;
                 curveMode_ = true;
             }
-            if (!shot->camera.timing.keys.empty() && ImGui::Button("恢复原始节奏")) {
+            if (!shot->camera.timing.keys.empty() && ImGui::Button(TEXT::Localize("cine.timingReset").c_str())) {
                 shot->camera.timing = {};
                 curveView_.editing.selection.clear();
                 curveView_.fitted = false;
                 changed = true;
             }
-            ImGui::TextWrapped(
-                "数值图显示运镜进度，速度图显示进度变化速度；调节奏保持起终机位。框选关键帧后按 F9 可应用缓动。");
+            ImGui::TextWrapped("%s", TEXT::Localize("cine.timingHint").c_str());
         }
         if (ImGui::CollapsingHeader(TEXT::Localize("cine.followAim").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
             changed |= binding(TEXT::Localize("cine.anchor").c_str(), shot->camera.anchor);
@@ -426,7 +427,7 @@ bool CinematicsWorkspaceController::DrawInspector(DocumentSceneBase& scene, Cine
     } else if (selectionKind_ == SelectionKind::Event) {
         for (auto& event : sequence.eventTrack.clips)
             if (event.id == selectedId_) {
-                PanelTitle("事件段", "游戏项目按名字读取，在 Play 与本预览中同样生效");
+                PanelTitle(TEXT::Localize("cine.eventClip").c_str(), TEXT::Localize("cine.eventClipHint").c_str());
                 // 游戏提示登記：説明と、編集器のプレビューで画が出るか。
                 if (const auto* entry = eventCatalog_.Find(event.name)) {
                     ImGui::TextUnformatted(eventCatalog_.DisplayLabel(event.name).c_str());
